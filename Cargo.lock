@@ -2451,7 +2451,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "hakurei-client"
+name = "hakurei-app"
 version = "0.1.0"
 dependencies = [
  "bevy",
