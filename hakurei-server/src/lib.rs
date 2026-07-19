@@ -1,19 +1,19 @@
-use hakurei_sim::{Command as SimCommand, Event as SimEvent, World as SimWorld, step};
+use hakurei_world::{Command as SimCommand, Event as SimEvent, World as SimWorld, step};
 
-pub mod world_sim {
-    tonic::include_proto!("world_sim");
+pub mod world {
+    tonic::include_proto!("world");
 }
 
 use async_trait::async_trait;
 use tonic::{Request, Response, Status};
-use world_sim::world_sim_server::{WorldSim, WorldSimServer};
-use world_sim::{Event, Rejected, StepRequest, StepResponse, Stepped, World, event};
+use world::world_service_server::{WorldService, WorldServiceServer};
+use world::{Event, Rejected, StepRequest, StepResponse, Stepped, World, event};
 
 #[derive(Default)]
-pub struct WorldSimService;
+pub struct WorldServiceImpl;
 
 #[async_trait]
-impl WorldSim for WorldSimService {
+impl WorldService for WorldServiceImpl {
     async fn step(&self, request: Request<StepRequest>) -> Result<Response<StepResponse>, Status> {
         let req = request.into_inner();
         let state = SimWorld {
@@ -21,7 +21,7 @@ impl WorldSim for WorldSimService {
         };
         // ponytail: only Noop exists (#2); illegal commands land in #3/#4.
         let cmd = match req.command.and_then(|c| c.kind) {
-            Some(world_sim::command::Kind::Noop(_)) | None => SimCommand::Noop,
+            Some(world::command::Kind::Noop(_)) | None => SimCommand::Noop,
         };
         let (next, events) = step(&state, &cmd);
         let events = events
@@ -40,6 +40,6 @@ impl WorldSim for WorldSimService {
     }
 }
 
-pub fn serve() -> WorldSimServer<WorldSimService> {
-    WorldSimServer::new(WorldSimService::default())
+pub fn serve() -> WorldServiceServer<WorldServiceImpl> {
+    WorldServiceServer::new(WorldServiceImpl::default())
 }

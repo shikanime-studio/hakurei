@@ -1,9 +1,9 @@
 use clap::Parser;
-use hakurei_server::world_sim::world_sim_client::WorldSimClient;
-use hakurei_server::world_sim::{Command, Noop, StepRequest, World, command::Kind};
+use hakurei_server::world::world_service_client::WorldServiceClient;
+use hakurei_server::world::{Command, Noop, StepRequest, World, command::Kind};
 
 #[derive(Parser)]
-#[command(about = "Smoke-test the world-sim gRPC server")]
+#[command(about = "Smoke-test the world gRPC server")]
 struct Args {
     /// Server address to connect to.
     #[arg(long, default_value = "http://0.0.0.0:50051")]
@@ -13,7 +13,7 @@ struct Args {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();
-    let mut client = WorldSimClient::connect(args.addr).await?;
+    let mut client = WorldServiceClient::connect(args.addr).await?;
     let req = StepRequest {
         state: Some(World { tick: 41 }),
         command: Some(Command {
