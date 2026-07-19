@@ -65,14 +65,19 @@
         git-hooks.flakeModule
         treefmt-nix.flakeModule
       ];
-      perSystem = _: {
-        devenv.shells.default.imports = [
-          devlib.devenvModules.git
-          devlib.devenvModules.nix
-          devlib.devenvModules.rust
-          devlib.devenvModules.shell
-          devlib.devenvModules.shikanime-studio
-        ];
+      perSystem = { pkgs, ... }: {
+        devenv.shells.default = {
+          imports = [
+            devlib.devenvModules.git
+            devlib.devenvModules.nix
+            devlib.devenvModules.rust
+            devlib.devenvModules.shell
+            devlib.devenvModules.shikanime-studio
+          ];
+          # protoc on PATH so tonic-build (hakurei-server build.rs) works
+          # without a machine-local PROTOC env var.
+          packages = [ pkgs.protobuf ];
+        };
       };
       systems = [
         "x86_64-linux"

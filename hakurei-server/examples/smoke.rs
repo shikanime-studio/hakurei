@@ -1,0 +1,19 @@
+use hakurei_server::world_sim::world_sim_client::WorldSimClient;
+use hakurei_server::world_sim::{Command, Noop, StepRequest, World, command::Kind};
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut client = WorldSimClient::connect("http://0.0.0.0:50051").await?;
+    let req = StepRequest {
+        state: Some(World { tick: 41 }),
+        command: Some(Command {
+            kind: Some(Kind::Noop(Noop {})),
+        }),
+    };
+    let resp = client.step(req).await?.into_inner();
+    let tick = resp.state.as_ref().unwrap().tick;
+    assert_eq!(tick, 42, "Noop must advance tick by one");
+    assert_eq!(resp.events.len(), 1, "exactly one event expected");
+    println!("smoke ok: tick={tick} events={}", resp.events.len());
+    Ok(())
+}
