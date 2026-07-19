@@ -46,7 +46,7 @@ Single-context repository. No monorepo workspace.
   shipping. Don't pull sqlx/Kameo until the sim seam (ADR-002 invariant) is
   proven in-process.
 - ADR-005: **Transport crates exist**, crossing the Greyboxing boundary by
-  explicit human request. `hakurei-app` = Bevy (bin), `hakurei-server` =
-  Tokio + Tonic. Both currently stubs; the gRPC proto is deferred until the sim
+  explicit human request. `hakurei-app` = Bevy (bin), `hakurei-server` = Tokio +
+  Tonic. Both currently stubs; the gRPC proto is deferred until the sim
   Command/Event types (#2) are defined — transport speaks those types, not
   invented ones.
