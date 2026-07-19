@@ -43,3 +43,12 @@ environment.
 
 _Licensed under Apache-2.0. Run `nix flake check` before submitting. Keep
 backward compatibility with existing consumer flakes._
+
+## Agent skills
+
+Agent workflow configuration lives in `docs/agents/`:
+
+- `docs/agents/issue-tracker.md` — GitHub Issues tracker + triage labels
+- `docs/agents/domain.md` — stack, structure, ADRs
+- `docs/agents/workflow.md` — pipeline conventions (`to-spec`, `to-tickets`,
+  `triage`)
