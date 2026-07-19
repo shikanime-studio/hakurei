@@ -1,4 +1,4 @@
-use hakurei_sim::{step, Command, Event, World};
+use hakurei_sim::{Command, Event, World, step};
 
 #[test]
 fn compiles_and_steps_a_noop() {

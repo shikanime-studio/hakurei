@@ -1,0 +1,42 @@
+syntax = "proto3";
+
+package world_sim;
+
+// Authoritative world state (Gensokyo). Mirrors hakurei_sim::World.
+message World {
+  uint64 tick = 1;
+}
+
+// A request to mutate the world. ponytail: oneof keeps it open for #3/#4
+// commands (spellcasts, movement) without reshaping the wire type.
+message Command {
+  oneof kind {
+    Noop noop = 1;
+  }
+}
+message Noop {}
+
+// Something the world did in response.
+message Event {
+  oneof kind {
+    Rejected rejected = 1;
+    Stepped stepped = 2;
+  }
+}
+message Rejected {}
+message Stepped {}
+
+message StepRequest {
+  World state = 1;
+  Command command = 2;
+}
+
+message StepResponse {
+  World state = 1;
+  repeated Event events = 2;
+}
+
+// The single testable seam (spec #1), exposed over gRPC.
+service WorldSim {
+  rpc Step(StepRequest) returns (StepResponse);
+}

@@ -8,19 +8,19 @@ Work is tracked in **GitHub Issues** for this repository.
 
 ## Triage Labels
 
-| Label | Role |
-|-------|------|
-| `needs-triage` | Awaiting triage |
-| `needs-info` | More information required from reporter |
-| `ready-for-agent` | Triage complete; safe to delegate to an agent |
+| Label             | Role                                            |
+| ----------------- | ----------------------------------------------- |
+| `needs-triage`    | Awaiting triage                                 |
+| `needs-info`      | More information required from reporter         |
+| `ready-for-agent` | Triage complete; safe to delegate to an agent   |
 | `ready-for-human` | Triage complete; needs human decision or review |
-| `bug` | Something isn't working |
-| `enhancement` | New feature or request |
-| `documentation` | Improvements or additions to documentation |
-| `duplicate` | Already exists |
-| `invalid` | Doesn't seem right |
-| `question` | Further information requested |
-| `wontfix` | Will not be worked on |
+| `bug`             | Something isn't working                         |
+| `enhancement`     | New feature or request                          |
+| `documentation`   | Improvements or additions to documentation      |
+| `duplicate`       | Already exists                                  |
+| `invalid`         | Doesn't seem right                              |
+| `question`        | Further information requested                   |
+| `wontfix`         | Will not be worked on                           |
 
 The first four are workflow-owned (created during bootstrap). The rest are
 pre-existing repo labels reused as-is.
