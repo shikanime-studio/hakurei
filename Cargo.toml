@@ -1,9 +1,2 @@
-[package]
-name = "project-hakurei"
-version = "0.1.0"
-edition = "2024"
-
-[dependencies]
-
 [workspace]
 members = ["hakurei-app", "hakurei-server", "hakurei-sim"]
