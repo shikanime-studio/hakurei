@@ -6,4 +6,4 @@ edition = "2024"
 [dependencies]
 
 [workspace]
-members = ["hakurei-client", "hakurei-server", "hakurei-sim"]
+members = ["hakurei-app", "hakurei-server", "hakurei-sim"]
