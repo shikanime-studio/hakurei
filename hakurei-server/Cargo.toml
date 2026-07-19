@@ -9,7 +9,7 @@ tonic = "0.13"
 prost = "0.13"
 async-trait = "0.1"
 clap = { version = "4", features = ["derive"] }
-hakurei-sim = { path = "../hakurei-sim" }
+hakurei-world = { path = "../hakurei-world" }
 
 [build-dependencies]
 tonic-build = "0.13"

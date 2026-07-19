@@ -1,8 +1,8 @@
 syntax = "proto3";
 
-package world_sim;
+package world;
 
-// Authoritative world state (Gensokyo). Mirrors hakurei_sim::World.
+// Authoritative world state (Gensokyo). Mirrors hakurei_world::World.
 message World {
   uint64 tick = 1;
 }
@@ -37,6 +37,6 @@ message StepResponse {
 }
 
 // The single testable seam (spec #1), exposed over gRPC.
-service WorldSim {
+service WorldService {
   rpc Step(StepRequest) returns (StepResponse);
 }
