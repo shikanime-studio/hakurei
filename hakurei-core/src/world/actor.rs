@@ -1,0 +1,123 @@
+//! Kameo actor wrapping the authoritative `World` (ADR-003).
+//!
+//! The actor owns the held `World` and delegates to the pure `step` function.
+//! Events from every `Apply` fan out via a `broadcast::Sender<Event>`, so
+//! `Watch` subscribers get live deltas. The `step` seam stays pure and
+//! actor-independent.
+
+use kameo::actor::ActorRef;
+use kameo::error::Infallible;
+use kameo::messages;
+use tokio::sync::broadcast;
+
+use crate::world::types::{Command, Event, World};
+
+/// Per-entity snapshot for the thin-client projection.
+#[derive(Debug, Clone, PartialEq, Eq, kameo::Reply)]
+pub struct EntitySnapshot {
+    pub id: u32,
+    pub class: u32,
+    pub faction: u32,
+    pub x: i32,
+    pub y: i32,
+    pub hp: u32,
+    pub max_hp: u32,
+    pub ap: u32,
+    pub mp: u32,
+}
+
+/// Snapshot of the world state for read-only RPCs.
+#[derive(Debug, Clone, PartialEq, Eq, kameo::Reply)]
+pub struct WorldSnapshot {
+    pub tick: u64,
+    pub active_entity: u32,
+    pub entity_count: usize,
+    pub width: i32,
+    pub height: i32,
+    pub entities: Vec<EntitySnapshot>,
+}
+
+/// Reply for `Apply`: the resulting events (empty vec = the command was
+/// rejected, the single event is `Event::Rejected`).
+pub type ApplyResult = Vec<Event>;
+
+/// The authoritative world actor (ADR-003). Owns the `World` and a broadcast
+/// channel for event fan-out. The `step` function does all the logic; this
+/// actor only holds state and routes messages.
+pub struct WorldActor {
+    world: World,
+    event_tx: broadcast::Sender<Event>,
+}
+
+impl WorldActor {
+    /// Current tick (read-only liveness).
+    pub fn tick(&self) -> u64 {
+        self.world.tick
+    }
+}
+
+impl kameo::Actor for WorldActor {
+    type Args = World;
+    type Error = Infallible;
+
+    async fn on_start(args: Self::Args, _actor_ref: ActorRef<Self>) -> Result<Self, Self::Error> {
+        let (event_tx, _) = broadcast::channel(256);
+        Ok(WorldActor {
+            world: args,
+            event_tx,
+        })
+    }
+}
+
+#[messages]
+impl WorldActor {
+    /// Apply a command to the authoritative world. Returns the resulting
+    /// events; broadcasts them to all subscribers.
+    #[message]
+    pub async fn apply(&mut self, command: Command) -> ApplyResult {
+        let placeholder = World::new(self.world.width, self.world.height);
+        let owned = std::mem::replace(&mut self.world, placeholder);
+        let (new_world, events) = crate::world::step(owned, command);
+        self.world = new_world;
+        for event in &events {
+            let _ = self.event_tx.send(event.clone());
+        }
+        events
+    }
+
+    /// Read-only snapshot of the current world tick + active entity.
+    #[message]
+    pub fn snapshot(&self) -> WorldSnapshot {
+        let entities = self
+            .world
+            .entities
+            .values()
+            .map(|e| EntitySnapshot {
+                id: e.id,
+                class: e.class,
+                faction: e.faction,
+                x: e.pos.x,
+                y: e.pos.y,
+                hp: e.hp,
+                max_hp: e.max_hp,
+                ap: e.ap,
+                mp: e.mp,
+            })
+            .collect();
+        WorldSnapshot {
+            tick: self.world.tick,
+            active_entity: self.world.active_entity,
+            entity_count: self.world.entities.len(),
+            width: self.world.width,
+            height: self.world.height,
+            entities,
+        }
+    }
+
+    /// Subscribe to the event broadcast. Returns a receiver that yields live
+    /// `Event`s from subsequent `Apply` calls.
+    #[message]
+    pub fn subscribe(&self) -> broadcast::Receiver<Event> {
+        self.event_tx.subscribe()
+    }
+}

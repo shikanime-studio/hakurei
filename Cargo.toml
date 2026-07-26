@@ -1,2 +1,2 @@
 [workspace]
-members = ["hakurei-app", "hakurei-server", "hakurei-world"]
+members = ["hakurei-app", "hakurei-server", "hakurei-core"]
