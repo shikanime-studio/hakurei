@@ -14,7 +14,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();
     let addr = args.addr.parse()?;
     tonic::transport::Server::builder()
-        .add_service(serve())
+        .add_service(serve().await)
         .serve(addr)
         .await?;
     Ok(())
