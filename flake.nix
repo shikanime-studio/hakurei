@@ -73,6 +73,19 @@
             devlib.devenvModules.rust
             devlib.devenvModules.shell
             devlib.devenvModules.shikanime-studio
+            # devlib's ghstack task installs a pre-commit hook into a hardcoded
+            # `.git/hooks` path. Inside a git worktree `.git` is a *file*, so
+            # that aborts `nix develop` before the toolchain is available.
+            # Resolve the worktree-aware hooks dir instead (points at the
+            # shared repo hooks).
+            ({ config, lib, ... }: {
+              tasks."devlib:ghstack:hooks:install".exec = lib.mkForce ''
+                hooksDir=$(git rev-parse --git-path hooks)
+                mkdir -p "$hooksDir"
+                printf '#!/bin/sh\n%s run --from-ref "$1" --to-ref "$2"\n' ${lib.getExe config.git-hooks.package} > "$hooksDir/pre-ghstack"
+                chmod +x "$hooksDir/pre-ghstack"
+              '';
+            })
           ];
           # protoc on PATH so tonic-build (hakurei-server build.rs) works
           # without a machine-local PROTOC env var.

@@ -1,0 +1,173 @@
+//! Character, spellcard, and faction data layer (#5).
+//!
+//! All data is hardcoded (2-3 characters per `characters.md §4`). Canon basis
+//! lives in `lore.md`.
+
+use crate::world::grid::AoeShape;
+use crate::world::types::FactionId;
+
+/// Identifier for a class (Reimu / Marisa / Cirno).
+pub type ClassId = u32;
+
+// Class IDs
+pub const REIMU: ClassId = 0;
+pub const MARISA: ClassId = 1;
+pub const CIRNO: ClassId = 2;
+
+// Faction IDs
+pub const FACTION_HAKUREI: FactionId = 0;
+pub const FACTION_FOREST: FactionId = 1;
+pub const FACTION_MOUNTAIN: FactionId = 2;
+
+/// Effect a spellcard inflicts on its targets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpellEffect {
+    Damage(u32),
+    Freeze,
+}
+
+/// An equippable ability — the Dofus "spell" reskin (`data-model.md` §6).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Spellcard {
+    pub name: &'static str,
+    pub ap_cost: u32,
+    pub range: u32,
+    pub aoe: AoeShape,
+    pub effect: SpellEffect,
+}
+
+/// A faction — youkai faction ↔ Dofus nation (`data-model.md` §7).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Faction {
+    pub id: FactionId,
+    pub name: &'static str,
+    pub relations: &'static [(FactionId, Relation)],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Relation {
+    Ally,
+    Rival,
+}
+
+/// Returns the hardcoded faction list.
+pub fn factions() -> &'static [Faction] {
+    &[
+        Faction {
+            id: FACTION_HAKUREI,
+            name: "Hakurei",
+            relations: &[],
+        },
+        Faction {
+            id: FACTION_FOREST,
+            name: "Forest of Magic",
+            relations: &[(FACTION_MOUNTAIN, Relation::Rival)],
+        },
+        Faction {
+            id: FACTION_MOUNTAIN,
+            name: "Youkai Mountain",
+            relations: &[(FACTION_FOREST, Relation::Rival)],
+        },
+    ]
+}
+
+/// Reimu Hakurei's spellcard set (`characters.md` §2).
+pub fn reimu_spellcards() -> Vec<Spellcard> {
+    vec![
+        Spellcard {
+            name: "Dream Seal",
+            ap_cost: 3,
+            range: 4,
+            aoe: AoeShape::Single,
+            effect: SpellEffect::Damage(10),
+        },
+        Spellcard {
+            name: "Hakurei/Yin Orb",
+            ap_cost: 4,
+            range: 2,
+            aoe: AoeShape::Radius(1),
+            effect: SpellEffect::Damage(8),
+        },
+        Spellcard {
+            name: "Evil-Expelling",
+            ap_cost: 3,
+            range: 1,
+            aoe: AoeShape::Cross,
+            effect: SpellEffect::Damage(12),
+        },
+    ]
+}
+
+/// Marisa Kirisame's spellcard set.
+pub fn marisa_spellcards() -> Vec<Spellcard> {
+    vec![
+        Spellcard {
+            name: "Master Spark",
+            ap_cost: 5,
+            range: 6,
+            aoe: AoeShape::Cross,
+            effect: SpellEffect::Damage(15),
+        },
+        Spellcard {
+            name: "Love Sign",
+            ap_cost: 3,
+            range: 3,
+            aoe: AoeShape::Single,
+            effect: SpellEffect::Damage(9),
+        },
+        Spellcard {
+            name: "Stars",
+            ap_cost: 3,
+            range: 4,
+            aoe: AoeShape::Radius(1),
+            effect: SpellEffect::Damage(7),
+        },
+    ]
+}
+
+/// Cirno's spellcard set.
+pub fn cirno_spellcards() -> Vec<Spellcard> {
+    vec![
+        Spellcard {
+            name: "Perfect Freeze",
+            ap_cost: 4,
+            range: 3,
+            aoe: AoeShape::Radius(1),
+            effect: SpellEffect::Freeze,
+        },
+        Spellcard {
+            name: "Icicle Fall",
+            ap_cost: 3,
+            range: 5,
+            aoe: AoeShape::Single,
+            effect: SpellEffect::Damage(8),
+        },
+        Spellcard {
+            name: "Cold Sign",
+            ap_cost: 2,
+            range: 2,
+            aoe: AoeShape::Cross,
+            effect: SpellEffect::Damage(6),
+        },
+    ]
+}
+
+/// Returns the spellcard set for a given class.
+pub fn spellcards_for_class(class: ClassId) -> Vec<Spellcard> {
+    match class {
+        REIMU => reimu_spellcards(),
+        MARISA => marisa_spellcards(),
+        CIRNO => cirno_spellcards(),
+        _ => vec![],
+    }
+}
+
+/// Returns the (ap_budget, mp_budget) for a given class.
+pub fn budget_for_class(class: ClassId) -> (u32, u32) {
+    match class {
+        REIMU => (10, 6),
+        MARISA => (11, 5),
+        CIRNO => (9, 7),
+        _ => (0, 0),
+    }
+}
