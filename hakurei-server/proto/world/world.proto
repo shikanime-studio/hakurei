@@ -2,41 +2,105 @@ syntax = "proto3";
 
 package world;
 
-// Authoritative world state (Gensokyo). Mirrors hakurei_world::World.
+// Authoritative world state (Gensokyo). Mirrors hakurei_core::World.
 message World {
+  uint64 tick = 1;
+  uint32 active_entity = 2;
+  uint32 entity_count = 3;
+  uint32 width = 4;
+  uint32 height = 5;
+  repeated EntityState entities = 6;
+}
+
+// Per-entity combat state for the thin-client projection.
+message EntityState {
+  uint32 id = 1;
+  uint32 class = 2;
+  uint32 faction = 3;
+  Coord pos = 4;
+  uint32 hp = 5;
+  uint32 max_hp = 6;
+  uint32 ap = 7;
+  uint32 mp = 8;
+}
+
+// A grid coordinate.
+message Coord {
+  int32 x = 1;
+  int32 y = 2;
+}
+
+// A command sent by a client to mutate the authoritative world.
+message Command {
+  oneof kind {
+    ApplySpellcard apply_spellcard = 1;
+    Move move = 2;
+    EndTurn end_turn = 3;
+  }
+}
+
+message ApplySpellcard {
+  uint32 caster = 1;
+  uint32 card_index = 2;
+  Coord target = 3;
+}
+
+message Move {
+  uint32 actor = 1;
+  repeated Coord path = 2;
+}
+
+message EndTurn {}
+
+// A state delta, rebroadcast to watchers.
+message Event {
+  oneof kind {
+    Stepped stepped = 1;
+    Rejected rejected = 2;
+    Damage damage = 3;
+    Moved moved = 4;
+    SpellCast spell_cast = 5;
+    StatusApplied status_applied = 6;
+    TurnEnded turn_ended = 7;
+  }
+}
+
+message Stepped {}
+message Rejected {}
+message Damage { uint32 target = 1; uint32 amount = 2; }
+message Moved { uint32 actor = 1; Coord from = 2; Coord to = 3; }
+message SpellCast { uint32 caster = 1; uint32 card = 2; Coord target = 3; }
+message StatusApplied { uint32 target = 1; string status = 2; }
+message TurnEnded { uint32 next_entity = 1; }
+
+// Liveness probe: read-only, returns the current tick.
+message KeepaliveResponse {
   uint64 tick = 1;
 }
 
-// A request to mutate the world. ponytail: oneof keeps it open for #3/#4
-// commands (spellcasts, movement) without reshaping the wire type.
-message Command {
-  oneof kind {
-    Noop noop = 1;
+message KeepaliveRequest {}
+
+// Apply a command; returns the resulting events.
+message ApplyRequest {
+  Command command = 1;
+}
+
+message ApplyResponse {
+  repeated Event events = 1;
+}
+
+// Subscribe to world changes. First message is a full snapshot, then deltas.
+message WatchRequest {}
+message WatchResponse {
+  oneof body {
+    World snapshot = 1;
+    Event event = 2;
   }
 }
-message Noop {}
 
-// Something the world did in response.
-message Event {
-  oneof kind {
-    Rejected rejected = 1;
-    Stepped stepped = 2;
-  }
-}
-message Rejected {}
-message Stepped {}
-
-message StepRequest {
-  World state = 1;
-  Command command = 2;
-}
-
-message StepResponse {
-  World state = 1;
-  repeated Event events = 2;
-}
-
-// The single testable seam (spec #1), exposed over gRPC.
+// Authoritative sim over gRPC (ADR-005).
 service WorldService {
-  rpc Step(StepRequest) returns (StepResponse);
+  rpc Keepalive(KeepaliveRequest) returns (KeepaliveResponse);
+  rpc Apply(ApplyRequest) returns (ApplyResponse);
+  rpc Watch(WatchRequest) returns (stream WatchResponse);
 }
