@@ -11,4 +11,9 @@ bevy = "0.16"
 # `unreachable!()` (AddressSpace::Handle) and panics at launch. Overriding bevy's
 # feature set here removes the only caller of naga::back::glsl. Re-enable only if
 # a GL/GLES backend is actually targeted.
-naga_oil = { version = "0.17", default-features = false, features = ["test_shader"] }
+naga_oil = { version = "0.17", default-features = false, features = [
+  "test_shader",
+] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }
+tonic = "0.13"
+hakurei-server = { path = "../hakurei-server" }

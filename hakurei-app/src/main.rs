@@ -1,113 +1,338 @@
+//! Hakurei thin-client — a Bevy 2D viewer driven by server Watch deltas.
+//!
+//! Architecture (ADR-005): the client holds a read-only projection rebuilt from
+//! Watch deltas; it never holds authoritative state. A background tokio runtime
+//! owns the gRPC connection. Bevy systems communicate via channels.
+//!
+//! Controls (controlling entity 0 — Reimu):
+//! - Arrow keys / WASD: move one cell
+//! - Space: end turn
+//! - 1/2/3: cast spellcard 0/1/2 at entity 1's current position
+
 use bevy::prelude::*;
+use bevy::sprite::Anchor;
+use hakurei_server::world::{Command, EndTurn, Event, Move};
+use tokio::sync::mpsc;
+
+mod net;
+use net::{NetCommands, ProjectionUpdate, WorldProjection, spawn_net_task};
+
+const TILE_SIZE: f32 = 48.0;
+const GRID_W: usize = 10;
+const GRID_H: usize = 10;
 
 fn main() {
+    let addr =
+        std::env::var("HAKUREI_SERVER").unwrap_or_else(|_| "http://127.0.0.1:50051".to_string());
+
+    let (cmd_tx, cmd_rx) = mpsc::unbounded_channel::<Command>();
+    let (update_tx, update_rx) = mpsc::unbounded_channel::<ProjectionUpdate>();
+
+    spawn_net_task(addr, cmd_rx, update_tx);
+
+    // ponytail: force Metal-only on macOS. wgpu-hal's `gles` feature compiles
+    // naga::back::glsl into the binary, and on this toolchain (Bevy 0.16.1 +
+    // naga 24.0.0) the upscaling pipeline hits `AddressSpace::Handle =>
+    // unreachable!()`. Constraining backends to METAL prevents wgpu from
+    // invoking the GLSL backend at runtime even though it's compiled in.
+    let render_plugin = bevy::render::RenderPlugin {
+        render_creation: bevy::render::settings::RenderCreation::Automatic(
+            bevy::render::settings::WgpuSettings {
+                backends: Some(bevy::render::settings::Backends::METAL),
+                ..default()
+            },
+        ),
+        ..default()
+    };
+
     App::new()
-        .add_plugins(DefaultPlugins)
-        .add_systems(Startup, setup_scene)
-        .add_systems(Startup, spawn_player)
-        .add_systems(Startup, spawn_enemy)
-        .add_systems(Update, player_movement)
-        .add_systems(Update, enemy_ai)
+        .add_plugins(
+            DefaultPlugins
+                .set(WindowPlugin {
+                    primary_window: Some(Window {
+                        title: "Hakurei".into(),
+                        resolution: (640., 640.).into(),
+                        ..default()
+                    }),
+                    ..default()
+                })
+                .set(render_plugin),
+        )
+        .insert_resource(ClearColor(Color::srgb(0.06, 0.07, 0.09)))
+        .insert_resource(NetCommands(cmd_tx))
+        .insert_resource(WorldProjection::default())
+        .insert_resource(NetUpdates(update_rx))
+        .add_systems(Startup, setup_camera)
+        .add_systems(Startup, setup_grid)
+        .add_systems(Update, drain_updates)
+        .add_systems(Update, handle_keyboard)
+        .add_systems(Update, sync_entities)
         .run();
 }
 
-fn setup_scene(
-    mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+#[derive(Resource)]
+struct NetUpdates(mpsc::UnboundedReceiver<ProjectionUpdate>);
+
+fn setup_camera(mut commands: Commands) {
+    let half_w = GRID_W as f32 * TILE_SIZE / 2.0;
+    let half_h = GRID_H as f32 * TILE_SIZE / 2.0;
+    commands.spawn(Camera2d::default());
+    // Center camera on the grid.
+    commands.spawn((
+        Transform::from_xyz(half_w, half_h, 0.0),
+        // Move camera to look at grid center
+    ));
+}
+
+fn setup_grid(mut commands: Commands) {
+    // Grid background tiles.
+    let light = Color::srgb(0.12, 0.13, 0.10);
+    let dark = Color::srgb(0.09, 0.10, 0.08);
+    for x in 0..GRID_W {
+        for z in 0..GRID_H {
+            let color = if (x + z) % 2 == 0 { light } else { dark };
+            commands.spawn((
+                Sprite {
+                    color,
+                    custom_size: Some(Vec2::splat(TILE_SIZE - 2.0)),
+                    anchor: Anchor::BottomLeft,
+                    ..default()
+                },
+                Transform::from_xyz(x as f32 * TILE_SIZE, z as f32 * TILE_SIZE, 0.0),
+            ));
+        }
+    }
+}
+
+fn drain_updates(mut projection: ResMut<WorldProjection>, mut updates: ResMut<NetUpdates>) {
+    while let Ok(update) = updates.0.try_recv() {
+        match update {
+            ProjectionUpdate::Snapshot(world) => {
+                projection.tick = world.tick;
+                projection.active_entity = world.active_entity;
+                projection.width = world.width;
+                projection.height = world.height;
+                projection.entities.clear();
+                for e in world.entities {
+                    projection.entities.insert(e.id, e);
+                }
+            }
+            ProjectionUpdate::Event(event) => {
+                apply_event(&mut projection, &event);
+            }
+        }
+    }
+}
+
+fn apply_event(proj: &mut WorldProjection, event: &Event) {
+    use hakurei_server::world::event::Kind;
+    if let Some(kind) = &event.kind {
+        match kind {
+            Kind::Moved(m) => {
+                if let Some(entity) = proj.entities.get_mut(&m.actor) {
+                    if let Some(to) = &m.to {
+                        entity.pos = Some(hakurei_server::world::Coord { x: to.x, y: to.y });
+                    }
+                }
+                proj.tick += 1;
+            }
+            Kind::Damage(d) => {
+                if let Some(entity) = proj.entities.get_mut(&d.target) {
+                    entity.hp = entity.hp.saturating_sub(d.amount);
+                }
+            }
+            Kind::TurnEnded(t) => {
+                proj.active_entity = t.next_entity;
+                proj.tick += 1;
+            }
+            Kind::Stepped(_) => {
+                proj.tick += 1;
+            }
+            Kind::SpellCast(_) | Kind::StatusApplied(_) | Kind::Rejected(_) => {}
+        }
+    }
+}
+
+fn handle_keyboard(
+    keys: Res<ButtonInput<KeyCode>>,
+    net: Res<NetCommands>,
+    projection: Res<WorldProjection>,
 ) {
-    // 3D perspective camera framing the arena.
-    commands.spawn((
-        Camera3d::default(),
-        Transform::from_xyz(0.0, 9.0, 13.0).looking_at(Vec3::ZERO, Vec3::Y),
-    ));
+    let dx_dy = if keys.just_pressed(KeyCode::ArrowUp) || keys.just_pressed(KeyCode::KeyW) {
+        Some((0i32, -1))
+    } else if keys.just_pressed(KeyCode::ArrowDown) || keys.just_pressed(KeyCode::KeyS) {
+        Some((0, 1))
+    } else if keys.just_pressed(KeyCode::ArrowLeft) || keys.just_pressed(KeyCode::KeyA) {
+        Some((-1, 0))
+    } else if keys.just_pressed(KeyCode::ArrowRight) || keys.just_pressed(KeyCode::KeyD) {
+        Some((1, 0))
+    } else {
+        None
+    };
 
-    // Key light + soft ambient so the flat arena reads as 3D.
-    commands.insert_resource(AmbientLight {
-        color: Color::WHITE,
-        brightness: 0.45,
-        affects_lightmapped_meshes: false,
-    });
-    commands.spawn((
-        DirectionalLight {
-            illuminance: 12_000.0,
-            shadows_enabled: true,
-            ..default()
-        },
-        Transform::from_xyz(5.0, 10.0, 5.0).looking_at(Vec3::ZERO, Vec3::Y),
-    ));
+    if let Some((dx, dy)) = dx_dy {
+        let _ = net.0.send(Command {
+            kind: Some(hakurei_server::world::command::Kind::Move(Move {
+                actor: 0,
+                path: vec![hakurei_server::world::Coord { x: dx, y: dy }],
+            })),
+        });
+    }
 
-    // Basic arena: a flat ground slab, 20x20 units.
-    commands.spawn((
-        Mesh3d(meshes.add(Cuboid::new(20.0, 0.1, 20.0))),
-        MeshMaterial3d(materials.add(Color::srgb(0.32, 0.5, 0.32))),
-        Transform::from_xyz(0.0, -0.05, 0.0),
-    ));
+    if keys.just_pressed(KeyCode::Space) {
+        let _ = net.0.send(Command {
+            kind: Some(hakurei_server::world::command::Kind::EndTurn(EndTurn {})),
+        });
+    }
+
+    let card_index = if keys.just_pressed(KeyCode::Digit1) {
+        Some(0u32)
+    } else if keys.just_pressed(KeyCode::Digit2) {
+        Some(1)
+    } else if keys.just_pressed(KeyCode::Digit3) {
+        Some(2)
+    } else {
+        None
+    };
+
+    if let Some(idx) = card_index {
+        let target = projection
+            .entities
+            .get(&1)
+            .and_then(|e| e.pos.as_ref())
+            .map(|p| hakurei_server::world::Coord { x: p.x, y: p.y })
+            .unwrap_or(hakurei_server::world::Coord { x: 5, y: 5 });
+        let _ = net.0.send(Command {
+            kind: Some(hakurei_server::world::command::Kind::ApplySpellcard(
+                hakurei_server::world::ApplySpellcard {
+                    caster: 0,
+                    card_index: idx,
+                    target: Some(target),
+                },
+            )),
+        });
+    }
+}
+
+// ---------- Entity sprite sync ----------
+
+#[derive(Component)]
+struct EntitySprite {
+    id: u32,
 }
 
 #[derive(Component)]
-struct Player;
-
-fn spawn_player(
-    mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-    // ponytail: capsule sits on the ground; y = half_height + radius.
-    commands.spawn((
-        Player,
-        Mesh3d(meshes.add(Capsule3d::new(0.3, 0.6))),
-        MeshMaterial3d(materials.add(Color::srgb(0.2, 0.6, 0.9))),
-        Transform::from_xyz(0.0, 0.6, 0.0),
-    ));
+struct HpBarFg {
+    entity_id: u32,
 }
 
-// Skeleton controller: WASD / arrows move the player on the XZ plane.
-fn player_movement(
-    keys: Res<ButtonInput<KeyCode>>,
-    time: Res<Time>,
-    mut query: Query<&mut Transform, With<Player>>,
+fn sync_entities(
+    mut commands: Commands,
+    projection: Res<WorldProjection>,
+    mut sprites: Query<(Entity, &mut Transform, &EntitySprite), Without<HpBarFg>>,
+    mut hp_bars: Query<(Entity, &mut Transform, &mut Sprite, &HpBarFg), Without<EntitySprite>>,
 ) {
-    const SPEED: f32 = 5.0;
-    let mut dir = Vec3::ZERO;
-    if keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp) {
-        dir.z -= 1.0;
-    }
-    if keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown) {
-        dir.z += 1.0;
-    }
-    if keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft) {
-        dir.x -= 1.0;
-    }
-    if keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight) {
-        dir.x += 1.0;
-    }
-    if dir == Vec3::ZERO {
+    if projection.entities.is_empty() {
         return;
     }
-    dir = dir.normalize();
-    for mut transform in &mut query {
-        transform.translation += dir * SPEED * time.delta_secs();
+
+    // Despawn sprites whose entity left the world.
+    let alive_ids: Vec<u32> = projection.entities.keys().copied().collect();
+    for (e, _, sprite) in &sprites {
+        if !alive_ids.contains(&sprite.id) {
+            commands.entity(e).despawn();
+        }
+    }
+
+    for (&id, entity) in &projection.entities {
+        let pos = entity
+            .pos
+            .clone()
+            .unwrap_or(hakurei_server::world::Coord { x: 0, y: 0 });
+        let world_pos = grid_to_world(pos.x, pos.y);
+        let is_active = id == projection.active_entity;
+        let faction_color = faction_color(entity.faction);
+        let hp_frac = entity.hp as f32 / entity.max_hp.max(1) as f32;
+
+        let existing = sprites.iter_mut().find(|(_, _, s)| s.id == id);
+
+        if let Some((_, mut transform, _)) = existing {
+            transform.translation = world_pos;
+        } else {
+            let scale = if is_active { 1.1 } else { 1.0 };
+            commands.spawn((
+                EntitySprite { id },
+                Sprite {
+                    color: faction_color,
+                    custom_size: Some(Vec2::splat(TILE_SIZE * 0.7 * scale)),
+                    anchor: Anchor::Center,
+                    ..default()
+                },
+                Transform::from_translation(world_pos),
+            ));
+
+            // HP bar foreground (green→red by fraction).
+            let hp_color = hp_bar_color(hp_frac);
+            commands.spawn((
+                HpBarFg { entity_id: id },
+                Sprite {
+                    color: hp_color,
+                    custom_size: Some(Vec2::new(TILE_SIZE * 0.7, 4.0)),
+                    anchor: Anchor::Center,
+                    ..default()
+                },
+                Transform::from_xyz(world_pos.x, world_pos.y + TILE_SIZE * 0.45, 1.0),
+            ));
+        }
+    }
+
+    // Sync HP bar widths + colors.
+    for entity_id in &alive_ids {
+        let Some(entity) = projection.entities.get(entity_id) else {
+            continue;
+        };
+        let pos = entity
+            .pos
+            .clone()
+            .unwrap_or(hakurei_server::world::Coord { x: 0, y: 0 });
+        let world_pos = grid_to_world(pos.x, pos.y);
+        let hp_frac = entity.hp as f32 / entity.max_hp.max(1) as f32;
+
+        if let Some((_, mut transform, mut sprite, _)) = hp_bars
+            .iter_mut()
+            .find(|(_, _, _, b)| b.entity_id == *entity_id)
+        {
+            transform.translation.x = world_pos.x;
+            transform.translation.y = world_pos.y + TILE_SIZE * 0.45;
+            sprite.custom_size = Some(Vec2::new(TILE_SIZE * 0.7 * hp_frac.max(0.01), 4.0));
+            sprite.color = hp_bar_color(hp_frac);
+        }
     }
 }
 
-#[derive(Component)]
-struct Enemy;
-
-fn spawn_enemy(
-    mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-    // ponytail: red marker cube; AI is intentionally a no-op placeholder for now.
-    commands.spawn((
-        Enemy,
-        Mesh3d(meshes.add(Cuboid::new(0.8, 0.8, 0.8))),
-        MeshMaterial3d(materials.add(Color::srgb(0.85, 0.2, 0.2))),
-        Transform::from_xyz(4.0, 0.4, -2.0),
-    ));
+fn grid_to_world(gx: i32, gy: i32) -> Vec3 {
+    Vec3::new(
+        gx as f32 * TILE_SIZE + TILE_SIZE / 2.0,
+        gy as f32 * TILE_SIZE + TILE_SIZE / 2.0,
+        2.0,
+    )
 }
 
-// Enemy AI placeholder: hook for world-sim driven targeting/pathing later.
-// ponytail: stub system; real logic depends on hakurei-world state feed (ADR-005).
-fn enemy_ai(_query: Query<&Transform, With<Enemy>>) {}
+fn faction_color(faction: u32) -> Color {
+    match faction {
+        0 => Color::srgb(0.9, 0.2, 0.2),
+        1 => Color::srgb(0.2, 0.7, 0.3),
+        2 => Color::srgb(0.3, 0.5, 0.95),
+        _ => Color::srgb(0.5, 0.5, 0.5),
+    }
+}
+
+fn hp_bar_color(frac: f32) -> Color {
+    if frac > 0.5 {
+        Color::srgb(0.2, 0.8, 0.2)
+    } else if frac > 0.25 {
+        Color::srgb(0.9, 0.8, 0.1)
+    } else {
+        Color::srgb(0.9, 0.15, 0.15)
+    }
+}
