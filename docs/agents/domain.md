@@ -26,27 +26,19 @@ Single-context repository. No monorepo workspace.
 
 ## ADRs
 
-- ADR-000: Bootstrapped from devlib `default` template; GitHub Issues is the
-  tracker; Rust edition 2024.
-- ADR-001: **Single-universe architecture.** One shared authoritative world
-  simulation, no sharding or parallel worlds. The product _is_ "single
-  universe", so a single sim keeps state consistent and avoids cross-shard
-  complexity.
-  - Ceiling: one sim caps concurrency; upgrade path is zone-based sharding
-    (`ponytail:` decide later only if load demands).
-- ADR-002: **Dofus as the mechanical baseline.** Turn-based tactical combat on
-  an isometric grid with an AP/MP economy; Touhou reskins classes, spells, and
-  factions. No new combat model invented.
-- ADR-003: **Authoritative server = Kameo distributed actor cluster.** One
-  authoritative sim (ADR-001) implemented as Kameo actors; the cluster provides
-  distribution/fault tolerance. Clients remain thin command issuers.
-- ADR-004: **Persistence = Postgres via sqlx.** Kameo actor state is hot data in
-  memory; Postgres is the checkpoint store. Checkpoint cadence TBD.
-- **Phase:** Greyboxing. Out of MVP/PoC scope — validating mechanics, not
-  shipping. Don't pull sqlx/Kameo until the sim seam (ADR-002 invariant) is
-  proven in-process.
-- ADR-005: **Transport crates exist**, crossing the Greyboxing boundary by
-  explicit human request. `hakurei-app` = Bevy (bin), `hakurei-server` = Tokio +
-  Tonic. Both currently stubs; the gRPC proto is deferred until the sim
-  Command/Event types (#2) are defined — transport speaks those types, not
-  invented ones.
+Architecture decisions are recorded as individual files under `doc/adr/`:
+
+- `doc/adr/000-bootstrapping.md` — ADR-000: bootstrapped from devlib `default`,
+  GitHub Issues tracker, Rust edition 2024.
+- `doc/adr/001-single-universe.md` — ADR-001: single authoritative world sim, no
+  sharding.
+- `doc/adr/002-dofus-baseline.md` — ADR-002: Dofus as mechanical baseline.
+- `doc/adr/003-kameo-actors.md` — ADR-003: authoritative server = Kameo actor
+  cluster.
+- `doc/adr/004-postgres-sqlx.md` — ADR-004: persistence = Postgres via sqlx
+  (deferred).
+- `doc/adr/005-transport-crates.md` — ADR-005: transport crates (Bevy + Tonic)
+  by explicit request.
+
+Current phase: Greyboxing — validating mechanics, not shipping. sqlx/Kameo stay
+out until the sim seam (ADR-002 invariant) is proven in-process.

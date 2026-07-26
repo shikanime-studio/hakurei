@@ -8,7 +8,8 @@
 
 - **Definition:** identical `(seed, command)` → identical `(state, events)`.
 - **Target:** 100% of property-test runs.
-- **Measure:** `cargo test -p hakurei-core` property test (same seed → same state).
+- **Measure:** `cargo test -p hakurei-core` property test (same seed → same
+  state).
 - **Source:** `hakurei-core/tests/` (issue #2).
 
 ## 2. Illegal-command rejection
@@ -66,10 +67,10 @@
 
 ## 9. Scale KPIs (defined, not yet measured — Phase 5)
 
-| KPI | Definition | Target | Measure |
-| --- | --- | --- | --- |
-| p99 command latency | time from `Apply` to `Event` delta | TBD | server telemetry |
-| Concurrent players / `World` | load on single `World` actor (ADR-001 ceiling) | TBD | load test |
-| Persistence durability | command log survives restart | 100% | Postgres checkpoint test |
+| KPI                          | Definition                                     | Target | Measure                  |
+| ---------------------------- | ---------------------------------------------- | ------ | ------------------------ |
+| p99 command latency          | time from `Apply` to `Event` delta             | TBD    | server telemetry         |
+| Concurrent players / `World` | load on single `World` actor (ADR-001 ceiling) | TBD    | load test                |
+| Persistence durability       | command log survives restart                   | 100%   | Postgres checkpoint test |
 
 Marked clearly as post-greybox; do not block Phases 1–4 on them.
