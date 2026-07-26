@@ -1,8 +1,8 @@
 # Game Design Document (Gameplay)
 
-> Single-universe Touhou MMO with Dofus-like tactical combat. Maps spec issue
-> #1 user stories to mechanics; builds on issues #3 (turn engine), #4 (grid),
-> #5 (characters/factions). Combat model constrained to Dofus (ADR-002).
+> Single-universe Touhou MMO with Dofus-like tactical combat. Maps spec issue #1
+> user stories to mechanics; builds on issues #3 (turn engine), #4 (grid), #5
+> (characters/factions). Combat model constrained to Dofus (ADR-002).
 
 ## User-story coverage (issue #1)
 
@@ -26,7 +26,7 @@
 
 ## 2. Core loop
 
-```
+```text
 log in → enter Gensokyo → meet players (presence) →
 enter tactical battle (PvM dungeon / PvP faction) →
 spend AP/MP on spellcards (turn engine #3 + grid #4) →
@@ -68,7 +68,8 @@ resolve battle → gain progression → persist (deferred ADR-004)
 
 ## 8. Progression & persistence
 
-- Continuous across sessions (user story 8) — **deferred** to ADR-004 (Postgres).
+- Continuous across sessions (user story 8) — **deferred** to ADR-004
+  (Postgres).
 - Greyboxing: world resets on restart; `step` is unchanged by the eventual
   persistence layer.
 

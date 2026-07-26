@@ -5,7 +5,7 @@
 
 ## Dependency chain
 
-```
+```text
 #1 (spec)
  ├─ #2 World-sim seam (no dep)
  │   └─ #3 Turn engine (blocked by #2)
@@ -24,12 +24,14 @@
 - Deliver `step(state, command) -> (state, Vec<Event>)` + `World`/`Command`/
   `Event` types, pure & deterministic.
 - **Gate:** `step` deterministic; illegal → `Event::Rejected` + unchanged state.
-- **KPI:** sim determinism 100%; illegal-command rejection 100% (see `kpi.md` 1–2).
+- **KPI:** sim determinism 100%; illegal-command rejection 100% (see `kpi.md`
+  1–2).
 
 ## Phase 2 — Turn engine (#3)
 
 - AP/MP spend per turn; reject illegal commands.
-- **Gate:** legal reduces AP/MP deterministically; illegal → `Rejected`, unchanged.
+- **Gate:** legal reduces AP/MP deterministically; illegal → `Rejected`,
+  unchanged.
 - **KPI:** AP/MP correctness 100%; same-seed replay identical (`kpi.md` 3).
 
 ## Phase 3 — Grid+spellcards (#4) & Characters (#5) — parallel after #3
@@ -58,7 +60,8 @@
 
 - No transport/persistence merged before the sim seam (#2) is proven
   (`docs/agents/domain.md` greyboxing note, ADR-002 invariant).
-- `cargo test -p hakurei-core` + coverage gate green before Phase 4 (`kpi.md` 7).
+- `cargo test -p hakurei-core` + coverage gate green before Phase 4 (`kpi.md`
+  7).
 
 ## Open-human decisions (issue #1)
 
