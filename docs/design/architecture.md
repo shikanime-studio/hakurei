@@ -94,8 +94,8 @@ concern layered on top (online tracking), not the combat sim.
   snapshot/append the command log to Postgres later; `step` does not change.
 - **No client prediction.** Add only for cosmetic movement.
 - **Events rebuild projection client-side.** `Moved`/`Damage`/`TurnEnded`/
-  `Stepped` are applied; `SpellCast` renders an expanding VFX ring on the
-  target cell, `StatusApplied::Frozen` tints the entity blue, and `Rejected`
-  flashes the active entity red.
+  `Stepped` are applied; `SpellCast` renders an expanding VFX ring on the target
+  cell, `StatusApplied::Frozen` tints the entity blue, and `Rejected` flashes
+  the active entity red.
 - **`broadcast::channel(256)`** wired — `Apply` emits events, `Watch` streams
   them. The greyboxing ceiling from the previous revision is resolved.
