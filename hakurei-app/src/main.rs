@@ -11,6 +11,7 @@
 
 use bevy::prelude::*;
 use bevy::sprite::Anchor;
+use bevy::time::{Time, Timer, TimerMode};
 use hakurei_server::world::{Command, EndTurn, Event, Move};
 use tokio::sync::mpsc;
 
@@ -72,6 +73,7 @@ fn main() {
         .add_systems(Update, sync_entities)
         .add_systems(Startup, setup_hud)
         .add_systems(Update, update_hud)
+        .add_systems(Update, advance_vfx)
         .run();
 }
 
@@ -102,7 +104,11 @@ fn setup_grid(mut commands: Commands) {
     }
 }
 
-fn drain_updates(mut projection: ResMut<WorldProjection>, mut updates: ResMut<NetUpdates>) {
+fn drain_updates(
+    mut commands: Commands,
+    mut projection: ResMut<WorldProjection>,
+    mut updates: ResMut<NetUpdates>,
+) {
     while let Ok(update) = updates.0.try_recv() {
         match update {
             ProjectionUpdate::Snapshot(world) => {
@@ -116,13 +122,13 @@ fn drain_updates(mut projection: ResMut<WorldProjection>, mut updates: ResMut<Ne
                 }
             }
             ProjectionUpdate::Event(event) => {
-                apply_event(&mut projection, &event);
+                apply_event(&mut projection, &event, &mut commands);
             }
         }
     }
 }
 
-fn apply_event(proj: &mut WorldProjection, event: &Event) {
+fn apply_event(proj: &mut WorldProjection, event: &Event, commands: &mut Commands) {
     use hakurei_server::world::event::Kind;
     if let Some(kind) = &event.kind {
         match kind {
@@ -146,7 +152,20 @@ fn apply_event(proj: &mut WorldProjection, event: &Event) {
             Kind::Stepped(_) => {
                 proj.tick += 1;
             }
-            Kind::SpellCast(_) | Kind::StatusApplied(_) | Kind::Rejected(_) => {}
+            Kind::SpellCast(sc) => {
+                if let Some(target) = &sc.target {
+                    let world_pos = grid_to_world(target.x, target.y);
+                    spawn_spellcast_vfx(commands, world_pos);
+                }
+            }
+            Kind::StatusApplied(sa) => {
+                if sa.status.contains("Frozen") {
+                    proj.frozen_entities.insert(sa.target);
+                }
+            }
+            Kind::Rejected(_) => {
+                proj.flash_rejected = true;
+            }
         }
     }
 }
@@ -227,7 +246,7 @@ struct HpBarFg {
 fn sync_entities(
     mut commands: Commands,
     projection: Res<WorldProjection>,
-    mut sprites: Query<(Entity, &mut Transform, &EntitySprite), Without<HpBarFg>>,
+    mut sprites: Query<(Entity, &mut Transform, &mut Sprite, &EntitySprite), Without<HpBarFg>>,
     mut hp_bars: Query<(Entity, &mut Transform, &mut Sprite, &HpBarFg), Without<EntitySprite>>,
 ) {
     if projection.entities.is_empty() {
@@ -236,7 +255,7 @@ fn sync_entities(
 
     // Despawn sprites whose entity left the world.
     let alive_ids: Vec<u32> = projection.entities.keys().copied().collect();
-    for (e, _, sprite) in &sprites {
+    for (e, _, _, sprite) in &sprites {
         if !alive_ids.contains(&sprite.id) {
             commands.entity(e).despawn();
         }
@@ -249,19 +268,29 @@ fn sync_entities(
             .unwrap_or(hakurei_server::world::Coord { x: 0, y: 0 });
         let world_pos = grid_to_world(pos.x, pos.y);
         let is_active = id == projection.active_entity;
-        let faction_color = faction_color(entity.faction);
+        let is_frozen = projection.frozen_entities.contains(&id);
         let hp_frac = entity.hp as f32 / entity.max_hp.max(1) as f32;
 
-        let existing = sprites.iter_mut().find(|(_, _, s)| s.id == id);
+        // Frozen entities get a blue tint; rejected active entity flashes red.
+        let mut color = faction_color(entity.faction);
+        if is_frozen {
+            color = Color::srgb(0.4, 0.6, 1.0);
+        }
+        if projection.flash_rejected && is_active {
+            color = Color::srgb(1.0, 0.1, 0.1);
+        }
 
-        if let Some((_, mut transform, _)) = existing {
+        let existing = sprites.iter_mut().find(|(_, _, _, s)| s.id == id);
+
+        if let Some((_, mut transform, mut sprite, _)) = existing {
             transform.translation = world_pos;
+            sprite.color = color;
         } else {
             let scale = if is_active { 1.1 } else { 1.0 };
             commands.spawn((
                 EntitySprite { id },
                 Sprite {
-                    color: faction_color,
+                    color,
                     custom_size: Some(Vec2::splat(TILE_W * 0.5 * scale)),
                     anchor: Anchor::Center,
                     ..default()
@@ -360,5 +389,53 @@ fn update_hud(projection: Res<WorldProjection>, mut hud: Single<&mut Text2d, Wit
             _ => "???",
         };
         hud.0 = format!("{class} — AP: {} MP: {}", entity.ap, entity.mp);
+    }
+}
+
+// ---------- Spellcast VFX ----------
+
+#[derive(Component)]
+struct SpellcastVfx {
+    timer: Timer,
+}
+
+fn spawn_spellcast_vfx(commands: &mut Commands, pos: Vec3) {
+    commands.spawn((
+        SpellcastVfx {
+            timer: Timer::from_seconds(0.5, TimerMode::Once),
+        },
+        Sprite {
+            color: Color::srgb(0.9, 0.8, 0.2).with_alpha(0.6),
+            custom_size: Some(Vec2::splat(TILE_W * 0.3)),
+            anchor: Anchor::Center,
+            ..default()
+        },
+        Transform::from_translation(pos + Vec3::Z * 5.0),
+    ));
+}
+
+/// Advance VFX: expand ring, fade out, despawn when expired.
+/// Also clears the rejected flash flag after one frame.
+fn advance_vfx(
+    time: Res<Time>,
+    mut commands: Commands,
+    mut vfx: Query<(Entity, &mut SpellcastVfx, &mut Sprite, &mut Transform)>,
+    mut projection: ResMut<WorldProjection>,
+) {
+    projection.flash_rejected = false;
+
+    for (entity, mut vfx_comp, mut sprite, mut transform) in vfx.iter_mut() {
+        vfx_comp.timer.tick(time.delta());
+        let frac = vfx_comp.timer.fraction();
+        // Expand from 0.3× to 1.5× tile width; fade alpha.
+        let scale = 0.3 + frac * 1.2;
+        transform.scale = Vec3::splat(scale);
+        let mut col = sprite.color;
+        col.set_alpha((1.0 - frac) * 0.6);
+        sprite.color = col;
+
+        if vfx_comp.timer.finished() {
+            commands.entity(entity).despawn();
+        }
     }
 }

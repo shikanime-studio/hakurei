@@ -10,7 +10,7 @@
 //!
 //! Bevy communicates purely via channels — no locks on the render path.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::thread;
 
 use bevy::prelude::Resource;
@@ -26,13 +26,29 @@ use tonic::transport::Channel;
 pub struct NetCommands(pub mpsc::UnboundedSender<Command>);
 
 /// The read-only world projection held by Bevy, rebuilt from Watch deltas.
-#[derive(Resource, Default)]
+#[derive(Resource)]
 pub struct WorldProjection {
     pub tick: u64,
     pub active_entity: u32,
     pub width: u32,
     pub height: u32,
     pub entities: HashMap<u32, EntityState>,
+    pub frozen_entities: HashSet<u32>,
+    pub flash_rejected: bool,
+}
+
+impl Default for WorldProjection {
+    fn default() -> Self {
+        Self {
+            tick: 0,
+            active_entity: 0,
+            width: 0,
+            height: 0,
+            entities: HashMap::new(),
+            frozen_entities: HashSet::new(),
+            flash_rejected: false,
+        }
+    }
 }
 
 /// net task → Bevy: snapshot updates + live event deltas.
