@@ -65,33 +65,66 @@
         git-hooks.flakeModule
         treefmt-nix.flakeModule
       ];
-      perSystem = { pkgs, ... }: {
-        devenv.shells.default = {
-          imports = [
-            devlib.devenvModules.git
-            devlib.devenvModules.nix
-            devlib.devenvModules.rust
-            devlib.devenvModules.shell
-            devlib.devenvModules.shikanime-studio
-            # devlib's ghstack task installs a pre-commit hook into a hardcoded
-            # `.git/hooks` path. Inside a git worktree `.git` is a *file*, so
-            # that aborts `nix develop` before the toolchain is available.
-            # Resolve the worktree-aware hooks dir instead (points at the
-            # shared repo hooks).
-            ({ config, lib, ... }: {
-              tasks."devlib:ghstack:hooks:install".exec = lib.mkForce ''
-                hooksDir=$(git rev-parse --git-path hooks)
-                mkdir -p "$hooksDir"
-                printf '#!/bin/sh\n%s run --from-ref "$1" --to-ref "$2"\n' ${lib.getExe config.git-hooks.package} > "$hooksDir/pre-ghstack"
-                chmod +x "$hooksDir/pre-ghstack"
-              '';
-            })
+      perSystem =
+        { lib, pkgs, ... }:
+        let
+          # Libraries wgpu/winit dlopen at runtime — needed both on PATH and in
+          # LD_LIBRARY_PATH, so bind once.
+          graphicsLibs = with pkgs; [
+            libx11
+            libxcursor
+            libxi
+            libxkbcommon
+            libxrandr
+            vulkan-loader
+            wayland
           ];
-          # protoc on PATH so tonic-build (hakurei-server build.rs) works
-          # without a machine-local PROTOC env var.
-          packages = [ pkgs.protobuf ];
+        in
+        {
+          devenv.shells.default = {
+            imports = [
+              devlib.devenvModules.git
+              devlib.devenvModules.nix
+              devlib.devenvModules.rust
+              devlib.devenvModules.shell
+              devlib.devenvModules.shikanime-studio
+              # devlib's ghstack task installs a pre-commit hook into a hardcoded
+              # `.git/hooks` path. Inside a git worktree `.git` is a *file*, so
+              # that aborts `nix develop` before the toolchain is available.
+              # Resolve the worktree-aware hooks dir instead (points at the
+              # shared repo hooks).
+              ({ config, lib, ... }: {
+                tasks."devlib:ghstack:hooks:install".exec = lib.mkForce ''
+                  hooksDir=$(git rev-parse --git-path hooks)
+                  mkdir -p "$hooksDir"
+                  printf '#!/bin/sh\n%s run --from-ref "$1" --to-ref "$2"\n' ${lib.getExe config.git-hooks.package} > "$hooksDir/pre-ghstack"
+                  chmod +x "$hooksDir/pre-ghstack"
+                '';
+              })
+            ];
+            # protoc on PATH so tonic-build (hakurei-server build.rs) works
+            # without a machine-local PROTOC env var.
+            #
+            # The Linux-only entries satisfy `-sys` crates that shell out to
+            # pkg-config from their build.rs:
+            #   alsa-lib -> alsa-sys    <- cpal <- rodio <- bevy_audio
+            #   udev     -> libudev-sys <- gilrs-core    <- bevy_gilrs
+            packages = [
+              pkgs.protobuf
+            ]
+            ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux (
+              [
+                pkgs.alsa-lib
+                pkgs.udev
+              ]
+              ++ graphicsLibs
+            );
+
+            # pkg-config covers build time; these are dlopen'd at run time, so
+            # without this the client compiles and then dies on libvulkan.so.1.
+            env.LD_LIBRARY_PATH = lib.mkIf pkgs.stdenv.hostPlatform.isLinux (lib.makeLibraryPath graphicsLibs);
+          };
         };
-      };
       systems = [
         "x86_64-linux"
         "aarch64-linux"

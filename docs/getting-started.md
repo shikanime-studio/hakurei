@@ -4,8 +4,8 @@ How to build and run each component of the Hakurei stack.
 
 ## Prerequisites
 
-Enter the dev shell first — it provides Cargo, Rust toolchain, and all
-build dependencies:
+Enter the dev shell first — it provides Cargo, Rust toolchain, and all build
+dependencies:
 
 ```sh
 direnv allow   # or: nix develop
@@ -36,8 +36,8 @@ DATABASE_URL=postgres://user:pass@localhost:5432/hakurei \
 
 ### 2. Client (`hakurei-app`)
 
-Bevy 2D thin-client (ADR-005). Connects to the server over gRPC, renders
-the isometric grid, entity sprites, HP bars, and AP/MP HUD.
+Bevy 2D thin-client (ADR-005). Connects to the server over gRPC, renders the
+isometric grid, entity sprites, HP bars, and AP/MP HUD.
 
 **Run:**
 
@@ -45,8 +45,7 @@ the isometric grid, entity sprites, HP bars, and AP/MP HUD.
 cargo run -p hakurei-app
 ```
 
-- `HAKUREI_SERVER` — server gRPC endpoint (default
-  `http://127.0.0.1:50051`)
+- `HAKUREI_SERVER` — server gRPC endpoint (default `http://127.0.0.1:50051`)
 
 **Controls (entity 0 — Reimu):**
 
@@ -97,5 +96,5 @@ cargo run -p hakurei-server -- --addr 127.0.0.1:50051
 cargo run -p hakurei-app
 ```
 
-The client window opens, connects to the server, and renders the
-10×10 isometric grid with two combatants (Reimu vs Cirno).
+The client window opens, connects to the server, and renders the 10×10 isometric
+grid with two combatants (Reimu vs Cirno).

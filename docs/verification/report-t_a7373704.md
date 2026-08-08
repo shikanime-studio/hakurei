@@ -81,3 +81,32 @@ full workspace and requires `protoc` (devenv-only) plus the SDKROOT `-liconv`
 link workaround, neither available in this non-devenv shell. `hakurei-app`
 itself builds and runs clean (verified above). Run `prek commit` inside the
 devenv shell to exercise the hook normally.
+
+## Follow-up (2026-08-08): superseded on Linux
+
+The `Backends::METAL` pin above made the client macOS-only. It has been replaced
+with `Backends::PRIMARY` (`VULKAN | METAL | DX12 | BROWSER_WEBGPU`), which still
+excludes `GL` — so the naga GLSL `unreachable!()` this report diagnosed remains
+avoided — while allowing Vulkan on Linux/Windows and DX12 on Windows.
+
+Note `Backends::default()` is `all()` and **does** include `GL`; `PRIMARY` must
+stay explicit or the panic returns.
+
+The `naga_oil` feature override described above is additionally ineffective:
+Cargo unions features across the graph and `bevy_render` also depends on
+`naga_oil`, so `glsl` is re-enabled regardless. Backend selection, not the
+feature pin, is what actually avoids the crashing code path.
+
+Verified on Linux with the same code path:
+
+```text
+SystemInfo { os: "Linux (NixOS 26.11)", kernel: "6.18.40",
+  cpu: "Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz", core_count: "6" }
+AdapterInfo { name: "NVIDIA GeForce RTX 2070 with Max-Q Design",
+  device_type: DiscreteGpu, driver: "NVIDIA", backend: Vulkan }
+```
+
+No panic; window created. The macOS/Metal result above still stands — this adds
+Linux rather than replacing it. The `SDKROOT`/`RUSTFLAGS` exports in "Build /
+run commands" remain macOS-specific; on Linux the devenv shell supplies
+`alsa-lib`, `udev`, and the windowing/Vulkan libraries with no manual exports.
