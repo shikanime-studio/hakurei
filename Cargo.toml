@@ -1,2 +1,3 @@
 [workspace]
 members = ["hakurei-app", "hakurei-server", "hakurei-core"]
+resolver = "3"
