@@ -34,15 +34,22 @@ fn main() {
 
     spawn_net_task(addr, cmd_rx, update_tx);
 
-    // ponytail: force Metal-only on macOS. wgpu-hal's `gles` feature compiles
-    // naga::back::glsl into the binary, and on this toolchain (Bevy 0.16.1 +
-    // naga 24.0.0) the upscaling pipeline hits `AddressSpace::Handle =>
-    // unreachable!()`. Constraining backends to METAL prevents wgpu from
-    // invoking the GLSL backend at runtime even though it's compiled in.
+    // Select first-tier wgpu backends: Vulkan (Linux/Windows), Metal (macOS/iOS),
+    // DX12 (Windows), WebGPU (wasm). `PRIMARY` deliberately EXCLUDES `GL`.
+    //
+    // Excluding GL is load-bearing, not incidental: on this toolchain (Bevy
+    // 0.16.1 + naga 24.0.0) the GLSL backend hits `AddressSpace::Handle =>
+    // unreachable!()` in the upscaling pipeline. A previous revision pinned
+    // METAL to dodge that, which also made the client macOS-only. `PRIMARY`
+    // keeps GL out on every platform while staying portable.
+    //
+    // Do NOT replace this with `..default()`: `Backends::default()` is
+    // `all()`, which re-enables GL and the panic with it. `WGPU_BACKEND` can
+    // still override at runtime for debugging.
     let render_plugin = bevy::render::RenderPlugin {
         render_creation: bevy::render::settings::RenderCreation::Automatic(
             bevy::render::settings::WgpuSettings {
-                backends: Some(bevy::render::settings::Backends::METAL),
+                backends: Some(bevy::render::settings::Backends::PRIMARY),
                 ..default()
             },
         ),
