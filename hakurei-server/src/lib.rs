@@ -1,13 +1,18 @@
 use std::pin::Pin;
 
 use futures::Stream;
-use hakurei_core::world::actor::{Apply, Snapshot, Subscribe, WorldActor};
+use hakurei_core::world::actor::{
+    Apply, NoCheckpoint, Snapshot, Subscribe, WorldActor, WorldSnapshot,
+};
 use hakurei_core::world::{CIRNO, FACTION_HAKUREI, FACTION_MOUNTAIN, REIMU};
 use hakurei_core::world::{Command, Coord, Event, World};
 use kameo::actor::{ActorRef, Spawn};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
+
+pub mod persistence;
+use persistence::Persistence;
 
 pub mod world {
     tonic::include_proto!("world");
@@ -20,6 +25,23 @@ use world::{
     WatchResponse, World as ProtoWorld,
 };
 
+/// Adapter bridging `persistence::Persistence` → `Checkpoint` trait.
+/// Spawns the async save on a background tokio task so the actor message
+/// handler stays non-blocking.
+struct PgCheckpoint {
+    persistence: Persistence,
+    runtime: tokio::runtime::Handle,
+}
+
+impl hakurei_core::world::actor::Checkpoint for PgCheckpoint {
+    fn save(&self, snap: &WorldSnapshot) {
+        let p = self.persistence.clone();
+        let snap = snap.clone();
+        // Fire-and-forget: persistence errors are non-critical (ADR-004).
+        let _ = self.runtime.spawn(async move { p.save(&snap).await });
+    }
+}
+
 /// The world service wraps the combat `WorldActor` (ADR-003), not the presence
 /// tree. It holds one `ActorRef<WorldActor>` — the single authoritative sim
 /// (ADR-001) — and routes gRPC calls to `ask(Apply)` / `ask(Snapshot)`.
@@ -29,14 +51,73 @@ pub struct WorldServiceImpl {
 }
 
 impl WorldServiceImpl {
+    /// Spawn the single authoritative world. Connects to Postgres if
+    /// `DATABASE_URL` is set (ADR-004); otherwise runs in-memory (dev mode).
     pub async fn new() -> Self {
-        // Spawn the single authoritative world with two demo combatants.
-        let mut world = World::new(10, 10);
-        world.spawn_entity(0, REIMU, FACTION_HAKUREI, Coord::new(0, 0));
-        world.spawn_entity(1, CIRNO, FACTION_MOUNTAIN, Coord::new(5, 5));
-        let actor = WorldActor::spawn(world);
+        let persistence = Persistence::connect().await;
+        let runtime = tokio::runtime::Handle::current();
+
+        // Try loading a checkpoint; otherwise seed a fresh world.
+        let world = if let Some(snap) = persistence.load().await {
+            rebuild_world_from_snapshot(snap)
+        } else {
+            seed_world()
+        };
+
+        let checkpoint: Box<dyn hakurei_core::world::actor::Checkpoint> =
+            if persistence.is_enabled() {
+                Box::new(PgCheckpoint {
+                    persistence,
+                    runtime,
+                })
+            } else {
+                Box::new(NoCheckpoint)
+            };
+
+        let actor = WorldActor::spawn((world, checkpoint));
         Self { actor }
     }
+}
+
+/// Rebuild a `World` from a deserialized `WorldSnapshot`.
+fn rebuild_world_from_snapshot(snap: WorldSnapshot) -> World {
+    let mut world = World::new(snap.width, snap.height);
+    world.tick = snap.tick;
+    world.active_entity = snap.active_entity;
+    for e in &snap.entities {
+        world.spawn_entity(e.id, e.class, e.faction, Coord::new(e.x, e.y));
+        let entity = world.entities.get_mut(&e.id).unwrap();
+        entity.hp = e.hp;
+        entity.max_hp = e.max_hp;
+        entity.ap = e.ap;
+        entity.mp = e.mp;
+    }
+    world
+}
+
+/// Seed a fresh world with two demo combatants.
+fn seed_world() -> World {
+    let mut world = World::new(10, 10);
+    world.spawn_entity(0, REIMU, FACTION_HAKUREI, Coord::new(0, 0));
+    world.spawn_entity(1, CIRNO, FACTION_MOUNTAIN, Coord::new(5, 5));
+    world
+}
+
+/// Convert a core `WorldSnapshot` → proto entities.
+fn snapshot_to_proto_entities(snap: &WorldSnapshot) -> Vec<EntityState> {
+    snap.entities
+        .iter()
+        .map(|e| EntityState {
+            id: e.id,
+            class: e.class,
+            faction: e.faction,
+            pos: Some(world::Coord { x: e.x, y: e.y }),
+            hp: e.hp,
+            max_hp: e.max_hp,
+            ap: e.ap,
+            mp: e.mp,
+        })
+        .collect()
 }
 
 fn convert_event(event: &Event) -> world::Event {
@@ -159,20 +240,7 @@ impl WorldService for WorldServiceImpl {
                 entity_count: snap.entity_count as u32,
                 width: snap.width as u32,
                 height: snap.height as u32,
-                entities: snap
-                    .entities
-                    .iter()
-                    .map(|e| EntityState {
-                        id: e.id,
-                        class: e.class,
-                        faction: e.faction,
-                        pos: Some(world::Coord { x: e.x, y: e.y }),
-                        hp: e.hp,
-                        max_hp: e.max_hp,
-                        ap: e.ap,
-                        mp: e.mp,
-                    })
-                    .collect(),
+                entities: snapshot_to_proto_entities(&snap),
             })),
         };
 

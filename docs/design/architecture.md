@@ -79,13 +79,12 @@ concern layered on top (online tracking), not the combat sim.
 
 ## 7. ADR cross-reference
 
-| ADR | Decision                                          | Status                  |
-| --- | ------------------------------------------------- | ----------------------- |
-| 001 | Single authoritative world sim, no sharding       | Accepted                |
-| 002 | Dofus as mechanical baseline (reskin, not invent) | Accepted                |
-| 003 | Authoritative sim = Kameo actor cluster           | Accepted (post-greybox) |
-| 004 | Persistence = Postgres via sqlx                   | Accepted, **deferred**  |
-| 005 | Transport crates: Bevy + Tonic                    | Accepted (stubs exist)  |
+- **ADR-001:** Single authoritative world sim, no sharding — Accepted.
+- **ADR-002:** Dofus as mechanical baseline (reskin, not invent) — Accepted.
+- **ADR-003:** Authoritative sim = Kameo actor cluster — Accepted
+  (post-greybox).
+- **ADR-004:** Persistence = Postgres via sqlx — Accepted, **deferred**.
+- **ADR-005:** Transport crates: Bevy + Tonic — Accepted (stubs exist).
 
 ## Ceilings (`ponytail:`)
 

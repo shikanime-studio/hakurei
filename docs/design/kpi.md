@@ -67,10 +67,11 @@
 
 ## 9. Scale KPIs (defined, not yet measured — Phase 5)
 
-| KPI                          | Definition                                     | Target | Measure                  |
-| ---------------------------- | ---------------------------------------------- | ------ | ------------------------ |
-| p99 command latency          | time from `Apply` to `Event` delta             | TBD    | server telemetry         |
-| Concurrent players / `World` | load on single `World` actor (ADR-001 ceiling) | TBD    | load test                |
-| Persistence durability       | command log survives restart                   | 100%   | Postgres checkpoint test |
+- **p99 command latency:** time from `Apply` to `Event` delta — Target TBD —
+  server telemetry.
+- **Concurrent players / `World`:** load on single `World` actor (ADR-001
+  ceiling) — Target TBD — load test.
+- **Persistence durability:** command log survives restart — Target 100% —
+  Postgres checkpoint test.
 
 Marked clearly as post-greybox; do not block Phases 1–4 on them.

@@ -3,7 +3,7 @@
 //! Exercises the Kameo actor wrapping the combat `World`: Apply commands via
 //! `ask`, verify events and broadcast fan-out, read snapshots.
 
-use hakurei_core::world::actor::{Apply, Snapshot, Subscribe, WorldActor};
+use hakurei_core::world::actor::{Apply, NoCheckpoint, Snapshot, Subscribe, WorldActor};
 use hakurei_core::world::{CIRNO, FACTION_HAKUREI, FACTION_MOUNTAIN, REIMU};
 use hakurei_core::world::{Command, Coord, Event, World};
 use kameo::actor::Spawn;
@@ -15,9 +15,13 @@ fn two_entity_world() -> World {
     w
 }
 
+fn spawn(world: World) -> kameo::actor::ActorRef<WorldActor> {
+    WorldActor::spawn((world, Box::new(NoCheckpoint)))
+}
+
 #[tokio::test]
 async fn actor_apply_legal_command_returns_events() {
-    let actor = WorldActor::spawn(two_entity_world());
+    let actor = spawn(two_entity_world());
     let events: Vec<Event> = actor
         .ask(Apply {
             command: Command::Move {
@@ -33,7 +37,7 @@ async fn actor_apply_legal_command_returns_events() {
 
 #[tokio::test]
 async fn actor_apply_illegal_command_returns_rejected() {
-    let actor = WorldActor::spawn(two_entity_world());
+    let actor = spawn(two_entity_world());
     let events: Vec<Event> = actor
         .ask(Apply {
             command: Command::ApplySpellcard {
@@ -49,7 +53,7 @@ async fn actor_apply_illegal_command_returns_rejected() {
 
 #[tokio::test]
 async fn actor_snapshot_reflects_tick() {
-    let actor = WorldActor::spawn(two_entity_world());
+    let actor = spawn(two_entity_world());
     let snap = actor.ask(Snapshot).await.unwrap();
     assert_eq!(snap.tick, 0);
     assert_eq!(snap.active_entity, 0);
@@ -68,7 +72,7 @@ async fn actor_snapshot_reflects_tick() {
 
 #[tokio::test]
 async fn actor_broadcast_events_to_subscribers() {
-    let actor = WorldActor::spawn(two_entity_world());
+    let actor = spawn(two_entity_world());
     let mut rx = actor.ask(Subscribe).await.unwrap();
     let _: Vec<Event> = actor
         .ask(Apply {

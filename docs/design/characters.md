@@ -7,11 +7,9 @@
 
 ## 1. Factions (youkai factions ↔ Dofus nations)
 
-| Faction         | Theme                     | PvP role         | Canon basis (`lore.md`) |
-| --------------- | ------------------------- | ---------------- | ----------------------- |
-| Hakurei         | Shrine / boundary keepers | Neutral arbiters | Hakurei Shrine          |
-| Forest of Magic | Magicians                 | Expansionist     | Forest of Magic         |
-| Youkai Mountain | Tengu / kappa / oni       | Militant         | Youkai Mountain         |
+- **Hakurei:** Shrine / boundary keepers — Neutral arbiters (Hakurei Shrine).
+- **Forest of Magic:** Magicians — Expansionist (Forest of Magic).
+- **Youkai Mountain:** Tengu / kappa / oni — Militant (Youkai Mountain).
 
 Relations: Forest of Magic ↔ Youkai Mountain are rivals; Hakurei is neutral (but
 Reimu resolves incidents between them).

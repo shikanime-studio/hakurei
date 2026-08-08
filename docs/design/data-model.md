@@ -97,3 +97,10 @@ Current proto (`hakurei-server/proto/world/world.proto`):
 - `Event { Stepped }` → add `Rejected` (+ future deltas as the sim grows).
 - `Command` is **not** on the wire yet; when added (issue #2 commands), it is a
   one-line wrapper over `apply`, not a reshaped wire type (netcode.md note).
+
+## 10. Isometric client rendering (ADR-005 client ceiling)
+
+The server grid is an integer lattice. The Bevy client renders it with a 2:1
+dimetric isometric projection (see `isometric-view.md` for the transform and
+mouse→grid inverse). Range/AoE math stays Chebyshev on the logical grid; only
+the visual projection is isometric.
