@@ -13,7 +13,7 @@ use tokio::sync::broadcast;
 use crate::world::types::{Command, Event, World};
 
 /// Per-entity snapshot for the thin-client projection.
-#[derive(Debug, Clone, PartialEq, Eq, kameo::Reply)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, kameo::Reply)]
 pub struct EntitySnapshot {
     pub id: u32,
     pub class: u32,
@@ -27,7 +27,7 @@ pub struct EntitySnapshot {
 }
 
 /// Snapshot of the world state for read-only RPCs.
-#[derive(Debug, Clone, PartialEq, Eq, kameo::Reply)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, kameo::Reply)]
 pub struct WorldSnapshot {
     pub tick: u64,
     pub active_entity: u32,
@@ -41,12 +41,26 @@ pub struct WorldSnapshot {
 /// rejected, the single event is `Event::Rejected`).
 pub type ApplyResult = Vec<Event>;
 
+/// Optional persistence hook (ADR-004). When `Some`, the actor checkpoints
+/// after every successful `Apply`. The trait keeps `hakurei-core` free of a
+/// sqlx dependency — the server supplies the implementation.
+pub trait Checkpoint: Send + Sync + 'static {
+    fn save(&self, snap: &WorldSnapshot);
+}
+
+/// A no-op checkpoint that discards all saves.
+pub struct NoCheckpoint;
+impl Checkpoint for NoCheckpoint {
+    fn save(&self, _: &WorldSnapshot) {}
+}
+
 /// The authoritative world actor (ADR-003). Owns the `World` and a broadcast
 /// channel for event fan-out. The `step` function does all the logic; this
 /// actor only holds state and routes messages.
 pub struct WorldActor {
     world: World,
     event_tx: broadcast::Sender<Event>,
+    checkpoint: Box<dyn Checkpoint>,
 }
 
 impl WorldActor {
@@ -57,14 +71,16 @@ impl WorldActor {
 }
 
 impl kameo::Actor for WorldActor {
-    type Args = World;
+    type Args = (World, Box<dyn Checkpoint>);
     type Error = Infallible;
 
     async fn on_start(args: Self::Args, _actor_ref: ActorRef<Self>) -> Result<Self, Self::Error> {
+        let (world, checkpoint) = args;
         let (event_tx, _) = broadcast::channel(256);
         Ok(WorldActor {
-            world: args,
+            world,
             event_tx,
+            checkpoint,
         })
     }
 }
@@ -72,7 +88,7 @@ impl kameo::Actor for WorldActor {
 #[messages]
 impl WorldActor {
     /// Apply a command to the authoritative world. Returns the resulting
-    /// events; broadcasts them to all subscribers.
+    /// events; broadcasts them to all subscribers. Checkpoints on success.
     #[message]
     pub async fn apply(&mut self, command: Command) -> ApplyResult {
         let placeholder = World::new(self.world.width, self.world.height);
@@ -82,6 +98,10 @@ impl WorldActor {
         for event in &events {
             let _ = self.event_tx.send(event.clone());
         }
+        // Checkpoint after every Apply (ADR-004). Rejected commands produce
+        // no state change, but we checkpoint anyway — the cost is one upsert
+        // and it simplifies crash recovery to "last write wins".
+        self.checkpoint.save(&self.snapshot());
         events
     }
 

@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 kameo = "0.22"
 kameo_actors = "0.8"
+serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["sync"] }
 
 [dev-dependencies]

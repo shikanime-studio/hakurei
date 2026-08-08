@@ -38,19 +38,36 @@
 Introduced-in column cites the game whose plot establishes the location
 (verified via [W1] plot summaries unless marked _stable canon_).
 
-| Region                        | Introduced in                        | Canon notes                                                              | Gameplay hook                                            |
-| ----------------------------- | ------------------------------------ | ------------------------------------------------------------------------ | -------------------------------------------------------- |
-| **Hakurei Shrine**            | TH01 (1997) [W1]                     | Reimu's shrine on the barrier's edge; where incidents come knocking      | Neutral hub; incident dispatch point; no PvP             |
-| **Human Village**             | Windows era; central from TH13 [W1]  | Gensokyo's human settlement; site of religious rivalries and rumors      | Safe town; economy / rest; no PvP                        |
-| **Forest of Magic**           | Stable canon (Marisa's home)         | Dense, poisonous forest favored by magicians                             | Marisa's haunt; magician faction territory (PvP)         |
-| **Misty Lake**                | TH06 (2002), stable canon            | Fog-shrouded lake fronting the Scarlet Devil Mansion; Cirno's turf       | Early PvM ice locale; fairy mobs                         |
-| **Scarlet Devil Mansion**     | TH06 (2002) [W1]                     | Vampire's mansion; scarlet mist incident; Sakuya Izayoi debuts here      | First real dungeon (scarlet mist incident); vampire boss |
-| **Netherworld**               | TH07 (2003) [W1]                     | Realm of the dead (冥界); spring was stolen to feed its cherry tree      | Late-game PvM; ghost/spirit encounters                   |
-| **Bamboo Forest of the Lost** | TH08 (2004) [W1]                     | 迷いの竹林; hides Eientei, refuge of Lunarian exiles; endless night      | Disorientation zone; maze-like tactical maps             |
-| **Muenzuka / Sanzu River**    | TH09 (2005) [W1]; river stable canon | Mound of the nameless dead beyond the flower fields; Sanzu = death river | Boundary-of-death zone; judgment/boss themes             |
-| **Youkai Mountain**           | TH10 (2007) [W1]                     | Home of tengu and kappa societies and the Moriya Shrine gods             | Militant faction territory (PvP); vertical maps          |
-| **Former Hell / Underground** | TH11 (2008) [W1]                     | Geyser near the shrine spouts evil earth spirits from underground        | Deep endgame PvM; oni and vengeful spirits               |
-| **Moon / Lunar Capital**      | TH08, invaded in TH15 [W1]           | Lunar Kingdom sealed behind its own barrier; Lunarians "purify"          | Expansion-tier raid zone                                 |
+- **Hakurei Shrine** (TH01, 1997 [W1]): Reimu's shrine on the barrier's edge;
+  where incidents come knocking. _Hook:_ Neutral hub; incident dispatch point;
+  no PvP.
+- **Human Village** (Windows era; central from TH13 [W1]): Gensokyo's human
+  settlement; site of religious rivalries and rumors. _Hook:_ Safe town; economy
+  / rest; no PvP.
+- **Forest of Magic** (stable canon — Marisa's home): Dense, poisonous forest
+  favored by magicians. _Hook:_ Marisa's haunt; magician faction territory
+  (PvP).
+- **Misty Lake** (TH06, 2002; stable canon): Fog-shrouded lake fronting the
+  Scarlet Devil Mansion; Cirno's turf. _Hook:_ Early PvM ice locale; fairy mobs.
+- **Scarlet Devil Mansion** (TH06, 2002 [W1]): Vampire's mansion; scarlet mist
+  incident; Sakuya Izayoi debuts here. _Hook:_ First real dungeon (scarlet mist
+  incident); vampire boss.
+- **Netherworld** (TH07, 2003 [W1]): Realm of the dead (冥界); spring was stolen
+  to feed its cherry tree. _Hook:_ Late-game PvM; ghost/spirit encounters.
+- **Bamboo Forest of the Lost** (TH08, 2004 [W1]): 迷いの竹林; hides Eientei,
+  refuge of Lunarian exiles; endless night. _Hook:_ Disorientation zone;
+  maze-like tactical maps.
+- **Muenzuka / Sanzu River** (TH09, 2005 [W1]; river stable canon): Mound of the
+  nameless dead beyond the flower fields; Sanzu = death river. _Hook:_
+  Boundary-of-death zone; judgment/boss themes.
+- **Youkai Mountain** (TH10, 2007 [W1]): Home of tengu and kappa societies and
+  the Moriya Shrine gods. _Hook:_ Militant faction territory (PvP); vertical
+  maps.
+- **Former Hell / Underground** (TH11, 2008 [W1]): Geyser near the shrine spouts
+  evil earth spirits from underground. _Hook:_ Deep endgame PvM; oni and
+  vengeful spirits.
+- **Moon / Lunar Capital** (TH08; invaded in TH15 [W1]): Lunar Kingdom sealed
+  behind its own barrier; Lunarians "purify." _Hook:_ Expansion- tier raid zone.
 
 ## 3. Characters by era
 
@@ -110,16 +127,22 @@ influence over the Human Village [W1]; TH10 is a shrine-vs- shrine faith
 conflict. That canonical "competing institutions" pressure is the justification
 for faction PvP.
 
-| Group                               | Canon role                                                                 | Maps to (issue #5)             |
-| ----------------------------------- | -------------------------------------------------------------------------- | ------------------------------ |
-| **Hakurei Shrine**                  | Barrier keepers; Reimu resolves incidents for all sides [W1]               | Neutral arbiters (no side)     |
-| **Magicians** (Forest of Magic)     | Independent spellcasters (Marisa, Alice, Patchouli) [W1]                   | Expansionist faction           |
-| **Tengu / Kappa** (Youkai Mountain) | Organized mountain societies; tengu run press (Aya) [W1]                   | Militant faction               |
-| **Moriya Shrine** (Youkai Mountain) | Rival shrine gods harvesting faith (TH10) [W1]                             | Militant faction sub-lore      |
-| **Scarlet Devil Mansion**           | Vampire household: Remilia, Sakuya, Patchouli, Meiling [W1]                | Dungeon owner / future faction |
-| **Netherworld** (Yuyuko, Youmu)     | Court of the dead (TH07) [W1]                                              | Late-game PvE authority        |
-| **Oni / spirits of Former Hell**    | Exiled underground society (TH11) [W1]; yama judge the dead (stable canon) | Endgame PvE authority          |
-| **Lunarians** (Lunar Capital)       | Isolationist moon civilization; invade in TH15 [W1]                        | Expansion antagonists          |
+- **Hakurei Shrine:** Barrier keepers; Reimu resolves incidents for all sides
+  [W1] → Neutral arbiters (no side).
+- **Magicians** (Forest of Magic): Independent spellcasters (Marisa, Alice,
+  Patchouli) [W1] → Expansionist faction.
+- **Tengu / Kappa** (Youkai Mountain): Organized mountain societies; tengu run
+  press (Aya) [W1] → Militant faction.
+- **Moriya Shrine** (Youkai Mountain): Rival shrine gods harvesting faith (TH10)
+  [W1] → Militant faction sub-lore.
+- **Scarlet Devil Mansion:** Vampire household: Remilia, Sakuya, Patchouli,
+  Meiling [W1] → Dungeon owner / future faction.
+- **Netherworld** (Yuyuko, Youmu): Court of the dead (TH07) [W1] → Late-game PvE
+  authority.
+- **Oni / spirits of Former Hell:** Exiled underground society (TH11) [W1]; yama
+  judge the dead (stable canon) → Endgame PvE authority.
+- **Lunarians** (Lunar Capital): Isolationist moon civilization; invade in TH15
+  [W1] → Expansion antagonists.
 
 Faction-vs-faction PvP contests territory over the §2 regions (user story 7).
 Only the three player factions in `characters.md` are live; the rest are
@@ -156,20 +179,21 @@ Canon, per Wikipedia's description of the Windows-era games [W1]:
 
 ## 6. Canon → game mapping table
 
-| Canon                                   | Game element                                    |
-| --------------------------------------- | ----------------------------------------------- |
-| Gensokyo                                | The single authoritative `World` (ADR-001)      |
-| Great Hakurei Barrier                   | World boundary; login = crossing the barrier    |
-| Incident (異変)                         | PvM dungeon / boss encounter (user story 6)     |
-| Incident resolver (Reimu's job)         | Player party running the dungeon                |
-| Reimu / Marisa / Cirno                  | Hardcoded classes (issue #5)                    |
-| Yukari / Sakuya / Remilia               | Future class candidates (§3)                    |
-| Shrine / Magicians / Youkai Mountain    | Factions ↔ Dofus nations (issue #5)             |
-| Faith / influence contests (TH10, TH13) | Faction-vs-faction territory PvP (user story 7) |
-| Spell card (named, costed, bounded)     | Ability with AP cost + range/AoE (issues #4/#5) |
-| Danmaku pattern                         | AoE shape on the tactical grid                  |
-| Non-lethal formal duel                  | Respawn-friendly turn-based combat              |
-| Region (§2)                             | Tactical-grid zone / dungeon locale             |
+- **Gensokyo** → The single authoritative `World` (ADR-001).
+- **Great Hakurei Barrier** → World boundary; login = crossing the barrier.
+- **Incident (異変)** → PvM dungeon / boss encounter (user story 6).
+- **Incident resolver (Reimu's job)** → Player party running the dungeon.
+- **Reimu / Marisa / Cirno** → Hardcoded classes (issue #5).
+- **Yukari / Sakuya / Remilia** → Future class candidates (§3).
+- **Shrine / Magicians / Youkai Mountain** → Factions ↔ Dofus nations (issue
+  #5).
+- **Faith / influence contests (TH10, TH13)** → Faction-vs-faction territory PvP
+  (user story 7).
+- **Spell card (named, costed, bounded)** → Ability with AP cost + range/AoE
+  (issues #4/#5).
+- **Danmaku pattern** → AoE shape on the tactical grid.
+- **Non-lethal formal duel** → Respawn-friendly turn-based combat.
+- **Region (§2)** → Tactical-grid zone / dungeon locale.
 
 ## Research notes (honesty section)
 

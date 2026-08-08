@@ -55,10 +55,11 @@ The 2D scene never hits this because it has no 3D camera view target to upscale.
 fix:
 
 ```text
-2026-07-26T21:40:17.542866Z  INFO bevy_diagnostic::system_information_diagnostics_plugin::internal: SystemInfo { os: "macOS 26.5.2", kernel: "25.5.0", cpu: "Apple M4", core_count: "10", memory: "16.0 GiB" }
-2026-07-26T21:40:19.333927Z  INFO bevy_render::renderer: AdapterInfo { name: "Apple M4", vendor: 0, device: 0, device_type: IntegratedGpu, driver: "", driver_info: "", backend: Metal }
-2026-07-26T21:40:24.500455Z  INFO bevy_render::batching::gpu_preprocessing: GPU preprocessing is fully supported on this device.
-2026-07-26T21:40:27.366708Z  INFO bevy_winit::system: Creating new window App (0v1)
+SystemInfo { os: "macOS 26.5.2", kernel: "25.5.0",
+  cpu: "Apple M4", core_count: "10", memory: "16.0 GiB" }
+AdapterInfo { backend: Metal, device_type: IntegratedGpu }
+GPU preprocessing is fully supported on this device.
+Creating new window App (0v1)
 ```
 
 Process stays alive (no panic). Before the fix the same launch panicked at

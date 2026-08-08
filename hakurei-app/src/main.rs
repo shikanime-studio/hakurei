@@ -17,7 +17,10 @@ use tokio::sync::mpsc;
 mod net;
 use net::{NetCommands, ProjectionUpdate, WorldProjection, spawn_net_task};
 
-const TILE_SIZE: f32 = 48.0;
+const TILE_W: f32 = 64.0;
+const TILE_H: f32 = 32.0;
+const ISO_OFFSET_X: f32 = 320.0;
+const ISO_OFFSET_Y: f32 = 120.0;
 const GRID_W: usize = 10;
 const GRID_H: usize = 10;
 
@@ -67,6 +70,8 @@ fn main() {
         .add_systems(Update, drain_updates)
         .add_systems(Update, handle_keyboard)
         .add_systems(Update, sync_entities)
+        .add_systems(Startup, setup_hud)
+        .add_systems(Update, update_hud)
         .run();
 }
 
@@ -74,31 +79,24 @@ fn main() {
 struct NetUpdates(mpsc::UnboundedReceiver<ProjectionUpdate>);
 
 fn setup_camera(mut commands: Commands) {
-    let half_w = GRID_W as f32 * TILE_SIZE / 2.0;
-    let half_h = GRID_H as f32 * TILE_SIZE / 2.0;
     commands.spawn(Camera2d::default());
-    // Center camera on the grid.
-    commands.spawn((
-        Transform::from_xyz(half_w, half_h, 0.0),
-        // Move camera to look at grid center
-    ));
 }
 
 fn setup_grid(mut commands: Commands) {
-    // Grid background tiles.
     let light = Color::srgb(0.12, 0.13, 0.10);
     let dark = Color::srgb(0.09, 0.10, 0.08);
     for x in 0..GRID_W {
         for z in 0..GRID_H {
             let color = if (x + z) % 2 == 0 { light } else { dark };
+            let pos = grid_to_world(x as i32, z as i32);
             commands.spawn((
                 Sprite {
                     color,
-                    custom_size: Some(Vec2::splat(TILE_SIZE - 2.0)),
-                    anchor: Anchor::BottomLeft,
+                    custom_size: Some(Vec2::new(TILE_W * 0.9, TILE_H * 0.9)),
+                    anchor: Anchor::Center,
                     ..default()
                 },
-                Transform::from_xyz(x as f32 * TILE_SIZE, z as f32 * TILE_SIZE, 0.0),
+                Transform::from_translation(pos),
             ));
         }
     }
@@ -264,7 +262,7 @@ fn sync_entities(
                 EntitySprite { id },
                 Sprite {
                     color: faction_color,
-                    custom_size: Some(Vec2::splat(TILE_SIZE * 0.7 * scale)),
+                    custom_size: Some(Vec2::splat(TILE_W * 0.5 * scale)),
                     anchor: Anchor::Center,
                     ..default()
                 },
@@ -277,11 +275,11 @@ fn sync_entities(
                 HpBarFg { entity_id: id },
                 Sprite {
                     color: hp_color,
-                    custom_size: Some(Vec2::new(TILE_SIZE * 0.7, 4.0)),
+                    custom_size: Some(Vec2::new(TILE_W * 0.5, 4.0)),
                     anchor: Anchor::Center,
                     ..default()
                 },
-                Transform::from_xyz(world_pos.x, world_pos.y + TILE_SIZE * 0.45, 1.0),
+                Transform::from_xyz(world_pos.x, world_pos.y + TILE_H * 0.7, 1.0),
             ));
         }
     }
@@ -303,19 +301,17 @@ fn sync_entities(
             .find(|(_, _, _, b)| b.entity_id == *entity_id)
         {
             transform.translation.x = world_pos.x;
-            transform.translation.y = world_pos.y + TILE_SIZE * 0.45;
-            sprite.custom_size = Some(Vec2::new(TILE_SIZE * 0.7 * hp_frac.max(0.01), 4.0));
+            transform.translation.y = world_pos.y + TILE_H * 0.7;
+            sprite.custom_size = Some(Vec2::new(TILE_W * 0.5 * hp_frac.max(0.01), 4.0));
             sprite.color = hp_bar_color(hp_frac);
         }
     }
 }
 
 fn grid_to_world(gx: i32, gy: i32) -> Vec3 {
-    Vec3::new(
-        gx as f32 * TILE_SIZE + TILE_SIZE / 2.0,
-        gy as f32 * TILE_SIZE + TILE_SIZE / 2.0,
-        2.0,
-    )
+    let x = (gx - gy) as f32 * TILE_W / 2.0 + ISO_OFFSET_X;
+    let y = (gx + gy) as f32 * TILE_H / 2.0 + ISO_OFFSET_Y;
+    Vec3::new(x, y, 2.0)
 }
 
 fn faction_color(faction: u32) -> Color {
@@ -334,5 +330,35 @@ fn hp_bar_color(frac: f32) -> Color {
         Color::srgb(0.9, 0.8, 0.1)
     } else {
         Color::srgb(0.9, 0.15, 0.15)
+    }
+}
+
+// ---------- AP/MP budget HUD ----------
+
+#[derive(Component)]
+struct BudgetHud;
+
+fn setup_hud(mut commands: Commands) {
+    commands.spawn((
+        Text2d::new("AP: — MP: —"),
+        TextFont {
+            font_size: 20.0,
+            ..default()
+        },
+        TextColor(Color::srgb(0.9, 0.9, 0.9)),
+        Transform::from_xyz(10.0, 460.0, 10.0),
+        BudgetHud,
+    ));
+}
+
+fn update_hud(projection: Res<WorldProjection>, mut hud: Single<&mut Text2d, With<BudgetHud>>) {
+    if let Some(entity) = projection.entities.get(&projection.active_entity) {
+        let class = match entity.class {
+            0 => "Reimu",
+            1 => "Marisa",
+            2 => "Cirno",
+            _ => "???",
+        };
+        hud.0 = format!("{class} — AP: {} MP: {}", entity.ap, entity.mp);
     }
 }
