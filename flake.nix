@@ -71,13 +71,13 @@
           # Libraries wgpu/winit dlopen at runtime — needed both on PATH and in
           # LD_LIBRARY_PATH, so bind once.
           graphicsLibs = with pkgs; [
+            libx11
+            libxcursor
+            libxi
             libxkbcommon
+            libxrandr
             vulkan-loader
             wayland
-            xorg.libX11
-            xorg.libXcursor
-            xorg.libXi
-            xorg.libXrandr
           ];
         in
         {
