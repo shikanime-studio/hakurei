@@ -101,6 +101,13 @@
                   chmod +x "$hooksDir/pre-ghstack"
                 '';
               })
+              # clippy needs crates.io in the `nix flake check` sandbox and git-hooks'
+              # `cargoDeps` can't vendor virtual-workspace member deps, so drop
+              # clippy from the CI check only. Local clippy still runs via the
+              # devShell `git-hooks` hook on every `git commit`/check-in.
+              ({ lib, ... }: {
+                git-hooks.hooks.clippy.enable = lib.mkForce false;
+              })
             ];
             # protoc on PATH so tonic-build (hakurei-server build.rs) works
             # without a machine-local PROTOC env var.
