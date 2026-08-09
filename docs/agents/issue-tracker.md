@@ -2,9 +2,9 @@
 
 Work is tracked in **GitHub Issues** for this repository.
 
-- Remote: `github.com/shikanime-labs/project-hakurei`
-- Create: `gh issue create --repo shikanime-labs/project-hakurei`
-- List: `gh issue list --repo shikanime-labs/project-hakurei`
+- Remote: `github.com/shikanime-studio/hakurei`
+- Create: `gh issue create --repo shikanime-studio/hakurei`
+- List: `gh issue list --repo shikanime-studio/hakurei`
 
 ## Triage Labels
 

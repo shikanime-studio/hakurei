@@ -23,7 +23,7 @@ proven (see ADR-002, `docs/agents/domain.md` greyboxing note).
 
 ## Source of truth
 
-- Spec issues: `gh issue` #1–#5 in `shikanime-labs/project-hakurei`.
+- Spec issues: `gh issue` #1–#5 in `shikanime-studio/hakurei`.
 - Architecture decisions: `docs/adr/001`–`005`.
 - Domain glossary + greyboxing phase: `docs/agents/domain.md`.
 - Netcode contract: `docs/agents/netcode.md`.
