@@ -26,6 +26,12 @@ reqwest = { version = "0.12", default-features = false, features = [
 tokio-stream = "0.1"
 clap = { version = "4", features = ["derive"] }
 hakurei-core = { path = "../hakurei-core" }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+tracing-opentelemetry = "0.33.0"
+opentelemetry = "0.32.0"
+opentelemetry_sdk = { version = "0.32.1", features = ["rt-tokio"] }
+opentelemetry-otlp = { version = "0.32.0", features = ["metrics"] }
 
 [dev-dependencies]
 rsa = { version = "0.9", features = ["pem"] }
