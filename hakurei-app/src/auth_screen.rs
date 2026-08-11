@@ -23,15 +23,13 @@ pub struct AuthScreenPlugin;
 impl Plugin for AuthScreenPlugin {
     fn build(&self, app: &mut App) {
         let auth_screens = in_state(AppState::Login).or(in_state(AppState::Lobby));
-        app.add_systems(Startup, spawn_auth_overlay)
+        app.add_systems(OnEnter(AppState::Login), spawn_login_screen)
+            .add_systems(OnEnter(AppState::Lobby), spawn_lobby_screen)
             .add_systems(Update, drain_login.run_if(auth_screens.clone()))
             .add_systems(Update, auth_ui.run_if(auth_screens.clone()))
             .add_systems(Update, auth_focus_navigation.run_if(auth_screens));
     }
 }
-
-#[derive(Component)]
-struct UiAuthOverlay;
 
 #[derive(Component)]
 struct UiAuthStatus;
@@ -75,21 +73,28 @@ fn a11y_text_node(label: &str) -> AccessibilityNode {
     AccessibilityNode(node)
 }
 
-fn spawn_auth_overlay(mut commands: Commands) {
+/// Shared full-screen panel style for the login and lobby screens. Both
+/// panels are `StateScoped` so leaving the state despawns them (Bevy's
+/// state-machine lifecycle, replacing manual visibility toggling).
+fn full_screen_node() -> Node {
+    Node {
+        position_type: PositionType::Absolute,
+        width: Val::Percent(100.0),
+        height: Val::Percent(100.0),
+        flex_direction: FlexDirection::Column,
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::Center,
+        row_gap: Val::Px(14.0),
+        ..default()
+    }
+}
+
+fn spawn_login_screen(mut commands: Commands) {
     commands
         .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                row_gap: Val::Px(14.0),
-                ..default()
-            },
+            full_screen_node(),
             BackgroundColor(Color::srgba(0.03, 0.04, 0.06, 0.97)),
-            UiAuthOverlay,
+            StateScoped(AppState::Login),
         ))
         .with_children(|overlay| {
             overlay.spawn((
@@ -131,6 +136,17 @@ fn spawn_auth_overlay(mut commands: Commands) {
                 },
                 a11y_button_node("Sign in"),
             ));
+        });
+}
+
+fn spawn_lobby_screen(mut commands: Commands) {
+    commands
+        .spawn((
+            full_screen_node(),
+            BackgroundColor(Color::srgba(0.03, 0.04, 0.06, 0.97)),
+            StateScoped(AppState::Lobby),
+        ))
+        .with_children(|overlay| {
             overlay.spawn((
                 Node::default(),
                 Text::new(""),
@@ -215,7 +231,6 @@ fn auth_ui(
     addr: Res<ServerAddr>,
     mut pending: ResMut<PendingNet>,
     mut next: ResMut<NextState<AppState>>,
-    overlay: Single<&mut Visibility, With<UiAuthOverlay>>,
     mut status_texts: Query<(&mut Text, &mut AccessibilityNode), With<UiAuthStatus>>,
     mut name_texts: Query<(&mut Text, &mut AccessibilityNode), With<UiLobbyName>>,
     buttons: Query<
@@ -228,12 +243,6 @@ fn auth_ui(
 ) {
     let in_login = *state.get() == AppState::Login;
     let in_lobby = *state.get() == AppState::Lobby;
-    let mut overlay_vis = overlay.into_inner();
-    *overlay_vis = if in_login || in_lobby {
-        Visibility::Visible
-    } else {
-        Visibility::Hidden
-    };
 
     // Status line (a11y label follows the live text).
     for (mut text, mut node) in &mut status_texts {
