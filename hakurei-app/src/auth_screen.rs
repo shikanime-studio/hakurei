@@ -14,19 +14,19 @@ use tokio::sync::mpsc;
 use crate::auth::{AuthConfig, Session};
 use crate::net::spawn_net_task;
 use crate::{
-    AppState, AuthSession, LoginError, LoginInFlight, LoginRx, LoginTx, PendingNet, ServerAddr,
-    SsoConfig,
+    AppState, AuthSession, LoginError, LoginInFlight, LoginRx, LoginTx, PendingNet,
+    PlayerCharacter, ServerAddr, SsoConfig,
 };
 
 pub struct AuthScreenPlugin;
 
 impl Plugin for AuthScreenPlugin {
     fn build(&self, app: &mut App) {
-        let auth_screens = in_state(AppState::Login).or(in_state(AppState::Lobby));
+        let auth_screens = in_state(AppState::Login).or(in_state(AppState::World));
         app.init_resource::<AuthFocus>()
             .add_event::<ActivateButton>()
             .add_systems(OnEnter(AppState::Login), spawn_login_screen)
-            .add_systems(OnEnter(AppState::Lobby), spawn_lobby_screen)
+            .add_systems(OnEnter(AppState::World), spawn_world_screen)
             .add_systems(Update, drain_login.run_if(auth_screens.clone()))
             .add_systems(Update, auth_ui.run_if(auth_screens.clone()))
             .add_systems(Update, auth_focus_navigation.run_if(auth_screens));
@@ -37,7 +37,7 @@ impl Plugin for AuthScreenPlugin {
 struct UiAuthStatus;
 
 #[derive(Component)]
-struct UiLobbyName;
+struct UiWorldName;
 
 #[derive(Component)]
 struct SignInButton;
@@ -141,12 +141,12 @@ fn spawn_login_screen(mut commands: Commands) {
         });
 }
 
-fn spawn_lobby_screen(mut commands: Commands) {
+fn spawn_world_screen(mut commands: Commands) {
     commands
         .spawn((
             full_screen_node(),
             BackgroundColor(Color::srgba(0.03, 0.04, 0.06, 0.97)),
-            StateScoped(AppState::Lobby),
+            StateScoped(AppState::World),
         ))
         .with_children(|overlay| {
             overlay.spawn((
@@ -157,7 +157,7 @@ fn spawn_lobby_screen(mut commands: Commands) {
                     ..default()
                 },
                 TextColor(Color::srgb(0.9, 0.95, 0.9)),
-                UiLobbyName,
+                UiWorldName,
                 a11y_text_node("Player name"),
             ));
             overlay.spawn((
@@ -196,7 +196,7 @@ fn drain_login(
             Ok(s) => {
                 session.0 = Some(s);
                 error.0 = None;
-                next.set(AppState::Lobby);
+                next.set(AppState::CharacterSelect);
             }
             Err(e) => error.0 = Some(e),
         }
@@ -226,6 +226,7 @@ fn start_login(cfg: &AuthConfig, tx: mpsc::UnboundedSender<Result<Session, Strin
 fn auth_ui(
     state: Res<State<AppState>>,
     session: Res<AuthSession>,
+    player: Res<PlayerCharacter>,
     error: Res<LoginError>,
     sso: Res<SsoConfig>,
     mut in_flight: ResMut<LoginInFlight>,
@@ -235,11 +236,11 @@ fn auth_ui(
     mut next: ResMut<NextState<AppState>>,
     mut status_texts: Query<
         (&mut Text, &mut AccessibilityNode),
-        (With<UiAuthStatus>, Without<UiLobbyName>),
+        (With<UiAuthStatus>, Without<UiWorldName>),
     >,
     mut name_texts: Query<
         (&mut Text, &mut AccessibilityNode),
-        (With<UiLobbyName>, Without<UiAuthStatus>),
+        (With<UiWorldName>, Without<UiAuthStatus>),
     >,
     buttons: Query<
         (Entity, Option<&SignInButton>, Option<&EnterBattleButton>),
@@ -250,7 +251,7 @@ fn auth_ui(
     mut activated: EventReader<ActivateButton>,
 ) {
     let in_login = *state.get() == AppState::Login;
-    let in_lobby = *state.get() == AppState::Lobby;
+    let in_world = *state.get() == AppState::World;
 
     // Status line (a11y label follows the live text).
     for (mut text, mut node) in &mut status_texts {
@@ -265,13 +266,17 @@ fn auth_ui(
         node.0.set_label(msg);
     }
 
-    // Player name in the lobby (a11y label follows the live text).
+    // Player identity in the world hub (a11y label follows the live text).
     for (mut text, mut node) in &mut name_texts {
-        let msg = session
-            .0
-            .as_ref()
-            .map(|s| format!("Signed in as {}", s.display_name))
-            .unwrap_or_default();
+        let msg = match (&session.0, player.0) {
+            (Some(s), Some(class)) => format!(
+                "Signed in as {} · {}",
+                s.display_name,
+                crate::char_select::character_name(class)
+            ),
+            (Some(s), None) => format!("Signed in as {}", s.display_name),
+            _ => String::new(),
+        };
         text.0 = msg.clone();
         node.0.set_label(msg);
     }
@@ -291,12 +296,14 @@ fn auth_ui(
         }
     }
 
-    if in_lobby {
+    if in_world {
         let pressed = enter_press.iter().any(|i| *i == Interaction::Pressed)
             || buttons
                 .iter()
                 .any(|(e, _, is_enter)| is_enter.is_some() && activated.contains(&e));
         if pressed {
+            // First entry spawns the net task from the pending channels;
+            // re-entry (after Return to World) reuses the running task.
             if let (Some(session), Some((cmd_rx, reset_rx, update_tx))) =
                 (&session.0, pending.0.take())
             {
@@ -307,8 +314,8 @@ fn auth_ui(
                     reset_rx,
                     update_tx,
                 );
-                next.set(AppState::Battle);
             }
+            next.set(AppState::Battle);
         }
     }
 }
