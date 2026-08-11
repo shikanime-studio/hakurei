@@ -104,3 +104,67 @@ The server grid is an integer lattice. The Bevy client renders it with a 2:1
 dimetric isometric projection (see `isometric-view.md` for the transform and
 mouse→grid inverse). Range/AoE math stays Chebyshev on the logical grid; only
 the visual projection is isometric.
+
+## 11. Schema (wire + core types)
+
+The proto messages (`hakurei-server/proto/world/world.proto`) and the core types
+share one shape; the server maps between them 1:1 (`convert_event`,
+`convert_command`). Relationship legend: a `WatchResponse` carries one
+`Snapshot` or one `Event`; a `Command` is one of three kinds.
+
+```mermaid
+erDiagram
+    World ||--o{ EntityState : "entities"
+    EntityState ||--|| Coord : "pos"
+    EntityState {
+        uint32 id
+        uint32 class
+        uint32 faction
+        uint32 hp
+        uint32 max_hp
+        uint32 ap
+        uint32 mp
+        bool alive
+    }
+    World {
+        uint64 tick
+        uint32 active_entity
+        uint32 width
+        uint32 height
+        uint32 winner
+    }
+    Coord {
+        int32 x
+        int32 y
+    }
+    Command ||--o| ApplySpellcard : "one of"
+    Command ||--o| Move : "one of"
+    Command ||--o| EndTurn : "one of"
+    Command {
+        uint32 caster
+        uint32 card_index
+    }
+    ApplySpellcard {
+        uint32 caster
+        uint32 card_index
+        Coord target
+    }
+    Move {
+        uint32 actor
+        Coord path
+    }
+    Event ||--o| Damage : "one of"
+    Event ||--o| Moved : "one of"
+    Event ||--o| SpellCast : "one of"
+    Event ||--o| TurnStarted : "one of"
+    Event {
+        uint32 target
+        uint32 amount
+    }
+    WatchResponse ||--o| Snapshot : "first"
+    WatchResponse ||--o| Event : "then live"
+```
+
+Core mirror (Rust): `world::World` ↔ `World`, `world::Command` ↔ `Command`,
+`world::Event` ↔ `Event`, `world::Entity` ↔ `EntityState`. Determinism contract
+(`step`) is unchanged by the wire mapping.
