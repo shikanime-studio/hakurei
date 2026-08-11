@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use futures::Stream;
 use hakurei_core::world::actor::{
-    Apply, NoCheckpoint, Snapshot, Subscribe, WorldActor, WorldSnapshot,
+    Apply, NoCheckpoint, Reset, Snapshot, Subscribe, WorldActor, WorldSnapshot,
 };
 use hakurei_core::world::{
     CIRNO, FACTION_FOREST, FACTION_HAKUREI, FACTION_MOUNTAIN, MARISA, REIMU,
@@ -24,8 +24,8 @@ pub mod world {
 use async_trait::async_trait;
 use world::world_service_server::{WorldService, WorldServiceServer};
 use world::{
-    ApplyRequest, ApplyResponse, EntityState, KeepaliveRequest, KeepaliveResponse, WatchRequest,
-    WatchResponse, World as ProtoWorld,
+    ApplyRequest, ApplyResponse, EntityState, KeepaliveRequest, KeepaliveResponse, ResetRequest,
+    ResetResponse, WatchRequest, WatchResponse, World as ProtoWorld,
 };
 
 /// Adapter bridging `persistence::Persistence` → `Checkpoint` trait.
@@ -312,6 +312,24 @@ impl WorldService for WorldServiceImpl {
         Ok(Response::new(ApplyResponse {
             events: proto_events,
         }))
+    }
+
+    async fn reset(
+        &self,
+        _request: Request<ResetRequest>,
+    ) -> Result<Response<ResetResponse>, Status> {
+        self.actor
+            .ask(Reset {
+                world: seed_world(),
+            })
+            .await
+            .map_err(|e| Status::internal(format!("actor error: {e}")))?;
+        // The client reconnects for a fresh snapshot. Re-arm the AI driver,
+        // which exited on the previous BattleEnded.
+        // ponytail: only the client calls Reset, and only after a battle ends.
+        // A raw mid-battle Reset would leave a stale driver double-acting.
+        spawn_ai_driver(self.actor.clone());
+        Ok(Response::new(ResetResponse {}))
     }
 
     type WatchStream = Pin<Box<dyn Stream<Item = Result<WatchResponse, Status>> + Send>>;

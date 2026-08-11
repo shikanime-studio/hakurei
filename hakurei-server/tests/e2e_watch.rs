@@ -5,6 +5,7 @@
 //! 2. Apply(Move) produces events that arrive on the Watch stream
 //! 3. Apply(ApplySpellcard) produces Damage events
 //! 4. Keepalive tick advances correctly
+//! 5. Reset() restarts the battle (tick returns to 0)
 //!
 //! Run: start server on 127.0.0.1:50099, then `cargo test -p hakurei-server --test e2e_watch`
 
@@ -13,7 +14,8 @@ use std::time::Duration;
 use hakurei_server::world::command::Kind;
 use hakurei_server::world::world_service_client::WorldServiceClient;
 use hakurei_server::world::{
-    ApplyRequest, ApplySpellcard, Command, Coord, KeepaliveRequest, Move, WatchRequest,
+    ApplyRequest, ApplySpellcard, Command, Coord, KeepaliveRequest, Move, ResetRequest,
+    WatchRequest,
 };
 use tokio_stream::StreamExt;
 
@@ -119,4 +121,38 @@ async fn watch_delivers_entities_and_command_roundtrip() {
         .expect("keepalive 2")
         .into_inner();
     assert_eq!(ka2.tick, initial_tick + 2);
+
+    // 6. Reset — battle restarts; tick returns to 0 and the winner clears.
+    client
+        .reset(ResetRequest {})
+        .await
+        .expect("reset RPC")
+        .into_inner();
+    let ka3 = client
+        .keepalive(KeepaliveRequest {})
+        .await
+        .expect("keepalive 3")
+        .into_inner();
+    assert_eq!(ka3.tick, 0, "reset must restart the world from tick 0");
+
+    let mut stream2 = client
+        .watch(WatchRequest {})
+        .await
+        .expect("watch after reset")
+        .into_inner();
+    let snapshot2 = tokio::time::timeout(Duration::from_secs(5), stream2.next())
+        .await
+        .expect("snapshot timeout")
+        .expect("stream ended")
+        .expect("grpc error");
+    let world2 = match snapshot2.body {
+        Some(Body::Snapshot(w)) => w,
+        other => panic!("expected snapshot, got {other:?}"),
+    };
+    assert_eq!(world2.winner, 0, "winner must clear after reset");
+    assert_eq!(
+        world2.entities.len(),
+        world.entities.len(),
+        "fresh skirmish"
+    );
 }

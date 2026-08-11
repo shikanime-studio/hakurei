@@ -24,7 +24,7 @@ use hakurei_server::world::{ApplySpellcard, Command, EndTurn, Event, Move};
 use tokio::sync::mpsc;
 
 mod net;
-use net::{NetCommands, ProjectionUpdate, WorldProjection, spawn_net_task};
+use net::{NetCommands, ProjectionUpdate, ResetCommands, WorldProjection, spawn_net_task};
 
 const TILE_W: f32 = 64.0;
 const TILE_H: f32 = 32.0;
@@ -39,8 +39,9 @@ fn main() {
 
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel::<Command>();
     let (update_tx, update_rx) = mpsc::unbounded_channel::<ProjectionUpdate>();
+    let (reset_tx, reset_rx) = mpsc::unbounded_channel::<()>();
 
-    spawn_net_task(addr, cmd_rx, update_tx);
+    spawn_net_task(addr, cmd_rx, reset_rx, update_tx);
 
     // Select first-tier wgpu backends: Vulkan (Linux/Windows), Metal (macOS/iOS),
     // DX12 (Windows), WebGPU (wasm). `PRIMARY` deliberately EXCLUDES `GL`.
@@ -79,6 +80,7 @@ fn main() {
         )
         .insert_resource(ClearColor(Color::srgb(0.06, 0.07, 0.09)))
         .insert_resource(NetCommands(cmd_tx))
+        .insert_resource(ResetCommands(reset_tx))
         .insert_resource(WorldProjection::default())
         .insert_resource(NetUpdates(update_rx))
         .insert_resource(SelectedCard::default())
@@ -326,6 +328,10 @@ fn drain_updates(
                 projection.height = world.height;
                 projection.winner = world.winner;
                 projection.entities.clear();
+                // A snapshot is authoritative — derived client caches reset
+                // with it (e.g. after a battle reset).
+                projection.frozen_entities.clear();
+                projection.flash_rejected = false;
                 for e in world.entities {
                     projection.entities.insert(e.id, e);
                 }
@@ -909,6 +915,9 @@ struct UiSpellbook;
 struct EndTurnButton;
 
 #[derive(Component)]
+struct PlayAgainButton;
+
+#[derive(Component)]
 struct CardButton {
     index: u32,
 }
@@ -1225,6 +1234,22 @@ fn setup_ui(mut commands: Commands, asset_server: Res<AssetServer>) {
                     TextColor(Color::srgb(0.95, 0.95, 0.6)),
                     UiWinnerText,
                 ));
+                overlay.spawn((
+                    Node {
+                        margin: UiRect::top(Val::Px(16.0)),
+                        padding: UiRect::axes(Val::Px(20.0), Val::Px(10.0)),
+                        ..default()
+                    },
+                    Button,
+                    BackgroundColor(Color::srgba(0.2, 0.35, 0.2, 0.95)),
+                    Text::new("Play Again"),
+                    TextFont {
+                        font_size: 18.0,
+                        ..default()
+                    },
+                    TextColor(Color::srgb(0.95, 0.95, 0.95)),
+                    PlayAgainButton,
+                ));
             });
         });
 }
@@ -1426,8 +1451,10 @@ fn update_ui(
 fn ui_buttons(
     mut buttons: Query<(&Interaction, &CardButton), Changed<Interaction>>,
     end_turn: Query<&Interaction, (With<EndTurnButton>, Changed<Interaction>)>,
+    play_again: Query<&Interaction, (With<PlayAgainButton>, Changed<Interaction>)>,
     mut selected: ResMut<SelectedCard>,
     net: Res<NetCommands>,
+    reset: Res<ResetCommands>,
 ) {
     for (interaction, card) in &mut buttons {
         if *interaction == Interaction::Pressed {
@@ -1438,6 +1465,12 @@ fn ui_buttons(
         let _ = net.0.send(Command {
             kind: Some(hakurei_server::world::command::Kind::EndTurn(EndTurn {})),
         });
+    }
+    if play_again
+        .single()
+        .is_ok_and(|i| *i == Interaction::Pressed)
+    {
+        let _ = reset.0.send(());
     }
 }
 
