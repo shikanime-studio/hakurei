@@ -10,7 +10,7 @@ use kameo::error::Infallible;
 use kameo::messages;
 use tokio::sync::broadcast;
 
-use crate::world::types::{Command, Event, World};
+use crate::world::types::{Command, Event, FactionId, StatusKind, World};
 
 /// Per-entity snapshot for the thin-client projection.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, kameo::Reply)]
@@ -24,6 +24,8 @@ pub struct EntitySnapshot {
     pub max_hp: u32,
     pub ap: u32,
     pub mp: u32,
+    pub alive: bool,
+    pub statuses: Vec<StatusKind>,
 }
 
 /// Snapshot of the world state for read-only RPCs.
@@ -34,6 +36,7 @@ pub struct WorldSnapshot {
     pub entity_count: usize,
     pub width: i32,
     pub height: i32,
+    pub winner: Option<FactionId>,
     pub entities: Vec<EntitySnapshot>,
 }
 
@@ -122,6 +125,8 @@ impl WorldActor {
                 max_hp: e.max_hp,
                 ap: e.ap,
                 mp: e.mp,
+                alive: e.alive,
+                statuses: e.statuses.clone(),
             })
             .collect();
         WorldSnapshot {
@@ -130,6 +135,7 @@ impl WorldActor {
             entity_count: self.world.entities.len(),
             width: self.world.width,
             height: self.world.height,
+            winner: self.world.winner,
             entities,
         }
     }

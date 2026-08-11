@@ -1,10 +1,13 @@
 use std::pin::Pin;
+use std::time::Duration;
 
 use futures::Stream;
 use hakurei_core::world::actor::{
     Apply, NoCheckpoint, Snapshot, Subscribe, WorldActor, WorldSnapshot,
 };
-use hakurei_core::world::{CIRNO, FACTION_HAKUREI, FACTION_MOUNTAIN, REIMU};
+use hakurei_core::world::{
+    CIRNO, FACTION_FOREST, FACTION_HAKUREI, FACTION_MOUNTAIN, MARISA, REIMU,
+};
 use hakurei_core::world::{Command, Coord, Event, World};
 use kameo::actor::{ActorRef, Spawn};
 use tokio::sync::mpsc;
@@ -84,6 +87,7 @@ fn rebuild_world_from_snapshot(snap: WorldSnapshot) -> World {
     let mut world = World::new(snap.width, snap.height);
     world.tick = snap.tick;
     world.active_entity = snap.active_entity;
+    world.winner = snap.winner;
     for e in &snap.entities {
         world.spawn_entity(e.id, e.class, e.faction, Coord::new(e.x, e.y));
         let entity = world.entities.get_mut(&e.id).unwrap();
@@ -91,16 +95,86 @@ fn rebuild_world_from_snapshot(snap: WorldSnapshot) -> World {
         entity.max_hp = e.max_hp;
         entity.ap = e.ap;
         entity.mp = e.mp;
+        entity.alive = e.alive;
+        entity.statuses = e.statuses.clone();
     }
     world
 }
 
-/// Seed a fresh world with two demo combatants.
+/// Seed a 2v2 skirmish: Hakurei (Reimu) + Forest of Magic (Marisa) against
+/// two Youkai Mountain Cirnos. Entities are 0..4 in `turn_order`.
 fn seed_world() -> World {
     let mut world = World::new(10, 10);
     world.spawn_entity(0, REIMU, FACTION_HAKUREI, Coord::new(0, 0));
-    world.spawn_entity(1, CIRNO, FACTION_MOUNTAIN, Coord::new(5, 5));
+    world.spawn_entity(1, MARISA, FACTION_FOREST, Coord::new(1, 1));
+    world.spawn_entity(2, CIRNO, FACTION_MOUNTAIN, Coord::new(8, 8));
+    world.spawn_entity(3, CIRNO, FACTION_MOUNTAIN, Coord::new(7, 9));
     world
+}
+
+/// Whether an entity of this faction is driven by the server-side AI rather
+/// than a human client.
+/// ponytail: single-player demo — all Mountain entities are AI. Replace with
+/// per-entity ownership (session → entity) when the client grows accounts.
+fn ai_controlled(faction: u32) -> bool {
+    faction == FACTION_MOUNTAIN
+}
+
+/// Spawn a background driver that plays AI-controlled entities.
+///
+/// Subscribes to the actor's event broadcast; whenever an AI entity's turn
+/// starts, it pauses briefly (so the human sees the turn change), then asks
+/// the pure `ai::decide` policy for a command and applies it through the same
+/// `Apply` seam as a human client.
+pub fn spawn_ai_driver(actor: ActorRef<WorldActor>) {
+    tokio::spawn(async move {
+        let mut rx = match actor.ask(Subscribe).await {
+            Ok(rx) => rx,
+            Err(e) => {
+                eprintln!("ai: subscribe failed: {e}");
+                return;
+            }
+        };
+        while let Ok(event) = rx.recv().await {
+            match event {
+                Event::TurnStarted { entity, .. } => {
+                    // Check whether this entity is AI-controlled before acting.
+                    let snap = match actor.ask(Snapshot).await {
+                        Ok(s) => s,
+                        Err(e) => {
+                            eprintln!("ai: snapshot failed: {e}");
+                            continue;
+                        }
+                    };
+                    let Some(e) = snap.entities.iter().find(|e| e.id == entity) else {
+                        continue;
+                    };
+                    if !ai_controlled(e.faction) {
+                        continue;
+                    }
+                    tokio::time::sleep(Duration::from_millis(600)).await;
+                    let snap = match actor.ask(Snapshot).await {
+                        Ok(s) => s,
+                        Err(e) => {
+                            eprintln!("ai: snapshot failed: {e}");
+                            continue;
+                        }
+                    };
+                    let world = rebuild_world_from_snapshot(snap);
+                    if world.winner.is_some() {
+                        continue;
+                    }
+                    let command = hakurei_core::world::ai::decide(&world, entity);
+                    let _ = actor.ask(Apply { command }).await;
+                }
+                Event::BattleEnded { .. } => {
+                    // Battle over — nothing left for the AI to do.
+                    break;
+                }
+                _ => {}
+            }
+        }
+    });
 }
 
 /// Convert a core `WorldSnapshot` → proto entities.
@@ -116,6 +190,7 @@ fn snapshot_to_proto_entities(snap: &WorldSnapshot) -> Vec<EntityState> {
             max_hp: e.max_hp,
             ap: e.ap,
             mp: e.mp,
+            alive: e.alive,
         })
         .collect()
 }
@@ -129,18 +204,25 @@ fn convert_event(event: &Event) -> world::Event {
             target: *target,
             amount: *amount,
         }),
-        Event::Moved { actor, from, to } => Kind::Moved(world::Moved {
+        Event::Moved {
+            actor,
+            from,
+            to,
+            mp_cost,
+        } => Kind::Moved(world::Moved {
             actor: *actor,
             from: Some(world::Coord {
                 x: from.x,
                 y: from.y,
             }),
             to: Some(world::Coord { x: to.x, y: to.y }),
+            mp_cost: *mp_cost,
         }),
         Event::SpellCast {
             caster,
             card,
             target,
+            ap_cost,
         } => Kind::SpellCast(world::SpellCast {
             caster: *caster,
             card: *card,
@@ -148,14 +230,26 @@ fn convert_event(event: &Event) -> world::Event {
                 x: target.x,
                 y: target.y,
             }),
+            ap_cost: *ap_cost,
         }),
         Event::StatusApplied { target, status } => Kind::StatusApplied(world::StatusApplied {
             target: *target,
             status: format!("{:?}", status),
         }),
+        Event::StatusEnded { target, status } => Kind::StatusEnded(world::StatusEnded {
+            target: *target,
+            status: format!("{:?}", status),
+        }),
+        Event::Died { entity } => Kind::Died(world::Died { entity: *entity }),
         Event::TurnEnded { next_entity } => Kind::TurnEnded(world::TurnEnded {
             next_entity: *next_entity,
         }),
+        Event::TurnStarted { entity, ap, mp } => Kind::TurnStarted(world::TurnStarted {
+            entity: *entity,
+            ap: *ap,
+            mp: *mp,
+        }),
+        Event::BattleEnded { winner } => Kind::BattleEnded(world::BattleEnded { winner: *winner }),
     };
     world::Event { kind: Some(kind) }
 }
@@ -240,6 +334,7 @@ impl WorldService for WorldServiceImpl {
                 entity_count: snap.entity_count as u32,
                 width: snap.width as u32,
                 height: snap.height as u32,
+                winner: snap.winner.unwrap_or(0),
                 entities: snapshot_to_proto_entities(&snap),
             })),
         };
@@ -271,5 +366,8 @@ impl WorldService for WorldServiceImpl {
 }
 
 pub async fn serve() -> WorldServiceServer<WorldServiceImpl> {
-    WorldServiceServer::new(WorldServiceImpl::new().await)
+    let service = WorldServiceImpl::new().await;
+    // AI plays the non-player faction on the same authoritative actor.
+    spawn_ai_driver(service.actor.clone());
+    WorldServiceServer::new(service)
 }

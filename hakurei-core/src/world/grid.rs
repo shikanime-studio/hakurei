@@ -5,7 +5,7 @@
 //! available for cards that need it later.
 
 /// A cell on the isometric tactical grid.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct Coord {
     pub x: i32,
     pub y: i32,
@@ -92,4 +92,113 @@ pub fn aoe_cells(target: Coord, shape: AoeShape, bounds: (i32, i32)) -> Vec<Coor
 /// Check if a coordinate is within the grid bounds.
 pub fn in_bounds(c: Coord, bounds: (i32, i32)) -> bool {
     c.x >= 0 && c.y >= 0 && c.x < bounds.0 && c.y < bounds.1
+}
+
+/// The 8 single-step directions (Chebyshev adjacency — diagonal = 1).
+const NEIGHBOURS: [(i32, i32); 8] = [
+    (1, 0),
+    (-1, 0),
+    (0, 1),
+    (0, -1),
+    (1, 1),
+    (1, -1),
+    (-1, 1),
+    (-1, -1),
+];
+
+/// Breadth-first search from `start` over empty cells, bounded by `max_steps`.
+///
+/// Returns every cell reachable within `max_steps` Chebyshev steps (including
+/// `start` itself), plus the parent map needed to reconstruct paths. A cell is
+/// traversable when `occupied(cell)` is false; `start` is always included.
+pub fn reachable_cells(
+    start: Coord,
+    max_steps: u32,
+    occupied: impl Fn(Coord) -> bool,
+    bounds: (i32, i32),
+) -> Vec<Coord> {
+    let mut seen = std::collections::HashMap::new();
+    let mut queue = std::collections::VecDeque::new();
+    seen.insert(start, 0u32);
+    queue.push_back(start);
+
+    while let Some(cell) = queue.pop_front() {
+        let depth = seen[&cell];
+        if depth >= max_steps {
+            continue;
+        }
+        for (dx, dy) in NEIGHBOURS {
+            let next = Coord::new(cell.x + dx, cell.y + dy);
+            if !in_bounds(next, bounds) || seen.contains_key(&next) {
+                continue;
+            }
+            if next != start && occupied(next) {
+                continue;
+            }
+            seen.insert(next, depth + 1);
+            queue.push_back(next);
+        }
+    }
+
+    let mut cells: Vec<Coord> = seen.keys().copied().collect();
+    cells.sort_by_key(|c| (c.y, c.x));
+    cells
+}
+
+/// BFS shortest path from `start` to `goal` over empty cells.
+///
+/// Each step costs 1 MP; the returned path starts at the first cell after
+/// `start` and ends at `goal` (or `None` when no path within `max_steps`
+/// exists, the goal is occupied, or start == goal). Diagonal steps are
+/// allowed (Chebyshev movement).
+pub fn pathfind(
+    start: Coord,
+    goal: Coord,
+    max_steps: u32,
+    occupied: impl Fn(Coord) -> bool,
+    bounds: (i32, i32),
+) -> Option<Vec<Coord>> {
+    if start == goal {
+        return Some(vec![]);
+    }
+    if !in_bounds(goal, bounds) || occupied(goal) {
+        return None;
+    }
+
+    let mut parent = std::collections::HashMap::new();
+    let mut dist = std::collections::HashMap::new();
+    let mut queue = std::collections::VecDeque::new();
+    dist.insert(start, 0u32);
+    queue.push_back(start);
+
+    while let Some(cell) = queue.pop_front() {
+        let depth = dist[&cell];
+        if depth >= max_steps {
+            continue;
+        }
+        for (dx, dy) in NEIGHBOURS {
+            let next = Coord::new(cell.x + dx, cell.y + dy);
+            if !in_bounds(next, bounds) || dist.contains_key(&next) {
+                continue;
+            }
+            if next != start && occupied(next) {
+                continue;
+            }
+            dist.insert(next, depth + 1);
+            parent.insert(next, cell);
+            if next == goal {
+                let mut path = vec![goal];
+                let mut cur = goal;
+                while let Some(prev) = parent.get(&cur) {
+                    path.push(*prev);
+                    cur = *prev;
+                }
+                path.reverse();
+                path.remove(0); // drop start
+                return Some(path);
+            }
+            queue.push_back(next);
+        }
+    }
+    None
 }

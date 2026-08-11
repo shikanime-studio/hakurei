@@ -16,4 +16,5 @@ naga_oil = { version = "0.17", default-features = false, features = [
 ] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }
 tonic = "0.13"
+hakurei-core = { path = "../hakurei-core" }
 hakurei-server = { path = "../hakurei-server" }

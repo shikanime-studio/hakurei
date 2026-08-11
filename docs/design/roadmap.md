@@ -42,13 +42,42 @@
   valid.
 - **KPI:** range/AoE correctness 100%; character validity 100% (`kpi.md` 4–5).
 
-## Phase 4 — Wire (post-greybox)
+## Phase 4 — Wire (DONE)
 
 - Kameo `World` actor (ADR-003), Tonic transport over real `World`/`Event`
-  (ADR-005), re-point `WorldService` from presence to combat `World`.
-- Persistence (Postgres/sqlx, ADR-004) lands here or later.
+  (ADR-005), `WorldService` re-pointed at the combat `World`.
+- Persistence (Postgres/sqlx, ADR-004): `PgCheckpoint` saves after every
+  `Apply`; server loads the last checkpoint on boot when `DATABASE_URL` is set.
 - **KPI:** `WorldService` emits real `World`/`Event` deltas; `keepalive`/`watch`
   green against the combat actor; `nix flake check` clean (`kpi.md` 6).
+
+## Phase 4.5 — Playable skirmish (DONE)
+
+- Server seeds a 2v2 skirmish (Reimu + Marisa vs two Cirnos); a background
+  driver plays AI factions through the same `Apply` seam.
+- Client control: mouse targeting (hover highlights, click-to-move via BFS,
+  click-to-cast), spellcard selection (`1/2/3`), move/spell range highlights,
+  turn banner, HP bars + damage popups, frozen tint, death handling, winner
+  banner.
+- **Gate:** a human can complete a battle against the AI in the Bevy client;
+  `Event::Died`/`BattleEnded` reach the projection.
+- **KPI:** AI determinism 100% (`ai::decide` is a pure function over `World`);
+  occupancy/death/frozen expiry covered by `hakurei-core/tests/battle.rs`.
+
+## Phase 4.6 — Tactical camera + RPG interface (DONE)
+
+- Camera: iso projection moved to world origin; a `GameCamera` resource (pan
+  target + zoom + follow) drives the `Camera2d` transform. WASD/arrows pan,
+  wheel zooms toward the cursor, `F` toggles follow of the active unit.
+- Interface: screen-space Bevy UI — turn banner + turn-order strip, right-side
+  unit panel (HP/AP/MP bars + budgets), spellbook bar (cards with AP cost,
+  click to select, affordability shading), End Turn button, contextual hint
+  line, winner overlay. Active-unit reticle, iso draw-order sorting (z by
+  gx+gy), KO popup on death.
+- **Gate:** a human can complete a battle using only mouse + spellbook buttons;
+  UI clicks never fall through to the board (`RelativeCursorPosition` gate).
+- **KPI:** iso roundtrip test (`iso_transform_roundtrips_every_cell`) green;
+  client runs without Bevy query-conflict panics.
 
 ## Phase 5 — Scale / launch (future, not yet measured)
 
@@ -65,6 +94,9 @@
 
 ## Open-human decisions (issue #1)
 
-- Networking model (authoritative + thin client assumed).
-- Persistence backend (deferred, ADR-004).
-- Art/asset pipeline (out of engineering scope).
+- Networking model — **decided**: authoritative server + thin client (ADR-005,
+  implemented).
+- Persistence backend — **decided**: Postgres/sqlx, deferred to Phase 5
+  hardening (ADR-004; in-memory default is the dev path).
+- Art/asset pipeline — **decided**: greybox primitives with optional
+  `sprites/*.png` drop-in (see `asset-sources.md`).

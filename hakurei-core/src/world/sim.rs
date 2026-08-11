@@ -6,7 +6,7 @@
 
 use crate::world::character::{SpellEffect, budget_for_class, spellcards_for_class};
 use crate::world::grid::{Coord, aoe_cells, chebyshev, in_bounds};
-use crate::world::types::{Command, Entity, EntityId, Event, StatusKind, World};
+use crate::world::types::{Command, Entity, EntityId, Event, FactionId, StatusKind, World};
 
 impl World {
     /// Create an empty world with the given grid dimensions.
@@ -18,6 +18,7 @@ impl World {
             active_entity: 0,
             width,
             height,
+            winner: None,
         }
     }
 
@@ -39,6 +40,8 @@ impl World {
             max_hp: 100,
             ap,
             mp,
+            alive: true,
+            statuses: Vec::new(),
             spellcard_set: spellcards_for_class(class),
         };
         self.entities.insert(id, entity);
@@ -53,6 +56,28 @@ impl World {
     fn bounds(&self) -> (i32, i32) {
         (self.width, self.height)
     }
+
+    /// Whether a cell is occupied by a living combatant other than `exclude`.
+    pub(crate) fn occupied_by_other(&self, cell: Coord, exclude: EntityId) -> bool {
+        self.entities
+            .values()
+            .any(|e| e.alive && e.id != exclude && e.pos == cell)
+    }
+
+    /// The faction that eliminated all others, if the battle is decided.
+    fn battle_winner(&self) -> Option<FactionId> {
+        let mut factions = self
+            .entities
+            .values()
+            .filter(|e| e.alive)
+            .map(|e| e.faction)
+            .collect::<Vec<_>>();
+        factions.dedup();
+        match factions.as_slice() {
+            [winner] => Some(*winner),
+            _ => None,
+        }
+    }
 }
 
 /// The step function — the only testable seam (#2 verbatim contract).
@@ -60,6 +85,9 @@ impl World {
 /// Deterministic: `step(seed, cmd)` always yields identical `(state, events)`.
 /// Illegal command: `(state, vec![Event::Rejected])`.
 pub fn step(world: World, command: Command) -> (World, Vec<Event>) {
+    if world.winner.is_some() {
+        return reject(world);
+    }
     match command {
         Command::EndTurn => step_end_turn(world),
         Command::Move { actor, path } => step_move(world, actor, path),
@@ -72,35 +100,68 @@ pub fn step(world: World, command: Command) -> (World, Vec<Event>) {
 }
 
 fn step_end_turn(mut world: World) -> (World, Vec<Event>) {
-    // Advance turn order cyclically.
     if world.turn_order.is_empty() {
-        return (world, vec![Event::Rejected]);
+        return reject(world);
     }
     let current_idx = world
         .turn_order
         .iter()
         .position(|&e| e == world.active_entity)
         .unwrap_or(0);
-    let next_idx = (current_idx + 1) % world.turn_order.len();
-    let next_entity = world.turn_order[next_idx];
 
-    // Reset AP/MP for the next entity.
-    if let Some(entity) = world.entities.get_mut(&next_entity) {
-        let (ap, mp) = budget_for_class(entity.class);
-        entity.ap = ap;
-        entity.mp = mp;
+    // Advance to the next living entity, skipping dead ones.
+    let mut next_idx = current_idx;
+    let mut events = Vec::new();
+    for _ in 0..world.turn_order.len() {
+        next_idx = (next_idx + 1) % world.turn_order.len();
+        let next_entity = world.turn_order[next_idx];
+        if world.entities.get(&next_entity).is_some_and(|e| e.alive) {
+            // Frozen: the entity loses its action this turn (AP/MP zeroed) and
+            // the status expires.
+            let frozen = world.entities[&next_entity].is_frozen();
+            if frozen {
+                world
+                    .entities
+                    .get_mut(&next_entity)
+                    .unwrap()
+                    .statuses
+                    .clear();
+                events.push(Event::StatusEnded {
+                    target: next_entity,
+                    status: StatusKind::Frozen,
+                });
+            }
+            let (ap, mp) = if frozen {
+                (0, 0)
+            } else {
+                let class = world.entities[&next_entity].class;
+                budget_for_class(class)
+            };
+            world.entities.get_mut(&next_entity).unwrap().ap = ap;
+            world.entities.get_mut(&next_entity).unwrap().mp = mp;
+            world.tick += 1;
+            world.active_entity = next_entity;
+            events.push(Event::TurnEnded { next_entity });
+            events.push(Event::TurnStarted {
+                entity: next_entity,
+                ap,
+                mp,
+            });
+            return (world, events);
+        }
     }
-
-    world.tick += 1;
-    world.active_entity = next_entity;
-    (world, vec![Event::TurnEnded { next_entity }])
+    // No living entity found: nothing can act.
+    reject(world)
 }
 
 fn step_move(mut world: World, actor: EntityId, path: Vec<Coord>) -> (World, Vec<Event>) {
-    // Validate: actor exists and it's their turn.
+    // Validate: actor exists, alive, unfrozen, and it's their turn.
     let Some(entity) = world.entities.get(&actor) else {
         return reject(world);
     };
+    if !entity.alive || entity.is_frozen() {
+        return reject(world);
+    }
     if actor != world.active_entity {
         return reject(world);
     }
@@ -118,14 +179,17 @@ fn step_move(mut world: World, actor: EntityId, path: Vec<Coord>) -> (World, Vec
     }
 
     // Validate each step: adjacent (Chebyshev ≤ 1), in bounds, starts from
-    // current position.
+    // current position, and never steps into a cell held by another living
+    // entity.
     let mut current = entity.pos;
     for step_coord in &path {
         if !in_bounds(*step_coord, bounds) {
             return reject(world);
         }
-        let dist = chebyshev(current, *step_coord);
-        if dist != 1 {
+        if chebyshev(current, *step_coord) != 1 {
+            return reject(world);
+        }
+        if world.occupied_by_other(*step_coord, actor) {
             return reject(world);
         }
         current = *step_coord;
@@ -144,6 +208,7 @@ fn step_move(mut world: World, actor: EntityId, path: Vec<Coord>) -> (World, Vec
                 actor,
                 from,
                 to: *path.last().unwrap(),
+                mp_cost: cost,
             },
             Event::Stepped,
         ],
@@ -156,11 +221,14 @@ fn step_spellcard(
     card_index: u32,
     target: Coord,
 ) -> (World, Vec<Event>) {
-    // Validate: caster exists and it's their turn.
+    // Validate: caster exists, alive, unfrozen, and it's their turn.
     let entity = match world.entities.get(&caster) {
         Some(e) => e,
         None => return reject(world),
     };
+    if !entity.alive || entity.is_frozen() {
+        return reject(world);
+    }
     if caster != world.active_entity {
         return reject(world);
     }
@@ -199,12 +267,14 @@ fn step_spellcard(
         caster,
         card: card_index,
         target,
+        ap_cost: card_ap_cost,
     }];
 
-    // Resolve effects on every entity occupying an affected cell.
+    // Resolve effects on every living entity occupying an affected cell.
+    let mut died: Vec<EntityId> = Vec::new();
     for cell in &affected {
         for (id, entity) in world.entities.iter_mut() {
-            if entity.pos == *cell {
+            if entity.alive && entity.pos == *cell {
                 match card_effect {
                     SpellEffect::Damage(amount) => {
                         entity.hp = entity.hp.saturating_sub(amount);
@@ -212,16 +282,33 @@ fn step_spellcard(
                             target: *id,
                             amount,
                         });
+                        if entity.hp == 0 {
+                            entity.alive = false;
+                            died.push(*id);
+                        }
                     }
                     SpellEffect::Freeze => {
-                        events.push(Event::StatusApplied {
-                            target: *id,
-                            status: StatusKind::Frozen,
-                        });
+                        if !entity.statuses.contains(&StatusKind::Frozen) {
+                            entity.statuses.push(StatusKind::Frozen);
+                            events.push(Event::StatusApplied {
+                                target: *id,
+                                status: StatusKind::Frozen,
+                            });
+                        }
                     }
                 }
             }
         }
+    }
+
+    for id in died {
+        events.push(Event::Died { entity: id });
+    }
+
+    // Battle decided: record the winner once and stop further turns.
+    if let Some(winner) = world.battle_winner() {
+        world.winner = Some(winner);
+        events.push(Event::BattleEnded { winner });
     }
 
     world.tick += 1;

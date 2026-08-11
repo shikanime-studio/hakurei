@@ -37,7 +37,7 @@ DATABASE_URL=postgres://user:pass@localhost:5432/hakurei \
 ### 2. Client (`hakurei-app`)
 
 Bevy 2D thin-client (ADR-005). Connects to the server over gRPC, renders the
-isometric grid, entity sprites, HP bars, and AP/MP HUD.
+isometric grid, entity sprites, HP bars, range/move highlights, and AP/MP HUD.
 
 **Run:**
 
@@ -47,11 +47,18 @@ cargo run -p hakurei-app
 
 - `HAKUREI_SERVER` — server gRPC endpoint (default `http://127.0.0.1:50051`)
 
-**Controls (entity 0 — Reimu):**
+**Controls** (player controls Hakurei + Forest of Magic entities; Youkai
+Mountain entities are driven by the server AI):
 
-- `WASD` / Arrow keys — move one cell
+- Mouse hover — highlights reachable cells (green) or spell range (yellow)
+- Left-click — move the active entity along a BFS path, or cast the selected
+  spellcard at the hovered cell; right-click deselects
+- Spellbook buttons (bottom bar) or `1` / `2` / `3` — select a spellcard
+  (`Esc` / `0` deselects)
+- `WASD` / Arrow keys — pan the camera
+- Mouse wheel — zoom toward the cursor
+- `F` — toggle camera follow of the active unit
 - `Space` — end turn
-- `1` / `2` / `3` — cast spellcard 0/1/2 at entity 1's position
 
 ### 3. Core (`hakurei-core`)
 
@@ -97,4 +104,4 @@ cargo run -p hakurei-app
 ```
 
 The client window opens, connects to the server, and renders the 10×10 isometric
-grid with two combatants (Reimu vs Cirno).
+grid with a 2v2 skirmish: Reimu + Marisa (player) vs two Cirnos (server AI).
