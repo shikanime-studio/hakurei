@@ -5,7 +5,7 @@
   "nix": { "enabled": true },
   "postUpgradeTasks": {
     "commands": ["nix fmt"],
-    "fileFilters": ["**/*.nix", "**/*.md", "**/flake.lock"],
-    "executionMode": "update"
+    "executionMode": "update",
+    "fileFilters": ["**/*.nix", "**/*.md", "**/flake.lock"]
   }
 }

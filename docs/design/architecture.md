@@ -69,9 +69,9 @@ sim. See `data-model.md` §9 for the mirrored proto types.
 - Mouse hover highlights reachable cells / spell range; left-click moves along a
   BFS path or casts the selected spellcard; the spellbook bar or `1/2/3` select
   a spellcard, `Esc`/`0`/right-click deselects.
-- The camera pans (WASD/arrows), zooms toward the cursor (wheel), and can
-  follow the active unit (`F`); the iso projection is world-origin and the
-  camera transform owns screen placement.
+- The camera pans (WASD/arrows), zooms toward the cursor (wheel), and can follow
+  the active unit (`F`); the iso projection is world-origin and the camera
+  transform owns screen placement.
 - The UI is screen-space Bevy UI: turn banner + order strip, unit panel with
   HP/AP/MP bars, spellbook buttons, End Turn button, hint line, and a winner
   overlay. Clicks over UI nodes are gated so they never reach the board.

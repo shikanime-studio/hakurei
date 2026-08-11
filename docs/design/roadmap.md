@@ -70,10 +70,10 @@
   target + zoom + follow) drives the `Camera2d` transform. WASD/arrows pan,
   wheel zooms toward the cursor, `F` toggles follow of the active unit.
 - Interface: screen-space Bevy UI — turn banner + turn-order strip, right-side
-  unit panel (HP/AP/MP bars + budgets), spellbook bar (cards with AP cost,
-  click to select, affordability shading), End Turn button, contextual hint
-  line, winner overlay. Active-unit reticle, iso draw-order sorting (z by
-  gx+gy), KO popup on death.
+  unit panel (HP/AP/MP bars + budgets), spellbook bar (cards with AP cost, click
+  to select, affordability shading), End Turn button, contextual hint line,
+  winner overlay. Active-unit reticle, iso draw-order sorting (z by gx+gy), KO
+  popup on death.
 - **Gate:** a human can complete a battle using only mouse + spellbook buttons;
   UI clicks never fall through to the board (`RelativeCursorPosition` gate).
 - **KPI:** iso roundtrip test (`iso_transform_roundtrips_every_cell`) green;
