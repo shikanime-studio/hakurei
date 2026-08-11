@@ -12,7 +12,9 @@ struct Args {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();
+    let _otel = hakurei_server::obs::init("hakurei-server");
     let addr = args.addr.parse()?;
+    tracing::info!(%addr, "hakurei-server listening");
     tonic::transport::Server::builder()
         .add_service(serve().await)
         .serve(addr)

@@ -13,8 +13,10 @@ use kameo::actor::{ActorRef, Spawn};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
+use tracing::Instrument;
 
 pub mod auth;
+pub mod obs;
 pub mod persistence;
 use persistence::Persistence;
 
@@ -130,10 +132,12 @@ fn ai_controlled(faction: u32) -> bool {
 /// `Apply` seam as a human client.
 pub fn spawn_ai_driver(actor: ActorRef<WorldActor>) {
     tokio::spawn(async move {
+        let metrics = obs::metrics();
         let mut rx = match actor.ask(Subscribe).await {
             Ok(rx) => rx,
             Err(e) => {
-                eprintln!("ai: subscribe failed: {e}");
+                tracing::error!(error = %e, "ai: subscribe failed");
+                metrics.errors.add(1, &[obs::kv("op", "ai_subscribe")]);
                 return;
             }
         };
@@ -144,7 +148,8 @@ pub fn spawn_ai_driver(actor: ActorRef<WorldActor>) {
                     let snap = match actor.ask(Snapshot).await {
                         Ok(s) => s,
                         Err(e) => {
-                            eprintln!("ai: snapshot failed: {e}");
+                            tracing::error!(error = %e, "ai: snapshot failed");
+                            metrics.errors.add(1, &[obs::kv("op", "ai_snapshot")]);
                             continue;
                         }
                     };
@@ -158,7 +163,8 @@ pub fn spawn_ai_driver(actor: ActorRef<WorldActor>) {
                     let snap = match actor.ask(Snapshot).await {
                         Ok(s) => s,
                         Err(e) => {
-                            eprintln!("ai: snapshot failed: {e}");
+                            tracing::error!(error = %e, "ai: snapshot failed");
+                            metrics.errors.add(1, &[obs::kv("op", "ai_snapshot")]);
                             continue;
                         }
                     };
@@ -167,10 +173,14 @@ pub fn spawn_ai_driver(actor: ActorRef<WorldActor>) {
                         continue;
                     }
                     let command = hakurei_core::world::ai::decide(&world, entity);
+                    tracing::debug!(entity, command = ?command, "ai: playing turn");
                     let _ = actor.ask(Apply { command }).await;
                 }
-                Event::BattleEnded { .. } => {
-                    // Battle over — nothing left for the AI to do.
+                Event::BattleEnded { winner } => {
+                    // Battle over — count it and stop driving.
+                    metrics
+                        .battles_ended
+                        .add(1, &[obs::kv("winner_faction", winner as i64)]);
                     break;
                 }
                 _ => {}
@@ -280,6 +290,15 @@ fn convert_command(cmd: &world::Command) -> Result<Command, Status> {
     Ok(command)
 }
 
+/// Stable label for a command, used in metrics and spans.
+fn command_kind_name(cmd: &Command) -> &'static str {
+    match cmd {
+        Command::Move { .. } => "move",
+        Command::ApplySpellcard { .. } => "cast",
+        Command::EndTurn => "end_turn",
+    }
+}
+
 #[async_trait]
 impl WorldService for WorldServiceImpl {
     async fn keepalive(
@@ -305,13 +324,23 @@ impl WorldService for WorldServiceImpl {
             .command
             .ok_or_else(|| Status::invalid_argument("command missing"))?;
         let command = convert_command(&proto_cmd)?;
+        let kind = command_kind_name(&command);
 
         let events: Vec<Event> = self
             .actor
             .ask(Apply { command })
+            .into_future()
+            .instrument(tracing::info_span!("world.apply", kind))
             .await
-            .map_err(|e| Status::internal(format!("actor error: {e}")))?;
+            .map_err(|e| {
+                tracing::error!(error = %e, kind, "apply failed");
+                obs::metrics()
+                    .errors
+                    .add(1, &[obs::kv("op", "apply"), obs::kv("kind", kind)]);
+                Status::internal(format!("actor error: {e}"))
+            })?;
 
+        obs::metrics().commands.add(1, &[obs::kv("kind", kind)]);
         let proto_events = events.iter().map(convert_event).collect();
         Ok(Response::new(ApplyResponse {
             events: proto_events,
@@ -327,6 +356,8 @@ impl WorldService for WorldServiceImpl {
             .ask(Reset {
                 world: seed_world(),
             })
+            .into_future()
+            .instrument(tracing::info_span!("world.reset"))
             .await
             .map_err(|e| Status::internal(format!("actor error: {e}")))?;
         // The client reconnects for a fresh snapshot. Re-arm the AI driver,
@@ -366,8 +397,12 @@ impl WorldService for WorldServiceImpl {
         let mut rx = self
             .actor
             .ask(Subscribe)
+            .into_future()
+            .instrument(tracing::info_span!("world.watch"))
             .await
             .map_err(|e| Status::internal(format!("actor error: {e}")))?;
+
+        obs::metrics().watch_streams.add(1, &[]);
 
         let (tx, rx_out) = mpsc::channel(256);
         let _ = tx.send(Ok(snapshot_msg)).await;
