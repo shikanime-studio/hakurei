@@ -23,8 +23,12 @@ use hakurei_core::world as core;
 use hakurei_server::world::{ApplySpellcard, Command, EndTurn, Event, Move};
 use tokio::sync::mpsc;
 
+mod auth;
+mod auth_screen;
 mod net;
-use net::{NetCommands, ProjectionUpdate, ResetCommands, WorldProjection, spawn_net_task};
+use auth::{AuthConfig, Session};
+use auth_screen::AuthScreenPlugin;
+use net::{NetCommands, ProjectionUpdate, ResetCommands, WorldProjection};
 
 const TILE_W: f32 = 64.0;
 const TILE_H: f32 = 32.0;
@@ -36,12 +40,21 @@ const FULL_BAR: f32 = 150.0;
 fn main() {
     let addr =
         std::env::var("HAKUREI_SERVER").unwrap_or_else(|_| "http://127.0.0.1:50051".to_string());
+    let sso = AuthConfig::from_env();
+    let dev_mode = sso.is_none();
 
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel::<Command>();
     let (update_tx, update_rx) = mpsc::unbounded_channel::<ProjectionUpdate>();
     let (reset_tx, reset_rx) = mpsc::unbounded_channel::<()>();
+    let (login_tx, login_rx) = mpsc::unbounded_channel::<Result<Session, String>>();
 
-    spawn_net_task(addr, cmd_rx, reset_rx, update_tx);
+    // Dev mode (no SSO_ISSUER_URL): log in as a local guest and skip the
+    // login screen — the offline demo keeps working without an IdP.
+    let guest = dev_mode.then(|| Session {
+        id_token: String::new(),
+        subject: "guest".into(),
+        display_name: "Guest".into(),
+    });
 
     // Select first-tier wgpu backends: Vulkan (Linux/Windows), Metal (macOS/iOS),
     // DX12 (Windows), WebGPU (wasm). `PRIMARY` deliberately EXCLUDES `GL`.
@@ -65,45 +78,110 @@ fn main() {
         ..default()
     };
 
-    App::new()
-        .add_plugins(
-            DefaultPlugins
-                .set(WindowPlugin {
-                    primary_window: Some(Window {
-                        title: "Hakurei".into(),
-                        resolution: (1280., 720.).into(),
-                        ..default()
-                    }),
+    let mut app = App::new();
+    app.add_plugins(
+        DefaultPlugins
+            .set(WindowPlugin {
+                primary_window: Some(Window {
+                    title: "Hakurei".into(),
+                    resolution: (1280., 720.).into(),
                     ..default()
-                })
-                .set(render_plugin),
-        )
-        .insert_resource(ClearColor(Color::srgb(0.06, 0.07, 0.09)))
-        .insert_resource(NetCommands(cmd_tx))
-        .insert_resource(ResetCommands(reset_tx))
-        .insert_resource(WorldProjection::default())
-        .insert_resource(NetUpdates(update_rx))
-        .insert_resource(SelectedCard::default())
-        .insert_resource(ActiveClass::default())
-        .add_systems(Startup, setup_camera)
-        .add_systems(Startup, setup_grid)
-        .add_systems(Startup, setup_ui)
-        .add_systems(Update, drain_updates)
-        .add_systems(Update, handle_keyboard)
-        .add_systems(Update, camera_input)
-        .add_systems(Update, camera_system)
-        .add_systems(Update, mouse_and_highlights)
-        .add_systems(Update, sync_entities)
-        .add_systems(Update, update_reticle)
-        .add_systems(Update, update_ui)
-        .add_systems(Update, ui_buttons)
-        .add_systems(Update, advance_vfx)
-        .add_systems(Update, advance_floaters)
-        .run();
+                }),
+                ..default()
+            })
+            .set(render_plugin),
+    )
+    .add_plugins(AuthScreenPlugin)
+    .init_state::<AppState>()
+    .insert_resource(ClearColor(Color::srgb(0.06, 0.07, 0.09)))
+    .insert_resource(SsoConfig(sso))
+    .insert_resource(ServerAddr(addr))
+    .insert_resource(NetCommands(cmd_tx))
+    .insert_resource(ResetCommands(reset_tx))
+    .insert_resource(WorldProjection::default())
+    .insert_resource(NetUpdates(update_rx))
+    .insert_resource(LoginTx(login_tx))
+    .insert_resource(LoginRx(login_rx))
+    .insert_resource(LoginError::default())
+    .insert_resource(LoginInFlight::default())
+    .insert_resource(AuthSession(guest))
+    .insert_resource(PendingNet(Some((cmd_rx, reset_rx, update_tx))))
+    .insert_resource(SelectedCard::default())
+    .insert_resource(ActiveClass::default())
+    .add_systems(Startup, setup_camera)
+    .add_systems(Startup, setup_grid)
+    .add_systems(Startup, setup_ui)
+    .add_systems(Update, drain_updates.run_if(in_state(AppState::Battle)))
+    .add_systems(Update, handle_keyboard.run_if(in_state(AppState::Battle)))
+    .add_systems(Update, camera_input.run_if(in_state(AppState::Battle)))
+    .add_systems(Update, camera_system.run_if(in_state(AppState::Battle)))
+    .add_systems(
+        Update,
+        mouse_and_highlights.run_if(in_state(AppState::Battle)),
+    )
+    .add_systems(Update, sync_entities.run_if(in_state(AppState::Battle)))
+    .add_systems(Update, update_reticle.run_if(in_state(AppState::Battle)))
+    .add_systems(Update, update_ui.run_if(in_state(AppState::Battle)))
+    .add_systems(Update, ui_buttons.run_if(in_state(AppState::Battle)))
+    .add_systems(Update, advance_vfx.run_if(in_state(AppState::Battle)))
+    .add_systems(Update, advance_floaters.run_if(in_state(AppState::Battle)));
+
+    if dev_mode {
+        app.insert_state(AppState::Lobby);
+    }
+    app.run();
+}
+
+/// Top-level UI flow: login → lobby → battle.
+#[derive(States, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+enum AppState {
+    #[default]
+    Login,
+    Lobby,
+    Battle,
 }
 
 #[derive(Resource)]
 struct NetUpdates(mpsc::UnboundedReceiver<ProjectionUpdate>);
+
+// ---------- Login / lobby ----------
+
+/// The server gRPC address (from `HAKUREI_SERVER`).
+#[derive(Resource)]
+struct ServerAddr(String);
+
+/// SSO config; `None` = dev mode (local guest).
+#[derive(Resource)]
+struct SsoConfig(Option<AuthConfig>);
+
+/// Authenticated session; `None` until login completes.
+#[derive(Resource, Default)]
+struct AuthSession(Option<Session>);
+
+/// Net task receivers held until the player presses "Enter Battle".
+#[derive(Resource, Default)]
+struct PendingNet(
+    Option<(
+        mpsc::UnboundedReceiver<Command>,
+        mpsc::UnboundedReceiver<()>,
+        mpsc::UnboundedSender<ProjectionUpdate>,
+    )>,
+);
+
+/// Login result channel (background login thread → Bevy).
+#[derive(Resource)]
+struct LoginRx(mpsc::UnboundedReceiver<Result<Session, String>>);
+
+#[derive(Resource, Clone)]
+struct LoginTx(mpsc::UnboundedSender<Result<Session, String>>);
+
+/// Last login error to show on the login screen.
+#[derive(Resource, Default)]
+struct LoginError(Option<String>);
+
+/// Guards against double-submitting the login flow.
+#[derive(Resource, Default)]
+struct LoginInFlight(bool);
 
 /// The currently selected spellcard index (None = movement mode).
 #[derive(Resource, Default)]

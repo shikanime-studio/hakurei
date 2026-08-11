@@ -14,6 +14,7 @@ use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
 
+pub mod auth;
 pub mod persistence;
 use persistence::Persistence;
 
@@ -22,6 +23,7 @@ pub mod world {
 }
 
 use async_trait::async_trait;
+use tonic::service::interceptor::InterceptedService;
 use world::world_service_server::{WorldService, WorldServiceServer};
 use world::{
     ApplyRequest, ApplyResponse, EntityState, KeepaliveRequest, KeepaliveResponse, ResetRequest,
@@ -296,6 +298,8 @@ impl WorldService for WorldServiceImpl {
         &self,
         request: Request<ApplyRequest>,
     ) -> Result<Response<ApplyResponse>, Status> {
+        // OIDC-gated (ADR-006): the interceptor inserts the subject.
+        auth::require_subject(&request)?;
         let req = request.into_inner();
         let proto_cmd = req
             .command
@@ -316,8 +320,9 @@ impl WorldService for WorldServiceImpl {
 
     async fn reset(
         &self,
-        _request: Request<ResetRequest>,
+        request: Request<ResetRequest>,
     ) -> Result<Response<ResetResponse>, Status> {
+        auth::require_subject(&request)?;
         self.actor
             .ask(Reset {
                 world: seed_world(),
@@ -336,8 +341,9 @@ impl WorldService for WorldServiceImpl {
 
     async fn watch(
         &self,
-        _request: Request<WatchRequest>,
+        request: Request<WatchRequest>,
     ) -> Result<Response<Self::WatchStream>, Status> {
+        auth::require_subject(&request)?;
         // Snapshot first, then subscribe to live events.
         let snap = self
             .actor
@@ -383,9 +389,15 @@ impl WorldService for WorldServiceImpl {
     }
 }
 
-pub async fn serve() -> WorldServiceServer<WorldServiceImpl> {
+pub async fn serve() -> InterceptedService<
+    WorldServiceServer<WorldServiceImpl>,
+    impl FnMut(Request<()>) -> Result<Request<()>, Status> + Send + Clone + 'static + use<>,
+> {
     let service = WorldServiceImpl::new().await;
     // AI plays the non-player faction on the same authoritative actor.
     spawn_ai_driver(service.actor.clone());
-    WorldServiceServer::new(service)
+    // OIDC gate (ADR-006): Apply/Watch/Reset require a bearer token when
+    // SSO_ISSUER_URL is configured; dev mode passes everything through.
+    let auth = auth::Auth::from_env().await;
+    WorldServiceServer::with_interceptor(service, auth.interceptor())
 }

@@ -19,7 +19,6 @@ use hakurei_server::world::{
     ApplyRequest, Command, EntityState, Event, ResetRequest, WatchRequest, WatchResponse,
 };
 use tokio::sync::mpsc;
-use tonic::transport::Channel;
 
 /// Bevy → net task: outgoing commands to apply.
 #[derive(Resource)]
@@ -76,8 +75,10 @@ pub struct ProjectionWorld {
 /// Spawns the background tokio runtime + net task in a dedicated OS thread.
 /// Returns immediately; the thread runs for the app's lifetime. After a reset
 /// the connection is re-established so the client receives a fresh snapshot.
+/// `token` is sent as `authorization: Bearer` on every RPC (None = dev mode).
 pub fn spawn_net_task(
     addr: String,
+    token: Option<String>,
     mut cmd_rx: mpsc::UnboundedReceiver<Command>,
     mut reset_rx: mpsc::UnboundedReceiver<()>,
     update_tx: mpsc::UnboundedSender<ProjectionUpdate>,
@@ -94,7 +95,15 @@ pub fn spawn_net_task(
             }
         };
         rt.block_on(async move {
-            while net_main(addr.clone(), &mut cmd_rx, &mut reset_rx, &update_tx).await {
+            while net_main(
+                addr.clone(),
+                token.clone(),
+                &mut cmd_rx,
+                &mut reset_rx,
+                &update_tx,
+            )
+            .await
+            {
                 // Reconnected after a reset; the loop re-runs with a fresh
                 // Watch stream.
             }
@@ -102,24 +111,50 @@ pub fn spawn_net_task(
     });
 }
 
+/// Attach `authorization: Bearer <token>` to every outgoing request; no-op
+/// when the client runs in dev mode (no session token).
+fn auth_interceptor(
+    token: Option<String>,
+) -> impl FnMut(tonic::Request<()>) -> Result<tonic::Request<()>, tonic::Status> {
+    move |mut req: tonic::Request<()>| {
+        if let Some(token) = &token {
+            if let Ok(value) = format!("Bearer {token}")
+                .parse::<tonic::metadata::MetadataValue<tonic::metadata::Ascii>>()
+            {
+                req.metadata_mut().insert("authorization", value);
+            }
+        }
+        Ok(req)
+    }
+}
+
 /// One connection lifetime. Returns true when the caller should reconnect
 /// (post-reset), false on shutdown.
 async fn net_main(
     addr: String,
+    token: Option<String>,
     cmd_rx: &mut mpsc::UnboundedReceiver<Command>,
     reset_rx: &mut mpsc::UnboundedReceiver<()>,
     update_tx: &mpsc::UnboundedSender<ProjectionUpdate>,
 ) -> bool {
-    let client = match WorldServiceClient::<Channel>::connect(addr.clone()).await {
-        Ok(c) => c,
+    let channel = match tonic::transport::Channel::from_shared(addr.clone()) {
+        Ok(ch) => ch,
+        Err(e) => {
+            eprintln!("net: bad address {addr}: {e}");
+            return false;
+        }
+    };
+    let channel = match channel.connect().await {
+        Ok(ch) => ch,
         Err(e) => {
             eprintln!("net: connect to {addr} failed: {e}");
             return false;
         }
     };
-
-    // Start Watch stream.
-    let mut watch_client = client.clone();
+    // Interceptor closures are not Clone, so each client gets its own from
+    // the (cheaply clonable) channel.
+    let mut watch_client =
+        WorldServiceClient::with_interceptor(channel.clone(), auth_interceptor(token.clone()));
     let mut stream = match watch_client.watch(WatchRequest {}).await {
         Ok(s) => s.into_inner(),
         Err(e) => {
@@ -129,8 +164,9 @@ async fn net_main(
     };
 
     // Outgoing Apply commands + reset.
-    let mut apply_client = client.clone();
-    let mut reset_client = client.clone();
+    let mut apply_client =
+        WorldServiceClient::with_interceptor(channel.clone(), auth_interceptor(token.clone()));
+    let mut reset_client = WorldServiceClient::with_interceptor(channel, auth_interceptor(token));
 
     loop {
         tokio::select! {

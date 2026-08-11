@@ -14,7 +14,28 @@ bevy = "0.16"
 naga_oil = { version = "0.17", default-features = false, features = [
   "test_shader",
 ] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }
+tokio = { version = "1", features = [
+  "macros",
+  "rt-multi-thread",
+  "sync",
+  "io-util",
+  "net",
+] }
 tonic = "0.13"
+reqwest = { version = "0.12", default-features = false, features = [
+  "rustls-tls",
+  "json",
+] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+base64 = "0.22"
+sha2 = "0.10"
+rand = "0.8"
+open = "5"
+accesskit = "0.18"
 hakurei-core = { path = "../hakurei-core" }
 hakurei-server = { path = "../hakurei-server" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["time"] }
