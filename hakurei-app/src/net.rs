@@ -16,7 +16,7 @@ use std::thread;
 use bevy::prelude::Resource;
 use hakurei_server::world::world_service_client::WorldServiceClient;
 use hakurei_server::world::{
-    ApplyRequest, Command, EntityState, Event, WatchRequest, WatchResponse,
+    ApplyRequest, Command, EntityState, Event, ResetRequest, WatchRequest, WatchResponse,
 };
 use tokio::sync::mpsc;
 use tonic::transport::Channel;
@@ -24,6 +24,10 @@ use tonic::transport::Channel;
 /// Bevy → net task: outgoing commands to apply.
 #[derive(Resource)]
 pub struct NetCommands(pub mpsc::UnboundedSender<Command>);
+
+/// Bevy → net task: request a battle reset ("Play Again").
+#[derive(Resource)]
+pub struct ResetCommands(pub mpsc::UnboundedSender<()>);
 
 /// The read-only world projection held by Bevy, rebuilt from Watch deltas.
 #[derive(Resource)]
@@ -70,10 +74,12 @@ pub struct ProjectionWorld {
 }
 
 /// Spawns the background tokio runtime + net task in a dedicated OS thread.
-/// Returns immediately; the thread runs for the app's lifetime.
+/// Returns immediately; the thread runs for the app's lifetime. After a reset
+/// the connection is re-established so the client receives a fresh snapshot.
 pub fn spawn_net_task(
     addr: String,
     mut cmd_rx: mpsc::UnboundedReceiver<Command>,
+    mut reset_rx: mpsc::UnboundedReceiver<()>,
     update_tx: mpsc::UnboundedSender<ProjectionUpdate>,
 ) {
     thread::spawn(move || {
@@ -87,20 +93,28 @@ pub fn spawn_net_task(
                 return;
             }
         };
-        rt.block_on(net_main(addr, &mut cmd_rx, &update_tx));
+        rt.block_on(async move {
+            while net_main(addr.clone(), &mut cmd_rx, &mut reset_rx, &update_tx).await {
+                // Reconnected after a reset; the loop re-runs with a fresh
+                // Watch stream.
+            }
+        });
     });
 }
 
+/// One connection lifetime. Returns true when the caller should reconnect
+/// (post-reset), false on shutdown.
 async fn net_main(
     addr: String,
     cmd_rx: &mut mpsc::UnboundedReceiver<Command>,
+    reset_rx: &mut mpsc::UnboundedReceiver<()>,
     update_tx: &mpsc::UnboundedSender<ProjectionUpdate>,
-) {
+) -> bool {
     let client = match WorldServiceClient::<Channel>::connect(addr.clone()).await {
         Ok(c) => c,
         Err(e) => {
             eprintln!("net: connect to {addr} failed: {e}");
-            return;
+            return false;
         }
     };
 
@@ -110,12 +124,13 @@ async fn net_main(
         Ok(s) => s.into_inner(),
         Err(e) => {
             eprintln!("net: watch failed: {e}");
-            return;
+            return false;
         }
     };
 
-    // Outgoing Apply commands.
+    // Outgoing Apply commands + reset.
     let mut apply_client = client.clone();
+    let mut reset_client = client.clone();
 
     loop {
         tokio::select! {
@@ -127,11 +142,11 @@ async fn net_main(
                     }
                     Ok(None) => {
                         eprintln!("net: watch stream closed by server");
-                        break;
+                        return false;
                     }
                     Err(e) => {
                         eprintln!("net: watch stream error: {e}");
-                        break;
+                        return false;
                     }
                 }
             }
@@ -146,7 +161,22 @@ async fn net_main(
                     }
                     None => {
                         eprintln!("net: command channel closed, shutting down");
-                        break;
+                        return false;
+                    }
+                }
+            }
+            // Outgoing Bevy → server: battle reset.
+            reset = reset_rx.recv() => {
+                match reset {
+                    Some(()) => {
+                        if let Err(e) = reset_client.reset(ResetRequest {}).await {
+                            eprintln!("net: reset failed: {e}");
+                        }
+                        return true; // reconnect for a fresh snapshot
+                    }
+                    None => {
+                        eprintln!("net: reset channel closed, shutting down");
+                        return false;
                     }
                 }
             }

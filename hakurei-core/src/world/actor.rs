@@ -146,4 +146,12 @@ impl WorldActor {
     pub fn subscribe(&self) -> broadcast::Receiver<Event> {
         self.event_tx.subscribe()
     }
+
+    /// Replace the world wholesale (battle reset). No events are broadcast —
+    /// the client reconnects for a fresh snapshot and the server re-arms the
+    /// AI driver.
+    #[message]
+    pub fn reset(&mut self, world: World) {
+        self.world = world;
+    }
 }

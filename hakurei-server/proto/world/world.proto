@@ -90,6 +90,11 @@ message KeepaliveResponse {
 
 message KeepaliveRequest {}
 
+// Restart the battle from the initial 2v2 skirmish ("Play Again"). Watchers
+// reconnect to receive the fresh snapshot.
+message ResetRequest {}
+message ResetResponse {}
+
 // Apply a command; returns the resulting events.
 message ApplyRequest {
   Command command = 1;
@@ -113,4 +118,5 @@ service WorldService {
   rpc Keepalive(KeepaliveRequest) returns (KeepaliveResponse);
   rpc Apply(ApplyRequest) returns (ApplyResponse);
   rpc Watch(WatchRequest) returns (stream WatchResponse);
+  rpc Reset(ResetRequest) returns (ResetResponse);
 }
