@@ -10,15 +10,6 @@
 use hakurei_core::world::actor::WorldSnapshot;
 use sqlx::postgres::PgPoolOptions;
 
-/// Single-row checkpoint table for the authoritative world state.
-const SCHEMA: &str = "\
-CREATE TABLE IF NOT EXISTS world_checkpoint (\
-    id       SMALLINT PRIMARY KEY DEFAULT 0,\
-    snapshot JSONB   NOT NULL,\
-    tick     BIGINT  NOT NULL,\
-    updated  TIMESTAMPTZ NOT NULL DEFAULT now()\
-)";
-
 /// Wraps a Postgres connection pool. `None` means persistence is disabled
 /// (no `DATABASE_URL`) — the server runs in-memory only (dev mode).
 #[derive(Clone)]
@@ -28,6 +19,7 @@ pub struct Persistence {
 
 impl Persistence {
     /// Connect to `DATABASE_URL` if set; otherwise return a disabled handle.
+    /// Runs the `migrations/` directory via sqlx's migration tooling.
     pub async fn connect() -> Self {
         let url = match std::env::var("DATABASE_URL") {
             Ok(u) if !u.is_empty() => u,
@@ -38,7 +30,10 @@ impl Persistence {
             .connect(&url)
             .await
             .expect("DATABASE_URL set but connection failed");
-        sqlx::query(SCHEMA).execute(&pool).await.expect("schema");
+        sqlx::migrate!("./migrations")
+            .run(&pool)
+            .await
+            .expect("migrations");
         Self { pool: Some(pool) }
     }
 
