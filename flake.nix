@@ -122,7 +122,11 @@
 
             # pkg-config covers build time; these are dlopen'd at run time, so
             # without this the client compiles and then dies on libvulkan.so.1.
-            env.LD_LIBRARY_PATH = lib.mkIf pkgs.stdenv.hostPlatform.isLinux (lib.makeLibraryPath graphicsLibs);
+            # Defined on every platform (empty on Darwin) — modules access the
+            # option unconditionally, and mkIf false would leave it undefined.
+            env.LD_LIBRARY_PATH = lib.optionalString pkgs.stdenv.hostPlatform.isLinux (
+              lib.makeLibraryPath graphicsLibs
+            );
           };
         };
       systems = [
