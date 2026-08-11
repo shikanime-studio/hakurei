@@ -23,7 +23,9 @@ pub struct AuthScreenPlugin;
 impl Plugin for AuthScreenPlugin {
     fn build(&self, app: &mut App) {
         let auth_screens = in_state(AppState::Login).or(in_state(AppState::Lobby));
-        app.add_systems(OnEnter(AppState::Login), spawn_login_screen)
+        app.init_resource::<AuthFocus>()
+            .add_event::<ActivateButton>()
+            .add_systems(OnEnter(AppState::Login), spawn_login_screen)
             .add_systems(OnEnter(AppState::Lobby), spawn_lobby_screen)
             .add_systems(Update, drain_login.run_if(auth_screens.clone()))
             .add_systems(Update, auth_ui.run_if(auth_screens.clone()))
@@ -231,8 +233,14 @@ fn auth_ui(
     addr: Res<ServerAddr>,
     mut pending: ResMut<PendingNet>,
     mut next: ResMut<NextState<AppState>>,
-    mut status_texts: Query<(&mut Text, &mut AccessibilityNode), With<UiAuthStatus>>,
-    mut name_texts: Query<(&mut Text, &mut AccessibilityNode), With<UiLobbyName>>,
+    mut status_texts: Query<
+        (&mut Text, &mut AccessibilityNode),
+        (With<UiAuthStatus>, Without<UiLobbyName>),
+    >,
+    mut name_texts: Query<
+        (&mut Text, &mut AccessibilityNode),
+        (With<UiLobbyName>, Without<UiAuthStatus>),
+    >,
     buttons: Query<
         (Entity, Option<&SignInButton>, Option<&EnterBattleButton>),
         Or<(With<SignInButton>, With<EnterBattleButton>)>,
