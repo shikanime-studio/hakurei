@@ -22,6 +22,7 @@ pub type FactionId = u32;
 /// `tick` is a monotonic revision that advances on every successful `step`.
 /// `entities` maps each combatant/prop to its state. `turn_order` defines the
 /// sequence in which entities act; `active_entity` is whose turn it is.
+/// `winner` is set once a battle is decided; further commands are rejected.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct World {
     pub tick: u64,
@@ -30,10 +31,13 @@ pub struct World {
     pub active_entity: EntityId,
     pub width: i32,
     pub height: i32,
+    pub winner: Option<FactionId>,
 }
 
 /// Per-entity combat state. Movement and action points are per-turn budgets
-/// that reset at the start of each turn (#3).
+/// that reset at the start of each turn (#3). `alive` is false once HP reaches
+/// zero; dead entities are skipped by the turn engine. `statuses` holds
+/// active status effects (e.g. Frozen) until they expire at turn start.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entity {
     pub id: EntityId,
@@ -44,13 +48,28 @@ pub struct Entity {
     pub max_hp: u32,
     pub ap: u32,
     pub mp: u32,
+    pub alive: bool,
+    pub statuses: Vec<StatusKind>,
     pub spellcard_set: Vec<crate::world::character::Spellcard>,
+}
+
+impl Entity {
+    /// Whether this entity can still act (not dead).
+    pub fn is_alive(&self) -> bool {
+        self.alive
+    }
+
+    /// Whether the entity is currently frozen (cannot act this turn).
+    pub fn is_frozen(&self) -> bool {
+        self.statuses.contains(&StatusKind::Frozen)
+    }
 }
 
 /// A command the server validates and applies to the world (#3, #4).
 ///
 /// Illegal commands (insufficient AP/MP, out-of-range target, wrong actor's
-/// turn) produce `Event::Rejected` and leave state unchanged.
+/// turn, occupied cell, dead/frozen actor, battle already decided) produce
+/// `Event::Rejected` and leave state unchanged.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     /// Cast a spellcard from `caster` targeting `target` cell.
@@ -74,29 +93,42 @@ pub enum Event {
     Rejected,
     /// A combatant took damage.
     Damage { target: EntityId, amount: u32 },
-    /// A combatant moved to a new cell.
+    /// A combatant moved to a new cell (costing `mp_cost` MP).
     Moved {
         actor: EntityId,
         from: Coord,
         to: Coord,
+        mp_cost: u32,
     },
-    /// AP was spent on a spellcard.
+    /// AP was spent on a spellcard (`ap_cost` points).
     SpellCast {
         caster: EntityId,
         card: SpellcardId,
         target: Coord,
+        ap_cost: u32,
     },
     /// A combatant was frozen (Cirno Perfect Freeze status).
     StatusApplied {
         target: EntityId,
         status: StatusKind,
     },
+    /// A status effect expired on the target.
+    StatusEnded {
+        target: EntityId,
+        status: StatusKind,
+    },
+    /// A combatant was defeated (HP reached zero).
+    Died { entity: EntityId },
     /// The turn advanced to the next entity.
     TurnEnded { next_entity: EntityId },
+    /// A new entity's turn began, carrying its fresh AP/MP budget.
+    TurnStarted { entity: EntityId, ap: u32, mp: u32 },
+    /// One faction eliminated all others; the battle is decided.
+    BattleEnded { winner: FactionId },
 }
 
 /// Status effects that can be applied to entities.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum StatusKind {
     Frozen,
 }

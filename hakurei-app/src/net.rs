@@ -32,6 +32,7 @@ pub struct WorldProjection {
     pub active_entity: u32,
     pub width: u32,
     pub height: u32,
+    pub winner: Option<u32>,
     pub entities: HashMap<u32, EntityState>,
     pub frozen_entities: HashSet<u32>,
     pub flash_rejected: bool,
@@ -44,6 +45,7 @@ impl Default for WorldProjection {
             active_entity: 0,
             width: 0,
             height: 0,
+            winner: None,
             entities: HashMap::new(),
             frozen_entities: HashSet::new(),
             flash_rejected: false,
@@ -63,6 +65,7 @@ pub struct ProjectionWorld {
     pub active_entity: u32,
     pub width: u32,
     pub height: u32,
+    pub winner: Option<u32>,
     pub entities: Vec<EntityState>,
 }
 
@@ -160,6 +163,7 @@ fn handle_watch_response(resp: WatchResponse, update_tx: &mpsc::UnboundedSender<
                 active_entity: world.active_entity,
                 width: world.width,
                 height: world.height,
+                winner: (world.winner != 0).then_some(world.winner),
                 entities: world.entities,
             }));
         }

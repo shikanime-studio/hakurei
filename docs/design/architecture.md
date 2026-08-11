@@ -16,11 +16,13 @@ spellcards as abilities. Clients are thin viewers; the server owns all state.
 
 From the workspace root `Cargo.toml`:
 
-- `hakurei-core` — domain + actors. Currently exports `presence` (Phoenix-style
-  online tracking). The combat `World` sim (#2) is a **new** module here.
-- `hakurei-server` — Tonic gRPC server (ADR-005). Currently `WorldService` wraps
-  the _presence_ tree; it must be re-pointed at the combat `World` actor.
-- `hakurei-app` — Bevy thin client (ADR-005). Currently a camera stub.
+- `hakurei-core` — domain + actors. `world/` is the combat sim (ADR-002/003):
+  pure `step` seam, `ai` policy, and the Kameo `WorldActor`. `presence`
+  (Phoenix-style online tracking) remains a separate layered concern.
+- `hakurei-server` — Tonic gRPC server (ADR-005). `WorldService` wraps the
+  combat `WorldActor`; a background driver plays AI factions.
+- `hakurei-app` — Bevy thin client (ADR-005). Read-only projection over `Watch`
+  deltas; mouse/keyboard commands via `Apply`.
 
 ## 3. The `step` seam (the only testable invariant)
 
@@ -35,24 +37,16 @@ From issue #2, verbatim contract:
   invariant from issue #1.
 
 This seam is exercised in-process; no server required (see
-`docs/agents/netcode.md`).
+`docs/agents/netcode.md`). The seam now also feeds the AI: `ai::decide` is a
+pure policy over the same `World` type, so enemy behaviour is unit-testable
+without a server.
 
 ## 4. Seam reconciliation (key)
 
-The repo today is inconsistent with the spec:
-
-- `hakurei-core/src/lib.rs` exports only `presence::{...}` (who is online).
-- `hakurei-server/proto/world/world.proto` defines `World { tick }` as a
-  placeholder; `WorldService` aggregates _presence channel_ revisions into that
-  tick.
-
-**Resolution (per `docs/agents/netcode.md`):** the combat `World` (#2) becomes a
-new `hakurei-core/src/world/` module — a Kameo actor (ADR-003) owning the
-authoritative `World`, exposing `apply`/`snapshot` messages. `hakurei-server`
-wraps that actor via `ask(Apply)` / `ask(Snapshot)`, and `watch` streams real
-`Event` deltas over `broadcast::Sender<Event>`. The proto `World`/`Event` grow
-to mirror the real types (see `data-model.md` §9). Presence stays as a separate
-concern layered on top (online tracking), not the combat sim.
+The original gap is closed: `hakurei-core/src/world/` implements the combat sim,
+`hakurei-server` wraps the `WorldActor`, and `hakurei-app` renders it. Presence
+stays as a separate concern layered on top (online tracking), not the combat
+sim. See `data-model.md` §9 for the mirrored proto types.
 
 ## 5. Server model
 
@@ -69,11 +63,21 @@ concern layered on top (online tracking), not the combat sim.
   rebuilt from `Watch` deltas and never authoritative state.
 - A background tokio runtime (separate OS thread) owns the gRPC connection:
   calls `Watch()` (snapshot + event stream → Bevy via channels) and `Apply()`
-  (Bevy keyboard → outgoing commands).
-- Keyboard controls (entity 0 — Reimu): WASD/arrows move one cell, Space ends
-  turn.
+  (Bevy input → outgoing commands).
+- The player controls every entity whose faction is not Youkai Mountain; the
+  server-side AI (`ai::decide`) drives Mountain entities (netcode.md).
+- Mouse hover highlights reachable cells / spell range; left-click moves along a
+  BFS path or casts the selected spellcard; the spellbook bar or `1/2/3` select
+  a spellcard, `Esc`/`0`/right-click deselects.
+- The camera pans (WASD/arrows), zooms toward the cursor (wheel), and can
+  follow the active unit (`F`); the iso projection is world-origin and the
+  camera transform owns screen placement.
+- The UI is screen-space Bevy UI: turn banner + order strip, unit panel with
+  HP/AP/MP bars, spellbook buttons, End Turn button, hint line, and a winner
+  overlay. Clicks over UI nodes are gated so they never reach the board.
 - Entity sprites are spawned/despawned/moved to match the projection each frame;
-  faction-coloured cubes on a 10×10 tile grid.
+  faction-coloured squares on a 10×10 tile grid, optionally replaced by
+  `hakurei-app/assets/sprites/*.png` (loaded with a coloured fallback).
 - No client prediction yet; spell resolution stays server-authoritative
   regardless (netcode.md ceiling).
 

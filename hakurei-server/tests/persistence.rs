@@ -3,6 +3,7 @@
 //! Verifies that `WorldSnapshot` survives serde JSON round-trip — the
 //! contract the Postgres checkpoint store depends on. No database required.
 
+use hakurei_core::world::StatusKind;
 use hakurei_core::world::actor::{EntitySnapshot, WorldSnapshot};
 
 #[test]
@@ -13,6 +14,7 @@ fn snapshot_serde_roundtrip_preserves_all_fields() {
         entity_count: 2,
         width: 10,
         height: 10,
+        winner: None,
         entities: vec![
             EntitySnapshot {
                 id: 0,
@@ -24,6 +26,8 @@ fn snapshot_serde_roundtrip_preserves_all_fields() {
                 max_hp: 100,
                 ap: 7,
                 mp: 5,
+                alive: true,
+                statuses: vec![],
             },
             EntitySnapshot {
                 id: 1,
@@ -31,10 +35,12 @@ fn snapshot_serde_roundtrip_preserves_all_fields() {
                 faction: 2,
                 x: 5,
                 y: 5,
-                hp: 100,
+                hp: 0,
                 max_hp: 100,
                 ap: 9,
                 mp: 7,
+                alive: false,
+                statuses: vec![StatusKind::Frozen],
             },
         ],
     };

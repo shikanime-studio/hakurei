@@ -1,7 +1,8 @@
 # Free 2D Touhou Asset Sources
 
-Reference for sourcing sprites and VFX for the Hakurei client. No assets are
-imported yet — the MVP uses colored Bevy `Sprite` primitives as a greybox.
+Reference for sourcing sprites and VFX for the Hakurei client. No art is
+committed to the repo — the client renders faction-coloured primitives and
+**falls back to them automatically** if the sprite PNGs are absent.
 
 ## Sources
 
@@ -26,16 +27,18 @@ imported yet — the MVP uses colored Bevy `Sprite` primitives as a greybox.
 - **OGA:** Use CC0 assets without restriction; CC-BY requires attribution.
 - **itch.io:** Check each pack's listed license before use.
 
-## MVP strategy
+## Drop-in convention
 
-The greybox uses solid-color `Sprite` primitives. When sourcing real sprites:
+The client already loads `hakurei-app/assets/sprites/{reimu,marisa,cirno}.png`
+via Bevy `AssetServer` (class 0/1/2) and keeps the coloured fallback until each
+file is present and decoded. To add art:
 
-1. Find a CC0 or ZUN-permitted sprite sheet.
+1. Find a CC0 or ZUN-permitted sprite sheet (or draw one).
 2. Record the exact URL + license in this file before importing.
-3. Place assets under `hakurei-app/assets/sprites/`.
-4. Load via Bevy `AssetServer::load()`.
+3. Drop the PNGs at `hakurei-app/assets/sprites/` — no code change needed.
 
 ## Ceiling (`ponytail:`)
 
-No sprites imported. Add when the sim gameplay loop is locked and visual
-fidelity matters beyond the colored-primitive greybox.
+No sprites committed; greybox primitives carry the look. Add real art when the
+sim gameplay loop is locked and visual fidelity matters — the drop-in path is
+already wired.

@@ -36,10 +36,14 @@ these — they never hold authoritative state.
 
 ## Invariants
 
-- `Keepalive` (read-only) → `KeepaliveResponse`. Commands (future) → delta via
-  `Watch`. These are the only wire paths; nothing else moves world state.
+- `Keepalive` (read-only) → `KeepaliveResponse`. Commands → delta via `Watch`.
+  These are the only wire paths; nothing else moves world state.
 - The command seam (`apply` message on `World`) is pure/testable in-process
   without the server (see `hakurei-core/tests`).
+- AI-controlled entities (Youkai Mountain faction) are played by a background
+  driver task (`spawn_ai_driver`): on every AI `TurnStarted` it asks the pure
+  `ai::decide` policy for a command and applies it through the same `Apply` seam
+  as a human client.
 
 ## Ceilings (`ponytail:`)
 
@@ -51,10 +55,11 @@ these — they never hold authoritative state.
   append the command log to Postgres later; sim does not change.
 - **No client prediction** yet. Add only for cosmetic movement; spell resolution
   stays server-authoritative regardless.
-- **Thin-client event rendering.** The Bevy client applies `Moved`/`Damage`/
-  `TurnEnded` to its projection; `SpellCast`/`StatusApplied`/`Rejected` are
-  received but not yet visually rendered (HP bars, cast VFX). Add when the UI
-  layer needs them.
+- **AI plays the Mountain faction by faction, not by session** — every Youkai
+  Mountain entity is AI regardless of who is watching. Replace with per-entity
+  ownership (session → entity) when the client grows accounts.
+- **All AI acts on the same actor** with no per-entity pacing beyond a fixed
+  600ms pause; battle-scale pacing (distinct think budgets) is future work.
 
 ## Smoke
 

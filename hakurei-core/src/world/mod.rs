@@ -7,9 +7,11 @@
 //! - `types` — `World`, `Entity`, `Command`, `Event`
 //! - `grid` — isometric grid coords, Chebyshev/Manhattan range, AoE shapes
 //! - `character` — spellcard, character, faction data layer (#5)
+//! - `ai` — deterministic enemy AI policy
 //! - `sim` — the `step` function and turn engine (#2, #3)
 
 pub mod actor;
+pub mod ai;
 pub mod character;
 pub mod grid;
 pub mod sim;
@@ -21,6 +23,8 @@ pub use character::{
     spellcards_for_class,
 };
 pub use character::{ClassId, Faction};
-pub use grid::{AoeShape, Coord, aoe_cells, chebyshev, in_bounds, manhattan};
+pub use grid::{
+    AoeShape, Coord, aoe_cells, chebyshev, in_bounds, manhattan, pathfind, reachable_cells,
+};
 pub use sim::step;
 pub use types::{Command, Entity, EntityId, Event, FactionId, SpellcardId, StatusKind, World};
