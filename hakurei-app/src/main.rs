@@ -25,9 +25,11 @@ use tokio::sync::mpsc;
 
 mod auth;
 mod auth_screen;
+mod char_select;
 mod net;
 use auth::{AuthConfig, Session};
 use auth_screen::AuthScreenPlugin;
+use char_select::CharSelectPlugin;
 use net::{NetCommands, ProjectionUpdate, ResetCommands, WorldProjection};
 
 const TILE_W: f32 = 64.0;
@@ -92,6 +94,7 @@ fn main() {
             .set(render_plugin),
     )
     .add_plugins(AuthScreenPlugin)
+    .add_plugins(CharSelectPlugin)
     .init_state::<AppState>()
     .insert_resource(ClearColor(Color::srgb(0.06, 0.07, 0.09)))
     .insert_resource(SsoConfig(sso))
@@ -105,6 +108,7 @@ fn main() {
     .insert_resource(LoginError::default())
     .insert_resource(LoginInFlight::default())
     .insert_resource(AuthSession(guest))
+    .insert_resource(PlayerCharacter::default())
     .insert_resource(PendingNet(Some((cmd_rx, reset_rx, update_tx))))
     .insert_resource(SelectedCard::default())
     .insert_resource(ActiveClass::default())
@@ -127,17 +131,19 @@ fn main() {
     .add_systems(Update, advance_floaters.run_if(in_state(AppState::Battle)));
 
     if dev_mode {
-        app.insert_state(AppState::Lobby);
+        app.insert_state(AppState::CharacterSelect);
     }
     app.run();
 }
 
-/// Top-level UI flow: login → lobby → battle.
+/// Top-level UI flow: login → character select → world hub ⇄ instances
+/// (combat is the first instance type; dungeons extend this later).
 #[derive(States, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 enum AppState {
     #[default]
     Login,
-    Lobby,
+    CharacterSelect,
+    World,
     Battle,
 }
 
@@ -157,6 +163,10 @@ struct SsoConfig(Option<AuthConfig>);
 /// Authenticated session; `None` until login completes.
 #[derive(Resource, Default)]
 struct AuthSession(Option<Session>);
+
+/// The player's chosen character class (set on the character select screen).
+#[derive(Resource, Default)]
+struct PlayerCharacter(Option<u32>);
 
 /// Net task receivers held until the player presses "Enter Battle".
 #[derive(Resource, Default)]
@@ -225,6 +235,7 @@ fn camera_system(
     time: Res<Time>,
     camera: Res<GameCamera>,
     projection: Res<WorldProjection>,
+    player: Res<PlayerCharacter>,
     mut cam_q: Query<(&mut Transform, &mut Projection), With<MainCamera>>,
 ) {
     let Ok((mut transform, mut projection_comp)) = cam_q.single_mut() else {
@@ -233,10 +244,17 @@ fn camera_system(
     let Projection::Orthographic(proj) = &mut *projection_comp else {
         return;
     };
-    // Follow the active player entity unless disabled or the battle is over.
+    // Follow the chosen character while it is alive; otherwise the active
+    // player entity. Disabled when manual-panned or the battle is over.
     let mut desired = camera.target;
     if camera.follow && projection.winner.is_none() {
-        if let Some(e) = active_player(&projection) {
+        let chosen = player.0.and_then(|class| {
+            projection
+                .entities
+                .values()
+                .find(|e| e.class == class && e.alive)
+        });
+        if let Some(e) = chosen.or_else(|| active_player(&projection)) {
             if let Some(pos) = &e.pos {
                 desired = grid_to_world(pos.x, pos.y).truncate();
             }
@@ -996,6 +1014,9 @@ struct EndTurnButton;
 struct PlayAgainButton;
 
 #[derive(Component)]
+struct ReturnToWorldButton;
+
+#[derive(Component)]
 struct CardButton {
     index: u32,
 }
@@ -1328,6 +1349,22 @@ fn setup_ui(mut commands: Commands, asset_server: Res<AssetServer>) {
                     TextColor(Color::srgb(0.95, 0.95, 0.95)),
                     PlayAgainButton,
                 ));
+                overlay.spawn((
+                    Node {
+                        margin: UiRect::top(Val::Px(16.0)),
+                        padding: UiRect::axes(Val::Px(20.0), Val::Px(10.0)),
+                        ..default()
+                    },
+                    Button,
+                    BackgroundColor(Color::srgba(0.2, 0.3, 0.45, 0.95)),
+                    Text::new("Return to World"),
+                    TextFont {
+                        font_size: 18.0,
+                        ..default()
+                    },
+                    TextColor(Color::srgb(0.95, 0.95, 0.95)),
+                    ReturnToWorldButton,
+                ));
             });
         });
 }
@@ -1530,9 +1567,11 @@ fn ui_buttons(
     mut buttons: Query<(&Interaction, &CardButton), Changed<Interaction>>,
     end_turn: Query<&Interaction, (With<EndTurnButton>, Changed<Interaction>)>,
     play_again: Query<&Interaction, (With<PlayAgainButton>, Changed<Interaction>)>,
+    return_to_world: Query<&Interaction, (With<ReturnToWorldButton>, Changed<Interaction>)>,
     mut selected: ResMut<SelectedCard>,
     net: Res<NetCommands>,
     reset: Res<ResetCommands>,
+    mut next: ResMut<NextState<AppState>>,
 ) {
     for (interaction, card) in &mut buttons {
         if *interaction == Interaction::Pressed {
@@ -1549,6 +1588,15 @@ fn ui_buttons(
         .is_ok_and(|i| *i == Interaction::Pressed)
     {
         let _ = reset.0.send(());
+    }
+    if return_to_world
+        .single()
+        .is_ok_and(|i| *i == Interaction::Pressed)
+    {
+        // Reset the battle so the next entry starts fresh; the net task
+        // reconnects and queues the new snapshot for the next instance.
+        let _ = reset.0.send(());
+        next.set(AppState::World);
     }
 }
 
