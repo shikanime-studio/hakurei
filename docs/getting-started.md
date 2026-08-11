@@ -53,8 +53,8 @@ Mountain entities are driven by the server AI):
 - Mouse hover — highlights reachable cells (green) or spell range (yellow)
 - Left-click — move the active entity along a BFS path, or cast the selected
   spellcard at the hovered cell; right-click deselects
-- Spellbook buttons (bottom bar) or `1` / `2` / `3` — select a spellcard
-  (`Esc` / `0` deselects)
+- Spellbook buttons (bottom bar) or `1` / `2` / `3` — select a spellcard (`Esc`
+  / `0` deselects)
 - `WASD` / Arrow keys — pan the camera
 - Mouse wheel — zoom toward the cursor
 - `F` — toggle camera follow of the active unit
