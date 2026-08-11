@@ -4,6 +4,8 @@
   "extends": ["config:best-practices", "security:openssf-scorecard"],
   "nix": { "enabled": true },
   "postUpgradeTasks": {
-    "nixFmt": { "commands": ["nix", "fmt"], "installTools": { "nix": {} } }
+    "commands": ["nix fmt"],
+    "fileFilters": ["**/*.nix", "**/*.md", "**/flake.lock"],
+    "executionMode": "update"
   }
 }
