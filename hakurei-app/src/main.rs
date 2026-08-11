@@ -8,6 +8,8 @@
 //! Mountain entities are driven by the server-side AI):
 //! - WASD / arrow keys: pan the camera
 //! - Mouse wheel: zoom toward the cursor
+//! - Touch (mobile): tap the board to act, one-finger drag pans,
+//!   two-finger pinch zooms; UI buttons are touch-native
 //! - F: toggle camera follow of the active unit
 //! - Left-click: move (BFS path) or cast the selected spellcard at the hovered
 //!   cell; right-click / Esc / 0 deselect the spellcard
@@ -15,6 +17,7 @@
 //! - Space: end the active player entity's turn
 
 use bevy::input::mouse::MouseWheel;
+use bevy::input::touch::Touches;
 use bevy::prelude::*;
 use bevy::sprite::Anchor;
 use bevy::time::{Time, Timer, TimerMode};
@@ -27,10 +30,12 @@ mod auth;
 mod auth_screen;
 mod char_select;
 mod net;
+mod touch;
 use auth::{AuthConfig, Session};
 use auth_screen::AuthScreenPlugin;
 use char_select::CharSelectPlugin;
 use net::{NetCommands, ProjectionUpdate, ResetCommands, WorldProjection};
+use touch::TouchClicks;
 
 const TILE_W: f32 = 64.0;
 const TILE_H: f32 = 32.0;
@@ -112,6 +117,7 @@ fn main() {
     .insert_resource(PendingNet(Some((cmd_rx, reset_rx, update_tx))))
     .insert_resource(SelectedCard::default())
     .insert_resource(ActiveClass::default())
+    .insert_resource(TouchClicks::default())
     .add_systems(Startup, setup_camera)
     .add_systems(Startup, setup_grid)
     .add_systems(Startup, setup_ui)
@@ -119,6 +125,12 @@ fn main() {
     .add_systems(Update, handle_keyboard.run_if(in_state(AppState::Battle)))
     .add_systems(Update, camera_input.run_if(in_state(AppState::Battle)))
     .add_systems(Update, camera_system.run_if(in_state(AppState::Battle)))
+    .add_systems(
+        Update,
+        touch::touch_input
+            .run_if(in_state(AppState::Battle))
+            .before(mouse_and_highlights),
+    )
     .add_systems(
         Update,
         mouse_and_highlights.run_if(in_state(AppState::Battle)),
@@ -280,6 +292,8 @@ fn camera_input(
     window: Single<&Window>,
     camera: Single<(&Camera, &GlobalTransform)>,
     mut cam: ResMut<GameCamera>,
+    touches: Res<Touches>,
+    mut pinch_prev: Local<Option<(Vec2, Vec2)>>,
 ) {
     const PAN: f32 = 420.0; // world units per second
     let mut dir = Vec2::ZERO;
@@ -313,6 +327,40 @@ fn camera_input(
             }
         }
         cam.zoom = new_zoom;
+    }
+
+    // Touch: one-finger drag pans, two-finger pinch zooms around the midpoint.
+    let active: Vec<(u64, Vec2)> = touches.iter().map(|t| (t.id(), t.position())).collect();
+    match active.len() {
+        1 => {
+            *pinch_prev = None;
+            let touch = touches.iter().next().unwrap();
+            // Ignore sub-slop jitter so taps don't nudge the camera.
+            if touch.distance().length() >= touch::TAP_SLOP {
+                let delta = touch.position() - touch.previous_position();
+                if delta != Vec2::ZERO {
+                    let zoom = cam.zoom;
+                    cam.follow = false;
+                    cam.target -= delta / zoom;
+                }
+            }
+        }
+        2 => {
+            let (a, b) = (active[0].1, active[1].1);
+            let (dist, mid) = (a.distance(b), (a + b) / 2.0);
+            if let Some((prev_a, prev_b)) = *pinch_prev {
+                let prev_dist = prev_a.distance(prev_b);
+                if prev_dist > 0.0 && dist > 0.0 {
+                    let zoom = cam.zoom * (dist / prev_dist);
+                    cam.follow = false;
+                    cam.zoom = zoom.clamp(0.5, 2.0);
+                }
+                let zoom = cam.zoom;
+                cam.target -= (mid - (prev_a + prev_b) / 2.0) / zoom;
+            }
+            *pinch_prev = Some((a, b));
+        }
+        _ => *pinch_prev = None,
     }
 }
 
@@ -611,15 +659,21 @@ fn mouse_and_highlights(
     window: Single<&Window>,
     camera: Single<(&Camera, &GlobalTransform)>,
     buttons: Res<ButtonInput<MouseButton>>,
+    touches: Res<Touches>,
+    mut touch_clicks: ResMut<TouchClicks>,
+    ui_changed: Query<&Interaction, Changed<Interaction>>,
     net: Res<NetCommands>,
     projection: Res<WorldProjection>,
     mut selected: ResMut<SelectedCard>,
     mut tiles: Query<(&GridHighlight, &mut Sprite)>,
     focus: Query<&RelativeCursorPosition>,
 ) {
-    // Compute the hovered cell from the cursor.
+    // A touch tap becomes a click; the cursor (or live touch) drives hover.
+    let tap = touch_clicks.0.pop();
     let hover: Option<core::Coord> = window
         .cursor_position()
+        .or_else(|| touches.first_pressed_position())
+        .or(tap)
         .and_then(|cursor| camera.0.viewport_to_world_2d(camera.1, cursor).ok())
         .and_then(world_to_grid);
 
@@ -680,9 +734,19 @@ fn mouse_and_highlights(
         selected.0 = None;
     }
 
-    // Clicks over UI (spellbook, end-turn button) never reach the board.
-    let over_ui = focus.iter().any(|rel| rel.mouse_over());
-    if buttons.just_pressed(MouseButton::Left) && !over_ui && projection.winner.is_none() {
+    // Clicks over UI (spellbook, end-turn button) never reach the board. A
+    // touch tap that lands on a button changes that button's Interaction this
+    // frame (Pressed -> None), so any changed UI node vetoes the board tap.
+    let touch_click = tap.is_some();
+    let over_ui_mouse = focus.iter().any(|rel| rel.mouse_over());
+    let click = if touch_click {
+        ui_changed.iter().next().is_none()
+    } else {
+        // On touchscreens winit also synthesizes mouse clicks; ignore the
+        // mouse press when a touch was just released so each tap fires once.
+        buttons.just_pressed(MouseButton::Left) && !touches.any_just_released() && !over_ui_mouse
+    };
+    if click && projection.winner.is_none() {
         let Some(target) = hover else { return };
         if let Some(entity) = active_player(&projection) {
             let start = entity
