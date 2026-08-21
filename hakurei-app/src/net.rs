@@ -229,7 +229,7 @@ fn handle_watch_response(resp: WatchResponse, update_tx: &mpsc::UnboundedSender<
                 active_entity: world.active_entity,
                 width: world.width,
                 height: world.height,
-                winner: (world.winner != 0).then_some(world.winner),
+                winner: world.winner,
                 entities: world.entities,
             }));
         }
@@ -237,5 +237,41 @@ fn handle_watch_response(resp: WatchResponse, update_tx: &mpsc::UnboundedSender<
             let _ = update_tx.send(ProjectionUpdate::Event(event));
         }
         None => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{handle_watch_response, ProjectionUpdate, WatchResponse};
+    use hakurei_server::world::{watch_response::Body, World};
+    use tokio::sync::mpsc;
+
+    /// Drive a single snapshot `WatchResponse` through the real client mapping
+    /// and return the resulting projection winner. Regression test for #11:
+    /// a Hakurei (faction 0) win must not collapse to `None` via the old
+    /// `winner != 0` sentinel.
+    fn winner_of_snapshot(winner: Option<u32>) -> Option<u32> {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let resp = WatchResponse {
+            body: Some(Body::Snapshot(World {
+                winner,
+                ..Default::default()
+            })),
+        };
+        handle_watch_response(resp, &tx);
+        match rx.try_recv() {
+            Ok(ProjectionUpdate::Snapshot(w)) => w.winner,
+            _ => panic!("expected snapshot update"),
+        }
+    }
+
+    #[test]
+    fn hakurei_win_is_not_collapsed_to_none() {
+        // Regression for #11: a Hakurei (faction 0) victory must survive the
+        // client mapping as Some(0). The old `(winner != 0).then_some(..)`
+        // code collapsed it to None, making a Hakurei win invisible.
+        assert_eq!(winner_of_snapshot(Some(0)), Some(0));
+        assert_eq!(winner_of_snapshot(None), None);
+        assert_eq!(winner_of_snapshot(Some(2)), Some(2));
     }
 }

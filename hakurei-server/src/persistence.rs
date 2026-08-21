@@ -9,12 +9,17 @@
 
 use hakurei_core::world::actor::WorldSnapshot;
 use sqlx::postgres::PgPoolOptions;
+use std::sync::Arc;
+use tokio::sync::Mutex;
 
 /// Wraps a Postgres connection pool. `None` means persistence is disabled
 /// (no `DATABASE_URL`) — the server runs in-memory only (dev mode).
 #[derive(Clone)]
 pub struct Persistence {
     pool: Option<sqlx::PgPool>,
+    // Serializes writes so tick N's save cannot land after tick N+1's
+    // (issue #13: "last write wins" must preserve tick order).
+    save_lock: Arc<Mutex<()>>,
 }
 
 impl Persistence {
@@ -23,7 +28,7 @@ impl Persistence {
     pub async fn connect() -> Self {
         let url = match std::env::var("DATABASE_URL") {
             Ok(u) if !u.is_empty() => u,
-            _ => return Self { pool: None },
+            _ => return Self { pool: None, save_lock: Arc::new(Mutex::new(())) },
         };
         let pool = PgPoolOptions::new()
             .max_connections(4)
@@ -34,7 +39,7 @@ impl Persistence {
             .run(&pool)
             .await
             .expect("migrations");
-        Self { pool: Some(pool) }
+        Self { pool: Some(pool), save_lock: Arc::new(Mutex::new(())) }
     }
 
     /// Load the latest checkpoint. Returns `None` if the table is empty or
@@ -60,6 +65,9 @@ impl Persistence {
         let Some(pool) = &self.pool else {
             return;
         };
+        // Hold the write lock so saves are applied in call order; a slow save
+        // of tick N cannot overwrite tick N+1's save (issue #13).
+        let _guard = self.save_lock.lock().await;
         let json = serde_json::to_value(snap).unwrap_or(serde_json::Value::Null);
         let _ = sqlx::query(
             "INSERT INTO world_checkpoint (id, snapshot, tick, updated) \
