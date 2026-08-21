@@ -10,7 +10,7 @@ message World {
   uint32 width = 4;
   uint32 height = 5;
   repeated EntityState entities = 6;
-  uint32 winner = 7; // set (faction id) once the battle is decided; 0 = undecided
+  optional uint32 winner = 7; // set (faction id) once the battle is decided; None = undecided
 }
 
 // Per-entity combat state for the thin-client projection.
@@ -76,8 +76,13 @@ message Rejected {}
 message Damage { uint32 target = 1; uint32 amount = 2; }
 message Moved { uint32 actor = 1; Coord from = 2; Coord to = 3; uint32 mp_cost = 4; }
 message SpellCast { uint32 caster = 1; uint32 card = 2; Coord target = 3; uint32 ap_cost = 4; }
-message StatusApplied { uint32 target = 1; string status = 2; }
-message StatusEnded { uint32 target = 1; string status = 2; }
+enum StatusKind {
+  UNSPECIFIED = 0;
+  FROZEN = 1;
+}
+
+message StatusApplied { uint32 target = 1; StatusKind status = 2; }
+message StatusEnded { uint32 target = 1; StatusKind status = 2; }
 message Died { uint32 entity = 1; }
 message TurnEnded { uint32 next_entity = 1; }
 message TurnStarted { uint32 entity = 1; uint32 ap = 2; uint32 mp = 3; }

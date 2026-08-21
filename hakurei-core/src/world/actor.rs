@@ -101,10 +101,12 @@ impl WorldActor {
         for event in &events {
             let _ = self.event_tx.send(event.clone());
         }
-        // Checkpoint after every Apply (ADR-004). Rejected commands produce
-        // no state change, but we checkpoint anyway — the cost is one upsert
-        // and it simplifies crash recovery to "last write wins".
-        self.checkpoint.save(&self.snapshot());
+        // Checkpoint after every *accepted* Apply (ADR-004). A rejected
+        // command leaves the world unchanged, so saving it is wasted work and
+        // pollutes the snapshot with a no-op turn (issue #13).
+        if !(events.len() == 1 && matches!(events[0], Event::Rejected)) {
+            self.checkpoint.save(&self.snapshot());
+        }
         events
     }
 
@@ -149,9 +151,11 @@ impl WorldActor {
 
     /// Replace the world wholesale (battle reset). No events are broadcast —
     /// the client reconnects for a fresh snapshot and the server re-arms the
-    /// AI driver.
+    /// AI driver. Checkpoint the fresh world so a restart after "Play Again"
+    /// does not restore the pre-reset battle (issue #13).
     #[message]
     pub fn reset(&mut self, world: World) {
         self.world = world;
+        self.checkpoint.save(&self.snapshot());
     }
 }
