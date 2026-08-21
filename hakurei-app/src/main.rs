@@ -539,12 +539,12 @@ fn apply_event(proj: &mut WorldProjection, event: &Event, commands: &mut Command
                 }
             }
             Kind::StatusApplied(sa) => {
-                if sa.status.contains("Frozen") {
+                if sa.status == hakurei_server::world::StatusKind::Frozen as i32 {
                     proj.frozen_entities.insert(sa.target);
                 }
             }
             Kind::StatusEnded(se) => {
-                if se.status.contains("Frozen") {
+                if se.status == hakurei_server::world::StatusKind::Frozen as i32 {
                     proj.frozen_entities.remove(&se.target);
                 }
             }

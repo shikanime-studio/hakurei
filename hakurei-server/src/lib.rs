@@ -1,4 +1,6 @@
 use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use futures::Stream;
@@ -55,6 +57,7 @@ impl hakurei_core::world::actor::Checkpoint for PgCheckpoint {
 #[derive(Clone)]
 pub struct WorldServiceImpl {
     actor: ActorRef<WorldActor>,
+    epoch: Arc<AtomicU64>,
 }
 
 impl WorldServiceImpl {
@@ -82,7 +85,8 @@ impl WorldServiceImpl {
             };
 
         let actor = WorldActor::spawn((world, checkpoint));
-        Self { actor }
+        let epoch = Arc::new(AtomicU64::new(0));
+        Self { actor, epoch }
     }
 }
 
@@ -130,7 +134,10 @@ fn ai_controlled(faction: u32) -> bool {
 /// starts, it pauses briefly (so the human sees the turn change), then asks
 /// the pure `ai::decide` policy for a command and applies it through the same
 /// `Apply` seam as a human client.
-pub fn spawn_ai_driver(actor: ActorRef<WorldActor>) {
+pub fn spawn_ai_driver(actor: ActorRef<WorldActor>, epoch: Arc<AtomicU64>) {
+    // Capture our generation before spawning; a Reset bumps the epoch so any
+    // older driver stops itself on its next turn check (issue #12).
+    let generation = epoch.fetch_add(1, Ordering::SeqCst);
     tokio::spawn(async move {
         let metrics = obs::metrics();
         let mut rx = match actor.ask(Subscribe).await {
@@ -171,6 +178,11 @@ pub fn spawn_ai_driver(actor: ActorRef<WorldActor>) {
                     let world = rebuild_world_from_snapshot(snap);
                     if world.winner.is_some() {
                         continue;
+                    }
+                    // Epoch guard: if a Reset happened, stop double-acting
+                    // instead of issuing commands for a stale battle (issue #12).
+                    if epoch.load(Ordering::SeqCst) != generation {
+                        break;
                     }
                     let command = hakurei_core::world::ai::decide(&world, entity);
                     tracing::debug!(entity, command = ?command, "ai: playing turn");
@@ -246,11 +258,15 @@ fn convert_event(event: &Event) -> world::Event {
         }),
         Event::StatusApplied { target, status } => Kind::StatusApplied(world::StatusApplied {
             target: *target,
-            status: format!("{:?}", status),
+            status: match status {
+                hakurei_core::world::StatusKind::Frozen => world::StatusKind::Frozen as i32,
+            },
         }),
         Event::StatusEnded { target, status } => Kind::StatusEnded(world::StatusEnded {
             target: *target,
-            status: format!("{:?}", status),
+            status: match status {
+                hakurei_core::world::StatusKind::Frozen => world::StatusKind::Frozen as i32,
+            },
         }),
         Event::Died { entity } => Kind::Died(world::Died { entity: *entity }),
         Event::TurnEnded { next_entity } => Kind::TurnEnded(world::TurnEnded {
@@ -360,11 +376,10 @@ impl WorldService for WorldServiceImpl {
             .instrument(tracing::info_span!("world.reset"))
             .await
             .map_err(|e| Status::internal(format!("actor error: {e}")))?;
-        // The client reconnects for a fresh snapshot. Re-arm the AI driver,
-        // which exited on the previous BattleEnded.
-        // ponytail: only the client calls Reset, and only after a battle ends.
-        // A raw mid-battle Reset would leave a stale driver double-acting.
-        spawn_ai_driver(self.actor.clone());
+        // Bump the epoch so any in-flight driver stops itself, then spawn a
+        // fresh driver for the reset world (issue #12).
+        self.epoch.fetch_add(1, Ordering::SeqCst);
+        spawn_ai_driver(self.actor.clone(), self.epoch.clone());
         Ok(Response::new(ResetResponse {}))
     }
 
@@ -389,7 +404,7 @@ impl WorldService for WorldServiceImpl {
                 entity_count: snap.entity_count as u32,
                 width: snap.width as u32,
                 height: snap.height as u32,
-                winner: snap.winner.unwrap_or(0),
+                winner: snap.winner,
                 entities: snapshot_to_proto_entities(&snap),
             })),
         };
@@ -430,7 +445,7 @@ pub async fn serve() -> InterceptedService<
 > {
     let service = WorldServiceImpl::new().await;
     // AI plays the non-player faction on the same authoritative actor.
-    spawn_ai_driver(service.actor.clone());
+    spawn_ai_driver(service.actor.clone(), service.epoch.clone());
     // OIDC gate (ADR-006): Apply/Watch/Reset require a bearer token when
     // SSO_ISSUER_URL is configured; dev mode passes everything through.
     let auth = auth::Auth::from_env().await;

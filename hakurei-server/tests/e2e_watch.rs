@@ -149,7 +149,7 @@ async fn watch_delivers_entities_and_command_roundtrip() {
         Some(Body::Snapshot(w)) => w,
         other => panic!("expected snapshot, got {other:?}"),
     };
-    assert_eq!(world2.winner, 0, "winner must clear after reset");
+    assert_eq!(world2.winner, None, "winner must clear after reset");
     assert_eq!(
         world2.entities.len(),
         world.entities.len(),
