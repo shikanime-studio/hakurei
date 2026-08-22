@@ -30,7 +30,7 @@ proven (see ADR-002, `docs/agents/domain.md` greyboxing note).
   blessing the spec + ADRs as authoritative; every PR/review must stay
   consistent with it.
 - Spec issues: `gh issue` #1 in `shikanime-studio/hakurei`.
-- Architecture decisions: `docs/adr/001`–`006`.
+- Architecture decisions: `docs/adr/000`–`0007`.
 - Domain glossary + greyboxing phase: `docs/agents/domain.md`.
 - Netcode contract: `docs/agents/netcode.md`.
 - Touhou canon: Wikipedia "Touhou Project" (reachable from sandbox); Touhou Wiki

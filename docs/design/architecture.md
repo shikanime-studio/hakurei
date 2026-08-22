@@ -21,38 +21,45 @@ flowchart TB
         subgraph CORE["hakurei-core"]
             SIM["world/sim.rs<br/>pure step() seam"]
             AI["world/ai.rs<br/>pure decide() policy"]
-            ACTOR["world/actor.rs<br/>Kameo WorldActor"]
-            PRES["presence/<br/>online tracking"]
+            ACTOR["world/actor.rs<br/>Kameo WorldActor + event broadcast"]
+            OWN["world/ownership.rs<br/>Owner registry (#15)"]
         end
         subgraph SRV["hakurei-server"]
-            LIB["world.rs<br/>WorldService (tonic)"]
+            WIMPL["world_impl.rs<br/>WorldService (tonic facade)"]
+            LOBBY["lobby.rs<br/>LobbyService (#20)"]
+            BOOT["bootstrap.rs<br/>serve() + AuthInterceptor (ADR-0006)"]
+            SAI["ai.rs<br/>server-side AI driver"]
             AUTH["auth.rs<br/>JWKS validator"]
             OBS["obs.rs<br/>tracing + OTel"]
-            PERS["persistence.rs<br/>sqlx/Postgres (deferred)"]
+            PERS["persistence.rs<br/>sqlx/Postgres (deferred, ADR-004)"]
         end
         subgraph APP["hakurei-app (Bevy)"]
-            MAIN["main.rs<br/>states + camera"]
+            MAIN["main.rs<br/>states + app assembly"]
             NET["net.rs<br/>bg tokio gRPC client"]
-            AUTHAPP["auth.rs<br/>OIDC + PKCE"]
+            AUTHAPP["auth.rs<br/>OIDC + PKCE + refresh"]
             UI["auth_screen.rs / char_select.rs"]
             TOUCH["touch.rs<br/>touch -> board"]
         end
     end
     SIM --> ACTOR
+    OWN --> ACTOR
     AI --> SIM
-    ACTOR -->|"ActorRef"| LIB
-    LIB -->|"events"| OBS
-    AUTH -->|"interceptor"| LIB
-    LIB -->|"gRPC Watch/Apply"| NET
-    NET -->|"deltas via channel"| MAIN
+    ACTOR -->|"ActorRef"| WIMPL
+    ACTOR -->|"(tick, Event) broadcast"| SAI
+    WIMPL -->|"events"| OBS
+    BOOT -->|"interceptor"| WIMPL
+    BOOT --> LOBBY
+    WIMPL -->|"gRPC Watch/Apply/Lobby RPCs"| NET
+    NET -->|"projection deltas via channel"| MAIN
     MAIN --> UI
     MAIN --> TOUCH
     AUTHAPP -->|"id_token"| NET
 ```
 
 Crates: `hakurei-core` (domain + actors), `hakurei-server` (Tonic gRPC,
-ADR-005), `hakurei-app` (Bevy thin client). `presence` is a separate layered
-concern, not the combat sim (ADR-003).
+ADR-005), `hakurei-app` (Bevy thin client). The presence subsystem was cut in
+issue #16. Server modules reflect the post-#18 split; ownership and lobby are
+issues #15/#20; the auth interceptor is ADR-0006.
 
 ## 3. Runtime — server model
 

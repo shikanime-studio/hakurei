@@ -17,7 +17,7 @@ Dofus-like tactical combat — and the architecture decisions that make it real:
 - **ADR-003** kameo actor owning the `World`.
 - **ADR-004** checkpoint/persistence (progression deferred but the seam exists).
 - **ADR-005** transport crates (gRPC surface over the authoritative sim).
-- **ADR-006** OIDC interceptor gating `Apply`/`Watch`/`Reset`.
+- **ADR-0006** OIDC interceptor gating `Apply`/`Watch`/`Reset`.
 
 ## Canonical documents (the spec set)
 
