@@ -309,7 +309,8 @@ fn auth_ui(
             {
                 spawn_net_task(
                     addr.0.clone(),
-                    Some(session.id_token.clone()),
+                    Some(session.clone()),
+                    sso.0.clone(),
                     cmd_rx,
                     reset_rx,
                     update_tx,
