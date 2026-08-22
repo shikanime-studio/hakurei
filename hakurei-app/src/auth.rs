@@ -63,6 +63,12 @@ pub struct Session {
     pub id_token: String,
     pub subject: String,
     pub display_name: String,
+    /// Opaque refresh token (RFC 6749). Present when the IdP issued one; used
+    /// by [`refresh`] to obtain a new `id_token` without re-prompting (issue #19).
+    pub refresh_token: Option<String>,
+    /// Absolute expiry (`SystemTime`), if the token carried `expires_in`.
+    /// The client refreshes before this to avoid a dead gRPC call (issue #19).
+    pub expires_at: Option<std::time::SystemTime>,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -74,6 +80,10 @@ struct Discovery {
 #[derive(Debug, serde::Deserialize)]
 struct TokenResponse {
     id_token: String,
+    #[serde(default)]
+    refresh_token: Option<String>,
+    #[serde(default)]
+    expires_in: Option<u64>,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -170,10 +180,16 @@ pub async fn login_with_opener(cfg: &AuthConfig, opener: impl Fn(&str)) -> Resul
         .or(payload.email)
         .unwrap_or_else(|| payload.sub.clone());
 
+    let expires_at = token
+        .expires_in
+        .and_then(|secs| std::time::SystemTime::now().checked_add(std::time::Duration::from_secs(secs)));
+
     Ok(Session {
         id_token: token.id_token,
         subject: payload.sub,
         display_name,
+        refresh_token: token.refresh_token,
+        expires_at,
     })
 }
 
@@ -246,6 +262,65 @@ fn b64url(bytes: &[u8]) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
+/// Whether this session's `id_token` is within `skew` of expiry and should be
+/// refreshed before the next gRPC call (issue #19).
+pub fn needs_refresh(session: &Session, skew: std::time::Duration) -> bool {
+    match session.expires_at {
+        Some(exp) => {
+            let cutoff = exp.checked_sub(skew).unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+            std::time::SystemTime::now() >= cutoff
+        }
+        // No expiry info: nothing to refresh proactively; caller relies on the
+        // server rejecting an expired token and re-logging in.
+        None => false,
+    }
+}
+
+/// Refresh the session's `id_token` via the RFC 6749 refresh grant (issue #19).
+/// Requires a `refresh_token`; on success returns an updated `Session` keeping
+/// the same subject/display name. The caller re-attempts the original gRPC call
+/// with the new bearer token instead of bouncing the user to the browser.
+pub async fn refresh(cfg: &AuthConfig, session: &Session) -> Result<Session, String> {
+    let refresh_token = session
+        .refresh_token
+        .clone()
+        .ok_or_else(|| "session has no refresh token".to_string())?;
+    let client = reqwest::Client::new();
+    let token: TokenResponse = client
+        .post(format!(
+            "{}/token",
+            cfg.issuer.trim_end_matches('/')
+        ))
+        .form(&[
+            ("grant_type", "refresh_token"),
+            ("refresh_token", &refresh_token),
+            ("client_id", &cfg.client_id),
+        ])
+        .send()
+        .await
+        .map_err(|e| format!("refresh request: {e}"))?
+        .json()
+        .await
+        .map_err(|e| format!("refresh parse: {e}"))?;
+
+    let payload = decode_id_token_payload(&token.id_token)
+        .ok_or_else(|| "refreshed id_token has no readable payload".to_string())?;
+    let display_name = payload
+        .preferred_username
+        .or(payload.email)
+        .unwrap_or_else(|| payload.sub.clone());
+    let expires_at = token.expires_in.and_then(|secs| {
+        std::time::SystemTime::now().checked_add(std::time::Duration::from_secs(secs))
+    });
+    Ok(Session {
+        id_token: token.id_token,
+        subject: session.subject.clone(),
+        display_name,
+        refresh_token: token.refresh_token.or(session.refresh_token.clone()),
+        expires_at,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -312,6 +387,7 @@ mod tests {
                             "access_token": "mock-access-token",
                             "token_type": "Bearer",
                             "expires_in": 3600,
+                            "refresh_token": "mock-refresh-token",
                             "id_token": format!("{header}.{payload}.sig"),
                         })
                         .to_string(),
@@ -474,5 +550,64 @@ mod tests {
         assert_eq!(claims.sub, "p1");
         assert_eq!(claims.preferred_username.as_deref(), Some("marisa"));
         assert_eq!(claims.email.as_deref(), Some("m@example.com"));
+    }
+
+    #[test]
+    fn needs_refresh_reports_expiry_within_skew() {
+        let soon = std::time::SystemTime::now() + std::time::Duration::from_secs(30);
+        let session = Session {
+            id_token: "x".into(),
+            subject: "p1".into(),
+            display_name: "reimu".into(),
+            refresh_token: Some("rt".into()),
+            expires_at: Some(soon),
+        };
+        // 60s skew covers the 30s-to-expiry token → should refresh.
+        assert!(needs_refresh(&session, std::time::Duration::from_secs(60)));
+        // 10s skew does not reach a 30s-away token → no refresh yet.
+        assert!(!needs_refresh(&session, std::time::Duration::from_secs(10)));
+        // No expiry info → never refresh proactively.
+        let no_exp = Session {
+            expires_at: None,
+            ..session
+        };
+        assert!(!needs_refresh(&no_exp, std::time::Duration::from_secs(60)));
+    }
+
+    /// Refresh returns a new id_token carrying the original subject, reusing
+    /// the mock issuer's POST /token endpoint (issue #19).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn refresh_returns_new_token_keeping_subject() {
+        let (nonce_tx, nonce_rx) = mpsc::channel::<String>();
+        let issuer_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let issuer_addr = issuer_listener.local_addr().unwrap();
+        let issuer = format!("http://{issuer_addr}");
+        tokio::spawn(mock_issuer(
+            issuer_listener,
+            issuer.clone(),
+            "hakurei-test".into(),
+            nonce_rx,
+        ));
+        let probe = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let redirect_port = probe.local_addr().unwrap().port();
+        drop(probe);
+        let cfg = AuthConfig {
+            issuer,
+            client_id: "hakurei-test".into(),
+            redirect_port,
+            scopes: "openid profile".into(),
+        };
+        let session = Session {
+            id_token: "old".into(),
+            subject: "player-42".into(),
+            display_name: "reimu".into(),
+            refresh_token: Some("mock-refresh-token".into()),
+            expires_at: Some(std::time::SystemTime::now()),
+        };
+        let _ = nonce_tx.send("n".into());
+        let refreshed = refresh(&cfg, &session).await.expect("refresh failed");
+        assert_eq!(refreshed.subject, "player-42");
+        assert!(refreshed.id_token.starts_with("eyJ")); // a JWT-shaped token
+        assert!(refreshed.refresh_token.is_some());
     }
 }
