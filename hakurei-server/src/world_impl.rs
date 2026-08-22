@@ -181,16 +181,19 @@ pub(crate) fn rebuild_world_from_snapshot(snap: WorldSnapshot) -> core::World {
     world
 }
 
-/// Seed a 2v2 skirmish: Hakurei (Reimu) + Forest of Magic (Marisa) against
-/// two Youkai Mountain Cirnos. Entities are 0..4 in `turn_order`.
+/// Build the boot scenario: `HAKUREI_SCENARIO` names it (issue #35); unknown
+/// names fall back to `skirmish` inside `find_scenario`. A structurally
+/// invalid scenario fails loudly — a broken encounter must not boot.
 pub(crate) fn seed_world() -> core::World {
-    use core::{CIRNO, FACTION_FOREST, FACTION_HAKUREI, FACTION_MOUNTAIN, MARISA, REIMU};
-    let mut world = core::World::new(10, 10);
-    world.spawn_entity(0, REIMU, FACTION_HAKUREI, core::Coord::new(0, 0));
-    world.spawn_entity(1, MARISA, FACTION_FOREST, core::Coord::new(1, 1));
-    world.spawn_entity(2, CIRNO, FACTION_MOUNTAIN, core::Coord::new(8, 8));
-    world.spawn_entity(3, CIRNO, FACTION_MOUNTAIN, core::Coord::new(7, 9));
-    world
+    let name = std::env::var("HAKUREI_SCENARIO").unwrap_or_else(|_| "skirmish".into());
+    let scenario = hakurei_core::world::find_scenario(&name);
+    match scenario.build() {
+        Ok(world) => {
+            tracing::info!(scenario = scenario.name, "seeded battle scenario");
+            world
+        }
+        Err(e) => panic!("invalid scenario {name}: {e}"),
+    }
 }
 
 fn snapshot_to_proto_entities(snap: &WorldSnapshot) -> Vec<EntityState> {
