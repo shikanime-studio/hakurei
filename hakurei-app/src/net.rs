@@ -2,11 +2,11 @@
 //!
 //! A dedicated tokio runtime (in its own OS thread) owns the gRPC connection.
 //! It:
-//! 1. Connects to the server.
-//! 2. Calls Watch() — receives a snapshot then live events, feeding them into
-//!    an unbounded channel to Bevy.
-//! 3. Reads outgoing commands from Bevy and calls Apply().
-//! 4. Periodically calls Keepalive for liveness.
+//! 1. Connects to the server and calls Subscribe() — a stream of full world
+//!    snapshots (one immediately, then one per state change; ADR-0007).
+//! 2. Forwards each snapshot into an unbounded channel to Bevy.
+//! 3. Reads outgoing commands from Bevy and issues them as individual
+//!    Move/CastSpellcard/EndTurn RPCs.
 //!
 //! Bevy communicates purely via channels — no locks on the render path.
 
@@ -15,10 +15,9 @@ use std::sync::Arc;
 use std::thread;
 
 use bevy::prelude::Resource;
-use hakurei_server::world::watch_response::Body;
-use hakurei_server::world::world_service_client::WorldServiceClient;
 use hakurei_server::world::{
-    ApplyRequest, Command, EntityState, Event, ResetRequest, WatchRequest, WatchResponse,
+    battle_service_client::BattleServiceClient, CastRequest, EndTurnRequest, EntityState,
+    GetStateRequest, MoveRequest, ResetRequest, SubscribeRequest, World,
 };
 use tokio::sync::mpsc;
 
@@ -26,11 +25,20 @@ use tokio::sync::mpsc;
 #[derive(Resource)]
 pub struct NetCommands(pub mpsc::UnboundedSender<Command>);
 
+/// A command from Bevy, already split by verb (ADR-0007: one RPC per verb
+/// instead of a generic Apply envelope).
+pub enum Command {
+    Move { actor: u32, path: Vec<hakurei_server::world::Coord> },
+    Cast { caster: u32, card_index: u32, target: hakurei_server::world::Coord },
+    EndTurn,
+}
+
 /// Bevy → net task: request a battle reset ("Play Again").
 #[derive(Resource)]
 pub struct ResetCommands(pub mpsc::UnboundedSender<()>);
 
-/// The read-only world projection held by Bevy, rebuilt from Watch deltas.
+/// The read-only world projection held by Bevy, replaced wholesale by each
+/// incoming snapshot (no local folding — ADR-0007).
 #[derive(Resource)]
 pub struct WorldProjection {
     pub tick: u64,
@@ -58,10 +66,9 @@ impl Default for WorldProjection {
     }
 }
 
-/// net task → Bevy: snapshot updates + live event deltas.
+/// net task → Bevy: a fresh authoritative snapshot replaces the projection.
 pub enum ProjectionUpdate {
     Snapshot(ProjectionWorld),
-    Event(Event),
 }
 
 /// Simplified snapshot — carries full entity list.
@@ -75,10 +82,9 @@ pub struct ProjectionWorld {
 }
 
 /// Spawns the background tokio runtime + net task in a dedicated OS thread.
-/// Returns immediately; the thread runs for the app's lifetime. After a reset
-/// the connection is re-established so the client receives a fresh snapshot.
-/// `session` seeds the shared token slot (None = dev mode); `auth_cfg` drives
-/// proactive token refresh inside the net loop (issue #28).
+/// Returns immediately; the thread runs for the app's lifetime. `session`
+/// seeds the shared token slot (None = dev mode); `auth_cfg` drives proactive
+/// token refresh inside the net loop (issue #28).
 pub fn spawn_net_task(
     addr: String,
     session: Option<crate::auth::Session>,
@@ -104,9 +110,8 @@ pub fn spawn_net_task(
         rt.block_on(async move {
             let mut current = session.clone();
             loop {
-                // Proactive refresh (issue #28): rotate the bearer when expiry
-                // is near, before dialing. Keep the rotated session so the
-                // next refresh uses its (rotated) refresh_token.
+                // Proactive refresh (#28): rotate the bearer when expiry is
+                // near, before dialing.
                 if let Some(new) =
                     refresh_if_due(auth_cfg.as_ref(), current.as_ref(), &token_slot).await
                 {
@@ -124,7 +129,7 @@ pub fn spawn_net_task(
                     break;
                 }
                 // Reconnected after a reset; the loop re-runs with a fresh
-                // Watch stream (and a refreshed token, if due).
+                // Subscribe stream.
             }
         });
     });
@@ -132,14 +137,10 @@ pub fn spawn_net_task(
 
 /// Shared bearer-token slot. The interceptor reads it per request so a
 /// background refresh takes effect without rebuilding clients.
-type TokenSlot = std::sync::Arc<std::sync::RwLock<Option<String>>>;
+type TokenSlot = Arc<std::sync::RwLock<Option<String>>>;
 
 /// Rotate the shared token slot when the session is within `skew` of expiry
-/// (issue #28). Returns the new session when rotated (caller keeps it so the
-/// next refresh uses the rotated refresh_token). Dev mode (no config/session)
-/// is a no-op. A failed refresh keeps the current token: the server rejects
-/// it and the user re-logs in, which beats dropping a working connection on a
-/// transient IdP error.
+/// (issue #28). Returns the new session when rotated. Dev mode is a no-op.
 async fn refresh_if_due(
     auth_cfg: Option<&crate::auth::AuthConfig>,
     session: Option<&crate::auth::Session>,
@@ -167,9 +168,8 @@ async fn refresh_if_due(
     }
 }
 
-/// Attach `authorization: Bearer <token>` to every outgoing request; no-op
-/// when the client runs in dev mode (no session token). Reads the shared slot
-/// per request so a background refresh takes effect immediately (issue #28).
+/// Attach `authorization: Bearer <token>` to every outgoing request; no-op in
+/// dev mode. Reads the shared slot per request so a refresh applies instantly.
 fn auth_interceptor(
     token_slot: TokenSlot,
 ) -> impl FnMut(tonic::Request<()>) -> Result<tonic::Request<()>, tonic::Status> {
@@ -188,8 +188,7 @@ fn auth_interceptor(
 }
 
 /// One connection lifetime. Returns true when the caller should reconnect
-/// (post-reset), false on shutdown. Token freshness is managed by the caller
-/// (refresh before each cycle); this function only consumes the slot.
+/// (post-reset), false on shutdown.
 async fn net_main(
     addr: String,
     cmd_rx: &mut mpsc::UnboundedReceiver<Command>,
@@ -213,71 +212,86 @@ async fn net_main(
     };
     // Interceptor closures are not Clone, so each client gets its own from
     // the (cheaply clonable) channel.
-    let mut watch_client = WorldServiceClient::with_interceptor(
+    let mut subscribe_client = BattleServiceClient::with_interceptor(
         channel.clone(),
         auth_interceptor(token_slot.clone()),
     );
-    let mut stream = match watch_client.watch(WatchRequest {}).await {
+    let mut stream = match subscribe_client.subscribe(SubscribeRequest {}).await {
         Ok(s) => s.into_inner(),
         Err(e) => {
-            eprintln!("net: watch failed: {e}");
+            eprintln!("net: subscribe failed: {e}");
             return false;
         }
     };
 
-    // Outgoing Apply commands + reset.
-    let mut apply_client = WorldServiceClient::with_interceptor(
+    // Outgoing mutation clients (ADR-0007: one RPC per verb).
+    let mut move_client = BattleServiceClient::with_interceptor(
         channel.clone(),
         auth_interceptor(token_slot.clone()),
     );
-    let mut reset_client = WorldServiceClient::with_interceptor(
+    let mut cast_client = BattleServiceClient::with_interceptor(
+        channel.clone(),
+        auth_interceptor(token_slot.clone()),
+    );
+    let mut turn_client = BattleServiceClient::with_interceptor(
+        channel.clone(),
+        auth_interceptor(token_slot.clone()),
+    );
+    let mut reset_client = BattleServiceClient::with_interceptor(
+        channel.clone(),
+        auth_interceptor(token_slot.clone()),
+    );
+    // Liveness probe (replaces Keepalive): a cheap unary GetState.
+    let mut state_client = BattleServiceClient::with_interceptor(
         channel,
         auth_interceptor(token_slot.clone()),
     );
 
-    // Issue #17: detect dropped frames. Every broadcast event carries the
-    // authoritative world `tick`; if we observe a gap larger than one, the
-    // stream lost frames and the local projection is stale. We drop the stream
-    // and reconnect (returning true) so a fresh Watch() re-syncs the snapshot.
-    let mut last_event_tick: u64 = 0;
+    // Liveness ping cadence (was Keepalive; now GetState per ADR-0007).
+    let mut keepalive =
+        tokio::time::interval(std::time::Duration::from_secs(20));
 
     loop {
         tokio::select! {
-            // Incoming server → Bevy.
+            // Incoming server → Bevy: full snapshots only.
             msg = stream.message() => {
                 match msg {
-                    Ok(Some(resp)) => {
-                        // Inspect the event tick before forwarding, so a gap can
-                        // trigger a resync without corrupting the projection.
-                        if let Some(Body::Event(ev)) = &resp.body {
-                            let t = ev.tick;
-                            if last_event_tick != 0 && t > last_event_tick + 1 {
-                                eprintln!(
-                                    "net: event tick gap detected (last={last_event_tick}, got={t}); resyncing"
-                                );
-                                return true; // reconnect → fresh Watch snapshot
-                            }
-                            last_event_tick = t;
-                        }
-                        handle_watch_response(resp, update_tx);
+                    Ok(Some(world)) => {
+                        handle_snapshot(world, update_tx);
                     }
                     Ok(None) => {
-                        eprintln!("net: watch stream closed by server");
+                        eprintln!("net: subscribe stream closed by server");
                         return false;
                     }
                     Err(e) => {
-                        eprintln!("net: watch stream error: {e}");
+                        eprintln!("net: subscribe stream error: {e}");
                         return false;
                     }
                 }
             }
-            // Outgoing Bevy → server.
+            // Outgoing Bevy → server: verb RPCs.
             cmd = cmd_rx.recv() => {
                 match cmd {
-                    Some(command) => {
-                        let req = ApplyRequest { command: Some(command) };
-                        if let Err(e) = apply_client.apply(req).await {
-                            eprintln!("net: apply failed: {e}");
+                    Some(Command::Move { actor, path }) => {
+                        if let Err(e) = move_client.r#move(MoveRequest {
+                            actor,
+                            path,
+                        }).await {
+                            eprintln!("net: move failed: {e}");
+                        }
+                    }
+                    Some(Command::Cast { caster, card_index, target }) => {
+                        if let Err(e) = cast_client.cast_spellcard(CastRequest {
+                            caster,
+                            card_index,
+                            target: Some(target),
+                        }).await {
+                            eprintln!("net: cast failed: {e}");
+                        }
+                    }
+                    Some(Command::EndTurn) => {
+                        if let Err(e) = turn_client.end_turn(EndTurnRequest {}).await {
+                            eprintln!("net: end_turn failed: {e}");
                         }
                     }
                     None => {
@@ -293,7 +307,7 @@ async fn net_main(
                         if let Err(e) = reset_client.reset(ResetRequest {}).await {
                             eprintln!("net: reset failed: {e}");
                         }
-                        return true; // reconnect for a fresh snapshot
+                        return true; // reconnect for a fresh Subscribe stream
                     }
                     None => {
                         eprintln!("net: reset channel closed, shutting down");
@@ -301,62 +315,25 @@ async fn net_main(
                     }
                 }
             }
+            // Liveness: cheap unary GetState keeps intermediaries happy and
+            // detects a dead connection even when no snapshots are flowing.
+            _ = keepalive.tick() => {
+                if let Err(e) = state_client.get_state(GetStateRequest {}).await {
+                    eprintln!("net: liveness get_state failed: {e}");
+                    return true; // reconnect
+                }
+            }
         }
     }
 }
 
-fn handle_watch_response(resp: WatchResponse, update_tx: &mpsc::UnboundedSender<ProjectionUpdate>) {
-    use hakurei_server::world::watch_response::Body;
-    match resp.body {
-        Some(Body::Snapshot(world)) => {
-            let _ = update_tx.send(ProjectionUpdate::Snapshot(ProjectionWorld {
-                tick: world.tick,
-                active_entity: world.active_entity,
-                width: world.width,
-                height: world.height,
-                winner: world.winner,
-                entities: world.entities,
-            }));
-        }
-        Some(Body::Event(event)) => {
-            let _ = update_tx.send(ProjectionUpdate::Event(event));
-        }
-        None => {}
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{handle_watch_response, ProjectionUpdate, WatchResponse};
-    use hakurei_server::world::{watch_response::Body, World};
-    use tokio::sync::mpsc;
-
-    /// Drive a single snapshot `WatchResponse` through the real client mapping
-    /// and return the resulting projection winner. Regression test for #11:
-    /// a Hakurei (faction 0) win must not collapse to `None` via the old
-    /// `winner != 0` sentinel.
-    fn winner_of_snapshot(winner: Option<u32>) -> Option<u32> {
-        let (tx, mut rx) = mpsc::unbounded_channel();
-        let resp = WatchResponse {
-            body: Some(Body::Snapshot(World {
-                winner,
-                ..Default::default()
-            })),
-        };
-        handle_watch_response(resp, &tx);
-        match rx.try_recv() {
-            Ok(ProjectionUpdate::Snapshot(w)) => w.winner,
-            _ => panic!("expected snapshot update"),
-        }
-    }
-
-    #[test]
-    fn hakurei_win_is_not_collapsed_to_none() {
-        // Regression for #11: a Hakurei (faction 0) victory must survive the
-        // client mapping as Some(0). The old `(winner != 0).then_some(..)`
-        // code collapsed it to None, making a Hakurei win invisible.
-        assert_eq!(winner_of_snapshot(Some(0)), Some(0));
-        assert_eq!(winner_of_snapshot(None), None);
-        assert_eq!(winner_of_snapshot(Some(2)), Some(2));
-    }
+fn handle_snapshot(world: World, update_tx: &mpsc::UnboundedSender<ProjectionUpdate>) {
+    let _ = update_tx.send(ProjectionUpdate::Snapshot(ProjectionWorld {
+        tick: world.tick,
+        active_entity: world.active_entity,
+        width: world.width,
+        height: world.height,
+        winner: world.winner,
+        entities: world.entities,
+    }));
 }

@@ -10,7 +10,7 @@ use crate::ai::spawn_ai_driver;
 use crate::auth::Auth;
 use crate::lobby;
 use crate::world::lobby_service_server::LobbyServiceServer;
-use crate::world::world_service_server::WorldServiceServer;
+use crate::world::battle_service_server::BattleServiceServer;
 use crate::WorldServiceImpl;
 
 /// Concrete interceptor type so the served services can be stored in a struct
@@ -28,12 +28,12 @@ impl Interceptor for AuthInterceptor {
 
 /// Both gRPC services, each wrapped in the shared OIDC interceptor.
 pub struct ServePair {
-    pub world: InterceptedService<WorldServiceServer<WorldServiceImpl>, AuthInterceptor>,
+    pub world: InterceptedService<BattleServiceServer<WorldServiceImpl>, AuthInterceptor>,
     pub lobby: InterceptedService<LobbyServiceServer<lobby::LobbyServiceImpl>, AuthInterceptor>,
 }
 
-/// Build the world + lobby services, arm the AI driver for the non-player
-/// faction, and wrap both in the OIDC interceptor. `Apply`/`Watch`/`Reset`
+/// Build the battle + lobby services, arm the AI driver for the non-player
+/// faction, and wrap both in the OIDC interceptor. Mutations and Subscribe
 /// require a bearer token when `SSO_ISSUER_URL` is configured; dev mode passes
 /// everything through. The lobby service shares the authoritative actor so
 /// `SelectCharacter` can bind entities to a session subject (issues #15/#20).
@@ -53,7 +53,7 @@ pub async fn serve() -> Result<ServePair, String> {
         inner: Arc::new(move |req| auth_mw.interceptor()(req)),
     };
     let lobby_actor = service.actor.clone();
-    let world = WorldServiceServer::with_interceptor(service, interceptor.clone());
+    let world = BattleServiceServer::with_interceptor(service, interceptor.clone());
     let lobby = LobbyServiceServer::with_interceptor(lobby::build(lobby_actor), interceptor);
     Ok(ServePair { world, lobby })
 }

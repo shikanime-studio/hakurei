@@ -4,7 +4,7 @@ use bevy::input::touch::Touches;
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
 use hakurei_core::world as core;
-use hakurei_server::world::{ApplySpellcard, Command, EndTurn, Move};
+use crate::net::Command;
 
 use crate::camera::{GRID_H, GRID_W};
 use crate::grid::{world_to_grid, GridHighlight};
@@ -47,23 +47,17 @@ pub(crate) fn send_move(net: &NetCommands, actor: u32, path: Vec<core::Coord>) {
     if path.is_empty() {
         return;
     }
-    let _ = net.0.send(Command {
-        kind: Some(hakurei_server::world::command::Kind::Move(Move {
-            actor,
-            path: path.iter().copied().map(wcoord).collect(),
-        })),
+    let _ = net.0.send(Command::Move {
+        actor,
+        path: path.iter().copied().map(wcoord).collect(),
     });
 }
 
 pub(crate) fn send_cast(net: &NetCommands, caster: u32, card_index: u32, target: core::Coord) {
-    let _ = net.0.send(Command {
-        kind: Some(hakurei_server::world::command::Kind::ApplySpellcard(
-            ApplySpellcard {
-                caster,
-                card_index,
-                target: Some(wcoord(target)),
-            },
-        )),
+    let _ = net.0.send(Command::Cast {
+        caster,
+        card_index,
+        target: wcoord(target),
     });
 }
 
@@ -74,9 +68,7 @@ pub(crate) fn handle_keyboard(
     projection: Res<WorldProjection>,
 ) {
     if keys.just_pressed(KeyCode::Space) && active_player(&projection).is_some() {
-        let _ = net.0.send(Command {
-            kind: Some(hakurei_server::world::command::Kind::EndTurn(EndTurn {})),
-        });
+        let _ = net.0.send(Command::EndTurn);
     }
 
     if keys.just_pressed(KeyCode::Escape) || keys.just_pressed(KeyCode::Digit0) {

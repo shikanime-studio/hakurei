@@ -2,9 +2,9 @@
 
 use bevy::prelude::*;
 use hakurei_core::world as core;
-use hakurei_server::world::{Command, EndTurn};
 
-use crate::net::{NetCommands, ResetCommands, WorldProjection};
+
+use crate::net::{Command, NetCommands, ResetCommands, WorldProjection};
 use crate::battle_fx::{class_name, faction_name, load_sprite_sheets};
 use crate::FULL_BAR;
 use crate::{is_player, ActiveClass, AppState, SelectedCard};
@@ -611,9 +611,7 @@ pub(crate) fn ui_buttons(
         }
     }
     if end_turn.single().is_ok_and(|i| *i == Interaction::Pressed) {
-        let _ = net.0.send(Command {
-            kind: Some(hakurei_server::world::command::Kind::EndTurn(EndTurn {})),
-        });
+        let _ = net.0.send(Command::EndTurn);
     }
     if play_again
         .single()
