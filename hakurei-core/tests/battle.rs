@@ -343,3 +343,61 @@ fn ai_respects_mp_budget_when_approaching() {
         assert!(path.len() as u32 <= 2, "AI path must fit MP budget");
     }
 }
+
+// ── Remilia lifesteal (#37) ──────────────────────────────────────────────
+
+#[test]
+fn drain_damages_and_heals_caster() {
+    let mut w = World::new(10, 10);
+    w.spawn_entity(0, hakurei_core::world::REMILIA, FACTION_MOUNTAIN, Coord::new(0, 0));
+    w.spawn_entity(1, REIMU, FACTION_HAKUREI, Coord::new(2, 0));
+    // Put the caster at half HP so the heal is observable.
+    w.entities.get_mut(&0).unwrap().hp = 50;
+
+    // Fate Steal (card 0): Drain(6), range 6, cost 2. Caster must be active.
+    w.active_entity = 0;
+    let (result, events) = step(w, Command::ApplySpellcard {
+        caster: 0,
+        card_index: 0,
+        target: Coord::new(2, 0),
+    });
+
+    // Target took 6.
+    assert_eq!(result.entities[&1].hp, 94, "drain deals its damage");
+    // Caster healed by ceil(6/2) = 3 → 53 (lifesteal floor).
+    assert_eq!(result.entities[&0].hp, 53, "caster heals half the damage");
+    assert!(
+        matches!(events.iter().find(|e| matches!(e, Event::Healed { target: 0, amount: 3 })), Some(_)),
+        "a Healed event records the lifesteal"
+    );
+}
+
+#[test]
+fn drain_heal_caps_at_max_hp() {
+    let mut w = World::new(10, 10);
+    w.spawn_entity(0, hakurei_core::world::REMILIA, FACTION_MOUNTAIN, Coord::new(0, 0));
+    w.spawn_entity(1, REIMU, FACTION_HAKUREI, Coord::new(1, 0));
+
+    // Caster already at full HP: no heal event, hp stays capped.
+    w.active_entity = 0;
+    let (result, events) = step(w, Command::ApplySpellcard {
+        caster: 0,
+        card_index: 0,
+        target: Coord::new(1, 0),
+    });
+    assert_eq!(result.entities[&0].hp, result.entities[&0].max_hp);
+    assert!(
+        !events.iter().any(|e| matches!(e, Event::Healed { .. })),
+        "no Healed event when already full"
+    );
+}
+
+#[test]
+fn remilia_kit_is_registered() {
+    let cards = hakurei_core::world::spellcards_for_class(hakurei_core::world::REMILIA);
+    assert_eq!(cards.len(), 3, "boss carries a three-card kit");
+    assert!(cards.iter().any(|c| matches!(c.effect, hakurei_core::world::SpellEffect::Drain(_))),
+        "kit includes a lifesteal card");
+    let budget = hakurei_core::world::budget_for_class(hakurei_core::world::REMILIA);
+    assert_eq!(budget, (13, 4), "boss-grade AP budget");
+}

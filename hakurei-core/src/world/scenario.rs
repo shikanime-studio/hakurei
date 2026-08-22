@@ -3,7 +3,7 @@
 //! map size + entity spawns — applied to a fresh `World`. The server picks one
 //! by name at boot (`HAKUREI_SCENARIO`) and `Reset` re-seeds the same one.
 
-use crate::world::character::{CIRNO, MARISA, REIMU};
+use crate::world::character::{CIRNO, MARISA, REIMU, REMILIA};
 use crate::world::types::{FactionId, World};
 use crate::world::{Coord, FACTION_FOREST, FACTION_HAKUREI, FACTION_MOUNTAIN};
 
@@ -65,11 +65,8 @@ pub fn misty_lake() -> Scenario {
     }
 }
 
-/// Scarlet Devil Mansion gate (TH06; lore.md §2 "first real dungeon"): the
-/// mansion's gatekeeper blocks the hall — a single boosted boss.
-///
-/// Remilia is a future class candidate (lore.md §3); until her kit exists the
-/// boss is played by a hardened Cirno (the canon gate-crasher) with boss HP.
+/// Scarlet Devil Mansion gate (TH06; lore.md §2 "first real dungeon"):
+/// Remilia Scarlet holds the hall — the canon boss with her lifesteal kit.
 pub fn scarlet_devil_mansion() -> Scenario {
     Scenario {
         name: "scarlet_devil_mansion",
@@ -79,7 +76,7 @@ pub fn scarlet_devil_mansion() -> Scenario {
         spawns: vec![
             Spawn { id: 0, class: REIMU, faction: FACTION_HAKUREI, pos: (4, 10), hp_override: None },
             Spawn { id: 1, class: MARISA, faction: FACTION_FOREST, pos: (5, 10), hp_override: None },
-            Spawn { id: 2, class: CIRNO, faction: FACTION_MOUNTAIN, pos: (4, 1), hp_override: Some(300) },
+            Spawn { id: 2, class: REMILIA, faction: FACTION_MOUNTAIN, pos: (4, 1), hp_override: Some(300) },
         ],
     }
 }
