@@ -14,6 +14,7 @@ pub mod actor;
 pub mod ai;
 pub mod character;
 pub mod grid;
+pub mod ownership;
 pub mod sim;
 pub mod types;
 
@@ -26,5 +27,6 @@ pub use character::{ClassId, Faction};
 pub use grid::{
     AoeShape, Coord, aoe_cells, chebyshev, in_bounds, manhattan, pathfind, reachable_cells,
 };
+pub use ownership::{Owner, OwnershipRegistry};
 pub use sim::step;
 pub use types::{Command, Entity, EntityId, Event, FactionId, SpellcardId, StatusKind, World};

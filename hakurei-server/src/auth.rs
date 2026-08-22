@@ -118,25 +118,27 @@ const DEV_SUBJECT: &str = "dev";
 
 impl Auth {
     /// Build from `SSO_ISSUER_URL` + `SSO_CLIENT_ID`. When either is missing
-    /// (dev mode) or the JWKS cannot be loaded, auth is disabled with a
-    /// warning.
-    /// ponytail: fail-open keeps the offline demo running; add a fail-closed
-    /// env flag when the server hosts real multi-tenant traffic.
-    pub async fn from_env() -> Self {
+    /// (dev mode) or the JWKS cannot be loaded, auth is disabled **unless**
+    /// `SSO_FAIL_CLOSED=1` is set — then a JWKS load failure returns an error
+    /// so the server refuses to start in an unauthenticated state (issue #19).
+    pub async fn from_env() -> Result<Self, String> {
         let (issuer, client_id) = match (
             std::env::var("SSO_ISSUER_URL"),
             std::env::var("SSO_CLIENT_ID"),
         ) {
             (Ok(i), Ok(c)) if !i.is_empty() && !c.is_empty() => (i, c),
-            _ => return Self { validator: None },
+            _ => return Ok(Self { validator: None }),
         };
         match JwtValidator::from_issuer(&issuer, &client_id).await {
-            Ok(validator) => Self {
+            Ok(validator) => Ok(Self {
                 validator: Some(validator),
-            },
+            }),
             Err(e) => {
+                if std::env::var("SSO_FAIL_CLOSED").map(|v| v == "1").unwrap_or(false) {
+                    return Err(format!("auth: JWKS load failed and SSO_FAIL_CLOSED is set: {e}"));
+                }
                 eprintln!("auth: WARNING jwks load failed, auth disabled: {e}");
-                Self { validator: None }
+                Ok(Self { validator: None })
             }
         }
     }

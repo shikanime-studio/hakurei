@@ -1,19 +1,10 @@
 //! hakurei-core: domain + actors for the authoritative world simulation.
 //!
-//! Two top-level modules:
-//!
-//! - [`world`] — pure, deterministic combat sim (`step(state, command)`), the
-//!   testable seam from issues #2–#5 (ADR-002).
-//! - [`presence`] — Phoenix-style online tracking (ADR-003 actor tree).
-//!
-//! The combat `World` (#2) is authoritative state; presence is a separate
-//! concern layered on top.
+//! The combat `World` (#2) is authoritative state, driven by the pure,
+//! deterministic `step(state, command)` seam from issues #2–#5 (ADR-002).
+//! Online/identity tracking (`presence`) was cut from the workspace (issue
+//! #16): it was compiled and tested but never wired into production code, and
+//! its responsibilities are now owned by the session/ownership layer (issues
+//! #15/#20) instead of a separate Phoenix-style tree.
 
-pub mod presence;
 pub mod world;
-
-pub use presence::{
-    Broadcast, Channel, DiffResult, List, ListDiffSince, Meta, PresenceDiff, PresenceList,
-    PresenceMap, PresencePayload, PresenceStatus, Session, SessionLimits, SessionStatus, Snapshot,
-    Subscribe, Supervisor, Track, Tracked, Untrack, spawn_supervisor,
-};

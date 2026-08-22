@@ -61,6 +61,8 @@ fn main() {
         id_token: String::new(),
         subject: "guest".into(),
         display_name: "Guest".into(),
+        refresh_token: None,
+        expires_at: None,
     });
 
     // Select first-tier wgpu backends: Vulkan (Linux/Windows), Metal (macOS/iOS),
