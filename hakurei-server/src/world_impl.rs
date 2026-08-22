@@ -328,31 +328,23 @@ impl BattleService for WorldServiceImpl {
         // Events themselves never cross this boundary; they only trigger a
         // re-pull of the authoritative state.
         let latest = self.latest.clone();
-        let actor = self.actor.clone();
         tokio::spawn(async move {
             loop {
                 match rx.recv().await {
                     Ok(_) => {
-                        // Coalesce bursts: drain pending notifications, then
-                        // push ONE fresh snapshot for the whole batch.
+                        // Coalesce bursts, then push the shared latest
+                        // snapshot. Mutations are the ONLY writers of
+                        // `latest` (via refresh_latest), so ordering is
+                        // monotonic in tick — never a stale re-push.
                         while rx.try_recv().is_ok() {}
-                        let snap = actor.ask(Snapshot).await.ok();
-                        if let Some(snap) = snap {
-                            let world = ProtoWorld {
-                                tick: snap.tick,
-                                active_entity: snap.active_entity,
-                                entity_count: snap.entity_count as u32,
-                                width: snap.width as u32,
-                                height: snap.height as u32,
-                                winner: snap.winner,
-                                entities: snapshot_to_proto_entities(&snap),
-                            };
-                            *latest.write().await = Some(world.clone());
+                        tokio::time::sleep(SNAPSHOT_COALESCE).await;
+                        while rx.try_recv().is_ok() {}
+                        let world = { latest.read().await.clone() };
+                        if let Some(world) = world {
                             if tx.send(Ok(world)).await.is_err() {
                                 break; // client went away
                             }
                         }
-                        tokio::time::sleep(SNAPSHOT_COALESCE).await;
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
                         // Harmless under ADR-0007: dropped notifications cost
