@@ -20,7 +20,8 @@ pub mod sim;
 pub mod types;
 
 pub use character::{
-    CIRNO, FACTION_FOREST, FACTION_HAKUREI, FACTION_MOUNTAIN, MARISA, REIMU, Relation, SpellEffect,
+    CIRNO, FACTION_FOREST, FACTION_HAKUREI, FACTION_MOUNTAIN, MARISA, REMILIA, REIMU, Relation,
+    SpellEffect,
     Spellcard, budget_for_class, cirno_spellcards, factions, marisa_spellcards, reimu_spellcards,
     spellcards_for_class,
 };

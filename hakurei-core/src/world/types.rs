@@ -93,6 +93,8 @@ pub enum Event {
     Rejected,
     /// A combatant took damage.
     Damage { target: EntityId, amount: u32 },
+    /// A combatant was healed (lifesteal, future support cards).
+    Healed { target: EntityId, amount: u32 },
     /// A combatant moved to a new cell (costing `mp_cost` MP).
     Moved {
         actor: EntityId,
