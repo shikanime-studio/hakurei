@@ -31,9 +31,13 @@ pub async fn ai_controlled(actor: &ActorRef<WorldActor>, entity: u32) -> bool {
 /// Captures a generation token at spawn; `reset` bumps the shared epoch so any
 /// older driver stops itself on its next turn check (issue #12).
 pub fn spawn_ai_driver(actor: ActorRef<WorldActor>, epoch: Arc<AtomicU64>) {
-    // Capture our generation before spawning; a Reset bumps the epoch so any
-    // older driver stops itself on its next turn check (issue #12).
-    let generation = epoch.fetch_add(1, Ordering::SeqCst);
+    // Bump the epoch so any PRIOR driver invalidates itself, then capture
+    // the NEW value as this driver's generation. The original fetch_add(1)
+    // captured the PRE-bump value, so every driver's own guard read
+    // generation=old while epoch=new — it self-terminated on its first AI
+    // turn and the game soft-locked whenever an AI entity became active
+    // (found by live adversarial playtest).
+    let generation = epoch.fetch_add(1, Ordering::SeqCst) + 1;
     tokio::spawn(async move {
         let metrics = obs::metrics();
         let mut rx = match actor.ask(Subscribe).await {
