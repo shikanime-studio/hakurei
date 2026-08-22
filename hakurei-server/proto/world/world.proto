@@ -3,6 +3,8 @@ syntax = "proto3";
 package world;
 
 // Authoritative world state (Gensokyo). Mirrors hakurei_core::World.
+// This is the ONLY state type on the wire (ADR-0007): clients render
+// snapshots, they do not fold event deltas.
 message World {
   uint64 tick = 1;
   uint32 active_entity = 2;
@@ -32,107 +34,59 @@ message Coord {
   int32 y = 2;
 }
 
-// A command sent by a client to mutate the authoritative world.
-message Command {
-  oneof kind {
-    ApplySpellcard apply_spellcard = 1;
-    Move move = 2;
-    EndTurn end_turn = 3;
-  }
+// Move an entity along an explicit path.
+message MoveRequest {
+  uint32 actor = 1;
+  repeated Coord path = 2;
 }
 
-message ApplySpellcard {
+// Result of a mutation RPC. The client does not need the events — the next
+// Subscribe/GetState snapshot reflects the new state. `accepted` is false when
+// the sim rejected the command (illegal move, unaffordable spell, ...).
+message MoveResult {
+  bool accepted = 1;
+}
+
+message CastRequest {
   uint32 caster = 1;
   uint32 card_index = 2;
   Coord target = 3;
 }
 
-message Move {
-  uint32 actor = 1;
-  repeated Coord path = 2;
+message CastResult {
+  bool accepted = 1;
 }
 
-message EndTurn {}
+message EndTurnRequest {}
 
-// A state delta, rebroadcast to watchers. `tick` is the authoritative world
-// tick at which the event occurred (issue #17) — clients use it to detect
-// dropped frames and resync.
-message Event {
-  uint64 tick = 12;
-  oneof kind {
-    Stepped stepped = 1;
-    Rejected rejected = 2;
-    Damage damage = 3;
-    Moved moved = 4;
-    SpellCast spell_cast = 5;
-    StatusApplied status_applied = 6;
-    TurnEnded turn_ended = 7;
-    StatusEnded status_ended = 8;
-    Died died = 9;
-    TurnStarted turn_started = 10;
-    BattleEnded battle_ended = 11;
-  }
+message EndTurnResult {
+  bool accepted = 1;
 }
 
-message Stepped {}
-message Rejected {}
-message Damage { uint32 target = 1; uint32 amount = 2; }
-message Moved { uint32 actor = 1; Coord from = 2; Coord to = 3; uint32 mp_cost = 4; }
-message SpellCast { uint32 caster = 1; uint32 card = 2; Coord target = 3; uint32 ap_cost = 4; }
-enum StatusKind {
-  UNSPECIFIED = 0;
-  FROZEN = 1;
-}
-
-message StatusApplied { uint32 target = 1; StatusKind status = 2; }
-message StatusEnded { uint32 target = 1; StatusKind status = 2; }
-message Died { uint32 entity = 1; }
-message TurnEnded { uint32 next_entity = 1; }
-message TurnStarted { uint32 entity = 1; uint32 ap = 2; uint32 mp = 3; }
-message BattleEnded { uint32 winner = 1; }
-
-// Liveness probe: read-only, returns the current tick.
-message KeepaliveResponse {
-  uint64 tick = 1;
-}
-
-message KeepaliveRequest {}
-
-// Restart the battle from the initial 2v2 skirmish ("Play Again"). Watchers
-// reconnect to receive the fresh snapshot.
+message GetStateRequest {}
 message ResetRequest {}
 message ResetResponse {}
+message SubscribeRequest {}
 
-// Apply a command; returns the resulting events.
-message ApplyRequest {
-  Command command = 1;
-}
-
-message ApplyResponse {
-  repeated Event events = 1;
-}
-
-// Subscribe to world changes. First message is a full snapshot, then deltas.
-message WatchRequest {}
-message WatchResponse {
-  oneof body {
-    World snapshot = 1;
-    Event event = 2;
-  }
-}
-
-// Authoritative sim over gRPC (ADR-005).
-service WorldService {
-  rpc Keepalive(KeepaliveRequest) returns (KeepaliveResponse);
-  rpc Apply(ApplyRequest) returns (ApplyResponse);
-  rpc Watch(WatchRequest) returns (stream WatchResponse);
+// Authoritative sim over gRPC (ADR-005), state-oriented surface (ADR-0007).
+service BattleService {
+  // Full authoritative snapshot. Also serves as the liveness probe
+  // (replaces the old Keepalive).
+  rpc GetState(GetStateRequest) returns (World);
+  rpc Move(MoveRequest) returns (MoveResult);
+  rpc CastSpellcard(CastRequest) returns (CastResult);
+  rpc EndTurn(EndTurnRequest) returns (EndTurnResult);
+  // Server-stream of full World snapshots: one immediately on subscribe,
+  // then a fresh snapshot whenever the world changes. Tick comparison on the
+  // client replaces the old tick-gap resync machinery (#17 semantics).
+  rpc Subscribe(SubscribeRequest) returns (stream World);
   rpc Reset(ResetRequest) returns (ResetResponse);
 }
 
 // Identity-aware session + roster RPCs (issue #20). Complements the ownership
 // registry (#15): GetSession surfaces the caller's subject, ListCharacters
 // drives the client roster from the server, and SelectCharacter binds the
-// caller's subject to a player entity so Apply can be authorized per-owner.
+// caller's subject to a player entity so mutations can be authorized per-owner.
 service LobbyService {
   rpc GetSession(GetSessionRequest) returns (GetSessionResponse);
   rpc ListCharacters(ListCharactersRequest) returns (ListCharactersResponse);

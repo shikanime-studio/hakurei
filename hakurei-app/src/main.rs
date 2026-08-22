@@ -18,7 +18,7 @@
 
 use bevy::prelude::*;
 use hakurei_core::world as core;
-use hakurei_server::world::{Command, Event};
+use std::collections::HashMap;
 use tokio::sync::mpsc;
 
 mod auth;
@@ -41,7 +41,7 @@ use char_select::CharSelectPlugin;
 use grid::{grid_to_world, GridPlugin};
 use hud::HudPlugin;
 pub(crate) use resources::*;
-use net::{NetCommands, ProjectionUpdate, ResetCommands, WorldProjection};
+use net::{Command, NetCommands, ProjectionUpdate, ResetCommands, WorldProjection};
 use touch::TouchClicks;
 
 /// Full width of the AP/MP/HP bars in the unit panel.
@@ -162,109 +162,51 @@ fn drain_updates(
     mut updates: ResMut<NetUpdates>,
 ) {
     while let Ok(update) = updates.0.try_recv() {
-        match update {
-            ProjectionUpdate::Snapshot(world) => {
-                projection.tick = world.tick;
-                projection.active_entity = world.active_entity;
-                projection.width = world.width;
-                projection.height = world.height;
-                projection.winner = world.winner;
-                projection.entities.clear();
-                // A snapshot is authoritative — derived client caches reset
-                // with it (e.g. after a battle reset).
-                projection.frozen_entities.clear();
-                projection.flash_rejected = false;
-                for e in world.entities {
-                    projection.entities.insert(e.id, e);
+        let ProjectionUpdate::Snapshot(world) = update;
+        // Presentation effects derive from diffing the previous snapshot
+        // against the new one (ADR-0007: no event stream to react to).
+        let prev: HashMap<u32, (u32, u32)> = projection
+            .entities
+            .iter()
+            .map(|(id, e)| (*id, (e.hp, e.ap)))
+            .collect();
+
+        projection.tick = world.tick;
+        projection.active_entity = world.active_entity;
+        projection.width = world.width;
+        projection.height = world.height;
+        projection.winner = world.winner;
+        projection.entities.clear();
+        projection.frozen_entities.clear();
+        projection.flash_rejected = false;
+        for e in world.entities {
+            if let Some((prev_hp, prev_ap)) = prev.get(&e.id) {
+                if e.hp < *prev_hp {
+                    if let Some(pos) = &e.pos {
+                        spawn_floating_text(
+                            &mut commands,
+                            grid_to_world(pos.x, pos.y),
+                            format!("-{}", prev_hp - e.hp),
+                            Color::srgb(1.0, 0.4, 0.4),
+                        );
+                    }
+                }
+                if e.ap < *prev_ap && e.pos.is_some() {
+                    let pos = e.pos.as_ref().unwrap();
+                    spawn_spellcast_vfx(&mut commands, grid_to_world(pos.x, pos.y));
                 }
             }
-            ProjectionUpdate::Event(event) => {
-                apply_event(&mut projection, &event, &mut commands);
+            if e.alive {
+                projection.entities.insert(e.id, e);
+            } else if let Some(pos) = &e.pos {
+                spawn_floating_text(
+                    &mut commands,
+                    grid_to_world(pos.x, pos.y),
+                    "KO".to_string(),
+                    Color::srgb(0.95, 0.95, 0.95),
+                );
             }
         }
     }
 }
 
-fn apply_event(proj: &mut WorldProjection, event: &Event, commands: &mut Commands) {
-    use hakurei_server::world::event::Kind;
-    if let Some(kind) = &event.kind {
-        match kind {
-            Kind::Moved(m) => {
-                if let Some(entity) = proj.entities.get_mut(&m.actor) {
-                    if let Some(to) = &m.to {
-                        entity.pos = Some(hakurei_server::world::Coord { x: to.x, y: to.y });
-                    }
-                    entity.mp = entity.mp.saturating_sub(m.mp_cost);
-                }
-                proj.tick += 1;
-            }
-            Kind::Damage(d) => {
-                if let Some(entity) = proj.entities.get_mut(&d.target) {
-                    entity.hp = entity.hp.saturating_sub(d.amount);
-                }
-                if let Some(entity) = proj.entities.get(&d.target) {
-                    if let Some(pos) = &entity.pos {
-                        spawn_floating_text(
-                            commands,
-                            grid_to_world(pos.x, pos.y),
-                            format!("-{}", d.amount),
-                            Color::srgb(1.0, 0.4, 0.4),
-                        );
-                    }
-                }
-            }
-            Kind::TurnEnded(t) => {
-                proj.active_entity = t.next_entity;
-                proj.tick += 1;
-            }
-            Kind::TurnStarted(t) => {
-                proj.active_entity = t.entity;
-                if let Some(entity) = proj.entities.get_mut(&t.entity) {
-                    entity.ap = t.ap;
-                    entity.mp = t.mp;
-                }
-            }
-            Kind::Stepped(_) => {
-                proj.tick += 1;
-            }
-            Kind::SpellCast(sc) => {
-                if let Some(entity) = proj.entities.get_mut(&sc.caster) {
-                    entity.ap = entity.ap.saturating_sub(sc.ap_cost);
-                }
-                if let Some(target) = &sc.target {
-                    let world_pos = grid_to_world(target.x, target.y);
-                    spawn_spellcast_vfx(commands, world_pos);
-                }
-            }
-            Kind::StatusApplied(sa) => {
-                if sa.status == hakurei_server::world::StatusKind::Frozen as i32 {
-                    proj.frozen_entities.insert(sa.target);
-                }
-            }
-            Kind::StatusEnded(se) => {
-                if se.status == hakurei_server::world::StatusKind::Frozen as i32 {
-                    proj.frozen_entities.remove(&se.target);
-                }
-            }
-            Kind::Died(d) => {
-                proj.frozen_entities.remove(&d.entity);
-                if let Some(entity) = proj.entities.get(&d.entity) {
-                    if let Some(pos) = &entity.pos {
-                        spawn_floating_text(
-                            commands,
-                            grid_to_world(pos.x, pos.y),
-                            "KO".to_string(),
-                            Color::srgb(0.95, 0.95, 0.95),
-                        );
-                    }
-                }
-            }
-            Kind::BattleEnded(be) => {
-                proj.winner = Some(be.winner);
-            }
-            Kind::Rejected(_) => {
-                proj.flash_rejected = true;
-            }
-        }
-    }
-}

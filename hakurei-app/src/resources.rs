@@ -3,7 +3,7 @@
 use crate::auth::{AuthConfig, Session};
 use bevy::prelude::Resource;
 use crate::net::ProjectionUpdate;
-use hakurei_server::world::Command;
+use crate::net::Command;
 use tokio::sync::mpsc;
 
 #[derive(Resource)]
