@@ -272,6 +272,7 @@ fn step_spellcard(
 
     // Resolve effects on every living entity occupying an affected cell.
     let mut died: Vec<EntityId> = Vec::new();
+    let mut drained: u32 = 0;
     for cell in &affected {
         for (id, entity) in world.entities.iter_mut() {
             if entity.alive && entity.pos == *cell {
@@ -296,6 +297,20 @@ fn step_spellcard(
                             });
                         }
                     }
+                    SpellEffect::Drain(amount) => {
+                        // Damage now; lifesteal applies after the loop (the
+                        // caster may itself sit in an affected cell).
+                        entity.hp = entity.hp.saturating_sub(amount);
+                        events.push(Event::Damage {
+                            target: *id,
+                            amount,
+                        });
+                        drained = drained.saturating_add(amount);
+                        if entity.hp == 0 {
+                            entity.alive = false;
+                            died.push(*id);
+                        }
+                    }
                 }
             }
         }
@@ -303,6 +318,21 @@ fn step_spellcard(
 
     for id in died {
         events.push(Event::Died { entity: id });
+    }
+
+    // Lifesteal: the caster recovers at least half of total Drain damage,
+    // capped at max HP (self-drain through AoE still nets a heal floor).
+    if drained > 0 {
+        let steal = drained.div_ceil(2);
+        let caster_entity = world.entities.get_mut(&caster).unwrap();
+        let healed = (caster_entity.max_hp - caster_entity.hp).min(steal);
+        caster_entity.hp += healed;
+        if healed > 0 {
+            events.push(Event::Healed {
+                target: caster,
+                amount: healed,
+            });
+        }
     }
 
     // Battle decided: record the winner once and stop further turns.

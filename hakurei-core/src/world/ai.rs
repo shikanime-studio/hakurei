@@ -65,6 +65,8 @@ fn best_spellcast(world: &World, actor: EntityId, enemies: &[EntityId]) -> Optio
                 // frozen one (idempotent).
                 SpellEffect::Freeze if enemy_entity.is_frozen() => i64::MIN,
                 SpellEffect::Freeze => 30,
+                // Drain scores as damage plus the expected lifesteal value.
+                SpellEffect::Drain(amount) => amount as i64 + amount.div_ceil(2) as i64,
             };
             let candidate = (score, u32::MAX - card.ap_cost, index as u32, target);
             if best.is_none_or(|b| candidate > b) {

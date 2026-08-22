@@ -13,6 +13,8 @@ pub type ClassId = u32;
 pub const REIMU: ClassId = 0;
 pub const MARISA: ClassId = 1;
 pub const CIRNO: ClassId = 2;
+/// Remilia Scarlet — SDM dungeon boss (lore.md §3 future candidate, realized).
+pub const REMILIA: ClassId = 3;
 
 // Faction IDs
 pub const FACTION_HAKUREI: FactionId = 0;
@@ -24,6 +26,8 @@ pub const FACTION_MOUNTAIN: FactionId = 2;
 pub enum SpellEffect {
     Damage(u32),
     Freeze,
+    /// Deal `u32` damage; the caster heals for at least half of it (lifesteal).
+    Drain(u32),
 }
 
 /// An equippable ability — the Dofus "spell" reskin (`data-model.md` §6).
@@ -152,12 +156,41 @@ pub fn cirno_spellcards() -> Vec<Spellcard> {
     ]
 }
 
+/// Remilia Scarlet's spellcard set — fate manipulation + lifesteal brawler
+/// (lore.md §3). Boss-grade AP budget.
+pub fn remilia_spellcards() -> Vec<Spellcard> {
+    vec![
+        Spellcard {
+            name: "Fate Steal",
+            ap_cost: 2,
+            range: 6,
+            aoe: AoeShape::Single,
+            effect: SpellEffect::Drain(6),
+        },
+        Spellcard {
+            name: "Scarlet Needle",
+            ap_cost: 3,
+            range: 1,
+            aoe: AoeShape::Single,
+            effect: SpellEffect::Damage(13),
+        },
+        Spellcard {
+            name: "Vampire Bite",
+            ap_cost: 5,
+            range: 1,
+            aoe: AoeShape::Radius(1),
+            effect: SpellEffect::Drain(10),
+        },
+    ]
+}
+
 /// Returns the spellcard set for a given class.
 pub fn spellcards_for_class(class: ClassId) -> Vec<Spellcard> {
     match class {
         REIMU => reimu_spellcards(),
         MARISA => marisa_spellcards(),
         CIRNO => cirno_spellcards(),
+        REMILIA => remilia_spellcards(),
         _ => vec![],
     }
 }
@@ -168,6 +201,7 @@ pub fn budget_for_class(class: ClassId) -> (u32, u32) {
         REIMU => (10, 6),
         MARISA => (11, 5),
         CIRNO => (9, 7),
+        REMILIA => (13, 4),
         _ => (0, 0),
     }
 }
