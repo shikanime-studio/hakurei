@@ -23,7 +23,7 @@ use tracing::Instrument;
 use crate::auth;
 use crate::obs;
 use crate::persistence::Persistence;
-use crate::world::world_service_server::{WorldService, WorldServiceServer};
+use crate::world::world_service_server::WorldService;
 use crate::world::{
     ApplyRequest, ApplyResponse, EntityState, KeepaliveRequest, KeepaliveResponse, ResetRequest,
     ResetResponse, WatchRequest, WatchResponse, World as ProtoWorld,
