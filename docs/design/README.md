@@ -26,8 +26,11 @@ proven (see ADR-002, `docs/agents/domain.md` greyboxing note).
 
 ## Source of truth
 
-- Spec issues: `gh issue` #1–#5 in `shikanime-labs/project-hakurei`.
-- Architecture decisions: `docs/adr/001`–`005`.
+- **North-Star (ratified): `docs/design/NORTH-STAR.md`** — the canonical pointer
+  blessing the spec + ADRs as authoritative; every PR/review must stay
+  consistent with it.
+- Spec issues: `gh issue` #1 in `shikanime-studio/hakurei`.
+- Architecture decisions: `docs/adr/001`–`006`.
 - Domain glossary + greyboxing phase: `docs/agents/domain.md`.
 - Netcode contract: `docs/agents/netcode.md`.
 - Touhou canon: Wikipedia "Touhou Project" (reachable from sandbox); Touhou Wiki
