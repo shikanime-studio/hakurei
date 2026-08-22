@@ -1,6 +1,6 @@
 # ADR-0007: State-oriented BattleService RPCs replace the Watch event stream
 
-Status: Proposed
+Status: Accepted
 
 Date: 2026-08-22
 
