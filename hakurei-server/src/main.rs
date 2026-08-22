@@ -14,9 +14,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();
     let _otel = hakurei_server::obs::init("hakurei-server");
     let addr = args.addr.parse()?;
+    let pair = serve().await?;
     tracing::info!(%addr, "hakurei-server listening");
     tonic::transport::Server::builder()
-        .add_service(serve().await)
+        .add_service(pair.world)
+        .add_service(pair.lobby)
         .serve(addr)
         .await?;
     Ok(())

@@ -54,8 +54,11 @@ message Move {
 
 message EndTurn {}
 
-// A state delta, rebroadcast to watchers.
+// A state delta, rebroadcast to watchers. `tick` is the authoritative world
+// tick at which the event occurred (issue #17) — clients use it to detect
+// dropped frames and resync.
 message Event {
+  uint64 tick = 12;
   oneof kind {
     Stepped stepped = 1;
     Rejected rejected = 2;
@@ -124,4 +127,40 @@ service WorldService {
   rpc Apply(ApplyRequest) returns (ApplyResponse);
   rpc Watch(WatchRequest) returns (stream WatchResponse);
   rpc Reset(ResetRequest) returns (ResetResponse);
+}
+
+// Identity-aware session + roster RPCs (issue #20). Complements the ownership
+// registry (#15): GetSession surfaces the caller's subject, ListCharacters
+// drives the client roster from the server, and SelectCharacter binds the
+// caller's subject to a player entity so Apply can be authorized per-owner.
+service LobbyService {
+  rpc GetSession(GetSessionRequest) returns (GetSessionResponse);
+  rpc ListCharacters(ListCharactersRequest) returns (ListCharactersResponse);
+  rpc SelectCharacter(SelectCharacterRequest) returns (SelectCharacterResponse);
+}
+
+message GetSessionRequest {}
+
+message GetSessionResponse {
+  string subject = 1;
+  string display_name = 2;
+}
+
+message ListCharactersRequest {}
+
+message CharacterInfo {
+  uint32 class = 1;
+  string name = 2;
+}
+
+message ListCharactersResponse {
+  repeated CharacterInfo characters = 1;
+}
+
+message SelectCharacterRequest {
+  uint32 class = 1;
+}
+
+message SelectCharacterResponse {
+  uint32 entity = 1;
 }

@@ -10,7 +10,8 @@ use kameo::error::Infallible;
 use kameo::messages;
 use tokio::sync::broadcast;
 
-use crate::world::types::{Command, Event, FactionId, StatusKind, World};
+use crate::world::ownership::{Owner, OwnershipRegistry};
+use crate::world::types::{Command, EntityId, Event, FactionId, StatusKind, World};
 
 /// Per-entity snapshot for the thin-client projection.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, kameo::Reply)]
@@ -62,8 +63,9 @@ impl Checkpoint for NoCheckpoint {
 /// actor only holds state and routes messages.
 pub struct WorldActor {
     world: World,
-    event_tx: broadcast::Sender<Event>,
+    event_tx: broadcast::Sender<(u64, Event)>,
     checkpoint: Box<dyn Checkpoint>,
+    ownership: OwnershipRegistry,
 }
 
 impl WorldActor {
@@ -79,11 +81,19 @@ impl kameo::Actor for WorldActor {
 
     async fn on_start(args: Self::Args, _actor_ref: ActorRef<Self>) -> Result<Self, Self::Error> {
         let (world, checkpoint) = args;
+        let ai_faction = crate::world::FACTION_MOUNTAIN;
+        let entities: Vec<(EntityId, FactionId)> = world
+            .entities
+            .values()
+            .map(|e| (e.id, e.faction))
+            .collect();
+        let ownership = crate::world::ownership::seed_registry(&entities, ai_faction);
         let (event_tx, _) = broadcast::channel(256);
         Ok(WorldActor {
             world,
             event_tx,
             checkpoint,
+            ownership,
         })
     }
 }
@@ -98,8 +108,9 @@ impl WorldActor {
         let owned = std::mem::replace(&mut self.world, placeholder);
         let (new_world, events) = crate::world::step(owned, command);
         self.world = new_world;
+        let tick = self.world.tick;
         for event in &events {
-            let _ = self.event_tx.send(event.clone());
+            let _ = self.event_tx.send((tick, event.clone()));
         }
         // Checkpoint after every *accepted* Apply (ADR-004). A rejected
         // command leaves the world unchanged, so saving it is wasted work and
@@ -142,10 +153,23 @@ impl WorldActor {
         }
     }
 
+    /// The owner of an entity (issue #15): `Owner::Ai` or a session subject.
+    /// Drives the server-side AI gate and `Apply` authorization.
+    #[message]
+    pub fn owner_of(&self, entity: EntityId) -> Owner {
+        self.ownership.owner_of(entity)
+    }
+
+    /// Rebind an entity to a new owner (issue #20 `SelectCharacter`).
+    #[message]
+    pub fn set_owner(&mut self, entity: EntityId, owner: Owner) {
+        self.ownership.set(entity, owner);
+    }
+
     /// Subscribe to the event broadcast. Returns a receiver that yields live
     /// `Event`s from subsequent `Apply` calls.
     #[message]
-    pub fn subscribe(&self) -> broadcast::Receiver<Event> {
+    pub fn subscribe(&self) -> broadcast::Receiver<(u64, Event)> {
         self.event_tx.subscribe()
     }
 
@@ -156,6 +180,14 @@ impl WorldActor {
     #[message]
     pub fn reset(&mut self, world: World) {
         self.world = world;
+        let ai_faction = crate::world::FACTION_MOUNTAIN;
+        let entities: Vec<(EntityId, FactionId)> = self
+            .world
+            .entities
+            .values()
+            .map(|e| (e.id, e.faction))
+            .collect();
+        self.ownership = crate::world::ownership::seed_registry(&entities, ai_faction);
         self.checkpoint.save(&self.snapshot());
     }
 }

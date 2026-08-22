@@ -81,9 +81,10 @@ async fn actor_broadcast_events_to_subscribers() {
         .await
         .unwrap();
 
-    let event = tokio::time::timeout(std::time::Duration::from_millis(100), rx.recv())
+    let (tick, event) = tokio::time::timeout(std::time::Duration::from_millis(100), rx.recv())
         .await
         .expect("timed out waiting for broadcast")
         .expect("broadcast channel closed");
     assert!(matches!(event, Event::TurnEnded { next_entity: 1 }));
+    assert!(tick >= 1, "broadcast event must carry an authoritative tick");
 }

@@ -14,6 +14,7 @@ use std::collections::{HashMap, HashSet};
 use std::thread;
 
 use bevy::prelude::Resource;
+use hakurei_server::world::watch_response::Body;
 use hakurei_server::world::world_service_client::WorldServiceClient;
 use hakurei_server::world::{
     ApplyRequest, Command, EntityState, Event, ResetRequest, WatchRequest, WatchResponse,
@@ -168,12 +169,30 @@ async fn net_main(
         WorldServiceClient::with_interceptor(channel.clone(), auth_interceptor(token.clone()));
     let mut reset_client = WorldServiceClient::with_interceptor(channel, auth_interceptor(token));
 
+    // Issue #17: detect dropped frames. Every broadcast event carries the
+    // authoritative world `tick`; if we observe a gap larger than one, the
+    // stream lost frames and the local projection is stale. We drop the stream
+    // and reconnect (returning true) so a fresh Watch() re-syncs the snapshot.
+    let mut last_event_tick: u64 = 0;
+
     loop {
         tokio::select! {
             // Incoming server → Bevy.
             msg = stream.message() => {
                 match msg {
                     Ok(Some(resp)) => {
+                        // Inspect the event tick before forwarding, so a gap can
+                        // trigger a resync without corrupting the projection.
+                        if let Some(Body::Event(ev)) = &resp.body {
+                            let t = ev.tick;
+                            if last_event_tick != 0 && t > last_event_tick + 1 {
+                                eprintln!(
+                                    "net: event tick gap detected (last={last_event_tick}, got={t}); resyncing"
+                                );
+                                return true; // reconnect → fresh Watch snapshot
+                            }
+                            last_event_tick = t;
+                        }
                         handle_watch_response(resp, update_tx);
                     }
                     Ok(None) => {
