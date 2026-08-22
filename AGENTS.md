@@ -46,19 +46,14 @@ Agent workflow configuration lives in `docs/agents/`:
 
 ## Stack Workflow
 
-- Install the official GitHub extension once:
-  `gh extension install github/gh-stack` (requires GitHub CLI ≥ 2.0; `gh stack`
-  is in public preview and may change).
-- Keep one logical change per PR; split large work into a stack of PRs.
-- Create a stack: `gh stack init`, then `gh stack add` for each new branch, and
-  commit on the active branch. `gh stack view` lists the stack.
-- Submit/update: `gh stack submit` (add `--open` to open PRs, `--auto` to skip
-  prompts). Resubmit after each change to refresh titles, bodies, and branches.
-- Pull down an existing stack: `gh stack checkout <PR_NUMBER>` (also accepts a
-  stack number, PR URL, or branch name).
-- Rebase onto updated trunk: `gh stack rebase` (cascading), then
-  `gh stack submit`.
-- Land a stack: `gh stack merge` (interactive) or
-  `gh stack merge <PR_NUMBER> --yes --squash` to merge up to a PR.
-- Never `gh pr merge` on a stacked PR — only `gh stack merge` lands stacks.
-- Never force-push stack branches; `gh stack` owns the branch pointers.
+- `gh stack` / `ghstack` were REMOVED org-wide (2026): use plain
+  `gh pr create --head <org>:<branch>`; stacked work lands as sequential PRs.
+
+## Game server quick facts
+
+- Wire contract is `BattleService` (ADR-0007): GetState / Move /
+  CastSpellcard / EndTurn / Subscribe / Reset. No event stream on the wire.
+- Encounter selection: `HAKUREI_SCENARIO` env (skirmish | misty_lake |
+  scarlet_devil_mansion). Default skirmish; unknown falls back.
+- e2e: start a server, then `HAKUREI_TEST_ADDR=http://127.0.0.1:<port>
+  cargo test -p hakurei-server --test e2e_battle`.
