@@ -11,6 +11,7 @@
 //! Bevy communicates purely via channels — no locks on the render path.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::thread;
 
 use bevy::prelude::Resource;
@@ -76,14 +77,19 @@ pub struct ProjectionWorld {
 /// Spawns the background tokio runtime + net task in a dedicated OS thread.
 /// Returns immediately; the thread runs for the app's lifetime. After a reset
 /// the connection is re-established so the client receives a fresh snapshot.
-/// `token` is sent as `authorization: Bearer` on every RPC (None = dev mode).
+/// `session` seeds the shared token slot (None = dev mode); `auth_cfg` drives
+/// proactive token refresh inside the net loop (issue #28).
 pub fn spawn_net_task(
     addr: String,
-    token: Option<String>,
+    session: Option<crate::auth::Session>,
+    auth_cfg: Option<crate::auth::AuthConfig>,
     mut cmd_rx: mpsc::UnboundedReceiver<Command>,
     mut reset_rx: mpsc::UnboundedReceiver<()>,
     update_tx: mpsc::UnboundedSender<ProjectionUpdate>,
 ) {
+    let token_slot: TokenSlot = Arc::new(std::sync::RwLock::new(
+        session.as_ref().map(|s| s.id_token.clone()),
+    ));
     thread::spawn(move || {
         let rt = match tokio::runtime::Builder::new_multi_thread()
             .enable_all()
@@ -96,33 +102,85 @@ pub fn spawn_net_task(
             }
         };
         rt.block_on(async move {
-            while net_main(
-                addr.clone(),
-                token.clone(),
-                &mut cmd_rx,
-                &mut reset_rx,
-                &update_tx,
-            )
-            .await
-            {
+            let mut current = session.clone();
+            loop {
+                // Proactive refresh (issue #28): rotate the bearer when expiry
+                // is near, before dialing. Keep the rotated session so the
+                // next refresh uses its (rotated) refresh_token.
+                if let Some(new) =
+                    refresh_if_due(auth_cfg.as_ref(), current.as_ref(), &token_slot).await
+                {
+                    current = Some(new);
+                }
+                if !net_main(
+                    addr.clone(),
+                    &mut cmd_rx,
+                    &mut reset_rx,
+                    &update_tx,
+                    &token_slot,
+                )
+                .await
+                {
+                    break;
+                }
                 // Reconnected after a reset; the loop re-runs with a fresh
-                // Watch stream.
+                // Watch stream (and a refreshed token, if due).
             }
         });
     });
 }
 
+/// Shared bearer-token slot. The interceptor reads it per request so a
+/// background refresh takes effect without rebuilding clients.
+type TokenSlot = std::sync::Arc<std::sync::RwLock<Option<String>>>;
+
+/// Rotate the shared token slot when the session is within `skew` of expiry
+/// (issue #28). Returns the new session when rotated (caller keeps it so the
+/// next refresh uses the rotated refresh_token). Dev mode (no config/session)
+/// is a no-op. A failed refresh keeps the current token: the server rejects
+/// it and the user re-logs in, which beats dropping a working connection on a
+/// transient IdP error.
+async fn refresh_if_due(
+    auth_cfg: Option<&crate::auth::AuthConfig>,
+    session: Option<&crate::auth::Session>,
+    slot: &TokenSlot,
+) -> Option<crate::auth::Session> {
+    let (cfg, sess) = match (auth_cfg, session) {
+        (Some(cfg), Some(sess))
+            if crate::auth::needs_refresh(sess, std::time::Duration::from_secs(60)) =>
+        {
+            (cfg, sess)
+        }
+        _ => return None,
+    };
+    match crate::auth::refresh(cfg, sess).await {
+        Ok(new) => {
+            if let Ok(mut guard) = slot.write() {
+                *guard = Some(new.id_token.clone());
+            }
+            Some(new)
+        }
+        Err(e) => {
+            eprintln!("net: token refresh failed (continuing with current token): {e}");
+            None
+        }
+    }
+}
+
 /// Attach `authorization: Bearer <token>` to every outgoing request; no-op
-/// when the client runs in dev mode (no session token).
+/// when the client runs in dev mode (no session token). Reads the shared slot
+/// per request so a background refresh takes effect immediately (issue #28).
 fn auth_interceptor(
-    token: Option<String>,
+    token_slot: TokenSlot,
 ) -> impl FnMut(tonic::Request<()>) -> Result<tonic::Request<()>, tonic::Status> {
     move |mut req: tonic::Request<()>| {
-        if let Some(token) = &token {
-            if let Ok(value) = format!("Bearer {token}")
-                .parse::<tonic::metadata::MetadataValue<tonic::metadata::Ascii>>()
-            {
-                req.metadata_mut().insert("authorization", value);
+        if let Ok(guard) = token_slot.read() {
+            if let Some(token) = guard.as_ref() {
+                if let Ok(value) = format!("Bearer {token}")
+                    .parse::<tonic::metadata::MetadataValue<tonic::metadata::Ascii>>()
+                {
+                    req.metadata_mut().insert("authorization", value);
+                }
             }
         }
         Ok(req)
@@ -130,13 +188,14 @@ fn auth_interceptor(
 }
 
 /// One connection lifetime. Returns true when the caller should reconnect
-/// (post-reset), false on shutdown.
+/// (post-reset), false on shutdown. Token freshness is managed by the caller
+/// (refresh before each cycle); this function only consumes the slot.
 async fn net_main(
     addr: String,
-    token: Option<String>,
     cmd_rx: &mut mpsc::UnboundedReceiver<Command>,
     reset_rx: &mut mpsc::UnboundedReceiver<()>,
     update_tx: &mpsc::UnboundedSender<ProjectionUpdate>,
+    token_slot: &TokenSlot,
 ) -> bool {
     let channel = match tonic::transport::Channel::from_shared(addr.clone()) {
         Ok(ch) => ch,
@@ -154,8 +213,10 @@ async fn net_main(
     };
     // Interceptor closures are not Clone, so each client gets its own from
     // the (cheaply clonable) channel.
-    let mut watch_client =
-        WorldServiceClient::with_interceptor(channel.clone(), auth_interceptor(token.clone()));
+    let mut watch_client = WorldServiceClient::with_interceptor(
+        channel.clone(),
+        auth_interceptor(token_slot.clone()),
+    );
     let mut stream = match watch_client.watch(WatchRequest {}).await {
         Ok(s) => s.into_inner(),
         Err(e) => {
@@ -165,9 +226,14 @@ async fn net_main(
     };
 
     // Outgoing Apply commands + reset.
-    let mut apply_client =
-        WorldServiceClient::with_interceptor(channel.clone(), auth_interceptor(token.clone()));
-    let mut reset_client = WorldServiceClient::with_interceptor(channel, auth_interceptor(token));
+    let mut apply_client = WorldServiceClient::with_interceptor(
+        channel.clone(),
+        auth_interceptor(token_slot.clone()),
+    );
+    let mut reset_client = WorldServiceClient::with_interceptor(
+        channel,
+        auth_interceptor(token_slot.clone()),
+    );
 
     // Issue #17: detect dropped frames. Every broadcast event carries the
     // authoritative world `tick`; if we observe a gap larger than one, the

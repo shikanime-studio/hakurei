@@ -10,7 +10,7 @@ use kameo::actor::ActorRef;
 use tonic::{Request, Response, Status};
 
 use crate::auth;
-use crate::world::lobby_service_server::{LobbyService, LobbyServiceServer};
+use crate::world::lobby_service_server::LobbyService;
 use crate::world::{
     CharacterInfo, GetSessionRequest, GetSessionResponse, ListCharactersRequest,
     ListCharactersResponse, SelectCharacterRequest, SelectCharacterResponse,

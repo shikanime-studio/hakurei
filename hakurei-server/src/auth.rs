@@ -8,11 +8,14 @@
 
 use tonic::{Request, Status};
 
-/// Claims the server extracts from a validated ID token.
+/// Claims the server extracts from a validated ID token. Only `sub` drives
+/// authorization; `preferred_username` is deserialized so unknown-issuer
+/// tokens with required claims still parse, but the server never uses it.
 #[derive(Debug, Clone, serde::Deserialize)]
 struct Claims {
     sub: String,
     #[serde(default)]
+    #[allow(dead_code)]
     preferred_username: Option<String>,
 }
 

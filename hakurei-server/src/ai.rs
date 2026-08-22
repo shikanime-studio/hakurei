@@ -13,9 +13,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use hakurei_core::world::actor::{Apply, OwnerOf, Snapshot, Subscribe, WorldActor};
-use hakurei_core::world::{Event, Owner, World};
+use hakurei_core::world::{Event, Owner};
 use kameo::actor::ActorRef;
-use tracing::Instrument;
 
 use crate::obs;
 use crate::world_impl::rebuild_world_from_snapshot;
@@ -57,9 +56,14 @@ pub fn spawn_ai_driver(actor: ActorRef<WorldActor>, epoch: Arc<AtomicU64>) {
                             continue;
                         }
                     };
-                    let Some(e) = snap.entities.iter().find(|e| e.id == entity) else {
+                    let Some(ent) = snap.entities.iter().find(|e| e.id == entity) else {
                         continue;
                     };
+                    // Dead entities get no turn: skip before sleeping or
+                    // re-snapshotting (also keeps this lookup load-bearing).
+                    if !ent.alive {
+                        continue;
+                    }
                     if !ai_controlled(&actor, entity).await {
                         continue;
                     }
