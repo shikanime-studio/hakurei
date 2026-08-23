@@ -1,26 +1,32 @@
-//! hakurei-agent: AI-agent-driven advanced critic & playtest for hakurei.
+//! hakurei-agent: the autonomous entity that infuses life into the world.
 //!
-//! `hakurei-agent` is a *client* of `hakurei-server` (the gateway). It speaks
-//! the existing gRPC `BattleService` — exactly like the `critic.rs` /
-//! `playtest.rs` live harnesses (PR #46) — but the "brain" is a pluggable
-//! [`DecidePolicy`] (scripted, random, or LLM-backed) instead of the static
-//! in-process `ai::decide`. A [`match_runner`] orchestrates many agent
-//! instances as players and turns trajectory telemetry into [`critique`] findings.
+//! `hakurei-agent` is NOT a testing framework. It is an autonomous entity —
+//! a player or NPC that connects to `hakurei-server` over gRPC and acts like a
+//! real one, driving the world forward. The body (gRPC client) and the brain
+//! ([`DecidePolicy`]) are the core; the brain is swappable. A persistent
+//! [`run_agent`] loop is the "always-on" behavior that keeps entities alive.
 //!
-//! See `hakurei/.hermes/plans/2026-08-23_145000-hakurei-agent-plan.md`.
+//! Testing/critique is a *separate* concern, owned by the `hakurei-playtest`
+//! crate which depends on `hakurei-agent` and observes/drives it. See issue
+//! #52 and the plan in `.hermes/plans/2026-08-23_180000-hakurei-agent-entity-driver.md`.
+//!
+//! This crate depends only on `tonic`/`prost` and the vendored `world.proto`
+//! (compiled in `build.rs`). It never links `hakurei-server` or `hakurei-core`.
+
+// Generated from the vendored proto (build.rs). Re-exported so callers can name
+// the wire types without reaching into the generated module.
+pub mod world {
+    tonic::include_proto!("world");
+}
 
 pub mod agent;
-pub mod campaign;
 pub mod client;
-pub mod critique;
+pub mod command;
 pub mod policy;
-pub mod runner;
 pub mod view;
 
-pub use agent::{AgentOutcome, run_agent};
-pub use campaign::{CampaignConfig, CampaignReport, run_campaign};
+pub use agent::{AgentMode, AgentOutcome, run_agent};
 pub use client::BattleClient;
-pub use critique::{Finding, critique};
+pub use command::{Command, Coord, EntityId};
 pub use policy::{DecidePolicy, RandomPolicy, ScriptedPolicy};
-pub use runner::MatchReport;
-pub use view::WorldView;
+pub use view::{WorldView, enemies_of, simple_walk};
