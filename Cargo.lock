@@ -2786,15 +2786,15 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
- "hakurei-core",
- "hakurei-server",
  "prost 0.13.5",
+ "prost-types",
  "rand 0.8.7",
  "serde",
  "serde_json",
  "tokio",
  "tokio-stream",
  "tonic",
+ "tonic-build",
 ]
 
 [[package]]
@@ -2826,6 +2826,20 @@ dependencies = [
  "kameo_actors",
  "serde",
  "tokio",
+]
+
+[[package]]
+name = "hakurei-playtest"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "hakurei-agent",
+ "rand 0.8.7",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-stream",
 ]
 
 [[package]]
