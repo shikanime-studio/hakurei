@@ -17,7 +17,7 @@ use crate::world::{
 };
 use hakurei_core::world::actor::{SetOwner, Snapshot, WorldActor};
 use hakurei_core::world::ownership::Owner;
-use hakurei_core::world::{REIMU, MARISA};
+use hakurei_core::world::{MARISA, REIMU};
 
 /// The playable roster the server advertises. Youkai Mountain is the AI
 /// faction, so its characters are not offered to players.
@@ -75,9 +75,7 @@ impl LobbyService for LobbyServiceImpl {
             .iter()
             .find(|e| e.class == req.class)
             .map(|e| e.id)
-            .ok_or_else(|| {
-                Status::not_found(format!("no character of class {}", req.class))
-            })?;
+            .ok_or_else(|| Status::not_found(format!("no character of class {}", req.class)))?;
         self.actor
             .ask(SetOwner {
                 entity,

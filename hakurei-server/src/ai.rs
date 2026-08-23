@@ -8,8 +8,8 @@
 //! `ai_controlled` is the single-player-demo gate (all Mountain entities are
 //! AI). Issue #15 replaces it with an ownership-registry lookup.
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use hakurei_core::world::actor::{Apply, OwnerOf, Snapshot, Subscribe, WorldActor};

@@ -127,11 +127,18 @@ async fn critic_adversarial_playtest() {
         .await
         .expect("state")
         .into_inner();
-    let me = st.entities.iter().find(|e| e.id == st.active_entity).unwrap();
+    let me = st
+        .entities
+        .iter()
+        .find(|e| e.id == st.active_entity)
+        .unwrap();
     let mp0 = pos(me);
     let mp_budget = me.mp as usize;
     let long: Vec<Coord> = (1..=(mp_budget as i32 + 8))
-        .map(|d| Coord { x: mp0.0 + d, y: mp0.1 })
+        .map(|d| Coord {
+            x: mp0.0 + d,
+            y: mp0.1,
+        })
         .collect();
     let r3 = client
         .r#move(MoveRequest {
@@ -176,7 +183,11 @@ async fn critic_adversarial_playtest() {
             .expect("state")
             .into_inner();
     }
-    let me = st.entities.iter().find(|e| e.id == st.active_entity).unwrap();
+    let me = st
+        .entities
+        .iter()
+        .find(|e| e.id == st.active_entity)
+        .unwrap();
     let other = st
         .entities
         .iter()
@@ -316,7 +327,10 @@ async fn critic_adversarial_playtest() {
                 let now = st2.entities.iter().find(|e| e.id == *id).unwrap().hp;
                 if now < *hp {
                     ai_casts += 1;
-                    println!("AI-OBS ent{} cast: player ent{} hp {}->{}", act, id, hp, now);
+                    println!(
+                        "AI-OBS ent{} cast: player ent{} hp {}->{}",
+                        act, id, hp, now
+                    );
                 }
             }
             continue;

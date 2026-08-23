@@ -6,12 +6,12 @@ use std::sync::Arc;
 use tonic::service::interceptor::{InterceptedService, Interceptor};
 use tonic::{Request, Status};
 
+use crate::WorldServiceImpl;
 use crate::ai::spawn_ai_driver;
 use crate::auth::Auth;
 use crate::lobby;
-use crate::world::lobby_service_server::LobbyServiceServer;
 use crate::world::battle_service_server::BattleServiceServer;
-use crate::WorldServiceImpl;
+use crate::world::lobby_service_server::LobbyServiceServer;
 
 /// Concrete interceptor type so the served services can be stored in a struct
 /// (a bare `impl Trait` closure is not a valid field type).
@@ -43,12 +43,10 @@ pub async fn serve() -> Result<ServePair, String> {
     spawn_ai_driver(service.actor.clone(), service.epoch.clone());
     // OIDC gate (ADR-006): Apply/Watch/Reset require a bearer token when
     // SSO_ISSUER_URL is configured; dev mode passes everything through.
-    let auth_mw = Auth::from_env()
-        .await
-        .map_err(|e| {
-            tracing::error!(error = %e, "auth init failed (SSO_FAIL_CLOSED)");
-            e
-        })?;
+    let auth_mw = Auth::from_env().await.map_err(|e| {
+        tracing::error!(error = %e, "auth init failed (SSO_FAIL_CLOSED)");
+        e
+    })?;
     let interceptor = AuthInterceptor {
         inner: Arc::new(move |req| auth_mw.interceptor()(req)),
     };

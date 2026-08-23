@@ -5,9 +5,9 @@ use bevy::sprite::Anchor;
 use bevy::time::{Time, Timer, TimerMode};
 
 use crate::camera::{TILE_H, TILE_W};
-use crate::grid::{grid_to_world, tile_z, ActiveReticle};
-use crate::net::WorldProjection;
+use crate::grid::{ActiveReticle, grid_to_world, tile_z};
 use crate::is_player;
+use crate::net::WorldProjection;
 
 // ---------- Entity sprite sync ----------
 

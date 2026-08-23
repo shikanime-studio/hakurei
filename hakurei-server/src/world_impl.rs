@@ -232,10 +232,7 @@ impl BattleService for WorldServiceImpl {
         Ok(Response::new(world))
     }
 
-    async fn r#move(
-        &self,
-        request: Request<MoveRequest>,
-    ) -> Result<Response<MoveResult>, Status> {
+    async fn r#move(&self, request: Request<MoveRequest>) -> Result<Response<MoveResult>, Status> {
         let subject = auth::require_subject(&request)?;
         let req = request.into_inner();
         if !self.owns(req.actor, &subject).await {

@@ -95,7 +95,10 @@ async fn subscribe_delivers_snapshots_and_verbs_roundtrip() {
         .await
         .expect("cast RPC")
         .into_inner();
-    assert!(cast.accepted, "in-range cast with enough AP must be accepted");
+    assert!(
+        cast.accepted,
+        "in-range cast with enough AP must be accepted"
+    );
 
     // 6. Reset — battle restarts; tick returns to 0 and the winner clears.
     client

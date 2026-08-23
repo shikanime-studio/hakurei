@@ -3,12 +3,10 @@
 use bevy::prelude::*;
 use hakurei_core::world as core;
 
-
-use crate::net::{Command, NetCommands, ResetCommands, WorldProjection};
-use crate::battle_fx::{class_name, faction_name, load_sprite_sheets};
 use crate::FULL_BAR;
-use crate::{is_player, ActiveClass, AppState, SelectedCard};
-
+use crate::battle_fx::{class_name, faction_name, load_sprite_sheets};
+use crate::net::{Command, NetCommands, ResetCommands, WorldProjection};
+use crate::{ActiveClass, AppState, SelectedCard, is_player};
 
 // ---------- Tactical UI ----------
 
@@ -634,7 +632,9 @@ pub(crate) struct HudPlugin;
 
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, setup_ui)
-            .add_systems(Update, (update_ui, ui_buttons).run_if(in_state(crate::AppState::Battle)));
+        app.add_systems(Startup, setup_ui).add_systems(
+            Update,
+            (update_ui, ui_buttons).run_if(in_state(crate::AppState::Battle)),
+        );
     }
 }

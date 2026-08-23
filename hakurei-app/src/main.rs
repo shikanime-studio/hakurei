@@ -34,14 +34,14 @@ mod resources;
 mod touch;
 use auth::{AuthConfig, Session};
 use auth_screen::AuthScreenPlugin;
-use battle_fx::{spawn_floating_text, spawn_spellcast_vfx, BattleFxPlugin};
+use battle_fx::{BattleFxPlugin, spawn_floating_text, spawn_spellcast_vfx};
 use battle_input::BattleInputPlugin;
 use camera::CameraPlugin;
 use char_select::CharSelectPlugin;
-use grid::{grid_to_world, GridPlugin};
+use grid::{GridPlugin, grid_to_world};
 use hud::HudPlugin;
-pub(crate) use resources::*;
 use net::{Command, NetCommands, ProjectionUpdate, ResetCommands, WorldProjection};
+pub(crate) use resources::*;
 use touch::TouchClicks;
 
 /// Full width of the AP/MP/HP bars in the unit panel.
@@ -123,7 +123,13 @@ fn main() {
     .insert_resource(SelectedCard::default())
     .insert_resource(ActiveClass::default())
     .insert_resource(TouchClicks::default())
-    .add_plugins((CameraPlugin, GridPlugin, HudPlugin, BattleFxPlugin, BattleInputPlugin))
+    .add_plugins((
+        CameraPlugin,
+        GridPlugin,
+        HudPlugin,
+        BattleFxPlugin,
+        BattleInputPlugin,
+    ))
     .add_systems(Update, drain_updates.run_if(in_state(AppState::Battle)));
 
     if dev_mode {
@@ -209,4 +215,3 @@ fn drain_updates(
         }
     }
 }
-

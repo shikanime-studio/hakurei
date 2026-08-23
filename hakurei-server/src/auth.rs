@@ -137,8 +137,13 @@ impl Auth {
                 validator: Some(validator),
             }),
             Err(e) => {
-                if std::env::var("SSO_FAIL_CLOSED").map(|v| v == "1").unwrap_or(false) {
-                    return Err(format!("auth: JWKS load failed and SSO_FAIL_CLOSED is set: {e}"));
+                if std::env::var("SSO_FAIL_CLOSED")
+                    .map(|v| v == "1")
+                    .unwrap_or(false)
+                {
+                    return Err(format!(
+                        "auth: JWKS load failed and SSO_FAIL_CLOSED is set: {e}"
+                    ));
                 }
                 eprintln!("auth: WARNING jwks load failed, auth disabled: {e}");
                 Ok(Self { validator: None })

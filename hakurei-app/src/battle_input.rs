@@ -1,16 +1,16 @@
 //! Battle input: keyboard, mouse picking, touch routing, command senders.
 
+use crate::net::Command;
 use bevy::input::touch::Touches;
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
 use hakurei_core::world as core;
-use crate::net::Command;
 
+use crate::SelectedCard;
 use crate::camera::{GRID_H, GRID_W};
-use crate::grid::{world_to_grid, GridHighlight};
+use crate::grid::{GridHighlight, world_to_grid};
 use crate::net::{NetCommands, WorldProjection};
 use crate::touch::TouchClicks;
-use crate::SelectedCard;
 
 // ---------- Input ----------
 
@@ -215,10 +215,7 @@ pub(crate) struct BattleInputPlugin;
 impl Plugin for BattleInputPlugin {
     fn build(&self, app: &mut App) {
         use crate::AppState;
-        app.add_systems(
-            Update,
-            handle_keyboard.run_if(in_state(AppState::Battle)),
-        );
+        app.add_systems(Update, handle_keyboard.run_if(in_state(AppState::Battle)));
         app.add_systems(
             Update,
             crate::touch::touch_input

@@ -16,8 +16,8 @@ use std::thread;
 
 use bevy::prelude::Resource;
 use hakurei_server::world::{
-    battle_service_client::BattleServiceClient, CastRequest, EndTurnRequest, EntityState,
-    GetStateRequest, MoveRequest, ResetRequest, SubscribeRequest, World,
+    CastRequest, EndTurnRequest, EntityState, GetStateRequest, MoveRequest, ResetRequest,
+    SubscribeRequest, World, battle_service_client::BattleServiceClient,
 };
 use tokio::sync::mpsc;
 
@@ -28,8 +28,15 @@ pub struct NetCommands(pub mpsc::UnboundedSender<Command>);
 /// A command from Bevy, already split by verb (ADR-0007: one RPC per verb
 /// instead of a generic Apply envelope).
 pub enum Command {
-    Move { actor: u32, path: Vec<hakurei_server::world::Coord> },
-    Cast { caster: u32, card_index: u32, target: hakurei_server::world::Coord },
+    Move {
+        actor: u32,
+        path: Vec<hakurei_server::world::Coord>,
+    },
+    Cast {
+        caster: u32,
+        card_index: u32,
+        target: hakurei_server::world::Coord,
+    },
     EndTurn,
 }
 
@@ -242,14 +249,11 @@ async fn net_main(
         auth_interceptor(token_slot.clone()),
     );
     // Liveness probe (replaces Keepalive): a cheap unary GetState.
-    let mut state_client = BattleServiceClient::with_interceptor(
-        channel,
-        auth_interceptor(token_slot.clone()),
-    );
+    let mut state_client =
+        BattleServiceClient::with_interceptor(channel, auth_interceptor(token_slot.clone()));
 
     // Liveness ping cadence (was Keepalive; now GetState per ADR-0007).
-    let mut keepalive =
-        tokio::time::interval(std::time::Duration::from_secs(20));
+    let mut keepalive = tokio::time::interval(std::time::Duration::from_secs(20));
 
     loop {
         tokio::select! {

@@ -28,7 +28,12 @@ impl Persistence {
     pub async fn connect() -> Self {
         let url = match std::env::var("DATABASE_URL") {
             Ok(u) if !u.is_empty() => u,
-            _ => return Self { pool: None, save_lock: Arc::new(Mutex::new(())) },
+            _ => {
+                return Self {
+                    pool: None,
+                    save_lock: Arc::new(Mutex::new(())),
+                };
+            }
         };
         let pool = PgPoolOptions::new()
             .max_connections(4)
@@ -39,7 +44,10 @@ impl Persistence {
             .run(&pool)
             .await
             .expect("migrations");
-        Self { pool: Some(pool), save_lock: Arc::new(Mutex::new(())) }
+        Self {
+            pool: Some(pool),
+            save_lock: Arc::new(Mutex::new(())),
+        }
     }
 
     /// Load the latest checkpoint. Returns `None` if the table is empty or

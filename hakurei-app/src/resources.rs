@@ -1,9 +1,9 @@
 //! Shared client resources: config, session, channels, selection state.
 
 use crate::auth::{AuthConfig, Session};
-use bevy::prelude::Resource;
-use crate::net::ProjectionUpdate;
 use crate::net::Command;
+use crate::net::ProjectionUpdate;
+use bevy::prelude::Resource;
 use tokio::sync::mpsc;
 
 #[derive(Resource)]
@@ -23,8 +23,8 @@ pub(crate) struct PlayerCharacter(pub(crate) Option<u32>);
 
 /// Net task receivers held until the player presses "Enter Battle".
 #[derive(Resource, Default)]
-pub(crate) struct PendingNet(pub(crate) 
-    Option<(
+pub(crate) struct PendingNet(
+    pub(crate)  Option<(
         mpsc::UnboundedReceiver<Command>,
         mpsc::UnboundedReceiver<()>,
         mpsc::UnboundedSender<ProjectionUpdate>,
@@ -53,5 +53,3 @@ pub(crate) struct SelectedCard(pub(crate) Option<u32>);
 /// Class of the entity the spellbook was built for; triggers repopulation.
 #[derive(Resource, Default)]
 pub(crate) struct ActiveClass(pub(crate) Option<u32>);
-
-
