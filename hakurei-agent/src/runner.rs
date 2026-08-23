@@ -84,14 +84,14 @@ pub struct MatchConfig {
 pub async fn run_match(cfg: &MatchConfig, policy: &dyn DecidePolicy) -> Result<MatchReport> {
     let start = Instant::now();
     let mut client = BattleClient::connect(&cfg.addr).await?;
-    // Prime: read one state to anchor the report even if agents do nothing.
-    let boot = client.get_state().await?;
-    let final_tick = boot.tick;
-    let winner = boot.winner;
+    // Prime: read one state to confirm the server is live before the match.
+    let _boot = client.get_state().await?;
 
     let mut ai_commands = 0u32;
     let mut ai_accepted = 0u32;
     let mut ai_denied = 0u32;
+    let mut final_tick = 0u64;
+    let mut winner = None;
     let ours = cfg.ours.clone();
 
     for _ in 0..cfg.agent_count.max(1) {
@@ -100,6 +100,11 @@ pub async fn run_match(cfg: &MatchConfig, policy: &dyn DecidePolicy) -> Result<M
         ai_commands += out.commands;
         ai_accepted += out.accepted;
         ai_denied += out.denied;
+        // The agent observes the real final tick/winner from its stream.
+        final_tick = final_tick.max(out.last_tick);
+        if out.winner.is_some() {
+            winner = out.winner;
+        }
     }
 
     let elapsed = start.elapsed();
