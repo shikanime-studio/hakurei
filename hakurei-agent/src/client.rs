@@ -1,0 +1,121 @@
+//! Reusable gRPC client wrapper around `BattleService`.
+//!
+//! Mirrors the connect/subscribe/act flow from the `critic.rs` live harness,
+//! generalized so the agent loop and the match-runner can share it. Connect is
+//! graceful: it returns `Err` (no panic) when no server is reachable (PR #46
+//! skip discipline) rather than panicking.
+
+use anyhow::{Context, Result};
+use hakurei_core::world::types::{Command, EntityId};
+use hakurei_server::world::{
+    battle_service_client::BattleServiceClient, CastRequest, Coord, EndTurnRequest,
+    GetStateRequest, MoveRequest, SubscribeRequest, World,
+};
+use tokio_stream::StreamExt;
+use tonic::transport::Channel;
+
+/// A connected battle client. `subject` is the owner identity used to authorize
+/// mutations (matches the OIDC `sub` / `dev` subject the server expects).
+#[derive(Clone)]
+pub struct BattleClient {
+    inner: BattleServiceClient<Channel>,
+    pub subject: String,
+}
+
+impl BattleClient {
+    /// Connect to a running server. `addr` may be `host:port` or a full
+    /// `http://host:port` URI. Returns `Err` (no panic) if unreachable, so
+    /// callers/tests can skip instead of hard-fail.
+    pub async fn connect(addr: &str) -> Result<Self> {
+        let uri = if addr.starts_with("http://") || addr.starts_with("https://") {
+            addr.to_string()
+        } else {
+            format!("http://{addr}")
+        };
+        let channel = Channel::from_shared(uri.clone())
+            .context("invalid address")?
+            .connect()
+            .await
+            .with_context(|| format!("no server at {uri}"))?;
+        Ok(BattleClient {
+            inner: BattleServiceClient::new(channel),
+            subject: "agent".to_string(),
+        })
+    }
+
+    /// Subscribe to the full-world snapshot stream.
+    pub async fn subscribe(&mut self) -> Result<impl StreamExt<Item = Result<World, tonic::Status>> + '_> {
+        let stream = self
+            .inner
+            .subscribe(SubscribeRequest {})
+            .await
+            .context("subscribe RPC")?
+            .into_inner();
+        Ok(stream)
+    }
+
+    /// Single authoritative snapshot (also the liveness probe).
+    pub async fn get_state(&mut self) -> Result<World> {
+        Ok(self
+            .inner
+            .get_state(GetStateRequest {})
+            .await
+            .context("get_state RPC")?
+            .into_inner())
+    }
+
+    /// Issue a command. Returns whether the sim accepted it (vs `Event::Rejected`).
+    pub async fn apply(&mut self, cmd: Command) -> Result<bool> {
+        let accepted = match cmd {
+            Command::Move { actor, path } => self
+                .inner
+                .r#move(MoveRequest {
+                    actor,
+                    path: path
+                        .into_iter()
+                        .map(|c| Coord { x: c.x, y: c.y })
+                        .collect(),
+                })
+                .await
+                .context("move RPC")?
+                .into_inner()
+                .accepted,
+            Command::ApplySpellcard {
+                caster,
+                card_index,
+                target,
+            } => self
+                .inner
+                .cast_spellcard(CastRequest {
+                    caster,
+                    card_index,
+                    target: Some(Coord {
+                        x: target.x,
+                        y: target.y,
+                    }),
+                })
+                .await
+                .context("cast RPC")?
+                .into_inner()
+                .accepted,
+            Command::EndTurn => self
+                .inner
+                .end_turn(EndTurnRequest {})
+                .await
+                .context("end_turn RPC")?
+                .into_inner()
+                .accepted,
+        };
+        Ok(accepted)
+    }
+
+    /// Convenience: end the current turn (advance to next entity).
+    pub async fn end_turn(&mut self) -> Result<bool> {
+        self.apply(Command::EndTurn).await
+    }
+}
+
+/// Helper: is `entity` one of `ours` (the entities this agent controls)?
+pub fn is_ours(entity: EntityId, ours: &[EntityId]) -> bool {
+    ours.contains(&entity)
+}
