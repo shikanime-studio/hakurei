@@ -1,0 +1,125 @@
+syntax = "proto3";
+
+package world;
+
+// Authoritative world state (Gensokyo). Mirrors hakurei_core::World.
+// This is the ONLY state type on the wire (ADR-0007): clients render
+// snapshots, they do not fold event deltas.
+//
+// Vendored copy (see issue #52): hakurei-agent must NOT depend on the
+// hakurei-server / hakurei-core crates — it is a standalone client that
+// infuses life into the world, exactly like a real player or A2A peer.
+// Keep this in sync with hakurei-server/proto/world/world.proto.
+message World {
+  uint64 tick = 1;
+  uint32 active_entity = 2;
+  uint32 entity_count = 3;
+  uint32 width = 4;
+  uint32 height = 5;
+  repeated EntityState entities = 6;
+  optional uint32 winner = 7; // set (faction id) once the battle is decided; None = undecided
+}
+
+// Per-entity combat state for the thin-client projection.
+message EntityState {
+  uint32 id = 1;
+  uint32 class = 2;
+  uint32 faction = 3;
+  Coord pos = 4;
+  uint32 hp = 5;
+  uint32 max_hp = 6;
+  uint32 ap = 7;
+  uint32 mp = 8;
+  bool alive = 9;
+}
+
+// A grid coordinate.
+message Coord {
+  int32 x = 1;
+  int32 y = 2;
+}
+
+// Move an entity along an explicit path.
+message MoveRequest {
+  uint32 actor = 1;
+  repeated Coord path = 2;
+}
+
+// Result of a mutation RPC. The client does not need the events — the next
+// Subscribe/GetState snapshot reflects the new state. `accepted` is false when
+// the sim rejected the command (illegal move, unaffordable spell, ...).
+message MoveResult {
+  bool accepted = 1;
+}
+
+message CastRequest {
+  uint32 caster = 1;
+  uint32 card_index = 2;
+  Coord target = 3;
+}
+
+message CastResult {
+  bool accepted = 1;
+}
+
+message EndTurnRequest {}
+
+message EndTurnResult {
+  bool accepted = 1;
+}
+
+message GetStateRequest {}
+message ResetRequest {}
+message ResetResponse {}
+message SubscribeRequest {}
+
+// Authoritative sim over gRPC (ADR-005), state-oriented surface (ADR-0007).
+service BattleService {
+  // Full authoritative snapshot. Also serves as the liveness probe
+  // (replaces the old Keepalive).
+  rpc GetState(GetStateRequest) returns (World);
+  rpc Move(MoveRequest) returns (MoveResult);
+  rpc CastSpellcard(CastRequest) returns (CastResult);
+  rpc EndTurn(EndTurnRequest) returns (EndTurnResult);
+  // Server-stream of full World snapshots: one immediately on subscribe,
+  // then a fresh snapshot whenever the world changes. Tick comparison on the
+  // client replaces the old tick-gap resync machinery (#17 semantics).
+  rpc Subscribe(SubscribeRequest) returns (stream World);
+  rpc Reset(ResetRequest) returns (ResetResponse);
+}
+
+// Identity-aware session + roster RPCs (issue #20). Complements the ownership
+// registry (#15): GetSession surfaces the caller's subject, ListCharacters
+// drives the client roster from the server, and SelectCharacter binds the
+// caller's subject to a player entity so mutations can be authorized per-owner.
+service LobbyService {
+  rpc GetSession(GetSessionRequest) returns (GetSessionResponse);
+  rpc ListCharacters(ListCharactersRequest) returns (ListCharactersResponse);
+  rpc SelectCharacter(SelectCharacterRequest) returns (SelectCharacterResponse);
+}
+
+message GetSessionRequest {}
+
+message GetSessionResponse {
+  string subject = 1;
+  string display_name = 2;
+}
+
+message ListCharactersRequest {}
+
+message CharacterInfo {
+  uint32 class = 1;
+  string name = 2;
+}
+
+message ListCharactersResponse {
+  repeated CharacterInfo characters = 1;
+}
+
+message SelectCharacterRequest {
+  uint32 class = 1;
+}
+
+message SelectCharacterResponse {
+  uint32 entity = 1;
+}

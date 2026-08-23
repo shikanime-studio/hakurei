@@ -1,12 +1,9 @@
-//! Campaign orchestration: replace `scripts/playtest-agent.sh` (bash) with a
-//! native Rust fan-out.
+//! Campaign orchestration: native Rust fan-out (replaces the old bash script).
 //!
 //! `run_campaign` spawns one `hakurei-server` child per scenario, waits for TCP
 //! readiness, runs [`run_match`](crate::runner::run_match) in-process for each,
 //! and aggregates the [`MatchReport`]s into a typed [`CampaignReport`] (emitted
-//! as `campaign.json` + `campaign.md`). Aggregation fixes the bash script's
-//! silent per-scenario report overwrite (all runs wrote the same
-//! `report.json`/`report.md`).
+//! as `campaign.json` + `campaign.md`).
 
 use std::collections::HashMap;
 use std::net::{TcpStream, ToSocketAddrs};
@@ -15,10 +12,10 @@ use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
+use hakurei_agent::DecidePolicy;
 use serde::Serialize;
 
 use crate::critique::{Finding, critique, render_findings};
-use crate::policy::DecidePolicy;
 use crate::runner::{MatchConfig, MatchReport, run_match};
 
 /// Default scenarios for a full playtest campaign.
@@ -54,7 +51,7 @@ impl CampaignReport {
     /// Human-readable campaign summary (markdown).
     pub fn to_markdown(&self) -> String {
         let mut s = format!(
-            "# hakurei-agent campaign report\n\n- policy: {}\n- scenarios: {}\n- resolved: {}\n\
+            "# hakurei-playtest campaign report\n\n- policy: {}\n- scenarios: {}\n- resolved: {}\n\
              - avg_action_rate: {:.3}\n- avg_final_tick: {:.1}\n\n",
             self.policy,
             self.aggregates.scenarios,
@@ -90,9 +87,7 @@ pub struct CampaignConfig {
 /// Resolve the sibling `hakurei-server` executable next to the current binary.
 fn server_binary() -> Result<PathBuf> {
     let exe = std::env::current_exe().context("current_exe")?;
-    let dir = exe
-        .parent()
-        .context("exe has no parent dir")?;
+    let dir = exe.parent().context("exe has no parent dir")?;
     let name = if cfg!(windows) {
         "hakurei-server.exe"
     } else {
@@ -121,10 +116,7 @@ fn wait_for_port(addr: &str, timeout: Duration) -> bool {
 }
 
 /// Run a campaign: spawn a server per scenario, run each match, aggregate.
-pub async fn run_campaign(
-    cfg: &CampaignConfig,
-    policy: &dyn DecidePolicy,
-) -> Result<CampaignReport> {
+pub async fn run_campaign(cfg: &CampaignConfig, policy: &dyn DecidePolicy) -> Result<CampaignReport> {
     let server = server_binary()?;
     let mut children: Vec<Child> = Vec::new();
     let mut runs: Vec<MatchReport> = Vec::new();
@@ -135,8 +127,7 @@ pub async fn run_campaign(
 
         // Spawn a dedicated server for this scenario. Detach into its own
         // process group (Windows) and redirect stdio + cwd so the child never
-        // holds the agent's handles/working directory open (which would make
-        // Child::kill() fail with EACCES and block the report write).
+        // holds the agent's handles/working directory open.
         let mut cmd = Command::new(&server);
         cmd.arg("--addr")
             .arg(&addr)
@@ -155,7 +146,9 @@ pub async fn run_campaign(
         children.push(child);
 
         if !wait_for_port(&addr, Duration::from_secs(30)) {
-            return Err(anyhow::anyhow!("server for {scenario} never became ready at {addr}"));
+            return Err(anyhow::anyhow!(
+                "server for {scenario} never became ready at {addr}"
+            ));
         }
 
         let match_cfg = MatchConfig {
@@ -182,13 +175,12 @@ pub async fn run_campaign(
         {
             // Fallback: Child::kill() can silently fail to reap on Windows;
             // use taskkill by PID so campaigns don't leave server zombies.
-            if let Ok(pid) = u32::try_from(c.id()) {
-                let _ = std::process::Command::new("taskkill")
-                    .args(["/F", "/PID", &pid.to_string()])
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .status();
-            }
+            let pid = c.id();
+            let _ = std::process::Command::new("taskkill")
+                .args(["/F", "/PID", &pid.to_string()])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
         }
     }
 

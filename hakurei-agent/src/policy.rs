@@ -1,16 +1,18 @@
-//! Pluggable decision policies — the seam between the harness and the "brain".
+//! Pluggable decision policies — the seam between the agent body and its "brain".
 //!
 //! [`DecidePolicy`] is the trait every agent brain implements. Ship three:
-//! [`ScriptedPolicy`] (parity with the in-process `ai::decide`, the regression
-//! baseline), [`RandomPolicy`] (fuzz), and an LLM-backed policy lives behind
-//! the same trait (see the plan; not required for CI).
+//! [`ScriptedPolicy`] (a self-contained baseline that approximates the server's
+//! `ai::decide` over the agent's own `WorldView` — no `hakurei_core` dependency),
+//! [`RandomPolicy`] (fuzz), and an LLM-backed policy behind the same trait.
+//!
+//! The brain is swappable; the agent body (`client.rs` + `agent.rs`) persists.
+//! This is the essence of the reframe (issue #52): `hakurei-agent` is the
+//! autonomous driver, and its intelligence is a pluggable module.
 
-use hakurei_core::world::ai;
-use hakurei_core::world::types::{Command, EntityId};
-use hakurei_core::world::grid::Coord;
 use rand::seq::SliceRandom;
 use rand::Rng;
 
+use crate::command::{Command, Coord, EntityId};
 use crate::view::{WorldView, enemies_of, simple_walk};
 
 /// A brain that, given the current view and the entity whose turn it is,
@@ -19,14 +21,52 @@ pub trait DecidePolicy: Send + Sync {
     fn decide(&self, view: &WorldView, entity: EntityId) -> Command;
 }
 
-/// Parity baseline: delegate to the server's own `ai::decide` on a reconstructed
-/// `World`. If the agent brain ever diverges from this on identical input, that
-/// is a finding (not necessarily a bug — it is the comparison point).
+/// Spellcard cast range (Chebyshev). Mirrors the server's spellcard radius so the
+/// scripted brain casts when an enemy is genuinely in range.
+const CAST_RANGE: i32 = 3;
+
+/// Self-contained baseline brain (no `hakurei_core` dependency).
+///
+/// Behaviour: if an enemy is within `CAST_RANGE`, cast at the nearest one;
+/// otherwise step toward the nearest living enemy (bounded by current MP, a
+/// rough movement budget); always end the turn afterward. This approximates the
+/// server's in-process `ai::decide` over the agent's own view — parity is a
+/// guiding intent, but the agent brain is intentionally independent (it is an
+/// alternative driver, not a copy).
 pub struct ScriptedPolicy;
 
 impl DecidePolicy for ScriptedPolicy {
     fn decide(&self, view: &WorldView, entity: EntityId) -> Command {
-        ai::decide(&view.to_world(), entity)
+        let me = match view.entities.iter().find(|e| e.id == entity && e.alive) {
+            Some(m) => m,
+            None => return Command::EndTurn,
+        };
+        let my_pos = Coord::new(me.x, me.y);
+
+        // Nearest living enemy by Chebyshev distance.
+        let mut enemies: Vec<_> = enemies_of(view, entity)
+            .into_iter()
+            .filter_map(|id| view.entities.iter().find(|e| e.id == id))
+            .collect();
+        if enemies.is_empty() {
+            return Command::EndTurn;
+        }
+        enemies.sort_by_key(|e| my_pos.cheb(&Coord::new(e.x, e.y)));
+        let target = enemies[0];
+        let tpos = Coord::new(target.x, target.y);
+        let dist = my_pos.cheb(&tpos);
+
+        if dist <= CAST_RANGE {
+            Command::ApplySpellcard {
+                caster: entity,
+                card_index: 0,
+                target: tpos,
+            }
+        } else {
+            // Walk toward the target, capped by a rough movement budget (MP).
+            let steps = (me.mp.max(1) as usize).min(4);
+            simple_walk(view, entity, steps)
+        }
     }
 }
 

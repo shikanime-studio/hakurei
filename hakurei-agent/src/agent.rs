@@ -1,16 +1,33 @@
-//! Agent turn loop: drive one owned entity per match using a [`DecidePolicy`].
+//! Agent turn loop: drive one or more owned entities, persistently.
+//!
+//! `hakurei-agent` is an autonomous entity — it connects to the server and acts
+//! like a real player/NPC, infusing life into the world (issue #52). The loop
+//! runs until the battle ends, an idle stall is detected (15s no state change),
+//! or (in `Bounded` mode) a turn cap is reached. `Daemon` mode runs
+//! indefinitely — that is the "always-on NPC" behavior.
 
 use std::time::Duration;
 
 use anyhow::Result;
-use hakurei_core::world::types::EntityId;
 use tokio_stream::StreamExt;
 
 use crate::client::{BattleClient, is_ours};
+use crate::command::EntityId;
 use crate::policy::DecidePolicy;
 use crate::view::WorldView;
 
-/// Outcome of one agent's participation in a match.
+/// How long an agent stays alive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentMode {
+    /// Run until the battle ends, the stream closes, or a 15s stall is seen.
+    /// This is the persistent-NPC / always-on behavior.
+    Daemon,
+    /// Like `Daemon`, but stop after observing `cap` of our own turns. Used by
+    /// the playtest harness for bounded matches.
+    Bounded { cap: u32 },
+}
+
+/// Outcome of one agent's participation in a battle.
 #[derive(Debug, Clone, Default)]
 pub struct AgentOutcome {
     /// Commands the policy produced and we attempted to apply.
@@ -19,23 +36,22 @@ pub struct AgentOutcome {
     pub accepted: u32,
     /// Commands the sim rejected.
     pub denied: u32,
-    /// Last tick observed before the match ended or we were capped.
+    /// Last tick observed before the battle ended or we were capped.
     pub last_tick: u64,
-    /// Whether the match reached a winner while we were watching.
+    /// Whether the battle reached a winner while we were watching.
     pub winner: Option<u32>,
 }
 
-/// Run an agent against a live server for the entities in `ours`, until the
-/// battle ends, `turn_cap` turns are observed, or the stream closes.
+/// Run an agent against a live server for the entities in `ours`.
 ///
-/// On each `TurnStarted` for one of `ours`, sleep briefly to mimic the driver's
-/// pacing (so the sim is not flooded), ask the policy for a command, and apply
-/// it. Telemetry is accumulated into [`AgentOutcome`].
+/// On each `TurnStarted` for one of `ours`, pace briefly (so the sim is not
+/// flooded), ask the policy for a command, and apply it. Telemetry is
+/// accumulated into [`AgentOutcome`].
 pub async fn run_agent(
     client: &mut BattleClient,
     policy: &dyn DecidePolicy,
     ours: &[EntityId],
-    turn_cap: u32,
+    mode: AgentMode,
     pace_ms: u64,
 ) -> Result<AgentOutcome> {
     let mut stream_client = client.clone();
@@ -49,7 +65,8 @@ pub async fn run_agent(
             Ok(f) => f,
             Err(_) => {
                 // No frame for 15s: the battle is stalled (no state change).
-                // End rather than block forever — the critique layer flags stalls.
+                // End rather than block forever — a persistent agent notices
+                // when the world has gone quiet.
                 break;
             }
         };
@@ -68,8 +85,10 @@ pub async fn run_agent(
             continue;
         }
         turns_seen += 1;
-        if turns_seen > turn_cap {
-            break;
+        if let AgentMode::Bounded { cap } = mode {
+            if turns_seen > cap {
+                break;
+            }
         }
         if pace_ms > 0 {
             tokio::time::sleep(Duration::from_millis(pace_ms)).await;

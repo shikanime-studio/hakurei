@@ -1,10 +1,11 @@
 //! Thin client-side view of the world, fed to a [`DecidePolicy`](crate::policy::DecidePolicy).
 //!
 //! `WorldView` is the projection an agent receives each turn. It is derived
-//! from the gRPC `World` snapshot so no server internals leak into policy code.
+//! from the gRPC `World` snapshot (see `crate::world`) so no server internals
+//! leak into policy code. `hakurei-agent` depends only on its own types here.
 
-use hakurei_core::world::types::{Command, EntityId, World};
-use hakurei_server::world::EntityState;
+use crate::command::{Command, Coord, EntityId};
+use crate::world::EntityState;
 
 /// Per-entity view exposed to policies.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,7 +34,7 @@ pub struct WorldView {
 
 impl WorldView {
     /// Build a `WorldView` from a gRPC `World` snapshot.
-    pub fn from_proto(w: &hakurei_server::world::World) -> Self {
+    pub fn from_proto(w: &crate::world::World) -> Self {
         WorldView {
             tick: w.tick,
             active_entity: w.active_entity,
@@ -56,26 +57,6 @@ impl WorldView {
                 })
                 .collect(),
         }
-    }
-
-    /// Convert this view back into a full `hakurei_core::World` so a policy can
-    /// reuse the in-process `ai::decide` for parity (ScriptedPolicy).
-    pub fn to_world(&self) -> World {
-        let mut world = World::new(self.width, self.height);
-        world.tick = self.tick;
-        world.active_entity = self.active_entity;
-        world.winner = self.winner;
-        for e in &self.entities {
-            use hakurei_core::world::grid::Coord;
-            world.spawn_entity(e.id, 0, e.faction, Coord::new(e.x, e.y));
-            let ent = world.entities.get_mut(&e.id).expect("just spawned");
-            ent.hp = e.hp;
-            ent.max_hp = e.max_hp;
-            ent.ap = e.ap;
-            ent.mp = e.mp;
-            ent.alive = e.alive;
-        }
-        world
     }
 }
 
@@ -110,7 +91,7 @@ pub fn simple_walk(view: &WorldView, actor: EntityId, steps: usize) -> Command {
         } else {
             break;
         }
-        path.push(hakurei_core::world::grid::Coord::new(x, y));
+        path.push(Coord::new(x, y));
     }
     if path.is_empty() {
         Command::EndTurn

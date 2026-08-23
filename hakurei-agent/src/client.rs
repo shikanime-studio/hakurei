@@ -4,11 +4,14 @@
 //! generalized so the agent loop and the match-runner can share it. Connect is
 //! graceful: it returns `Err` (no panic) when no server is reachable (PR #46
 //! skip discipline) rather than panicking.
+//!
+//! The gRPC types come from the vendored `world.proto` (compiled in `build.rs`),
+//! so this crate carries no dependency on `hakurei-server` / `hakurei-core`.
 
 use anyhow::{Context, Result};
-use hakurei_core::world::types::{Command, EntityId};
-use hakurei_server::world::{
-    battle_service_client::BattleServiceClient, CastRequest, Coord, EndTurnRequest,
+use crate::command::Command;
+use crate::world::{
+    battle_service_client::BattleServiceClient, CastRequest, EndTurnRequest,
     GetStateRequest, MoveRequest, SubscribeRequest, World,
 };
 use tokio_stream::StreamExt;
@@ -44,7 +47,9 @@ impl BattleClient {
     }
 
     /// Subscribe to the full-world snapshot stream.
-    pub async fn subscribe(&mut self) -> Result<impl StreamExt<Item = Result<World, tonic::Status>> + '_> {
+    pub async fn subscribe(
+        &mut self,
+    ) -> Result<impl StreamExt<Item = Result<World, tonic::Status>> + '_> {
         let stream = self
             .inner
             .subscribe(SubscribeRequest {})
@@ -64,7 +69,7 @@ impl BattleClient {
             .into_inner())
     }
 
-    /// Issue a command. Returns whether the sim accepted it (vs `Event::Rejected`).
+    /// Issue a command. Returns whether the sim accepted it.
     pub async fn apply(&mut self, cmd: Command) -> Result<bool> {
         let accepted = match cmd {
             Command::Move { actor, path } => self
@@ -73,7 +78,7 @@ impl BattleClient {
                     actor,
                     path: path
                         .into_iter()
-                        .map(|c| Coord { x: c.x, y: c.y })
+                        .map(|c| crate::world::Coord { x: c.x, y: c.y })
                         .collect(),
                 })
                 .await
@@ -89,7 +94,7 @@ impl BattleClient {
                 .cast_spellcard(CastRequest {
                     caster,
                     card_index,
-                    target: Some(Coord {
+                    target: Some(crate::world::Coord {
                         x: target.x,
                         y: target.y,
                     }),
@@ -116,6 +121,6 @@ impl BattleClient {
 }
 
 /// Helper: is `entity` one of `ours` (the entities this agent controls)?
-pub fn is_ours(entity: EntityId, ours: &[EntityId]) -> bool {
+pub fn is_ours(entity: crate::command::EntityId, ours: &[crate::command::EntityId]) -> bool {
     ours.contains(&entity)
 }

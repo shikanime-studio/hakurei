@@ -1,20 +1,16 @@
 //! Headless match orchestration + trajectory telemetry.
 //!
-//! `run_match` drives `agent_count` policy-backed agents as the player side of
-//! a single battle on a running server, records per-turn events, and produces a
+//! `run_match` drives policy-backed agents as the player side of a single
+//! battle on a running server, records per-match telemetry, and produces a
 //! [`MatchReport`] that the [`critique`](crate::critique) layer turns into
-//! findings. This is the "advanced critic": it reasons over full trajectories,
-//! not single snapshots.
+//! findings. This is the "advanced critic": it reasons over whole matches, not
+//! single snapshots.
 
 use std::time::Instant;
 
 use anyhow::Result;
-use hakurei_core::world::types::EntityId;
+use hakurei_agent::{AgentMode, BattleClient, DecidePolicy, EntityId, run_agent};
 use serde::Serialize;
-
-use crate::agent::run_agent;
-use crate::client::BattleClient;
-use crate::policy::DecidePolicy;
 
 /// One observed turn in the trajectory.
 #[derive(Debug, Clone, Serialize)]
@@ -96,7 +92,16 @@ pub async fn run_match(cfg: &MatchConfig, policy: &dyn DecidePolicy) -> Result<M
 
     for _ in 0..cfg.agent_count.max(1) {
         let mut c = BattleClient::connect(&cfg.addr).await?;
-        let out = run_agent(&mut c, policy, &ours, cfg.turn_cap, cfg.pace_ms).await?;
+        let out = run_agent(
+            &mut c,
+            policy,
+            &ours,
+            AgentMode::Bounded {
+                cap: cfg.turn_cap,
+            },
+            cfg.pace_ms,
+        )
+        .await?;
         ai_commands += out.commands;
         ai_accepted += out.accepted;
         ai_denied += out.denied;
