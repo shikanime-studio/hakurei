@@ -117,6 +117,18 @@ fn wait_for_port(addr: &str, timeout: Duration) -> bool {
 
 /// Run a campaign: spawn a server per scenario, run each match, aggregate.
 pub async fn run_campaign(cfg: &CampaignConfig, policy: &dyn DecidePolicy) -> Result<CampaignReport> {
+    // Pre-flight: reap any stale `hakurei-server` children from previous runs so
+    // they don't hold (and mis-serve) the gRPC readiness ports (issue #65
+    // campaign infra). Best-effort; ignore failures if nothing is running.
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("taskkill")
+            .args(["/F", "/IM", "hakurei-server.exe"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    }
     let server = server_binary()?;
     let mut children: Vec<Child> = Vec::new();
     let mut runs: Vec<MatchReport> = Vec::new();
@@ -124,6 +136,11 @@ pub async fn run_campaign(cfg: &CampaignConfig, policy: &dyn DecidePolicy) -> Re
     for (i, scenario) in cfg.scenarios.iter().enumerate() {
         let port = BASE_PORT + i as u16;
         let addr = format!("127.0.0.1:{port}");
+        // Give each server a unique A2A gateway port so concurrent/lingering
+        // servers don't collide on the default 9901 (issue #65 campaign infra:
+        // an A2A bind failure used to leave a server half-dead and a 0/200
+        // mystery instead of a clear error).
+        let a2a_port = 9901 + i as u16;
 
         // Spawn a dedicated server for this scenario. Detach into its own
         // process group (Windows) and redirect stdio + cwd so the child never
@@ -132,8 +149,17 @@ pub async fn run_campaign(cfg: &CampaignConfig, policy: &dyn DecidePolicy) -> Re
         cmd.arg("--addr")
             .arg(&addr)
             .env("HAKUREI_SCENARIO", scenario)
+            .env("HAKUREI_A2A_ADDR", format!("127.0.0.1:{a2a_port}"))
+            // Headless match: disable the per-AI-turn human pacing sleep so
+            // battles advance at full speed and converge before the turn cap.
+            .env("HAKUREI_AI_PACE_MS", "0")
+            // Surface server crashes: write per-scenario stderr to disk so a
+            // silently-dead port is diagnosable instead of a 0/200 mystery.
             .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
+            .stderr(std::fs::File::create(
+                std::env::temp_dir().join(format!("hakurei-server-{scenario}.log")),
+            )
+            .expect("stderr log file"))
             .current_dir(std::env::temp_dir());
         #[cfg(windows)]
         {

@@ -8,6 +8,11 @@ use crate::world::character::{SpellEffect, budget_for_class, spellcards_for_clas
 use crate::world::grid::{Coord, aoe_cells, chebyshev, in_bounds};
 use crate::world::types::{Command, Entity, EntityId, Event, FactionId, StatusKind, World};
 
+/// Consecutive no-damage turns before sudden death arms (issue #65).
+const ESCALATION_THRESHOLD: u32 = 12;
+/// Chip damage applied to every living entity per turn once escalation arms.
+const ESCALATION_CHIP: u32 = 5;
+
 impl World {
     /// Create an empty world with the given grid dimensions.
     pub fn new(width: i32, height: i32) -> Self {
@@ -19,6 +24,7 @@ impl World {
             width,
             height,
             winner: None,
+            escalation: 0,
         }
     }
 
@@ -42,6 +48,7 @@ impl World {
             mp,
             alive: true,
             statuses: Vec::new(),
+            freeze_immune: false,
             spellcard_set: spellcards_for_class(class),
         };
         self.entities.insert(id, entity);
@@ -99,10 +106,17 @@ pub fn step(world: World, command: Command) -> (World, Vec<Event>) {
     }
 }
 
-fn step_end_turn(mut world: World) -> (World, Vec<Event>) {
+/// Advance to the next entity's turn (issue #63: exported for regression
+/// tests). Skips dead entities; a frozen entity gets a zero-budget slot and
+/// thaws with one turn of freeze immunity.
+pub fn step_end_turn(mut world: World) -> (World, Vec<Event>) {
     if world.turn_order.is_empty() {
         return reject(world);
     }
+    // Every elapsed turn advances the sudden-death clock (issue #65). A
+    // damage-dealing spellcast resets it in `step_spellcard`; an escalation
+    // turn (chip damage) does not reset it, so stall always resolves.
+    world.escalation += 1;
     let current_idx = world
         .turn_order
         .iter()
@@ -116,16 +130,38 @@ fn step_end_turn(mut world: World) -> (World, Vec<Event>) {
         next_idx = (next_idx + 1) % world.turn_order.len();
         let next_entity = world.turn_order[next_idx];
         if world.entities.get(&next_entity).is_some_and(|e| e.alive) {
-            // Frozen: the entity loses its action this turn (AP/MP zeroed) and
-            // the status expires.
-            let frozen = world.entities[&next_entity].is_frozen();
+            // Sudden-death escalation (issue #65): once enough consecutive
+            // no-damage turns have passed, chip every living entity each turn
+            // so a stalemate can never reach the turn cap.
+            if world.escalation > ESCALATION_THRESHOLD {
+                for e in world.entities.values_mut() {
+                    if e.alive {
+                        e.hp = e.hp.saturating_sub(ESCALATION_CHIP);
+                        if e.hp == 0 {
+                            e.alive = false;
+                        }
+                    }
+                }
+                events.push(Event::Escalation {
+                    damage: ESCALATION_CHIP,
+                });
+                // A death from chip damage may have decided the battle.
+                if let Some(winner) = world.battle_winner() {
+                    world.winner = Some(winner);
+                    events.push(Event::TurnEnded { next_entity });
+                    events.push(Event::BattleEnded { winner });
+                    return (world, events);
+                }
+            }
+            let ent = world.entities.get_mut(&next_entity).unwrap();
+            // Frozen: the entity loses its action this turn (AP/MP zeroed),
+            // the status expires, and it becomes freeze-immune for one turn so
+            // it always gets to act before it can be frozen again — this
+            // breaks the alternating chain-lock (issue #63).
+            let frozen = ent.is_frozen();
             if frozen {
-                world
-                    .entities
-                    .get_mut(&next_entity)
-                    .unwrap()
-                    .statuses
-                    .clear();
+                ent.statuses.clear();
+                ent.freeze_immune = true;
                 events.push(Event::StatusEnded {
                     target: next_entity,
                     status: StatusKind::Frozen,
@@ -134,11 +170,16 @@ fn step_end_turn(mut world: World) -> (World, Vec<Event>) {
             let (ap, mp) = if frozen {
                 (0, 0)
             } else {
-                let class = world.entities[&next_entity].class;
+                let class = ent.class;
                 budget_for_class(class)
             };
-            world.entities.get_mut(&next_entity).unwrap().ap = ap;
-            world.entities.get_mut(&next_entity).unwrap().mp = mp;
+            // Consume the one-turn freeze immunity once the entity actually
+            // acts (it activated unfrozen while flagged immune).
+            if !frozen && ent.freeze_immune {
+                ent.freeze_immune = false;
+            }
+            ent.ap = ap;
+            ent.mp = mp;
             world.tick += 1;
             world.active_entity = next_entity;
             events.push(Event::TurnEnded { next_entity });
@@ -256,6 +297,7 @@ fn step_spellcard(
     // Copy card data so we can release the immutable borrow before mutating.
     let card_ap_cost = card.ap_cost;
     let card_effect = card.effect;
+    let caster_faction = entity.faction;
 
     // Compute AoE cells (immutable snapshot of the target shape).
     let affected = aoe_cells(target, card.aoe, bounds);
@@ -271,11 +313,18 @@ fn step_spellcard(
     }];
 
     // Resolve effects on every living entity occupying an affected cell.
+    // Freeze and Drain never hit the caster or the caster's faction allies
+    // (issue #63): friendly fire on control/heal effects is opt-out only.
     let mut died: Vec<EntityId> = Vec::new();
     let mut drained: u32 = 0;
     for cell in &affected {
         for (id, entity) in world.entities.iter_mut() {
             if entity.alive && entity.pos == *cell {
+                if matches!(card_effect, SpellEffect::Freeze | SpellEffect::Drain(_))
+                    && (*id == caster || entity.faction == caster_faction)
+                {
+                    continue;
+                }
                 match card_effect {
                     SpellEffect::Damage(amount) => {
                         entity.hp = entity.hp.saturating_sub(amount);
@@ -289,7 +338,9 @@ fn step_spellcard(
                         }
                     }
                     SpellEffect::Freeze => {
-                        if !entity.statuses.contains(&StatusKind::Frozen) {
+                        if !entity.statuses.contains(&StatusKind::Frozen)
+                            && !entity.freeze_immune
+                        {
                             entity.statuses.push(StatusKind::Frozen);
                             events.push(Event::StatusApplied {
                                 target: *id,
@@ -318,6 +369,16 @@ fn step_spellcard(
 
     for id in died {
         events.push(Event::Died { entity: id });
+    }
+
+    // Sudden-death bookkeeping (issue #65): any damage or heal this turn
+    // resets the no-damage counter. `step_end_turn` increments it for every
+    // turn that elapses, so a battle with no damage climbs toward escalation.
+    let dealt_damage = events
+        .iter()
+        .any(|e| matches!(e, Event::Damage { .. } | Event::Healed { .. }));
+    if dealt_damage {
+        world.escalation = 0;
     }
 
     // Lifesteal: the caster recovers at least half of total Drain damage,

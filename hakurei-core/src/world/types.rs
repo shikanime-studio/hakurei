@@ -43,6 +43,11 @@ pub struct World {
     pub width: i32,
     pub height: i32,
     pub winner: Option<FactionId>,
+    /// Consecutive turns with no damage dealt. Drives the sudden-death
+    /// escalation (issue #65) so a match can never tread water to the turn
+    /// cap: once it passes `ESCALATION_THRESHOLD`, every entity takes chip
+    /// damage each turn until a winner emerges.
+    pub escalation: u32,
 }
 
 /// Per-entity combat state. Movement and action points are per-turn budgets
@@ -61,6 +66,10 @@ pub struct Entity {
     pub mp: u32,
     pub alive: bool,
     pub statuses: Vec<StatusKind>,
+    /// Set for one turn after a freeze thaws, so a victim always gets to act
+    /// before it can be frozen again — this is what breaks the alternating
+    /// chain-lock (issue #63).
+    pub freeze_immune: bool,
     pub spellcard_set: Vec<crate::world::character::Spellcard>,
 }
 
@@ -138,6 +147,9 @@ pub enum Event {
     TurnStarted { entity: EntityId, ap: u32, mp: u32 },
     /// One faction eliminated all others; the battle is decided.
     BattleEnded { winner: FactionId },
+    /// Sudden-death tick (issue #65): consecutive no-damage turns exceeded the
+    /// threshold and every living entity took chip damage this turn.
+    Escalation { damage: u32 },
 }
 
 /// Status effects that can be applied to entities.

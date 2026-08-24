@@ -79,6 +79,29 @@ impl WorldView {
     }
 }
 
+/// Faction IDs mirror `hakurei_core::world::character`.
+pub const FACTION_HAKUREI: u32 = 0;
+pub const FACTION_FOREST: u32 = 1;
+pub const FACTION_MOUNTAIN: u32 = 2;
+
+/// Whether two factions are enemies for targeting/aggro purposes.
+///
+/// Encodes the ally graph declared in `hakurei_core::world::character::factions`:
+/// Hakurei and Forest of Magic are allied (the "2v2" skirmish/misty_lake teams);
+/// everyone else is hostile. A unit never treats its own faction or an ally as
+/// an enemy (issue #64) — this is the single authority the scripted/random
+/// policies use, so the board finally matches its described teams.
+pub fn is_enemy_of(a: u32, b: u32) -> bool {
+    if a == b {
+        return false;
+    }
+    // Allied pairs are explicitly whitelisted as non-hostile.
+    !matches!(
+        (a, b),
+        (FACTION_HAKUREI, FACTION_FOREST) | (FACTION_FOREST, FACTION_HAKUREI)
+    )
+}
+
 /// Convenience: extract the entity ids that are enemies of `entity`.
 pub fn enemies_of(view: &WorldView, entity: EntityId) -> Vec<EntityId> {
     let me = view.entities.iter().find(|e| e.id == entity);
@@ -86,7 +109,7 @@ pub fn enemies_of(view: &WorldView, entity: EntityId) -> Vec<EntityId> {
         Some(m) => view
             .entities
             .iter()
-            .filter(|e| e.alive && e.faction != m.faction)
+            .filter(|e| e.alive && is_enemy_of(m.faction, e.faction))
             .map(|e| e.id)
             .collect(),
         None => Vec::new(),
