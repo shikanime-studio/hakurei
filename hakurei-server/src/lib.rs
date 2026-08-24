@@ -12,6 +12,7 @@
 
 pub mod ai;
 pub mod auth;
+pub mod battle_registry;
 pub mod bootstrap;
 pub mod lobby;
 pub mod overworld;
