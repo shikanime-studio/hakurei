@@ -14,7 +14,8 @@ use tonic::{Request, Response, Status};
 use crate::auth;
 use crate::world::overworld_service_server::OverworldService;
 use crate::world::{
-    GetLocationRequest, GetLocationResponse, TravelRequest, TravelResponse,
+    EngageEncounterRequest, EngageEncounterResponse, GetLocationRequest, GetLocationResponse,
+    ResolveEncounterRequest, ResolveEncounterResponse, TravelRequest, TravelResponse,
 };
 use hakurei_content::{find_zone, ZONE_SHRINE};
 
@@ -87,6 +88,49 @@ impl OverworldService for OverworldServiceImpl {
         Ok(Response::new(TravelResponse {
             zone_id: zone.id.to_string(),
         }))
+    }
+
+    async fn engage_encounter(
+        &self,
+        request: Request<EngageEncounterRequest>,
+    ) -> Result<Response<EngageEncounterResponse>, Status> {
+        let subject = auth::require_subject(&request)?;
+        let positions = self.positions.lock().unwrap();
+        let current = self.location_of(&positions, &subject);
+        let zone = find_zone(&current)
+            .ok_or_else(|| Status::internal(format!("subject in unknown zone {current:?}")))?;
+
+        // Hub zones have no encounter; engaging one is a client bug.
+        let scenario = zone.encounter.ok_or_else(|| {
+            Status::failed_precondition(format!("{:?} has no encounter", zone.id))
+        })?;
+
+        Ok(Response::new(EngageEncounterResponse {
+            scenario: scenario.to_string(),
+            zone_id: zone.id.to_string(),
+        }))
+    }
+
+    async fn resolve_encounter(
+        &self,
+        request: Request<ResolveEncounterRequest>,
+    ) -> Result<Response<ResolveEncounterResponse>, Status> {
+        let subject = auth::require_subject(&request)?;
+        let victory = request.into_inner().victory;
+
+        let mut positions = self.positions.lock().unwrap();
+        let current = self.location_of(&positions, &subject);
+
+        // Non-lethal canon (#85): defeat is a retreat across the barrier —
+        // the party wakes at the shrine. Victory keeps them where they fought.
+        let home = if victory {
+            current
+        } else {
+            LOGIN_ZONE.to_string()
+        };
+        positions.insert(subject, home.clone());
+
+        Ok(Response::new(ResolveEncounterResponse { zone_id: home }))
     }
 }
 
@@ -188,5 +232,87 @@ mod tests {
             let res = svc.travel(r).await.unwrap().into_inner();
             assert_eq!(res.zone_id, zone);
         }
+    }
+
+    /// #85: engaging a hub zone is rejected; engaging a PvE zone binds its
+    /// scenario.
+    #[tokio::test]
+    async fn engage_binds_zone_scenario_and_hubs_reject() {
+        let svc = OverworldServiceImpl::new();
+
+        // Travel to the lake, then engage: scenario must be "misty_lake".
+        let mut t = TravelRequest {
+            target_zone: "misty_lake".into(),
+        }
+        .into_request();
+        t.extensions_mut().insert("reimu".to_string());
+        svc.travel(t).await.unwrap();
+
+        let engaged = svc
+            .engage_encounter(req::<EngageEncounterRequest>("reimu"))
+            .await
+            .unwrap()
+            .into_inner();
+        assert_eq!(engaged.scenario, "misty_lake");
+        assert_eq!(engaged.zone_id, "misty_lake");
+
+        // The shrine hub has no encounter.
+        let mut r = ResolveEncounterRequest { victory: true }.into_request();
+        r.extensions_mut().insert("reimu".to_string());
+        svc.resolve_encounter(r).await.unwrap(); // victory: stays at lake? No — see below.
+
+        let mut back = TravelRequest {
+            target_zone: "hakurei_shrine".into(),
+        }
+        .into_request();
+        back.extensions_mut().insert("reimu".to_string());
+        svc.travel(back).await.unwrap();
+
+        assert!(svc
+            .engage_encounter(req::<EngageEncounterRequest>("reimu"))
+            .await
+            .is_err());
+    }
+
+    /// #85 acceptance: win at the lake -> party remains at the lake; lose at
+    /// the SDM -> party retreats to the shrine (non-lethal canon).
+    #[tokio::test]
+    async fn encounter_resolution_routes_party_win_stay_loss_shrine() {
+        let svc = OverworldServiceImpl::new();
+
+        // WIN branch: travel lake -> engage -> resolve victory -> still lake.
+        let mut t = TravelRequest {
+            target_zone: "misty_lake".into(),
+        }
+        .into_request();
+        t.extensions_mut().insert("reimu".to_string());
+        svc.travel(t).await.unwrap();
+
+        let mut w = ResolveEncounterRequest { victory: true }.into_request();
+        w.extensions_mut().insert("reimu".to_string());
+        let res = svc.resolve_encounter(w).await.unwrap().into_inner();
+        assert_eq!(res.zone_id, "misty_lake", "victory keeps the party local");
+
+        // LOSS branch: travel SDM (via lake) -> resolve defeat -> shrine.
+        let mut t2 = TravelRequest {
+            target_zone: "misty_lake".into(),
+        }
+        .into_request();
+        t2.extensions_mut().insert("marisa".to_string());
+        svc.travel(t2).await.unwrap();
+        let mut t3 = TravelRequest {
+            target_zone: "scarlet_devil_mansion".into(),
+        }
+        .into_request();
+        t3.extensions_mut().insert("marisa".to_string());
+        svc.travel(t3).await.unwrap();
+
+        let mut l = ResolveEncounterRequest { victory: false }.into_request();
+        l.extensions_mut().insert("marisa".to_string());
+        let res = svc.resolve_encounter(l).await.unwrap().into_inner();
+        assert_eq!(
+            res.zone_id, "hakurei_shrine",
+            "defeat retreats across the barrier to the shrine"
+        );
     }
 }
