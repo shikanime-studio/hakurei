@@ -6,7 +6,9 @@
 
 use crate::world::character::{SpellEffect, budget_for_class, spellcards_for_class};
 use crate::world::grid::{Coord, aoe_cells, chebyshev, in_bounds};
-use crate::world::types::{Command, Entity, EntityId, Event, FactionId, StatusKind, World};
+use crate::world::types::{
+    Command, Entity, EntityId, Event, FactionId, KitSpec, StatusKind, World,
+};
 
 /// Consecutive no-damage turns before sudden death arms (issue #65).
 const ESCALATION_THRESHOLD: u32 = 12;
@@ -30,6 +32,10 @@ impl World {
     }
 
     /// Spawn a combatant at the given position with class-appropriate budgets.
+    ///
+    /// Thin wrapper over [`World::spawn_entity_with_kit`] using the class
+    /// table (#88 expand phase). Prefer the `_with_kit` form wherever a
+    /// scenario or progression system supplies its own kit.
     pub fn spawn_entity(
         &mut self,
         id: EntityId,
@@ -37,7 +43,26 @@ impl World {
         faction: crate::world::types::FactionId,
         pos: Coord,
     ) -> &mut Entity {
-        let (ap, mp) = budget_for_class(class);
+        let kit = KitSpec {
+            spellcards: spellcards_for_class(class),
+            budgets: budget_for_class(class),
+        };
+        self.spawn_entity_with_kit(id, class, faction, pos, kit)
+    }
+
+    /// Spawn a combatant with an explicit kit + budget (#88): the seam that
+    /// lets scenarios field entities whose loadout differs from their class
+    /// table, and lets progression (#79) spawn leveled kits. The sim itself
+    /// is untouched — this only changes what goes into the new entity.
+    pub fn spawn_entity_with_kit(
+        &mut self,
+        id: EntityId,
+        class: crate::world::character::ClassId,
+        faction: crate::world::types::FactionId,
+        pos: Coord,
+        kit: KitSpec,
+    ) -> &mut Entity {
+        let (ap, mp) = kit.budgets;
         let entity = Entity {
             id,
             class,
@@ -50,7 +75,7 @@ impl World {
             alive: true,
             statuses: Vec::new(),
             freeze_immune: false,
-            spellcard_set: spellcards_for_class(class),
+            spellcard_set: kit.spellcards,
         };
         self.entities.insert(id, entity);
         self.turn_order.push(id);
