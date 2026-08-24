@@ -28,6 +28,7 @@ fn snapshot_serde_roundtrip_preserves_all_fields() {
                 mp: 5,
                 alive: true,
                 statuses: vec![],
+                spellcard_set: vec![],
             },
             EntitySnapshot {
                 id: 1,
@@ -41,6 +42,7 @@ fn snapshot_serde_roundtrip_preserves_all_fields() {
                 mp: 7,
                 alive: false,
                 statuses: vec![StatusKind::Frozen],
+                spellcard_set: vec![],
             },
         ],
     };
