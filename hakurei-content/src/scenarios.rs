@@ -9,7 +9,7 @@ use hakurei_core::world::character::ClassId;
 use hakurei_core::world::types::FactionId;
 use hakurei_core::world::scenario::{Scenario, Spawn};
 use hakurei_core::world::{
-    CIRNO, FACTION_FOREST, FACTION_HAKUREI, FACTION_MOUNTAIN, MARISA, REIMU, REMILIA,
+    CIRNO, FACTION_FOREST, FACTION_HAKUREI, FACTION_SDM, FACTION_MOUNTAIN, MARISA, REIMU, REMILIA,
 };
 
 /// The default 2v2 skirmish — parity with the historical hardcoded seed.
@@ -56,7 +56,7 @@ pub fn scarlet_devil_mansion() -> Scenario {
         spawns: vec![
             Spawn { id: 0, class: REIMU, faction: FACTION_HAKUREI, pos: (4, 10), hp_override: None },
             Spawn { id: 1, class: MARISA, faction: FACTION_FOREST, pos: (5, 10), hp_override: None },
-            Spawn { id: 2, class: REMILIA, faction: FACTION_MOUNTAIN, pos: (4, 1), hp_override: Some(220) },
+            Spawn { id: 2, class: REMILIA, faction: FACTION_SDM, pos: (4, 1), hp_override: Some(220) },
         ],
     }
 }
