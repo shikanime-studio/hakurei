@@ -17,6 +17,16 @@ pub type SpellcardId = u32;
 /// Identifier for a faction (youkai factions ↔ Dofus nations).
 pub type FactionId = u32;
 
+/// An explicit loadout for spawning (#88): spellcard set + (ap, mp) budgets.
+///
+/// Data-only so scenarios, progression, or tests can construct kits without
+/// touching the class table. The sim never mutates a KitSpec after spawn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KitSpec {
+    pub spellcards: Vec<crate::world::character::Spellcard>,
+    pub budgets: (u32, u32),
+}
+
 /// Serializable projection of a spellcard's cast capability, used to populate
 /// client-facing snapshots (issue #49) so a standalone agent can pick a
 /// castable card without depending on the full `character::Spellcard`.
