@@ -10,6 +10,7 @@
 //! - `obs` — metrics/telemetry.
 //! - `persistence` — Postgres checkpoint backend (ADR-004).
 
+pub mod a2a;
 pub mod ai;
 pub mod auth;
 pub mod bootstrap;
