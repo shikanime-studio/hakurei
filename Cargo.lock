@@ -2835,6 +2835,7 @@ dependencies = [
 name = "hakurei-core"
 version = "0.1.0"
 dependencies = [
+ "hakurei-content",
  "kameo",
  "kameo_actors",
  "serde",
