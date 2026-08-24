@@ -14,7 +14,7 @@ use hakurei_core::world::grid::Coord;
 use hakurei_core::world::types::{KitSpec, World};
 use hakurei_content::scenarios::find_scenario;
 use hakurei_core::world::{
-    ai, step, step_end_turn, Command, EntityId, Event, FactionId, FACTION_HAKUREI,
+    ai, step, step_end_turn, Command, EntityId, Event, FactionId, FACTION_FOREST, FACTION_HAKUREI,
     FACTION_MOUNTAIN,
 };
 
@@ -72,12 +72,12 @@ fn build_leveled(scenario: &str, player_tier: Tier) -> World {
     // that was the source of the it3 "phase_reach=0" finding, a harness gap,
     // not a game defect.
     hakurei_content::attach_boss_phases(&mut w);
-    // Re-kit the Hakurei-side entities in place via #91's budget field:
-    // tier-scaled kit + matching budget so refreshes keep it.
+    // Re-kit the WHOLE player side (Hakurei + Forest) by #91's budget field
+    // so tiers actually shift player power, not just one entity.
     let ids: Vec<u32> = w
         .entities
         .iter()
-        .filter(|(_, e)| e.faction == FACTION_HAKUREI)
+        .filter(|(_, e)| e.faction == FACTION_HAKUREI || e.faction == FACTION_FOREST)
         .map(|(id, _)| *id)
         .collect();
     for id in ids {
