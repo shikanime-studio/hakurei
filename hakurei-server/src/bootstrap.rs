@@ -53,20 +53,6 @@ pub async fn serve() -> Result<ServePair, String> {
         inner: Arc::new(move |req| auth_mw.interceptor()(req)),
     };
     let lobby_actor = service.actor.clone();
-    // A2A gateway (#45/#59): same authoritative actor, separate HTTP surface.
-    let a2a_addr: std::net::SocketAddr = std::env::var("HAKUREI_A2A_ADDR")
-        .unwrap_or_else(|_| "127.0.0.1:9901".into())
-        .parse()
-        .map_err(|e| format!("HAKUREI_A2A_ADDR invalid: {e}"))?;
-    {
-        let a2a_actor = service.actor.clone();
-        tokio::spawn(async move {
-            if let Err(e) = crate::a2a::serve_a2a(a2a_actor, a2a_addr).await {
-                tracing::error!(error = %e, %a2a_addr, "a2a gateway failed");
-            }
-        });
-    }
-    tracing::info!(%a2a_addr, "a2a gateway listening");
     let world = BattleServiceServer::with_interceptor(service, interceptor.clone());
     let lobby = LobbyServiceServer::with_interceptor(lobby::build(lobby_actor), interceptor);
     Ok(ServePair { world, lobby })

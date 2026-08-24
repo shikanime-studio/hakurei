@@ -136,11 +136,6 @@ pub async fn run_campaign(cfg: &CampaignConfig, policy: &dyn DecidePolicy) -> Re
     for (i, scenario) in cfg.scenarios.iter().enumerate() {
         let port = BASE_PORT + i as u16;
         let addr = format!("127.0.0.1:{port}");
-        // Give each server a unique A2A gateway port so concurrent/lingering
-        // servers don't collide on the default 9901 (issue #65 campaign infra:
-        // an A2A bind failure used to leave a server half-dead and a 0/200
-        // mystery instead of a clear error).
-        let a2a_port = 9901 + i as u16;
 
         // Spawn a dedicated server for this scenario. Detach into its own
         // process group (Windows) and redirect stdio + cwd so the child never
@@ -149,7 +144,6 @@ pub async fn run_campaign(cfg: &CampaignConfig, policy: &dyn DecidePolicy) -> Re
         cmd.arg("--addr")
             .arg(&addr)
             .env("HAKUREI_SCENARIO", scenario)
-            .env("HAKUREI_A2A_ADDR", format!("127.0.0.1:{a2a_port}"))
             // Headless match: disable the per-AI-turn human pacing sleep so
             // battles advance at full speed and converge before the turn cap.
             .env("HAKUREI_AI_PACE_MS", "0")
