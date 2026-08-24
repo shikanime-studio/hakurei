@@ -48,9 +48,11 @@ pub fn meiling_spellcards() -> Vec<Spellcard> {
     ]
 }
 
-/// Budget: bruiser profile — Marisa-grade AP, low MP (she wants to hold ground).
+/// Budget: bruiser profile — Marisa-grade AP (8), low MP (4). Aligned with
+/// the budget-bind pass (PR #126): her full kit totals 9 AP > one turn's 8,
+/// so cast-vs-move binds like every other class.
 pub fn meiling_budget() -> (u32, u32) {
-    (11, 5)
+    (8, 4)
 }
 
 /// KitSpec for spawning via `spawn_entity_with_kit`.
@@ -96,8 +98,8 @@ mod tests {
     fn kit_within_budget_discipline() {
         let kit = meiling_kit();
         let total_ap: u32 = kit.spellcards.iter().map(|c| c.ap_cost).sum();
-        assert_eq!(kit.budgets.0, 11);
-        assert_eq!(kit.budgets.1, 5);
+        assert_eq!(kit.budgets.0, 8);
+        assert_eq!(kit.budgets.1, 4);
         assert_eq!(total_ap, 12);
         assert!(kit.spellcards.iter().all(|c| c.range >= 1));
     }
@@ -162,18 +164,17 @@ mod tests {
             "#91: injected budget survives turn refresh"
         );
 
-        // Move 5 steps left along row 5 (MP 5): (9,5)->(4,5).
+        // Move 4 steps left along row 5 (MP 4 post budget-bind): (9,5)->(5,5).
         let path = vec![
             Coord::new(8, 5),
             Coord::new(7, 5),
             Coord::new(6, 5),
             Coord::new(5, 5),
-            Coord::new(4, 5),
         ];
         let (w2, ev) = hakurei_core::world::sim::step(w, Command::Move { actor: 2, path });
         assert!(ev.iter().any(|e| matches!(e, Event::Moved { .. })), "{ev:?}");
 
-        // Reimu at (1,5): Chebyshev dist 3 from (4,5) <= Rain Dragon range 4.
+        // Reimu at (1,5): Chebyshev dist 4 from (5,5) <= Rain Dragon range 4.
         let (_, ev) = hakurei_core::world::sim::step(
             w2,
             Command::ApplySpellcard {
