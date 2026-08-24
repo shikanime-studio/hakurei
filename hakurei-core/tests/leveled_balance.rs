@@ -67,6 +67,11 @@ fn tier_kit(class: u32, tier: Tier) -> KitSpec {
 fn build_leveled(scenario: &str, player_tier: Tier) -> World {
     let s = find_scenario(scenario);
     let mut w = s.build().expect("scenario builds");
+    // Boss-phase attachments (#94/#127/#128): the SDM duel's Remilia carries
+    // her escalation kits. Without this the gate never witnesses phases —
+    // that was the source of the it3 "phase_reach=0" finding, a harness gap,
+    // not a game defect.
+    hakurei_content::attach_boss_phases(&mut w);
     // Re-kit the Hakurei-side entities in place via #91's budget field:
     // tier-scaled kit + matching budget so refreshes keep it.
     let ids: Vec<u32> = w
