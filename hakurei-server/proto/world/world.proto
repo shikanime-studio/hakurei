@@ -137,6 +137,10 @@ message SelectCharacterResponse {
 service OverworldService {
   rpc GetLocation(GetLocationRequest) returns (GetLocationResponse);
   rpc Travel(TravelRequest) returns (TravelResponse);
+  // Zone encounter entry/exit (#85): engage binds the zone's scenario;
+  // resolve returns the party home (defeat -> shrine, non-lethal canon).
+  rpc EngageEncounter(EngageEncounterRequest) returns (EngageEncounterResponse);
+  rpc ResolveEncounter(ResolveEncounterRequest) returns (ResolveEncounterResponse);
 }
 
 message GetLocationRequest {}
@@ -150,5 +154,24 @@ message TravelRequest {
 }
 
 message TravelResponse {
+  string zone_id = 1;
+}
+
+message EngageEncounterRequest {}
+
+message EngageEncounterResponse {
+  // Scenario bound to the current zone (e.g. "misty_lake"); seed the battle
+  // with this name.
+  string scenario = 1;
+  string zone_id = 2;
+}
+
+message ResolveEncounterRequest {
+  bool victory = 1;
+}
+
+message ResolveEncounterResponse {
+  // Zone the party returns to: current zone on victory, shrine on defeat
+  // (non-lethal canon — defeat is a retreat across the barrier).
   string zone_id = 1;
 }
