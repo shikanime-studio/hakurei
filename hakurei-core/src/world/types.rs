@@ -102,6 +102,11 @@ pub struct Entity {
     /// chain-lock (issue #63).
     pub freeze_immune: bool,
     pub spellcard_set: Vec<crate::world::character::Spellcard>,
+    /// This entity's own (ap, mp) refresh budget (#91). Turn start restores
+    /// from HERE, not the class table — so injected/leveled kits keep their
+    /// budgets across turns. `None` = legacy behavior (derive from class),
+    /// kept for snapshot-compat with pre-#91 checkpoints.
+    pub budget: Option<(u32, u32)>,
 }
 
 impl Entity {

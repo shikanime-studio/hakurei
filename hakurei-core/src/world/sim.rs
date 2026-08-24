@@ -76,6 +76,7 @@ impl World {
             statuses: Vec::new(),
             freeze_immune: false,
             spellcard_set: kit.spellcards,
+            budget: Some(kit.budgets),
         };
         self.entities.insert(id, entity);
         self.turn_order.push(id);
@@ -201,8 +202,14 @@ pub fn step_end_turn(mut world: World) -> (World, Vec<Event>) {
             let (ap, mp) = if frozen {
                 (0, 0)
             } else {
-                let class = ent.class;
-                budget_for_class(class)
+                // #91: refresh from the entity's OWN budget when present
+                // (injected/leveled kits keep their budgets across turns);
+                // fall back to the class table only for legacy snapshots
+                // created before the budget field existed.
+                match ent.budget {
+                    Some(b) => b,
+                    None => budget_for_class(ent.class),
+                }
             };
             // Consume the one-turn freeze immunity once the entity actually
             // acts (it activated unfrozen while flagged immune).
