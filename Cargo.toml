@@ -1,3 +1,3 @@
 [workspace]
-members = ["hakurei-app", "hakurei-server", "hakurei-core", "hakurei-agent", "hakurei-playtest"]
+members = ["hakurei-app", "hakurei-server", "hakurei-core", "hakurei-content", "hakurei-agent", "hakurei-playtest"]
 resolver = "3"
