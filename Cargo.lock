@@ -2864,6 +2864,7 @@ dependencies = [
  "base64 0.22.1",
  "clap",
  "futures",
+ "hakurei-content",
  "hakurei-core",
  "hmac",
  "jsonwebtoken",

@@ -183,6 +183,10 @@ pub const ZONES: &[Zone] = &[
     },
 ];
 
+/// Login/return point (lore §6: crossing the barrier). Canonical id for
+/// Hakurei Shrine — matches `ZONES[0]`.
+pub const ZONE_SHRINE: &str = "hakurei_shrine";
+
 /// Look up a zone by id.
 pub fn find_zone(id: &str) -> Option<&'static Zone> {
     ZONES.iter().find(|z| z.id == id)

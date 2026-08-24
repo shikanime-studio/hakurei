@@ -129,3 +129,26 @@ message SelectCharacterRequest {
 message SelectCharacterResponse {
   uint32 entity = 1;
 }
+
+// ---------------------------------------------------------------------------
+// OverworldService (#78/#83): zone-graph traversal, no sim involvement.
+// ---------------------------------------------------------------------------
+
+service OverworldService {
+  rpc GetLocation(GetLocationRequest) returns (GetLocationResponse);
+  rpc Travel(TravelRequest) returns (TravelResponse);
+}
+
+message GetLocationRequest {}
+
+message GetLocationResponse {
+  string zone_id = 1;
+}
+
+message TravelRequest {
+  string target_zone = 1;
+}
+
+message TravelResponse {
+  string zone_id = 1;
+}
