@@ -97,10 +97,22 @@ pub async fn run_agent(
         let frame = match next {
             Ok(f) => f,
             Err(_) => {
-                // No frame for 15s: the battle is stalled (no state change).
-                // End rather than block forever — a persistent agent notices
-                // when the world has gone quiet.
-                break;
+                // No frame for 15s. The Windows live harness showed the
+                // Subscribe bridge can lag behind the in-process AI driver
+                // (#110): the world HAS advanced but no frame arrived. Poll
+                // GetWorldState directly; if that shows a fresh turn of ours,
+                // act on it instead of giving up. A poll that also shows no
+                // change means a genuine stall -> end.
+                let polled = match client.get_state().await {
+                    Ok(w) => w,
+                    Err(_) => break,
+                };
+                if polled.tick == outcome.last_tick && last_acted.is_some() {
+                    // Confirmed stall: even the authoritative state agrees.
+                    break;
+                }
+                // Wrap the poll result into the stream's frame shape.
+                Some(Ok(polled))
             }
         };
         let world = match frame {
