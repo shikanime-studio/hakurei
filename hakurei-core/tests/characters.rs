@@ -86,9 +86,9 @@ fn spellcards_for_class_matches_dedicated_functions() {
 }
 
 #[test]
-fn factions_define_three_with_rivalry() {
+fn factions_define_canon_set_with_relations() {
     let factions = factions();
-    assert_eq!(factions.len(), 3, "exactly 3 factions");
+    assert_eq!(factions.len(), 4, "Hakurei + Forest + Mountain + SDM (#128)");
     // Forest of Magic and Youkai Mountain are rivals.
     let forest = factions
         .iter()
@@ -108,6 +108,30 @@ fn factions_define_three_with_rivalry() {
         }),
         "Hakurei should ally Forest of Magic"
     );
+}
+
+#[test]
+fn sdm_is_isolationist_rival() {
+    // #128: the Scarlet Devil Mansion rivals everyone and allies no one —
+    // TH06's antagonist house stands alone.
+    let factions = factions();
+    let sdm = factions
+        .iter()
+        .find(|f| f.id == hakurei_core::world::FACTION_SDM)
+        .expect("SDM faction exists");
+    assert_eq!(sdm.relations.len(), 3, "rivals all three others");
+    assert!(sdm.relations.iter().all(
+        |(_, r)| matches!(r, hakurei_core::world::Relation::Rival)
+    ));
+    // Targeting: SDM hostile to Hakurei; Hakurei+Forest remain allies.
+    assert!(hakurei_core::world::character::is_hostile(
+        hakurei_core::world::FACTION_SDM,
+        hakurei_core::world::FACTION_HAKUREI
+    ));
+    assert!(!hakurei_core::world::character::is_hostile(
+        hakurei_core::world::FACTION_HAKUREI,
+        hakurei_core::world::FACTION_FOREST
+    ));
 }
 
 #[test]

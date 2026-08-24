@@ -20,6 +20,9 @@ pub const REMILIA: ClassId = 3;
 pub const FACTION_HAKUREI: FactionId = 0;
 pub const FACTION_FOREST: FactionId = 1;
 pub const FACTION_MOUNTAIN: FactionId = 2;
+/// Scarlet Devil Mansion (#128): TH06's antagonist house, distinct from
+/// Youkai Mountain so chapter antagonists match canon geography.
+pub const FACTION_SDM: FactionId = 3;
 
 /// Effect a spellcard inflicts on its targets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,12 +68,26 @@ pub fn factions() -> &'static [Faction] {
         Faction {
             id: FACTION_FOREST,
             name: "Forest of Magic",
-            relations: &[(FACTION_MOUNTAIN, Relation::Rival)],
+            relations: &[
+                (FACTION_HAKUREI, Relation::Ally),
+                (FACTION_MOUNTAIN, Relation::Rival),
+                (FACTION_SDM, Relation::Rival),
+            ],
         },
         Faction {
             id: FACTION_MOUNTAIN,
             name: "Youkai Mountain",
             relations: &[(FACTION_FOREST, Relation::Rival)],
+        },
+        Faction {
+            id: FACTION_SDM,
+            name: "Scarlet Devil Mansion",
+            // Isolationist house: rival to everyone, allied to no one.
+            relations: &[
+                (FACTION_HAKUREI, Relation::Rival),
+                (FACTION_FOREST, Relation::Rival),
+                (FACTION_MOUNTAIN, Relation::Rival),
+            ],
         },
     ]
 }
