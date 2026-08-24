@@ -8,7 +8,7 @@
 use hakurei_core::world::character::{SpellEffect, Spellcard};
 use hakurei_core::world::grid::AoeShape;
 use hakurei_core::world::types::{BossPhases, World};
-use hakurei_core::world::{FACTION_MOUNTAIN, REMILIA};
+use hakurei_core::world::{FACTION_SDM, REMILIA};
 
 fn card(name: &'static str, ap: u32, range: u32, aoe: AoeShape, effect: SpellEffect) -> Spellcard {
     Spellcard {
@@ -46,11 +46,11 @@ pub fn remilia_sdm_phases() -> BossPhases {
 
 /// Apply every registered boss-phase attachment to a built world.
 pub fn attach_boss_phases(w: &mut World) {
-    // scarlet_devil_mansion: entity id 2 is Remilia (Mountain faction).
+    // scarlet_devil_mansion: entity id 2 is Remilia (SDM faction, #128).
     let is_sdm_boss = w
         .entities
         .get(&2)
-        .map(|e| e.class == REMILIA && e.faction == FACTION_MOUNTAIN)
+        .map(|e| e.class == REMILIA && e.faction == FACTION_SDM)
         .unwrap_or(false);
     if is_sdm_boss {
         w.boss_phases.insert(2, remilia_sdm_phases());
