@@ -26,6 +26,17 @@ message EntityState {
   uint32 ap = 7;
   uint32 mp = 8;
   bool alive = 9;
+  // Cast capability projection for standalone AI clients (issue #49): lets an
+  // agent pick a castable card without depending on hakurei_core internals.
+  repeated SpellcardInfo spellcards = 10;
+}
+
+// Spellcard capability exposed to clients so a policy can pick a castable card
+// by ap_cost + range (mirrors hakurei_core::world::character::Spellcard).
+message SpellcardInfo {
+  uint32 ap_cost = 1;
+  uint32 range = 2;
+  uint32 effect = 3; // 0=Damage, 1=Freeze, 2=Drain (SpellEffect discriminant order)
 }
 
 // A grid coordinate.

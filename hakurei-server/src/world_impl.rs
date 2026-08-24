@@ -19,8 +19,8 @@ use crate::persistence::Persistence;
 use crate::world::battle_service_server::BattleService;
 use crate::world::{
     CastRequest, CastResult, Coord as ProtoCoord, EndTurnRequest, EndTurnResult, EntityState,
-    GetStateRequest, MoveRequest, MoveResult, ResetRequest, ResetResponse, SubscribeRequest,
-    World as ProtoWorld,
+    GetStateRequest, MoveRequest, MoveResult, ResetRequest, ResetResponse, SpellcardInfo,
+    SubscribeRequest, World as ProtoWorld,
 };
 use hakurei_core::world::actor::{
     Apply, NoCheckpoint, OwnerOf, Reset, Snapshot, Subscribe, WorldActor, WorldSnapshot,
@@ -209,6 +209,15 @@ fn snapshot_to_proto_entities(snap: &WorldSnapshot) -> Vec<EntityState> {
             ap: e.ap,
             mp: e.mp,
             alive: e.alive,
+            spellcards: e
+                .spellcard_set
+                .iter()
+                .map(|c| SpellcardInfo {
+                    ap_cost: c.ap_cost,
+                    range: c.range,
+                    effect: c.effect,
+                })
+                .collect(),
         })
         .collect()
 }
@@ -326,24 +335,29 @@ impl BattleService for WorldServiceImpl {
 
         // Bridge: internal actor broadcast → fresh full-snapshot pushes.
         // Events themselves never cross this boundary; they only trigger a
-        // re-pull of the authoritative state.
-        let latest = self.latest.clone();
+        // re-pull of the authoritative state. We pull a FRESH snapshot from the
+        // actor on every event rather than reading the shared `latest`, because
+        // the in-process AI driver mutates the world via `actor.ask(Apply)`
+        // directly and never goes through `refresh_latest` — so `latest` would
+        // go stale across AI turns and a subscriber (e.g. an agent driving the
+        // player faction) would never see the turn advance (issue #49).
+        let actor = self.actor.clone();
         tokio::spawn(async move {
             loop {
                 match rx.recv().await {
                     Ok(_) => {
-                        // Coalesce bursts, then push the shared latest
-                        // snapshot. Mutations are the ONLY writers of
-                        // `latest` (via refresh_latest), so ordering is
-                        // monotonic in tick — never a stale re-push.
+                        // Coalesce bursts, then push a fresh snapshot.
                         while rx.try_recv().is_ok() {}
                         tokio::time::sleep(SNAPSHOT_COALESCE).await;
                         while rx.try_recv().is_ok() {}
-                        let world = { latest.read().await.clone() };
-                        if let Some(world) = world {
-                            if tx.send(Ok(world)).await.is_err() {
-                                break; // client went away
+                        match actor.ask(Snapshot).await {
+                            Ok(snap) => {
+                                let world = WorldServiceImpl::proto_world(&snap);
+                                if tx.send(Ok(world)).await.is_err() {
+                                    break; // client went away
+                                }
                             }
+                            Err(_) => break,
                         }
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {

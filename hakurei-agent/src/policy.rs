@@ -13,7 +13,7 @@ use rand::seq::SliceRandom;
 use rand::Rng;
 
 use crate::command::{Command, Coord, EntityId};
-use crate::view::{WorldView, enemies_of, simple_walk};
+use crate::view::{enemies_of, simple_walk, WorldView};
 
 /// A brain that, given the current view and the entity whose turn it is,
 /// returns the command to issue.
@@ -21,18 +21,15 @@ pub trait DecidePolicy: Send + Sync {
     fn decide(&self, view: &WorldView, entity: EntityId) -> Command;
 }
 
-/// Spellcard cast range (Chebyshev). Mirrors the server's spellcard radius so the
-/// scripted brain casts when an enemy is genuinely in range.
-const CAST_RANGE: i32 = 3;
-
 /// Self-contained baseline brain (no `hakurei_core` dependency).
 ///
-/// Behaviour: if an enemy is within `CAST_RANGE`, cast at the nearest one;
-/// otherwise step toward the nearest living enemy (bounded by current MP, a
-/// rough movement budget); always end the turn afterward. This approximates the
-/// server's in-process `ai::decide` over the agent's own view — parity is a
-/// guiding intent, but the agent brain is intentionally independent (it is an
-/// alternative driver, not a copy).
+/// Behaviour: if a castable spellcard reaches an enemy, cast the best one
+/// (cheapest valid card that lands in range, mirroring the server's
+/// `best_spellcast`); otherwise step toward the nearest living enemy (bounded
+/// by current MP); when no productive action remains, end the turn so the sim
+/// advances and the server-side AI driver receives its `TurnStarted` (issue
+/// #49). The cast path now uses the entity's projected `spellcards` so it only
+/// ever issues cards the sim will accept.
 pub struct ScriptedPolicy;
 
 impl DecidePolicy for ScriptedPolicy {
@@ -56,16 +53,32 @@ impl DecidePolicy for ScriptedPolicy {
         let tpos = Coord::new(target.x, target.y);
         let dist = my_pos.cheb(&tpos);
 
-        if dist <= CAST_RANGE {
+        // Pick the best castable card: a valid (ap_cost <= ap) spell whose
+        // range covers the target. Mirrors hakurei_core::world::ai::best_spellcast
+        // (cheapest card, smallest index tie-break) over the projected view.
+        let best_spellcast = me
+            .spellcards
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.ap_cost <= me.ap && (dist as u32) <= c.range)
+            .min_by_key(|(idx, c)| (c.ap_cost, *idx))
+            .map(|(idx, _)| idx as u32);
+
+        if let Some(card_index) = best_spellcast {
             Command::ApplySpellcard {
                 caster: entity,
-                card_index: 0,
+                card_index,
                 target: tpos,
             }
-        } else {
+        } else if dist > 1 && me.mp > 0 {
             // Walk toward the target, capped by a rough movement budget (MP).
             let steps = (me.mp.max(1) as usize).min(4);
             simple_walk(view, entity, steps)
+        } else {
+            // No productive action left (out of AP/MP, or already adjacent and
+            // no castable card): conclude the turn so the sim advances to the
+            // next entity and the server-side AI driver gets its `TurnStarted`.
+            Command::EndTurn
         }
     }
 }

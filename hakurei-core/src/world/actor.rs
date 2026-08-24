@@ -27,6 +27,9 @@ pub struct EntitySnapshot {
     pub mp: u32,
     pub alive: bool,
     pub statuses: Vec<StatusKind>,
+    /// Cast capability projection (issue #49): lets standalone AI clients pick
+    /// a castable card without the full `character::Spellcard` type.
+    pub spellcard_set: Vec<crate::world::types::SpellcardCap>,
 }
 
 /// Snapshot of the world state for read-only RPCs.
@@ -140,6 +143,19 @@ impl WorldActor {
                 mp: e.mp,
                 alive: e.alive,
                 statuses: e.statuses.clone(),
+                spellcard_set: e
+                    .spellcard_set
+                    .iter()
+                    .map(|c| crate::world::types::SpellcardCap {
+                        ap_cost: c.ap_cost,
+                        range: c.range,
+                        effect: match c.effect {
+                            crate::world::character::SpellEffect::Damage(_) => 0,
+                            crate::world::character::SpellEffect::Freeze => 1,
+                            crate::world::character::SpellEffect::Drain(_) => 2,
+                        },
+                    })
+                    .collect(),
             })
             .collect();
         WorldSnapshot {
