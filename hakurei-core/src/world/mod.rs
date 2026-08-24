@@ -31,5 +31,5 @@ pub use grid::{
 };
 pub use ownership::{Owner, OwnershipRegistry};
 pub use scenario::{find as find_scenario, all as all_scenarios};
-pub use sim::step;
+pub use sim::{step, step_end_turn};
 pub use types::{Command, Entity, EntityId, Event, FactionId, SpellcardId, StatusKind, World};
