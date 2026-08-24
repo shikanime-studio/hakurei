@@ -42,6 +42,36 @@ pub struct AgentOutcome {
     pub winner: Option<u32>,
 }
 
+/// Decide whether to act on a world frame, given whose turns we control and
+/// the last `(tick, active_entity)` we already issued a command for.
+///
+/// Returns `Some(active)` when this is a genuinely new turn we own and have not
+/// yet acted on this exact server state; `None` otherwise. The guard prevents
+/// the **rejection-storm**: the gRPC `Watch` stream re-broadcasts the same
+/// `WorldView` (identical `tick` + `active_entity`) on (re)subscribe and while
+/// a command is in flight, and without this guard the agent issues a second
+/// command for an already-advanced turn, which the sim rejects. Because the sim
+/// increments `tick` on every accepted command, a real multi-action turn (e.g.
+/// spend remaining AP after a Move) still produces a *new* `(tick, active)` and
+/// is acted on again.
+pub fn claim_turn(
+    world: &WorldView,
+    ours: &[EntityId],
+    last_acted: Option<(u64, EntityId)>,
+) -> Option<EntityId> {
+    if world.winner.is_some() {
+        return None;
+    }
+    let active = world.active_entity;
+    if !is_ours(active, ours) {
+        return None;
+    }
+    if last_acted == Some((world.tick, active)) {
+        return None;
+    }
+    Some(active)
+}
+
 /// Run an agent against a live server for the entities in `ours`.
 ///
 /// On each `TurnStarted` for one of `ours`, pace briefly (so the sim is not
@@ -58,6 +88,9 @@ pub async fn run_agent(
     let mut stream = stream_client.subscribe().await?;
     let mut outcome = AgentOutcome::default();
     let mut turns_seen: u32 = 0;
+    // Last (tick, active) we already issued a command for; suppresses
+    // re-broadcast frames so we never act twice on the same server state.
+    let mut last_acted: Option<(u64, EntityId)> = None;
 
     loop {
         let next = tokio::time::timeout(Duration::from_secs(15), stream.next()).await;
@@ -80,10 +113,12 @@ pub async fn run_agent(
         if world.winner.is_some() {
             break;
         }
-        let active = world.active_entity;
-        if !is_ours(active, ours) {
-            continue;
-        }
+        // Materialize the local view once per frame (also used for decide).
+        let view = WorldView::from_proto(&world);
+        let active = match claim_turn(&view, ours, last_acted) {
+            Some(a) => a,
+            None => continue,
+        };
         turns_seen += 1;
         if let AgentMode::Bounded { cap } = mode {
             if turns_seen > cap {
@@ -93,12 +128,19 @@ pub async fn run_agent(
         if pace_ms > 0 {
             tokio::time::sleep(Duration::from_millis(pace_ms)).await;
         }
-        let view = WorldView::from_proto(&world);
         let cmd = policy.decide(&view, active);
         outcome.commands += 1;
         match client.apply(cmd).await {
-            Ok(true) => outcome.accepted += 1,
-            Ok(false) => outcome.denied += 1,
+            Ok(true) => {
+                outcome.accepted += 1;
+                last_acted = Some((world.tick, active));
+            }
+            Ok(false) => {
+                outcome.denied += 1;
+                // State did not change, so this frame is spent; do not retry
+                // it (would just re-reject). Wait for the next state change.
+                last_acted = Some((world.tick, active));
+            }
             Err(_) => {
                 // Unauthorized / not-our-entity (e.g. an AI-owned entity the
                 // in-process driver controls). Skip and wait for the next frame.
@@ -107,4 +149,60 @@ pub async fn run_agent(
         }
     }
     Ok(outcome)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::view::WorldView;
+
+    fn view(tick: u64, active: EntityId, winner: Option<u32>) -> WorldView {
+        WorldView {
+            tick,
+            active_entity: active,
+            width: 10,
+            height: 10,
+            winner,
+            entities: vec![],
+        }
+    }
+
+    #[test]
+    fn claim_turn_acts_on_our_fresh_turn() {
+        let v = view(5, 0, None);
+        assert_eq!(claim_turn(&v, &[0], None), Some(0));
+    }
+
+    #[test]
+    fn claim_turn_skips_enemy_turn() {
+        let v = view(5, 2, None);
+        assert_eq!(claim_turn(&v, &[0], None), None);
+    }
+
+    #[test]
+    fn claim_turn_skips_when_battle_over() {
+        let v = view(5, 0, Some(1));
+        assert_eq!(claim_turn(&v, &[0], None), None);
+    }
+
+    #[test]
+    fn claim_turn_skips_rebroadcast_of_same_state() {
+        // The rejection-storm root cause: the Watch stream re-sends the same
+        // (tick, active) we already acted on. We must not act again.
+        let v = view(7, 0, None);
+        assert_eq!(claim_turn(&v, &[0], Some((7, 0))), None);
+    }
+
+    #[test]
+    fn claim_turn_acts_again_when_tick_advances() {
+        // A real accepted command advances the tick, so the next frame is new.
+        let v = view(8, 0, None);
+        assert_eq!(claim_turn(&v, &[0], Some((7, 0))), Some(0));
+    }
+
+    #[test]
+    fn claim_turn_acts_again_when_active_changes() {
+        let v = view(7, 1, None);
+        assert_eq!(claim_turn(&v, &[1], Some((7, 0))), Some(1));
+    }
 }
