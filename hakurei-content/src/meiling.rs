@@ -142,20 +142,25 @@ mod tests {
     fn meiling_can_fight_end_to_end() {
         let mut w = sdm_front_garden().build().unwrap();
 
-        // Advance to Meiling's slot BEFORE injecting budgets: the turn-refresh
-        // path still reads core's class table (id 4 -> (0,0)), so it wipes any
-        // pre-injected AP/MP on her TurnStarted. Known gap — owned by #88's
-        // contract ticket / #91 (entities should carry their own budgets).
-        // Until then, a host re-kits right after the turn grant, as here.
+        // #91: entities carry their own budget, so injection at spawn
+        // survives every turn refresh. Inject up-front like a host would.
+        let kit = meiling_kit();
+        let m = w.entities.get_mut(&2).unwrap();
+        m.spellcard_set = kit.spellcards.clone();
+        m.budget = Some(kit.budgets);
+        m.ap = kit.budgets.0;
+        m.mp = kit.budgets.1;
+
+        // Advance turns to Meiling's slot — budgets must survive the refresh.
         while w.active_entity != 2 {
             let (next, _) = hakurei_core::world::sim::step(w.clone(), Command::EndTurn);
             w = next;
         }
-        let kit = meiling_kit();
-        let m = w.entities.get_mut(&2).unwrap();
-        m.spellcard_set = kit.spellcards;
-        m.ap = kit.budgets.0;
-        m.mp = kit.budgets.1;
+        assert_eq!(
+            (w.entities[&2].ap, w.entities[&2].mp),
+            kit.budgets,
+            "#91: injected budget survives turn refresh"
+        );
 
         // Move 5 steps left along row 5 (MP 5): (9,5)->(4,5).
         let path = vec![
