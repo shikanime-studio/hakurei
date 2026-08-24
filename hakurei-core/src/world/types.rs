@@ -48,6 +48,27 @@ pub struct World {
     /// cap: once it passes `ESCALATION_THRESHOLD`, every entity takes chip
     /// damage each turn until a winner emerges.
     pub escalation: u32,
+    /// Boss phase definitions per entity (#94). Entities without an entry
+    /// never transition. Data-driven: at each `hp_threshold` (checked after
+    /// any HP mutation) the entity's kit swaps to the paired spellcard set
+    /// and a `PhaseChanged` event fires — the "named, sequenced, bounded"
+    /// danmaku phases of canon boss duels (lore §5).
+    pub boss_phases: BTreeMap<EntityId, BossPhases>,
+}
+
+/// Escalating spellcard phases for a boss-grade entity (#80/#94).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BossPhases {
+    /// Descending HP thresholds. When current HP first drops to/below a
+    /// threshold whose index is the next untriggered phase, the kit swaps.
+    pub hp_thresholds: Vec<u32>,
+    /// The spellcard set that replaces the base kit when this threshold
+    /// triggers (same length semantics as `Entity::spellcard_set`).
+    pub cards: Vec<Vec<crate::world::character::Spellcard>>,
+    /// Transitions already fired in this battle (world-owned progress;
+    /// never decreases, so healing back above a threshold cannot re-arm an
+    /// earlier phase).
+    pub fired: u32,
 }
 
 /// Per-entity combat state. Movement and action points are per-turn budgets
@@ -150,6 +171,14 @@ pub enum Event {
     /// Sudden-death tick (issue #65): consecutive no-damage turns exceeded the
     /// threshold and every living entity took chip damage this turn.
     Escalation { damage: u32 },
+    /// A boss entered its next spellcard phase (#94): `entity`'s kit was
+    /// replaced by the phase set for `phase` (0-based index into
+    /// `BossPhases::cards`) after HP crossed `hp_threshold`.
+    PhaseChanged {
+        entity: EntityId,
+        phase: u32,
+        hp_threshold: u32,
+    },
 }
 
 /// Status effects that can be applied to entities.
