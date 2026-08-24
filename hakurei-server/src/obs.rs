@@ -43,11 +43,22 @@ pub fn init(service_name: &'static str) -> OtelGuard {
         .unwrap_or_else(|_| EnvFilter::new("hakurei_server=debug,info"));
     let fmt = tracing_subscriber::fmt::layer();
 
-    let (tracer_provider, meter_provider) = match init_otlp(service_name) {
-        Ok((tp, mp)) => (Some(tp), Some(mp)),
-        Err(e) => {
-            eprintln!("otel: OTLP init failed, continuing console-only: {e}");
-            (None, None)
+    let (tracer_provider, meter_provider) = if std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT")
+        .map(|v| v.trim().is_empty())
+        .unwrap_or(true)
+    {
+        // No collector configured: stay console-only (don't dial
+        // localhost:4318 and flood stderr with export errors — see playtest
+        // diagnostics). The OTLP layer is only stood up when the standard env
+        // var names a real endpoint.
+        (None, None)
+    } else {
+        match init_otlp(service_name) {
+            Ok((tp, mp)) => (Some(tp), Some(mp)),
+            Err(e) => {
+                eprintln!("otel: OTLP init failed, continuing console-only: {e}");
+                (None, None)
+            }
         }
     };
 
