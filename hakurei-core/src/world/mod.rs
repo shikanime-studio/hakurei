@@ -12,6 +12,7 @@
 
 pub mod actor;
 pub mod ai;
+pub mod claims;
 pub mod character;
 pub mod grid;
 pub mod ownership;
