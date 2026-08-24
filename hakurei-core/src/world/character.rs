@@ -222,10 +222,14 @@ pub fn spellcards_for_class(class: ClassId) -> Vec<Spellcard> {
 /// Returns the (ap_budget, mp_budget) for a given class.
 pub fn budget_for_class(class: ClassId) -> (u32, u32) {
     match class {
-        REIMU => (10, 6),
-        MARISA => (11, 5),
-        CIRNO => (10, 7),
-        REMILIA => (11, 4),
+        // Budgets tightened (critic-panel it1: AP was non-binding — every
+        // turn played itself at 10-11 vs 2-5 AP spells). New rule of thumb:
+        // a full kit's total AP cost slightly exceeds one turn's budget, so
+        // casting the best card + moving is a real trade-off.
+        REIMU => (7, 5),
+        MARISA => (8, 4),
+        CIRNO => (7, 6),
+        REMILIA => (8, 4),
         _ => (0, 0),
     }
 }

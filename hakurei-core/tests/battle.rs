@@ -399,5 +399,5 @@ fn remilia_kit_is_registered() {
     assert!(cards.iter().any(|c| matches!(c.effect, hakurei_core::world::SpellEffect::Drain(_))),
         "kit includes a lifesteal card");
     let budget = hakurei_core::world::budget_for_class(hakurei_core::world::REMILIA);
-    assert_eq!(budget, (11, 4), "boss-grade AP budget");
+    assert_eq!(budget, (8, 4), "boss-grade AP budget (post budget-bind)");
 }

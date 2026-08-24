@@ -14,10 +14,13 @@ fn reimu_spellcard_set_non_empty_and_within_budget() {
     assert!(!cards.is_empty(), "Reimu must have spellcards");
     let (ap_budget, _) = budget_for_class(REIMU);
     let total_ap: u32 = cards.iter().map(|c| c.ap_cost).sum();
+    // Budget-bind invariant: the single most expensive card fits a turn's
+    // budget; the kit total MAY exceed it (forces per-turn choices).
+    let max_card = cards.iter().map(|c| c.ap_cost).max().unwrap_or(0);
     assert!(
-        total_ap <= ap_budget,
-        "Reimu total AP {} exceeds budget {}",
-        total_ap,
+        max_card <= ap_budget,
+        "Reimu priciest card {} exceeds budget {}",
+        max_card,
         ap_budget
     );
 }
@@ -28,10 +31,11 @@ fn marisa_spellcard_set_non_empty_and_within_budget() {
     assert!(!cards.is_empty(), "Marisa must have spellcards");
     let (ap_budget, _) = budget_for_class(MARISA);
     let total_ap: u32 = cards.iter().map(|c| c.ap_cost).sum();
+    let max_card = cards.iter().map(|c| c.ap_cost).max().unwrap_or(0);
     assert!(
-        total_ap <= ap_budget,
-        "Marisa total AP {} exceeds budget {}",
-        total_ap,
+        max_card <= ap_budget,
+        "Marisa priciest card {} exceeds budget {}",
+        max_card,
         ap_budget
     );
 }
@@ -42,10 +46,11 @@ fn cirno_spellcard_set_non_empty_and_within_budget() {
     assert!(!cards.is_empty(), "Cirno must have spellcards");
     let (ap_budget, _) = budget_for_class(CIRNO);
     let total_ap: u32 = cards.iter().map(|c| c.ap_cost).sum();
+    let max_card = cards.iter().map(|c| c.ap_cost).max().unwrap_or(0);
     assert!(
-        total_ap <= ap_budget,
-        "Cirno total AP {} exceeds budget {}",
-        total_ap,
+        max_card <= ap_budget,
+        "Cirno priciest card {} exceeds budget {}",
+        max_card,
         ap_budget
     );
 }
@@ -108,11 +113,11 @@ fn factions_define_three_with_rivalry() {
 #[test]
 fn all_characters_have_correct_budgets() {
     let (r_ap, r_mp) = budget_for_class(REIMU);
-    assert_eq!((r_ap, r_mp), (10, 6));
+    assert_eq!((r_ap, r_mp), (7, 5));
 
     let (m_ap, m_mp) = budget_for_class(MARISA);
-    assert_eq!((m_ap, m_mp), (11, 5));
+    assert_eq!((m_ap, m_mp), (8, 4));
 
     let (c_ap, c_mp) = budget_for_class(CIRNO);
-    assert_eq!((c_ap, c_mp), (10, 7));
+    assert_eq!((c_ap, c_mp), (7, 6));
 }
