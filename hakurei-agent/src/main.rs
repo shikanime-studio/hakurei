@@ -55,15 +55,26 @@ struct RunArgs {
     pace_ms: u64,
 }
 
-fn build_policy(brain: &str) -> Box<dyn DecidePolicy> {
+fn build_policy(brain: &str) -> Result<Box<dyn DecidePolicy>> {
     match brain {
-        "random" => Box::new(RandomPolicy),
-        _ => Box::new(ScriptedPolicy),
+        "random" => Ok(Box::new(RandomPolicy)),
+        // LLM brain: configured only from env. Without HAKUREI_AGENT_API_KEY
+        // this is a configuration error for an explicitly-requested brain —
+        // the AgentPolicy itself would silently fall back to scripted, which
+        // would mask the misconfiguration.
+        "llm" => {
+            let cfg = hakurei_agent::LlmConfig::from_env()
+                .map_err(|e| anyhow::anyhow!("llm brain unavailable: {e}"))?;
+            let client = hakurei_agent::OpenAiCompatClient::new(cfg)
+                .map_err(|e| anyhow::anyhow!("llm brain unavailable: {e}"))?;
+            Ok(Box::new(hakurei_agent::AgentPolicy::new(client)))
+        }
+        _ => Ok(Box::new(ScriptedPolicy)),
     }
 }
 
 async fn run_agent_cmd(a: RunArgs) -> Result<()> {
-    let policy = build_policy(&a.brain);
+    let policy = build_policy(&a.brain)?;
     let mode = if a.daemon {
         hakurei_agent::AgentMode::Daemon
     } else {
