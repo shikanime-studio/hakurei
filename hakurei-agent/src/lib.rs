@@ -20,12 +20,14 @@ pub mod world {
 }
 
 pub mod agent;
+pub mod brain;
 pub mod client;
 pub mod command;
 pub mod policy;
 pub mod view;
 
 pub use agent::{AgentMode, AgentOutcome, run_agent};
+pub use brain::{AgentPolicy, LlmClient, LlmConfig, OpenAiCompatClient};
 pub use client::BattleClient;
 pub use command::{Command, Coord, EntityId};
 pub use policy::{DecidePolicy, RandomPolicy, ScriptedPolicy};
