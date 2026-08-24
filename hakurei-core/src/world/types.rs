@@ -96,7 +96,7 @@ pub enum Command {
 }
 
 /// A state delta produced by `step`. Mirrors the proto `Event` enum.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Event {
     /// A legal command was applied successfully.
     Stepped,

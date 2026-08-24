@@ -17,7 +17,7 @@
 
 use std::sync::Arc;
 
-use axum::extract::State;
+use axum::extract::{RawQuery, State};
 use axum::http::HeaderMap;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -25,7 +25,7 @@ use hmac::{Hmac, Mac};
 use kameo::actor::ActorRef;
 use serde_json::{json, Value};
 
-use hakurei_core::world::actor::{Apply, OwnerOf, SetOwner, Snapshot};
+use hakurei_core::world::actor::{Apply, OwnerOf, SetOwner, Snapshot, Subscribe};
 use hakurei_core::world::ownership::Owner;
 use hakurei_core::world::types::Command;
 
@@ -43,6 +43,74 @@ const E_APP: i64 = -32002;
 pub struct A2aState {
     actor: ActorRef<hakurei_core::world::actor::WorldActor>,
     tokens: PeerTokens,
+    events: Arc<EventLog>,
+}
+
+/// Capacity of the A2A event ring buffer. Sized to comfortably cover a full
+/// battle's interesting deltas; peers poll with a tick cursor so older entries
+/// rotating out only means a very-lagging peer misses history, not live data.
+const EVENT_LOG_CAP: usize = 4096;
+
+/// Bounded in-memory log of `(tick, Event)` pairs, appended by the bridge
+/// task and drained by peer polls.
+#[derive(Default)]
+pub struct EventLog {
+    entries: tokio::sync::RwLock<Vec<(u64, hakurei_core::world::Event)>>,
+}
+
+impl EventLog {
+    async fn push(&self, tick: u64, event: hakurei_core::world::Event) {
+        let mut entries = self.entries.write().await;
+        if entries.len() >= EVENT_LOG_CAP {
+            let overflow = entries.len() + 1 - EVENT_LOG_CAP;
+            entries.drain(..overflow);
+        }
+        entries.push((tick, event));
+    }
+
+    /// Events strictly after `since`, oldest first.
+    async fn since(&self, since: u64) -> Vec<(u64, hakurei_core::world::Event)> {
+        self.entries
+            .read()
+            .await
+            .iter()
+            .filter(|(t, _)| *t > since)
+            .cloned()
+            .collect()
+    }
+}
+
+/// Record every actor broadcast into the A2A event log. Exits when the
+/// channel closes (actor dropped) or after repeated lag (log keeps going).
+fn spawn_event_bridge(
+    actor: ActorRef<hakurei_core::world::actor::WorldActor>,
+    log: Arc<EventLog>,
+) {
+    tokio::spawn(async move {
+        let mut rx = match actor.ask(Subscribe).await {
+            Ok(rx) => rx,
+            Err(e) => {
+                tracing::warn!(error = %e, "a2a event bridge: subscribe failed");
+                return;
+            }
+        };
+        loop {
+            match rx.recv().await {
+                Ok((tick, event)) => log.push(tick, event).await,
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
+                    // Broadcast overflowed while we were writing; resume from
+                    // the newest entries — peers poll by tick and tolerate
+                    // gaps older than their cursor window.
+                    tracing::warn!(skipped = n, "a2a event bridge lagged");
+                    continue;
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                    tracing::debug!("a2a event bridge: closed");
+                    return;
+                }
+            }
+        }
+    });
 }
 
 /// Parse `HAKUREI_A2A_PEER_TOKENS="name:tok,name2:tok2"` into pairs.
@@ -92,6 +160,38 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
         .to_str()
         .ok()?
         .strip_prefix("Bearer ")
+}
+
+/// Cursor-poll battle events (issue #60). Query: `?since=<tick>` returns all
+/// events with tick strictly greater than `since`, oldest first, as
+/// `{"events":[{"tick":N,"event":{...}}],"latest":N}` where `latest` is the
+/// highest tick in the log (the next cursor). Requires peer auth.
+async fn events(
+    State(state): State<A2aState>,
+    headers: HeaderMap,
+    RawQuery(query): RawQuery,
+) -> Result<Json<Value>, (axum::http::StatusCode, Json<Value>)> {
+    if !state.tokens.is_empty() && authenticate(&state.tokens, bearer(&headers)).is_none() {
+        return Err((
+            axum::http::StatusCode::UNAUTHORIZED,
+            Json(json!({"error":"unauthorized"})),
+        ));
+    }
+    let since: u64 = query
+        .as_deref()
+        .unwrap_or("")
+        .split('&')
+        .filter_map(|kv| kv.strip_prefix("since="))
+        .next()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let entries = state.events.since(since).await;
+    let latest = entries.last().map(|(t, _)| *t).unwrap_or(since);
+    let events: Vec<Value> = entries
+        .into_iter()
+        .map(|(tick, event)| json!({"tick": tick, "event": event}))
+        .collect();
+    Ok(Json(json!({"events": events, "latest": latest})))
 }
 
 async fn agent_card(State(_s): State<A2aState>) -> Json<Value> {
@@ -396,14 +496,21 @@ fn parse_command(req: &Value) -> Result<Command, String> {
 }
 
 /// Build the A2A router. Callers mount it with `axum::serve` on the A2A port.
+/// Also spawns the event-log bridge that records `(tick, Event)` pairs from
+/// the actor's broadcast channel into a bounded ring buffer, served by
+/// `GET /events?since=<tick>` (issue #60).
 pub fn router(actor: ActorRef<hakurei_core::world::actor::WorldActor>) -> Router {
     let raw = std::env::var("HAKUREI_A2A_PEER_TOKENS").unwrap_or_default();
+    let log = Arc::new(EventLog::default());
+    spawn_event_bridge(actor.clone(), log.clone());
     let state = A2aState {
         actor,
         tokens: Arc::new(parse_peer_tokens(&raw)),
+        events: log,
     };
     Router::new()
         .route("/", post(jsonrpc))
+        .route("/events", get(events))
         .route("/.well-known/agent.json", get(agent_card))
         .with_state(state)
 }
