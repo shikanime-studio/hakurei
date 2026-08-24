@@ -20,7 +20,7 @@ fn card(name: &'static str, dmg: u32) -> Spellcard {
 fn custom_kit_differs_from_class_table() {
     let mut w = hakurei_core::world::types::World::new(10, 10);
     w.spawn_entity(0, REIMU, FACTION_HAKUREI, Coord::new(0, 0));
-    // Cirno class table would give Freeze/Icicle/Cold Sign + (10,7); inject a
+    // Cirno class table would give Freeze/Icicle/Cold Sign + (7,6); inject a
     // pure-damage kit with a tighter budget instead.
     w.spawn_entity_with_kit(
         1,
@@ -58,7 +58,7 @@ fn custom_kit_differs_from_class_table() {
 fn wrapper_default_still_matches_class_table() {
     let mut w = hakurei_core::world::types::World::new(10, 10);
     let e = w.spawn_entity(0, CIRNO, FACTION_MOUNTAIN, Coord::new(0, 0));
-    assert_eq!(e.ap, 10);
-    assert_eq!(e.mp, 7);
+    assert_eq!(e.ap, 7);
+    assert_eq!(e.mp, 6);
     assert!(e.spellcard_set.iter().any(|c| c.name == "Perfect Freeze"));
 }
