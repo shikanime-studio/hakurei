@@ -2825,6 +2825,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "hakurei-content"
+version = "0.1.0"
+dependencies = [
+ "hakurei-core",
+]
+
+[[package]]
 name = "hakurei-core"
 version = "0.1.0"
 dependencies = [
