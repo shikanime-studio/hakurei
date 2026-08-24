@@ -45,6 +45,26 @@ pub fn misty_lake() -> Scenario {
     }
 }
 
+/// Bamboo Forest of the Lost (zone graph "Planned" link; #74 difficulty
+/// spread): the first 2v3 — an SDM hunting party works the forest edge.
+/// Remilia's drain punishes overextension while twin Cirnos freeze-lock.
+pub fn bamboo_forest() -> Scenario {
+    Scenario {
+        name: "bamboo_forest",
+        description: "Hard PvM: Hakurei + Forest vs Remilia's elite pair (2v2 bulk)",
+        width: 14,
+        height: 12,
+        spawns: vec![
+            // BOSS PAIR (#74): even action economy, enemy bulk edge — trades,
+            // not tempo, decide these fights.
+            Spawn { id: 0, class: REIMU, faction: FACTION_HAKUREI, pos: (0, 6), hp_override: None },
+            Spawn { id: 1, class: MARISA, faction: FACTION_FOREST, pos: (0, 7), hp_override: None },
+            Spawn { id: 2, class: REMILIA, faction: FACTION_SDM, pos: (6, 4), hp_override: Some(150) },
+            Spawn { id: 3, class: CIRNO, faction: FACTION_MOUNTAIN, pos: (7, 8), hp_override: None },
+        ],
+    }
+}
+
 /// Scarlet Devil Mansion gate (TH06; lore.md §2 "first real dungeon"):
 /// Remilia holds the hall. Post-#70 balance: boss HP 220.
 pub fn scarlet_devil_mansion() -> Scenario {
@@ -63,7 +83,7 @@ pub fn scarlet_devil_mansion() -> Scenario {
 
 /// Registry: every shippable scenario, in roster order.
 pub fn all_scenarios() -> Vec<Scenario> {
-    vec![skirmish(), misty_lake(), scarlet_devil_mansion()]
+    vec![skirmish(), misty_lake(), scarlet_devil_mansion(), bamboo_forest()]
 }
 
 /// Look up a scenario by stable name (case-insensitive); falls back to
