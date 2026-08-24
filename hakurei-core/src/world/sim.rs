@@ -25,6 +25,7 @@ impl World {
             height,
             winner: None,
             escalation: 0,
+            boss_phases: std::collections::BTreeMap::new(),
         }
     }
 
@@ -145,6 +146,11 @@ pub fn step_end_turn(mut world: World) -> (World, Vec<Event>) {
                 events.push(Event::Escalation {
                     damage: ESCALATION_CHIP,
                 });
+                // Chip damage can also cross a boss threshold (#94).
+                let phase_entities: Vec<EntityId> = world.boss_phases.keys().copied().collect();
+                for id in &phase_entities {
+                    check_phase_transition(&mut world, *id, &mut events);
+                }
                 // A death from chip damage may have decided the battle.
                 if let Some(winner) = world.battle_winner() {
                     world.winner = Some(winner);
@@ -371,6 +377,16 @@ fn step_spellcard(
         events.push(Event::Died { entity: id });
     }
 
+    // Boss phase transitions (#94): after any damage this turn, check every
+    // phase-carrying entity (not just the victims — drain heals the caster,
+    // but thresholds only ever fire forward). Bounded: at most one transition
+    // per entity per mutation, so a burst crossing two thresholds fires one
+    // now and the next on the following damage tick.
+    let phase_entities: Vec<EntityId> = world.boss_phases.keys().copied().collect();
+    for id in &phase_entities {
+        check_phase_transition(&mut world, *id, &mut events);
+    }
+
     // Sudden-death bookkeeping (issue #65): any damage or heal this turn
     // resets the no-damage counter. `step_end_turn` increments it for every
     // turn that elapses, so a battle with no damage climbs toward escalation.
@@ -409,4 +425,38 @@ fn step_spellcard(
 
 fn reject(world: World) -> (World, Vec<Event>) {
     (world, vec![Event::Rejected])
+}
+
+/// Check `entity`'s boss phases after an HP mutation and fire at most one
+/// transition per mutation if a threshold has been crossed (#94).
+///
+/// - Thresholds and cards share one index; `fired` counts completed
+///   transitions and never decreases (healing cannot re-arm a fired phase).
+/// - One transition per HP mutation keeps escalation bounded — canon declares
+///   one card at a time; the next damage tick fires the next phase.
+/// - No-op for entities without phase data, dead entities, or when every
+///   threshold is already consumed.
+fn check_phase_transition(world: &mut World, entity: EntityId, events: &mut Vec<Event>) {
+    let hp = match world.entities.get(&entity) {
+        Some(e) if e.alive => e.hp,
+        _ => return,
+    };
+    let Some(phases) = world.boss_phases.get_mut(&entity) else {
+        return;
+    };
+    let idx = phases.fired as usize;
+    if idx >= phases.hp_thresholds.len() || idx >= phases.cards.len() {
+        return;
+    }
+    if hp <= phases.hp_thresholds[idx] {
+        let kit = phases.cards[idx].clone();
+        let threshold = phases.hp_thresholds[idx];
+        phases.fired += 1;
+        world.entities.get_mut(&entity).unwrap().spellcard_set = kit;
+        events.push(Event::PhaseChanged {
+            entity,
+            phase: idx as u32,
+            hp_threshold: threshold,
+        });
+    }
 }
