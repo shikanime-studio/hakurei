@@ -18,6 +18,7 @@ pub mod lobby;
 pub mod overworld;
 pub mod obs;
 pub mod persistence;
+pub mod sheet;
 pub mod world_impl;
 
 /// Generated protobuf types for the `world` package.
