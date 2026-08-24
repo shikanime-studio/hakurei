@@ -83,3 +83,40 @@ impl Persistence {
         .await;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// CI slice 1 of #105: with DATABASE_URL set (Postgres service container),
+    /// `connect` runs migrations and the checkpoint table accepts a round-trip.
+    /// Skips gracefully when unset so local dev stays frictionless (#105).
+    #[tokio::test]
+    async fn postgres_roundtrip_when_configured() {
+        if std::env::var("DATABASE_URL")
+            .map(|u| u.is_empty())
+            .unwrap_or(true)
+        {
+            eprintln!("DATABASE_URL unset; skipping persistence test");
+            return;
+        }
+        let p = Persistence::connect().await;
+        assert!(p.is_enabled(), "DATABASE_URL set but pool disabled");
+
+        // Round-trip a minimal snapshot through save/load. WorldSnapshot is
+        // the wire type; any valid instance proves serialize->store->read.
+        let snap = WorldSnapshot {
+            tick: 7,
+            active_entity: 0,
+            width: 10,
+            height: 10,
+            winner: None,
+            entity_count: 0,
+            entities: vec![],
+        };
+        p.save(&snap).await;
+        let loaded = p.load().await.expect("checkpoint row present");
+        assert_eq!(loaded.tick, 7);
+        assert_eq!(loaded.width, 10);
+    }
+}
