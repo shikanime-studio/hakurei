@@ -16,6 +16,6 @@ pub mod xp;
 
 pub use campaign::{available_chapters, complete, find_chapter, Chapter, Progress, CHAPTERS};
 pub use meiling::{meiling_kit, meiling_spellcards, sdm_front_garden, MEILING};
-pub use scenarios::{all_scenarios, find_scenario, find_zone, Zone, ZoneRole, ZONES};
+pub use scenarios::{all_scenarios, find_scenario, find_zone, Zone, ZoneRole, ZONE_SHRINE, ZONES};
 pub use templates::{build_encounter, kit_overrides, Boss, EncounterSpec, MapPreset, MobGroup};
 pub use xp::{award_xp, BattleOutcome, XpInput, XP_DRAW, XP_LOSS, XP_PER_SURVIVOR, XP_WIN};

@@ -14,6 +14,7 @@ pub mod ai;
 pub mod auth;
 pub mod bootstrap;
 pub mod lobby;
+pub mod overworld;
 pub mod obs;
 pub mod persistence;
 pub mod world_impl;
