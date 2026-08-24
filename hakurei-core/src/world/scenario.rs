@@ -52,7 +52,7 @@ pub fn skirmish() -> Scenario {
 pub fn misty_lake() -> Scenario {
     Scenario {
         name: "misty_lake",
-        description: "PvM intro: Hakurei + Forest of Magic vs three Misty Lake Cirnos",
+        description: "PvM intro: Hakurei + Forest of Magic vs two Misty Lake Cirnos",
         width: 12,
         height: 10,
         spawns: vec![
@@ -60,7 +60,6 @@ pub fn misty_lake() -> Scenario {
             Spawn { id: 1, class: MARISA, faction: FACTION_FOREST, pos: (1, 5), hp_override: None },
             Spawn { id: 2, class: CIRNO, faction: FACTION_MOUNTAIN, pos: (9, 2), hp_override: None },
             Spawn { id: 3, class: CIRNO, faction: FACTION_MOUNTAIN, pos: (10, 5), hp_override: None },
-            Spawn { id: 4, class: CIRNO, faction: FACTION_MOUNTAIN, pos: (9, 8), hp_override: None },
         ],
     }
 }
@@ -76,7 +75,7 @@ pub fn scarlet_devil_mansion() -> Scenario {
         spawns: vec![
             Spawn { id: 0, class: REIMU, faction: FACTION_HAKUREI, pos: (4, 10), hp_override: None },
             Spawn { id: 1, class: MARISA, faction: FACTION_FOREST, pos: (5, 10), hp_override: None },
-            Spawn { id: 2, class: REMILIA, faction: FACTION_MOUNTAIN, pos: (4, 1), hp_override: Some(300) },
+            Spawn { id: 2, class: REMILIA, faction: FACTION_MOUNTAIN, pos: (4, 1), hp_override: Some(220) },
         ],
     }
 }
@@ -176,7 +175,7 @@ mod tests {
     #[test]
     fn boss_scenario_applies_hp_override_to_boss_only() {
         let w = scarlet_devil_mansion().build().expect("valid");
-        assert_eq!(w.entities[&2].max_hp, 300, "boss gets the override");
+        assert_eq!(w.entities[&2].max_hp, 220, "boss gets the override");
         assert_eq!(w.entities[&0].max_hp, 100, "players keep class default");
         assert_eq!(w.entities[&1].max_hp, 100);
     }
