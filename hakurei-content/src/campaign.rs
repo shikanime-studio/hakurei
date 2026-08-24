@@ -35,8 +35,9 @@ pub const CHAPTERS: &[Chapter] = &[
         zone_path: &["hakurei_shrine", "misty_lake", "scarlet_devil_mansion"],
         boss_encounter: "scarlet_devil_mansion",
         // Remilia's escalation: Fate Steal opener → Needle pressure →
-        // Vampire Bite close. Thresholds on her 220 HP.
-        boss_phases: None, // wired when scenario ids expose the boss slot
+        // Vampire Bite close. Thresholds on her 220 HP. Data lives in
+        // boss_attachments (#94/#127); attached to the duel world at build.
+        boss_phases: None,
         unlocks: Some("ch2_th07"),
     },
     Chapter {
