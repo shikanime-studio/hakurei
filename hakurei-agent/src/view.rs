@@ -7,6 +7,15 @@
 use crate::command::{Command, Coord, EntityId};
 use crate::world::EntityState;
 
+/// A spellcard capability projected from the server (proto `SpellcardInfo`).
+/// Lets the standalone policy pick a castable card without hakurei_core.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpellcardView {
+    pub ap_cost: u32,
+    pub range: u32,
+    pub effect: u32, // 0=Damage, 1=Freeze, 2=Drain (SpellEffect discriminant order)
+}
+
 /// Per-entity view exposed to policies.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EntityView {
@@ -19,6 +28,7 @@ pub struct EntityView {
     pub ap: u32,
     pub mp: u32,
     pub alive: bool,
+    pub spellcards: Vec<SpellcardView>,
 }
 
 /// The world as seen by an agent on its turn.
@@ -54,6 +64,15 @@ impl WorldView {
                     ap: e.ap,
                     mp: e.mp,
                     alive: e.alive,
+                    spellcards: e
+                        .spellcards
+                        .iter()
+                        .map(|c| SpellcardView {
+                            ap_cost: c.ap_cost,
+                            range: c.range,
+                            effect: c.effect,
+                        })
+                        .collect(),
                 })
                 .collect(),
         }

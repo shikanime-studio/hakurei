@@ -9,6 +9,7 @@
 
 use anyhow::Result;
 use anyhow::Context;
+use std::io::Write;
 use clap::{Args, Parser, Subcommand};
 use hakurei_agent::command::EntityId;
 use hakurei_agent::policy::{DecidePolicy, RandomPolicy, ScriptedPolicy};
@@ -76,6 +77,7 @@ async fn run_agent_cmd(a: RunArgs) -> Result<()> {
         "agent done: commands={} accepted={} denied={} last_tick={} winner={:?}",
         outcome.commands, outcome.accepted, outcome.denied, outcome.last_tick, outcome.winner
     );
+    let _ = std::io::stdout().flush();
     Ok(())
 }
 

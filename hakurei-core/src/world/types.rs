@@ -17,6 +17,17 @@ pub type SpellcardId = u32;
 /// Identifier for a faction (youkai factions ↔ Dofus nations).
 pub type FactionId = u32;
 
+/// Serializable projection of a spellcard's cast capability, used to populate
+/// client-facing snapshots (issue #49) so a standalone agent can pick a
+/// castable card without depending on the full `character::Spellcard`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SpellcardCap {
+    pub ap_cost: u32,
+    pub range: u32,
+    /// `SpellEffect` discriminant: 0=Damage, 1=Freeze, 2=Drain.
+    pub effect: u32,
+}
+
 /// Authoritative Gensokyo world state — the single shared universe (ADR-001).
 ///
 /// `tick` is a monotonic revision that advances on every successful `step`.
