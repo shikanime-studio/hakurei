@@ -166,7 +166,6 @@ impl WorldServiceImpl {
 pub(crate) fn rebuild_world_from_snapshot(snap: WorldSnapshot) -> core::World {
     let mut world = core::World::new(snap.width, snap.height);
     world.tick = snap.tick;
-    world.active_entity = snap.active_entity;
     world.winner = snap.winner;
     for e in &snap.entities {
         world.spawn_entity(e.id, e.class, e.faction, core::Coord::new(e.x, e.y));
@@ -178,6 +177,11 @@ pub(crate) fn rebuild_world_from_snapshot(snap: WorldSnapshot) -> core::World {
         entity.alive = e.alive;
         entity.statuses = e.statuses.clone();
     }
+    // Restore AFTER the spawn loop: `spawn_entity` seeds `active_entity` with
+    // the first id it inserts, which would otherwise clobber the snapshot's
+    // real active entity and make every server-AI `decide` see
+    // `actor != active_entity` → permanent `EndTurn` stalling (issue #56).
+    world.active_entity = snap.active_entity;
     world
 }
 
