@@ -48,30 +48,32 @@ pub fn spawn_ai_driver(actor: ActorRef<WorldActor>, epoch: Arc<AtomicU64>) {
                 return;
             }
         };
-        while let Ok((_, event)) = rx.recv().await {
+        loop {
+            let event = match rx.recv().await {
+                Ok((_, event)) => event,
+                // The receiver fell behind and the broadcast wrapped (events
+                // were dropped). Unlike the gRPC bridge this must NOT end the
+                // driver — just resync on the next chance. A single `Lagged`
+                // used to silently kill the loop (the old `while let Ok(..)`
+                // exited on any error), freezing the battle whenever an AI
+                // entity became active under load (issue #49).
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
+                    tracing::warn!(skipped = n, "ai: broadcast lagged; resyncing");
+                    continue;
+                }
+                // Sender dropped: the world actor is gone. Stop driving.
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            };
             match event {
                 Event::TurnStarted { entity, .. } => {
-                    // Check whether this entity is AI-controlled before acting.
-                    let snap = match actor.ask(Snapshot).await {
-                        Ok(s) => s,
-                        Err(e) => {
-                            tracing::error!(error = %e, "ai: snapshot failed");
-                            metrics.errors.add(1, &[obs::kv("op", "ai_snapshot")]);
-                            continue;
-                        }
-                    };
-                    let Some(ent) = snap.entities.iter().find(|e| e.id == entity) else {
-                        continue;
-                    };
-                    // Dead entities get no turn: skip before sleeping or
-                    // re-snapshotting (also keeps this lookup load-bearing).
-                    if !ent.alive {
-                        continue;
-                    }
+                    // Gate on AI-control FIRST. A dead AI entity must still
+                    // yield its turn, or the battle freezes on a corpse (the
+                    // turn never advances and no further `TurnStarted` is
+                    // emitted) — issue #49. So we never skip an AI entity
+                    // outright; we just end its turn when it is already dead.
                     if !ai_controlled(&actor, entity).await {
                         continue;
                     }
-                    tokio::time::sleep(Duration::from_millis(600)).await;
                     let snap = match actor.ask(Snapshot).await {
                         Ok(s) => s,
                         Err(e) => {
@@ -80,18 +82,52 @@ pub fn spawn_ai_driver(actor: ActorRef<WorldActor>, epoch: Arc<AtomicU64>) {
                             continue;
                         }
                     };
-                    let world = rebuild_world_from_snapshot(snap);
-                    if world.winner.is_some() {
-                        continue;
+                    let alive = snap
+                        .entities
+                        .iter()
+                        .find(|e| e.id == entity)
+                        .map(|e| e.alive)
+                        .unwrap_or(false);
+                    if alive {
+                        tokio::time::sleep(Duration::from_millis(600)).await;
+                        let snap = match actor.ask(Snapshot).await {
+                            Ok(s) => s,
+                            Err(e) => {
+                                tracing::error!(error = %e, "ai: snapshot failed");
+                                metrics.errors.add(1, &[obs::kv("op", "ai_snapshot")]);
+                                continue;
+                            }
+                        };
+                        let world = rebuild_world_from_snapshot(snap);
+                        if world.winner.is_some() {
+                            continue;
+                        }
+                        // Epoch guard: if a Reset happened, stop double-acting
+                        // instead of issuing commands for a stale battle (#12).
+                        if epoch.load(Ordering::SeqCst) != generation {
+                            break;
+                        }
+                        let command = hakurei_core::world::ai::decide(&world, entity);
+                        tracing::debug!(entity, command = ?command, "ai: playing turn");
+                        // The sim only advances a turn on `EndTurn` (only
+                        // `step_end_turn` emits `TurnStarted`), so a single
+                        // action (Move/Cast) leaves the turn stuck on this
+                        // entity — freezing the battle (issue #49). A real
+                        // player concludes their turn; the driver applies the
+                        // decided action, then ends the turn unless `decide`
+                        // already ended it.
+                        let _ = actor.ask(Apply { command: command.clone() }).await;
+                        if !matches!(command, hakurei_core::world::Command::EndTurn) {
+                            let _ = actor
+                                .ask(Apply { command: hakurei_core::world::Command::EndTurn })
+                                .await;
+                        }
+                    } else {
+                        // Dead AI entity: just end the turn so the battle flows.
+                        let _ = actor
+                            .ask(Apply { command: hakurei_core::world::Command::EndTurn })
+                            .await;
                     }
-                    // Epoch guard: if a Reset happened, stop double-acting
-                    // instead of issuing commands for a stale battle (issue #12).
-                    if epoch.load(Ordering::SeqCst) != generation {
-                        break;
-                    }
-                    let command = hakurei_core::world::ai::decide(&world, entity);
-                    tracing::debug!(entity, command = ?command, "ai: playing turn");
-                    let _ = actor.ask(Apply { command }).await;
                 }
                 Event::BattleEnded { winner } => {
                     // Battle over — count it and stop driving.
