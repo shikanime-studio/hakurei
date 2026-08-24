@@ -158,7 +158,7 @@ pub fn cirno_spellcards() -> Vec<Spellcard> {
     vec![
         Spellcard {
             name: "Perfect Freeze",
-            ap_cost: 4,
+            ap_cost: 5,
             range: 3,
             aoe: AoeShape::Radius(1),
             effect: SpellEffect::Freeze,
@@ -203,7 +203,7 @@ pub fn remilia_spellcards() -> Vec<Spellcard> {
             ap_cost: 5,
             range: 1,
             aoe: AoeShape::Radius(1),
-            effect: SpellEffect::Drain(10),
+            effect: SpellEffect::Drain(6),
         },
     ]
 }
@@ -224,7 +224,7 @@ pub fn budget_for_class(class: ClassId) -> (u32, u32) {
     match class {
         REIMU => (10, 6),
         MARISA => (11, 5),
-        CIRNO => (9, 7),
+        CIRNO => (10, 7),
         REMILIA => (11, 4),
         _ => (0, 0),
     }

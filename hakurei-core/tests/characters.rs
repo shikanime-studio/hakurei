@@ -114,5 +114,5 @@ fn all_characters_have_correct_budgets() {
     assert_eq!((m_ap, m_mp), (11, 5));
 
     let (c_ap, c_mp) = budget_for_class(CIRNO);
-    assert_eq!((c_ap, c_mp), (9, 7));
+    assert_eq!((c_ap, c_mp), (10, 7));
 }
