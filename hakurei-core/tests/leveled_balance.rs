@@ -95,6 +95,29 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
     let mut rejected = 0u64;
     let mut ticks = 0u64;
     let cap = 200u64;
+    let mut lead_changes = 0u64;
+    let mut idle_turns = 0u64;
+    let mut last_leader: Option<bool> = None;
+    let mut max_fired = 0u32;
+
+    fn team_hp_pct(w: &World, player_side: bool) -> i64 {
+        let (mut hp, mut max) = (0i64, 0i64);
+        for e in w.entities.values() {
+            if !e.alive {
+                continue;
+            }
+            let is_player = e.faction != FACTION_MOUNTAIN;
+            if is_player == player_side {
+                hp += e.hp as i64;
+                max += e.max_hp as i64;
+            }
+        }
+        if max == 0 {
+            0
+        } else {
+            hp * 100 / max
+        }
+    }
 
     while w.winner.is_none() && ticks < cap {
         let active = w.active_entity;
@@ -105,6 +128,21 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
             ai::decide(&w, active)
         };
         commands += 1;
+        // Drama probe: who leads on team HP right now?
+        let p_hp = team_hp_pct(&w, true);
+        let e_hp = team_hp_pct(&w, false);
+        let leader = Some(p_hp >= e_hp);
+        if last_leader.is_some() && last_leader != leader {
+            lead_changes += 1;
+        }
+        last_leader = leader;
+        let acted_damage_free = matches!(cmd, Command::EndTurn);
+        if acted_damage_free {
+            idle_turns += 1;
+        }
+        max_fired = max_fired.max(
+            w.boss_phases.values().map(|bp| bp.fired).max().unwrap_or(0),
+        );
         let (next, events) = step(w, cmd);
         if events.iter().any(|e| matches!(e, Event::Rejected)) {
             rejected += 1;
@@ -123,6 +161,7 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
         ticks += 1;
     }
 
+    let final_margin = (team_hp_pct(&w, true) - team_hp_pct(&w, false)).abs();
     MatchResult {
         scenario: scenario.to_string(),
         resolved: w.winner.is_some(),
@@ -132,6 +171,10 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
         damage_player,
         commands,
         rejected,
+        lead_changes,
+        margin_pct: final_margin,
+        idle_turns,
+        phase_reach: max_fired,
     }
 }
 
@@ -144,6 +187,13 @@ struct MatchResult {
     damage_player: u64,
     commands: u64,
     rejected: u64,
+    // Drama telemetry (playtester-it2 request): lead changes, closeness,
+    // idle pressure, and boss-phase reach.
+    lead_changes: u64,
+    /// |player HP% - enemy HP%| at the end; small = close match.
+    margin_pct: i64,
+    idle_turns: u64,
+    phase_reach: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -350,13 +400,17 @@ fn leveled_population_balance_gate() {
         let wins = rs.iter().filter(|r| r.player_won).count();
         let pct = wins as f64 / rs.len() as f64 * 100.0;
         let avg_ticks = rs.iter().map(|r| r.ticks).sum::<u64>() as f64 / rs.len() as f64;
-        let avg_dmg = rs.iter().map(|r| r.damage_player).sum::<u64>() as f64 / rs.len() as f64;
-        let rej = rs.iter().map(|r| r.rejected).sum::<u64>() as f64
-            / rs.iter().map(|r| r.commands).sum::<u64>().max(1) as f64
+        let _ = rs.iter().map(|r| r.damage_player).sum::<u64>();
+        let avg_leads = rs.iter().map(|r| r.lead_changes).sum::<u64>() as f64 / rs.len() as f64;
+        let avg_margin =
+            rs.iter().map(|r| r.margin_pct).sum::<i64>() as f64 / rs.len() as f64;
+        let idle_pct = rs.iter().map(|r| r.idle_turns).sum::<u64>() as f64
+            / (rs.len() as f64 * 200.0)
             * 100.0;
+        let max_phase = rs.iter().map(|r| r.phase_reach).max().unwrap_or(0);
         eprintln!(
-            "{:>10} | {:>4.1} | {:>9.1} | {:>7.1} | {:.1}",
-            tname, pct, avg_ticks, avg_dmg, rej
+            "{:>10} | {:>4.1} | ticks {:>5.1} | leads {:.1} | margin {:>4.1}% | idle {:>4.1}% | phase_reach {}",
+            tname, pct, avg_ticks, avg_leads, avg_margin, idle_pct, max_phase
         );
         // Bounds: no archetype shut out (<20%). Upper bound 85% catches
         // trivialization by progression; the shared ~83% baseline (all tiers)
