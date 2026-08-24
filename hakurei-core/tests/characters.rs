@@ -4,8 +4,8 @@
 //! sets whose total AP cost fits within the class AP budget.
 
 use hakurei_core::world::{
-    CIRNO, MARISA, REIMU, budget_for_class, cirno_spellcards, factions, marisa_spellcards,
-    reimu_spellcards, spellcards_for_class,
+    budget_for_class, cirno_spellcards, factions, marisa_spellcards, reimu_spellcards,
+    spellcards_for_class, CIRNO, FACTION_FOREST, MARISA, REIMU,
 };
 
 #[test]
@@ -95,9 +95,14 @@ fn factions_define_three_with_rivalry() {
             .iter()
             .any(|(_, r)| matches!(r, hakurei_core::world::Relation::Rival))
     );
-    // Hakurei is neutral.
+    // Hakurei is allied with Forest of Magic (the skirmish "2v2" team).
     let hakurei = factions.iter().find(|f| f.name == "Hakurei").unwrap();
-    assert!(hakurei.relations.is_empty(), "Hakurei should be neutral");
+    assert!(
+        hakurei.relations.iter().any(|(id, r)| {
+            *r == hakurei_core::world::Relation::Ally && *id == FACTION_FOREST
+        }),
+        "Hakurei should ally Forest of Magic"
+    );
 }
 
 #[test]

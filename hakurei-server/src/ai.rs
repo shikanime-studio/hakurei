@@ -89,7 +89,14 @@ pub fn spawn_ai_driver(actor: ActorRef<WorldActor>, epoch: Arc<AtomicU64>) {
                         .map(|e| e.alive)
                         .unwrap_or(false);
                     if alive {
-                        tokio::time::sleep(Duration::from_millis(600)).await;
+                        // Pacing delay so a human watching sees the turn change
+                        // (#49 live feel). Tunable via HAKUREI_AI_PACE_MS for
+                        // headless/automated runs (playtest harness uses 0).
+                        let pace = std::env::var("HAKUREI_AI_PACE_MS")
+                            .ok()
+                            .and_then(|s| s.parse::<u64>().ok())
+                            .unwrap_or(600);
+                        tokio::time::sleep(Duration::from_millis(pace)).await;
                         let snap = match actor.ask(Snapshot).await {
                             Ok(s) => s,
                             Err(e) => {

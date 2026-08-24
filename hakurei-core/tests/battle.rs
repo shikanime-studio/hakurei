@@ -354,7 +354,7 @@ fn drain_damages_and_heals_caster() {
     // Put the caster at half HP so the heal is observable.
     w.entities.get_mut(&0).unwrap().hp = 50;
 
-    // Fate Steal (card 0): Drain(6), range 6, cost 2. Caster must be active.
+    // Fate Steal (card 0): Drain(4), range 6, cost 3. Caster must be active.
     w.active_entity = 0;
     let (result, events) = step(w, Command::ApplySpellcard {
         caster: 0,
@@ -362,12 +362,12 @@ fn drain_damages_and_heals_caster() {
         target: Coord::new(2, 0),
     });
 
-    // Target took 6.
-    assert_eq!(result.entities[&1].hp, 94, "drain deals its damage");
-    // Caster healed by ceil(6/2) = 3 → 53 (lifesteal floor).
-    assert_eq!(result.entities[&0].hp, 53, "caster heals half the damage");
+    // Target took 4.
+    assert_eq!(result.entities[&1].hp, 96, "drain deals its damage");
+    // Caster healed by ceil(4/2) = 2 → 52 (lifesteal floor).
+    assert_eq!(result.entities[&0].hp, 52, "caster heals half the damage");
     assert!(
-        matches!(events.iter().find(|e| matches!(e, Event::Healed { target: 0, amount: 3 })), Some(_)),
+        matches!(events.iter().find(|e| matches!(e, Event::Healed { target: 0, amount: 2 })), Some(_)),
         "a Healed event records the lifesteal"
     );
 }
@@ -399,5 +399,5 @@ fn remilia_kit_is_registered() {
     assert!(cards.iter().any(|c| matches!(c.effect, hakurei_core::world::SpellEffect::Drain(_))),
         "kit includes a lifesteal card");
     let budget = hakurei_core::world::budget_for_class(hakurei_core::world::REMILIA);
-    assert_eq!(budget, (13, 4), "boss-grade AP budget");
+    assert_eq!(budget, (11, 4), "boss-grade AP budget");
 }

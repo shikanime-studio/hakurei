@@ -5,7 +5,7 @@
 //! toward the nearest enemy, else end turn. Pure data → command; no actor
 //! coupling, no RNG, so every battle replays identically.
 
-use crate::world::character::SpellEffect;
+use crate::world::character::{is_hostile, SpellEffect};
 use crate::world::grid::{Coord, chebyshev, pathfind, reachable_cells};
 use crate::world::types::{Command, EntityId, World};
 
@@ -23,7 +23,7 @@ pub fn decide(world: &World, actor: EntityId) -> Command {
     let enemies: Vec<EntityId> = world
         .entities
         .values()
-        .filter(|e| e.alive && e.faction != entity.faction)
+        .filter(|e| e.alive && is_hostile(entity.faction, e.faction))
         .map(|e| e.id)
         .collect();
     if enemies.is_empty() {

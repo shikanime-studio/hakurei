@@ -60,7 +60,7 @@ pub fn factions() -> &'static [Faction] {
         Faction {
             id: FACTION_HAKUREI,
             name: "Hakurei",
-            relations: &[],
+            relations: &[(FACTION_FOREST, Relation::Ally)],
         },
         Faction {
             id: FACTION_FOREST,
@@ -73,6 +73,30 @@ pub fn factions() -> &'static [Faction] {
             relations: &[(FACTION_FOREST, Relation::Rival)],
         },
     ]
+}
+
+/// Whether two factions are hostile toward each other for targeting/aggro.
+///
+/// Built from the relation graph in [`factions`]: allies are never hostile;
+/// any faction with no declared relation to another (and any non-ally pair)
+/// is hostile. Used as the single authority for "who is my enemy" by both the
+/// server AI (`ai::decide`) and any client policy, so the board matches its
+/// described teams (issue #64: skirmish is "Hakurei + Forest vs Mountain",
+/// which requires Hakurei↔Forest to be non-hostile).
+pub fn is_hostile(a: FactionId, b: FactionId) -> bool {
+    if a == b {
+        return false;
+    }
+    let allied = |x: FactionId, y: FactionId| -> bool {
+        factions()
+            .iter()
+            .find(|f| f.id == x)
+            .map(|f| f.relations.iter().any(|(id, r)| *r == Relation::Ally && *id == y))
+            .unwrap_or(false)
+    };
+    // Hostile unless either side declares the other an ally (relations are
+    // treated as symmetric for targeting purposes).
+    !(allied(a, b) || allied(b, a))
 }
 
 /// Reimu Hakurei's spellcard set (`characters.md` §2).
@@ -162,10 +186,10 @@ pub fn remilia_spellcards() -> Vec<Spellcard> {
     vec![
         Spellcard {
             name: "Fate Steal",
-            ap_cost: 2,
+            ap_cost: 3,
             range: 6,
             aoe: AoeShape::Single,
-            effect: SpellEffect::Drain(6),
+            effect: SpellEffect::Drain(4),
         },
         Spellcard {
             name: "Scarlet Needle",
@@ -201,7 +225,7 @@ pub fn budget_for_class(class: ClassId) -> (u32, u32) {
         REIMU => (10, 6),
         MARISA => (11, 5),
         CIRNO => (9, 7),
-        REMILIA => (13, 4),
+        REMILIA => (11, 4),
         _ => (0, 0),
     }
 }
