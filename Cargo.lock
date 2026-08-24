@@ -2789,6 +2789,7 @@ dependencies = [
  "prost 0.13.5",
  "prost-types",
  "rand 0.8.7",
+ "reqwest 0.12.28",
  "serde",
  "serde_json",
  "tokio",
