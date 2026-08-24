@@ -8,12 +8,14 @@
 //! Meiling, #107) ship entirely here and reach the battlefield through kit
 //! injection (#88). Scenario/zone/campaign/XP content also lives here.
 
+pub mod boss_attachments;
 pub mod campaign;
 pub mod meiling;
 pub mod scenarios;
 pub mod templates;
 pub mod xp;
 
+pub use boss_attachments::{attach_boss_phases, remilia_sdm_phases};
 pub use campaign::{available_chapters, complete, find_chapter, Chapter, Progress, CHAPTERS};
 pub use meiling::{meiling_kit, meiling_spellcards, sdm_front_garden, MEILING};
 pub use scenarios::{all_scenarios, find_scenario, find_zone, Zone, ZoneRole, ZONE_SHRINE, ZONES};
