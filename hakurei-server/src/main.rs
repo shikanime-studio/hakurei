@@ -19,6 +19,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tonic::transport::Server::builder()
         .add_service(pair.world)
         .add_service(pair.lobby)
+        .add_service(pair.overworld)
         .serve(addr)
         .await?;
     Ok(())
