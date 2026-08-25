@@ -178,7 +178,7 @@ fn render_view(view: &WorldView, entity: EntityId) -> String {
 /// Parse one command line from the model. Accepted shapes:
 /// `END`, `ENDTURN`, `MOVE dx dy` (single step, Chebyshev-adjacent),
 /// `CAST <card_index> <x> <y>`. Anything else is an error.
-fn parse_command(entity: EntityId, me_x: i32, me_y: i32, raw: &str) -> Result<Command, String> {
+pub(crate) fn parse_command(entity: EntityId, me_x: i32, me_y: i32, raw: &str) -> Result<Command, String> {
     let text = raw.trim().to_ascii_uppercase();
     let mut parts = text.split_whitespace();
     match parts.next() {
