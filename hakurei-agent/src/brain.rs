@@ -314,10 +314,14 @@ mod tests {
             ap: 10,
             mp: 6,
             alive: true,
+            frozen: false,
             spellcards: vec![SpellcardView {
                 ap_cost: 2,
                 range: 5,
                 effect: 0,
+                power: 10,
+                aoe: 0,
+                aoe_radius: 0,
             }],
         }
     }
