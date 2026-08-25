@@ -10,14 +10,10 @@
 //! crate which depends on `hakurei-agent` and observes/drives it. See issue
 //! #52 and the plan in `.hermes/plans/2026-08-23_180000-hakurei-agent-entity-driver.md`.
 //!
-//! This crate depends only on `tonic`/`prost` and the vendored `world.proto`
-//! (compiled in `build.rs`). It never links `hakurei-server` or `hakurei-core`.
-
-// Generated from the vendored proto (build.rs). Re-exported so callers can name
-// the wire types without reaching into the generated module.
-pub mod world {
-    tonic::include_proto!("world");
-}
+//! The generated gRPC wire types come from the shared `hakurei-client` crate
+//! (issue #96/#98): one vendored `world.proto` for the whole project, not a
+//! per-crate copy. `hakurei-agent` never links `hakurei-server` or
+//! `hakurei-core`.
 
 pub mod agent;
 pub mod brain;
