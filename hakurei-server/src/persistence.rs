@@ -50,7 +50,12 @@ impl Persistence {
     pub async fn connect() -> Self {
         let url = match std::env::var("DATABASE_URL") {
             Ok(u) if !u.is_empty() => u,
-            _ => return Self { pool: None, save_lock: Arc::new(Mutex::new(())) },
+            _ => {
+                return Self {
+                    pool: None,
+                    save_lock: Arc::new(Mutex::new(())),
+                };
+            }
         };
         let pool = PgPoolOptions::new()
             .max_connections(4)
@@ -61,7 +66,10 @@ impl Persistence {
             .run(&pool)
             .await
             .expect("migrations");
-        Self { pool: Some(pool), save_lock: Arc::new(Mutex::new(())) }
+        Self {
+            pool: Some(pool),
+            save_lock: Arc::new(Mutex::new(())),
+        }
     }
 
     /// Load the latest checkpoint.
@@ -77,12 +85,11 @@ impl Persistence {
         let Some(pool) = &self.pool else {
             return Ok(None);
         };
-        let row: Option<(serde_json::Value,)> = sqlx::query_as(
-            "SELECT snapshot FROM world_checkpoint WHERE id = 0",
-        )
-        .fetch_optional(pool)
-        .await
-        .map_err(|e| CheckpointError::Store(format!("load query failed: {e}")))?;
+        let row: Option<(serde_json::Value,)> =
+            sqlx::query_as("SELECT snapshot FROM world_checkpoint WHERE id = 0")
+                .fetch_optional(pool)
+                .await
+                .map_err(|e| CheckpointError::Store(format!("load query failed: {e}")))?;
         let Some((value,)) = row else {
             return Ok(None);
         };

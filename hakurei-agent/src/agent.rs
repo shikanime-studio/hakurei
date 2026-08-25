@@ -118,12 +118,8 @@ pub async fn run_agent(
                 // "active != 0" guard that was here was wrong — it forced a
                 // false stall whenever Reimu was the active unit. Just check
                 // ownership + battle-not-over.
-                let still_ours = is_ours(view.active_entity, ours)
-                    && view.winner.is_none();
-                if polled.tick == outcome.last_tick
-                    && last_acted.is_some()
-                    && !still_ours
-                {
+                let still_ours = is_ours(view.active_entity, ours) && view.winner.is_none();
+                if polled.tick == outcome.last_tick && last_acted.is_some() && !still_ours {
                     // Confirmed stall: authoritative state unchanged and no turn
                     // of ours pending — nothing more to do.
                     break;

@@ -9,11 +9,10 @@
 //!    command order).
 //! 3. The legacy boot actor path still works untouched (resolve_actor(0)).
 
-use hakurei_core::world::{
-    Command, Coord, CIRNO, FACTION_FOREST, FACTION_HAKUREI, FACTION_MOUNTAIN, MARISA, REIMU,
-    World,
-};
 use hakurei_core::world::actor::Snapshot;
+use hakurei_core::world::{
+    CIRNO, Command, Coord, FACTION_FOREST, FACTION_HAKUREI, FACTION_MOUNTAIN, MARISA, REIMU, World,
+};
 use hakurei_server::battle_registry::BattleRegistry;
 use tonic::Request;
 
@@ -21,8 +20,18 @@ fn duel_world(seed_offset: u32) -> World {
     // Two-faction duel: Reimu+Marisa vs Cirno. Deterministic build; the seed
     // offset varies starting positions so the two battles are distinguishable.
     let mut w = World::new(10, 10);
-    w.spawn_entity(0, REIMU, FACTION_HAKUREI, Coord::new(1 + seed_offset as i32, 1));
-    w.spawn_entity(1, MARISA, FACTION_FOREST, Coord::new(2 + seed_offset as i32, 1));
+    w.spawn_entity(
+        0,
+        REIMU,
+        FACTION_HAKUREI,
+        Coord::new(1 + seed_offset as i32, 1),
+    );
+    w.spawn_entity(
+        1,
+        MARISA,
+        FACTION_FOREST,
+        Coord::new(2 + seed_offset as i32, 1),
+    );
     w.spawn_entity(2, CIRNO, FACTION_MOUNTAIN, Coord::new(8, 8));
     w
 }
@@ -35,16 +44,18 @@ async fn interleaved_battles_stay_isolated() {
 
     // Drive both battles: end-turn cycles advance each sim deterministically.
     for _ in 0..6 {
-        a.actor.ask(hakurei_core::world::actor::Apply {
-            command: Command::EndTurn,
-        })
-        .await
-        .expect("battle A apply");
-        b.actor.ask(hakurei_core::world::actor::Apply {
-            command: Command::EndTurn,
-        })
-        .await
-        .expect("battle B apply");
+        a.actor
+            .ask(hakurei_core::world::actor::Apply {
+                command: Command::EndTurn,
+            })
+            .await
+            .expect("battle A apply");
+        b.actor
+            .ask(hakurei_core::world::actor::Apply {
+                command: Command::EndTurn,
+            })
+            .await
+            .expect("battle B apply");
     }
 
     let snap_a = a.actor.ask(Snapshot).await.expect("snapshot A");
@@ -75,14 +86,15 @@ async fn resolve_actor_routes_by_id() {
     // Without a registry attached, ANY id falls back to the boot actor
     // (expand phase: legacy path never errors on unknown ids).
     svc.resolve_actor_pub(0).expect("legacy route");
-    svc.resolve_actor_pub(u64::MAX).expect("no-registry fallback");
+    svc.resolve_actor_pub(u64::MAX)
+        .expect("no-registry fallback");
 }
 
 #[tokio::test]
 async fn lobby_joins_route_to_distinct_instances() {
     use hakurei_server::lobby::LobbyServiceImpl;
     use hakurei_server::world::lobby_service_server::LobbyService;
-    use hakurei_server::world::{SelectCharacterRequest, ListCharactersRequest};
+    use hakurei_server::world::{ListCharactersRequest, SelectCharacterRequest};
 
     unsafe {
         std::env::remove_var("DATABASE_URL");
@@ -113,12 +125,23 @@ async fn lobby_joins_route_to_distinct_instances() {
 
     let mut req = Request::new(SelectCharacterRequest { class: 0 });
     req.extensions_mut().insert("player-x".to_string());
-    let resp = lobby.select_character(req).await.expect("join x").into_inner();
-    assert!(resp.battle_id.is_some(), "registry lobby must return a battle id");
+    let resp = lobby
+        .select_character(req)
+        .await
+        .expect("join x")
+        .into_inner();
+    assert!(
+        resp.battle_id.is_some(),
+        "registry lobby must return a battle id"
+    );
 
     let mut req = Request::new(SelectCharacterRequest { class: 1 });
     req.extensions_mut().insert("player-y".to_string());
-    let resp2 = lobby.select_character(req).await.expect("join y").into_inner();
+    let resp2 = lobby
+        .select_character(req)
+        .await
+        .expect("join y")
+        .into_inner();
     assert!(resp2.battle_id.is_some());
     assert_ne!(
         resp.battle_id, resp2.battle_id,

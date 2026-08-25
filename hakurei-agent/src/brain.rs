@@ -100,7 +100,10 @@ impl OpenAiCompatClient {
 
 impl LlmClient for OpenAiCompatClient {
     async fn complete(&self, system: &str, user: &str) -> Result<String, String> {
-        let url = format!("{}/chat/completions", self.cfg.base_url.trim_end_matches('/'));
+        let url = format!(
+            "{}/chat/completions",
+            self.cfg.base_url.trim_end_matches('/')
+        );
         let body = serde_json::json!({
             "model": self.cfg.model,
             "messages": [
@@ -178,7 +181,12 @@ fn render_view(view: &WorldView, entity: EntityId) -> String {
 /// Parse one command line from the model. Accepted shapes:
 /// `END`, `ENDTURN`, `MOVE dx dy` (single step, Chebyshev-adjacent),
 /// `CAST <card_index> <x> <y>`. Anything else is an error.
-pub(crate) fn parse_command(entity: EntityId, me_x: i32, me_y: i32, raw: &str) -> Result<Command, String> {
+pub(crate) fn parse_command(
+    entity: EntityId,
+    me_x: i32,
+    me_y: i32,
+    raw: &str,
+) -> Result<Command, String> {
     let text = raw.trim().to_ascii_uppercase();
     let mut parts = text.split_whitespace();
     match parts.next() {
@@ -277,7 +285,10 @@ impl<L: LlmClient + 'static> DecidePolicy for AgentPolicy<L> {
             if let Ok(cmd) = parse_command(entity, me.x, me.y, &answer) {
                 // Sanity gate: never cast a card index the entity doesn't own,
                 // one that is out of range, or one it cannot afford.
-                if let Command::ApplySpellcard { card_index, target, .. } = &cmd {
+                if let Command::ApplySpellcard {
+                    card_index, target, ..
+                } = &cmd
+                {
                     let dist = Coord::new(me.x, me.y).cheb(target);
                     let legal = me
                         .spellcards
@@ -434,7 +445,14 @@ mod tests {
         let policy = AgentPolicy::new(StubClient::new("CAST 5 5 2")); // no card 5
         let cmd = policy.decide(&two_side_view(), 0);
         // Baseline for this view: scripted policy acts deterministically.
-        assert_ne!(cmd, Command::ApplySpellcard { caster: 0, card_index: 5, target: Coord::new(5, 2) });
+        assert_ne!(
+            cmd,
+            Command::ApplySpellcard {
+                caster: 0,
+                card_index: 5,
+                target: Coord::new(5, 2)
+            }
+        );
     }
 
     #[test]
@@ -454,4 +472,3 @@ mod tests {
         assert!(err.contains("HAKUREI_AGENT_API_KEY"));
     }
 }
-

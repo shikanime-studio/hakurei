@@ -7,12 +7,12 @@
 //! Usage:
 //!   hakurei-agent run --addr 127.0.0.1:50051 --entities 0 --brain scripted
 
-use anyhow::Result;
 use anyhow::Context;
-use std::io::Write;
+use anyhow::Result;
 use clap::{Args, Parser, Subcommand};
 use hakurei_agent::command::EntityId;
 use hakurei_agent::policy::{DecidePolicy, RandomPolicy, ScriptedPolicy};
+use std::io::Write;
 
 #[derive(Parser)]
 #[command(name = "hakurei-agent", about = "Autonomous entity-driver for hakurei")]
@@ -99,7 +99,9 @@ async fn run_agent_cmd(a: RunArgs) -> Result<()> {
     let mut client = hakurei_agent::BattleClient::connect(&a.addr, &a.subject)
         .await
         .with_context(|| format!("connect {}", a.addr))?;
-    let outcome = hakurei_agent::run_agent(&mut client, policy.as_ref(), &a.entities, mode, a.pace_ms).await?;
+    let outcome =
+        hakurei_agent::run_agent(&mut client, policy.as_ref(), &a.entities, mode, a.pace_ms)
+            .await?;
     println!(
         "agent done: commands={} accepted={} denied={} last_tick={} winner={:?}",
         outcome.commands, outcome.accepted, outcome.denied, outcome.last_tick, outcome.winner

@@ -96,9 +96,7 @@ pub async fn run_match(cfg: &MatchConfig, policy: &dyn DecidePolicy) -> Result<M
             &mut c,
             policy,
             &ours,
-            AgentMode::Bounded {
-                cap: cfg.turn_cap,
-            },
+            AgentMode::Bounded { cap: cfg.turn_cap },
             cfg.pace_ms,
         )
         .await?;

@@ -28,8 +28,15 @@ use std::collections::HashMap;
 /// instead of a generic Apply envelope). Mirrors `hakurei-app/src/net.rs`.
 #[derive(Debug, Clone)]
 pub enum Command {
-    Move { actor: u32, path: Vec<world::Coord> },
-    Cast { caster: u32, card_index: u32, target: world::Coord },
+    Move {
+        actor: u32,
+        path: Vec<world::Coord>,
+    },
+    Cast {
+        caster: u32,
+        card_index: u32,
+        target: world::Coord,
+    },
     EndTurn,
 }
 
@@ -56,11 +63,7 @@ impl WorldProjection {
         self.width = world.width;
         self.height = world.height;
         self.winner = world.winner;
-        self.entities = world
-            .entities
-            .iter()
-            .map(|e| (e.id, e.clone()))
-            .collect();
+        self.entities = world.entities.iter().map(|e| (e.id, e.clone())).collect();
     }
 }
 

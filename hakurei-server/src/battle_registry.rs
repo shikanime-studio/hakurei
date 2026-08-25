@@ -37,10 +37,7 @@ impl BattleRegistry {
     /// Spawn a new battle from a prebuilt world and register it. Each call
     /// yields an independent actor: commands to battle A never queue behind
     /// battle B.
-    pub fn spawn_battle(
-        &self,
-        world: hakurei_core::world::types::World,
-    ) -> BattleHandle {
+    pub fn spawn_battle(&self, world: hakurei_core::world::types::World) -> BattleHandle {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let epoch = Arc::new(AtomicU64::new(0));
         let actor = WorldActor::spawn((world, Box::new(NoCheckpoint)));
@@ -105,8 +102,11 @@ mod tests {
                 .expect("apply A");
         }
 
-        let snap_b: hakurei_core::world::actor::WorldSnapshot =
-            b.actor.ask(hakurei_core::world::actor::Snapshot).await.unwrap();
+        let snap_b: hakurei_core::world::actor::WorldSnapshot = b
+            .actor
+            .ask(hakurei_core::world::actor::Snapshot)
+            .await
+            .unwrap();
         assert_eq!(snap_b.tick, 0, "battle B untouched by battle A's turns");
 
         // And vice versa: B advances once, A's tick stays ahead.
@@ -117,8 +117,11 @@ mod tests {
             })
             .await
             .expect("apply B");
-        let snap_a: hakurei_core::world::actor::WorldSnapshot =
-            a.actor.ask(hakurei_core::world::actor::Snapshot).await.unwrap();
+        let snap_a: hakurei_core::world::actor::WorldSnapshot = a
+            .actor
+            .ask(hakurei_core::world::actor::Snapshot)
+            .await
+            .unwrap();
         assert_eq!(snap_a.tick, 2);
         assert_eq!(reg.len(), 2);
     }
@@ -146,10 +149,16 @@ mod tests {
         let (ra, rb) = tokio::join!(fa, fb);
         assert!(ra.is_ok() && rb.is_ok());
 
-        let ta: hakurei_core::world::actor::WorldSnapshot =
-            a.actor.ask(hakurei_core::world::actor::Snapshot).await.unwrap();
-        let tb: hakurei_core::world::actor::WorldSnapshot =
-            b.actor.ask(hakurei_core::world::actor::Snapshot).await.unwrap();
+        let ta: hakurei_core::world::actor::WorldSnapshot = a
+            .actor
+            .ask(hakurei_core::world::actor::Snapshot)
+            .await
+            .unwrap();
+        let tb: hakurei_core::world::actor::WorldSnapshot = b
+            .actor
+            .ask(hakurei_core::world::actor::Snapshot)
+            .await
+            .unwrap();
         assert_eq!(ta.tick, 1);
         assert_eq!(tb.tick, 1);
         drop(reg);

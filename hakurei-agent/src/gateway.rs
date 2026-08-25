@@ -91,9 +91,17 @@ fn parse_command(v: &Value) -> Result<Command> {
             .ok_or_else(|| anyhow::anyhow!("Move.path missing"))?
             .iter()
             .map(|c| {
-                let arr = c.as_array().ok_or_else(|| anyhow::anyhow!("path coord not [x,y]"))?;
-                let x = arr.get(0).and_then(|v| v.as_i64()).ok_or_else(|| anyhow::anyhow!("path x"))?;
-                let y = arr.get(1).and_then(|v| v.as_i64()).ok_or_else(|| anyhow::anyhow!("path y"))?;
+                let arr = c
+                    .as_array()
+                    .ok_or_else(|| anyhow::anyhow!("path coord not [x,y]"))?;
+                let x = arr
+                    .get(0)
+                    .and_then(|v| v.as_i64())
+                    .ok_or_else(|| anyhow::anyhow!("path x"))?;
+                let y = arr
+                    .get(1)
+                    .and_then(|v| v.as_i64())
+                    .ok_or_else(|| anyhow::anyhow!("path y"))?;
                 Ok(Coord::new(x as i32, y as i32))
             })
             .collect::<Result<Vec<_>>>()?;
@@ -102,17 +110,25 @@ fn parse_command(v: &Value) -> Result<Command> {
         let caster = c
             .get("caster")
             .and_then(|x| x.as_u64())
-            .ok_or_else(|| anyhow::anyhow!("ApplySpellcard.caster missing"))? as EntityId;
+            .ok_or_else(|| anyhow::anyhow!("ApplySpellcard.caster missing"))?
+            as EntityId;
         let card_index = c
             .get("card_index")
             .and_then(|x| x.as_u64())
-            .ok_or_else(|| anyhow::anyhow!("ApplySpellcard.card_index missing"))? as u32;
+            .ok_or_else(|| anyhow::anyhow!("ApplySpellcard.card_index missing"))?
+            as u32;
         let t = c
             .get("target")
             .and_then(|x| x.as_array())
             .ok_or_else(|| anyhow::anyhow!("ApplySpellcard.target missing"))?;
-        let tx = t.get(0).and_then(|v| v.as_i64()).ok_or_else(|| anyhow::anyhow!("target x"))?;
-        let ty = t.get(1).and_then(|v| v.as_i64()).ok_or_else(|| anyhow::anyhow!("target y"))?;
+        let tx = t
+            .get(0)
+            .and_then(|v| v.as_i64())
+            .ok_or_else(|| anyhow::anyhow!("target x"))?;
+        let ty = t
+            .get(1)
+            .and_then(|v| v.as_i64())
+            .ok_or_else(|| anyhow::anyhow!("target y"))?;
         Ok(Command::ApplySpellcard {
             caster,
             card_index,
@@ -153,11 +169,7 @@ async fn handle_request(client: &mut BattleClient, req: &GatewayRequest) -> Resu
 /// Run the gateway loop: read JSON request lines from `reader`, write JSON
 /// response lines to `writer`. `subscribe` streams world frames until the
 /// battle ends or stdin closes. The caller supplies the connected `BattleClient`.
-pub async fn run_gateway<R, W>(
-    mut client: BattleClient,
-    reader: R,
-    mut writer: W,
-) -> Result<()>
+pub async fn run_gateway<R, W>(mut client: BattleClient, reader: R, mut writer: W) -> Result<()>
 where
     R: tokio::io::AsyncRead + Unpin,
     W: AsyncWriteExt + Unpin,
@@ -172,7 +184,9 @@ where
             Ok(r) => r,
             Err(e) => {
                 let resp = GatewayResponse::error(format!("invalid JSON: {e}"));
-                let _ = writer.write_all(serde_json::to_string(&resp)?.as_bytes()).await;
+                let _ = writer
+                    .write_all(serde_json::to_string(&resp)?.as_bytes())
+                    .await;
                 let _ = writer.write_all(b"\n").await;
                 continue;
             }

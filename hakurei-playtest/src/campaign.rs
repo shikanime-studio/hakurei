@@ -116,7 +116,10 @@ fn wait_for_port(addr: &str, timeout: Duration) -> bool {
 }
 
 /// Run a campaign: spawn a server per scenario, run each match, aggregate.
-pub async fn run_campaign(cfg: &CampaignConfig, policy: &dyn DecidePolicy) -> Result<CampaignReport> {
+pub async fn run_campaign(
+    cfg: &CampaignConfig,
+    policy: &dyn DecidePolicy,
+) -> Result<CampaignReport> {
     // Pre-flight: reap any stale `hakurei-server` children from previous runs so
     // they don't hold (and mis-serve) the gRPC readiness ports (issue #65
     // campaign infra). Best-effort; ignore failures if nothing is running.
@@ -150,10 +153,12 @@ pub async fn run_campaign(cfg: &CampaignConfig, policy: &dyn DecidePolicy) -> Re
             // Surface server crashes: write per-scenario stderr to disk so a
             // silently-dead port is diagnosable instead of a 0/200 mystery.
             .stdout(std::process::Stdio::null())
-            .stderr(std::fs::File::create(
-                std::env::temp_dir().join(format!("hakurei-server-{scenario}.log")),
+            .stderr(
+                std::fs::File::create(
+                    std::env::temp_dir().join(format!("hakurei-server-{scenario}.log")),
+                )
+                .expect("stderr log file"),
             )
-            .expect("stderr log file"))
             .current_dir(std::env::temp_dir());
         #[cfg(windows)]
         {

@@ -5,7 +5,7 @@
 //! the same Postgres as ADR-004 checkpoints, with an in-memory fallback when
 //! `DATABASE_URL` is unset so dev stays frictionless.
 
-use hakurei_content::{award_xp, BattleOutcome, XpInput};
+use hakurei_content::{BattleOutcome, XpInput, award_xp};
 use sqlx::postgres::PgPoolOptions;
 
 /// One subject's progression state.
@@ -80,11 +80,7 @@ impl SheetStore {
     pub async fn connect() -> Self {
         match std::env::var("DATABASE_URL") {
             Ok(url) if !url.is_empty() => {
-                match PgPoolOptions::new()
-                    .max_connections(2)
-                    .connect(&url)
-                    .await
-                {
+                match PgPoolOptions::new().max_connections(2).connect(&url).await {
                     Ok(pool) => {
                         let _ = sqlx::migrate!("./migrations").run(&pool).await;
                         Self {
@@ -103,13 +99,12 @@ impl SheetStore {
     /// Load a sheet (defaults for unknown subjects).
     pub async fn load(&self, subject: &str) -> CharacterSheet {
         if let Some(pool) = &self.pool {
-            if let Ok(row) =
-                sqlx::query_as::<_, (i64, i64, serde_json::Value)>(
-                    "SELECT level, xp, unlocks FROM character_sheet WHERE subject = $1",
-                )
-                .bind(subject)
-                .fetch_one(pool)
-                .await
+            if let Ok(row) = sqlx::query_as::<_, (i64, i64, serde_json::Value)>(
+                "SELECT level, xp, unlocks FROM character_sheet WHERE subject = $1",
+            )
+            .bind(subject)
+            .fetch_one(pool)
+            .await
             {
                 let unlocks = serde_json::from_value(row.2).unwrap_or_default();
                 return CharacterSheet {

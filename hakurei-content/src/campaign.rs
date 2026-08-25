@@ -44,7 +44,12 @@ pub const CHAPTERS: &[Chapter] = &[
         id: "ch2_th07",
         title: "The Stolen Spring",
         game: "TH07",
-        zone_path: &["hakurei_shrine", "human_village", "bamboo_forest", "netherworld"],
+        zone_path: &[
+            "hakurei_shrine",
+            "human_village",
+            "bamboo_forest",
+            "netherworld",
+        ],
         boss_encounter: "netherworld_boss",
         boss_phases: None,
         unlocks: Some("ch3_th08"),
@@ -139,7 +144,10 @@ mod tests {
     fn zone_paths_and_bosses_resolve() {
         for c in CHAPTERS {
             assert!(!c.zone_path.is_empty(), "{} empty path", c.id);
-            if crate::scenarios::all_scenarios().iter().any(|s| s.name == c.boss_encounter) {
+            if crate::scenarios::all_scenarios()
+                .iter()
+                .any(|s| s.name == c.boss_encounter)
+            {
                 find_scenario(c.boss_encounter);
             } else {
                 // Future chapters reference encounters not yet built — that's

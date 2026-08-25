@@ -5,7 +5,7 @@
 //! toward the nearest enemy, else end turn. Pure data → command; no actor
 //! coupling, no RNG, so every battle replays identically.
 
-use crate::world::character::{is_hostile, SpellEffect};
+use crate::world::character::{SpellEffect, is_hostile};
 use crate::world::grid::{Coord, chebyshev, pathfind, reachable_cells};
 use crate::world::types::{Command, EntityId, World};
 

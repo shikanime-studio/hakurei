@@ -26,10 +26,8 @@ fn decide_json(view: &WorldView, me: EntityId) -> Option<String> {
     let cmd = policy.decide(view, me);
     match cmd {
         hakurei_agent::command::Command::Move { actor, path } => {
-            let path_json: Vec<String> = path
-                .iter()
-                .map(|c| format!("[{},{}]", c.x, c.y))
-                .collect();
+            let path_json: Vec<String> =
+                path.iter().map(|c| format!("[{},{}]", c.x, c.y)).collect();
             Some(format!(
                 "{{\"op\":\"apply\",\"cmd\":{{\"Move\":{{\"actor\":{actor},\"path\":[{path}]}}}}}}",
                 actor = actor,
@@ -89,10 +87,7 @@ async fn external_gateway_driver_completes_battle() {
     let ours: Vec<EntityId> = vec![0, 1];
 
     // Ask for the first state.
-    writer
-        .write_all(b"{\"op\":\"get_state\"}\n")
-        .await
-        .unwrap();
+    writer.write_all(b"{\"op\":\"get_state\"}\n").await.unwrap();
     writer.flush().await.unwrap();
 
     let mut won = false;
@@ -109,10 +104,7 @@ async fn external_gateway_driver_completes_battle() {
             Some(w) => w,
             None => {
                 // Ack line: request fresh state and continue.
-                writer
-                    .write_all(b"{\"op\":\"get_state\"}\n")
-                    .await
-                    .unwrap();
+                writer.write_all(b"{\"op\":\"get_state\"}\n").await.unwrap();
                 writer.flush().await.unwrap();
                 continue;
             }
@@ -136,19 +128,13 @@ async fn external_gateway_driver_completes_battle() {
             }
             // End our turn (applied or not) to keep the battle flowing.
             // Only when it IS our turn — ending on the AI's turn is rejected.
-            writer
-                .write_all(b"{\"op\":\"end_turn\"}\n")
-                .await
-                .unwrap();
+            writer.write_all(b"{\"op\":\"end_turn\"}\n").await.unwrap();
             writer.flush().await.unwrap();
             let mut ack = String::new();
             let _ = reader.read_line(&mut ack).await;
         }
         // Re-request fresh state for the next iteration.
-        writer
-            .write_all(b"{\"op\":\"get_state\"}\n")
-            .await
-            .unwrap();
+        writer.write_all(b"{\"op\":\"get_state\"}\n").await.unwrap();
         writer.flush().await.unwrap();
     }
 

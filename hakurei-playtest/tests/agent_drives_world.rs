@@ -22,7 +22,9 @@ fn spawn_server() -> Option<Child> {
     };
     let server = dir.join(name);
     let mut cmd = Command::new(&server);
-    cmd.arg("--addr").arg(ADDR).env("HAKUREI_SCENARIO", "skirmish");
+    cmd.arg("--addr")
+        .arg(ADDR)
+        .env("HAKUREI_SCENARIO", "skirmish");
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

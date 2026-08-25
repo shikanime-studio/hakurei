@@ -4,8 +4,8 @@
 //! sets whose total AP cost fits within the class AP budget.
 
 use hakurei_core::world::{
-    budget_for_class, cirno_spellcards, factions, marisa_spellcards, reimu_spellcards,
-    spellcards_for_class, CIRNO, FACTION_FOREST, MARISA, REIMU,
+    CIRNO, FACTION_FOREST, MARISA, REIMU, budget_for_class, cirno_spellcards, factions,
+    marisa_spellcards, reimu_spellcards, spellcards_for_class,
 };
 
 #[test]
@@ -88,7 +88,11 @@ fn spellcards_for_class_matches_dedicated_functions() {
 #[test]
 fn factions_define_canon_set_with_relations() {
     let factions = factions();
-    assert_eq!(factions.len(), 4, "Hakurei + Forest + Mountain + SDM (#128)");
+    assert_eq!(
+        factions.len(),
+        4,
+        "Hakurei + Forest + Mountain + SDM (#128)"
+    );
     // Forest of Magic and Youkai Mountain are rivals.
     let forest = factions
         .iter()
@@ -103,9 +107,10 @@ fn factions_define_canon_set_with_relations() {
     // Hakurei is allied with Forest of Magic (the skirmish "2v2" team).
     let hakurei = factions.iter().find(|f| f.name == "Hakurei").unwrap();
     assert!(
-        hakurei.relations.iter().any(|(id, r)| {
-            *r == hakurei_core::world::Relation::Ally && *id == FACTION_FOREST
-        }),
+        hakurei
+            .relations
+            .iter()
+            .any(|(id, r)| { *r == hakurei_core::world::Relation::Ally && *id == FACTION_FOREST }),
         "Hakurei should ally Forest of Magic"
     );
 }
@@ -120,9 +125,11 @@ fn sdm_is_isolationist_rival() {
         .find(|f| f.id == hakurei_core::world::FACTION_SDM)
         .expect("SDM faction exists");
     assert_eq!(sdm.relations.len(), 3, "rivals all three others");
-    assert!(sdm.relations.iter().all(
-        |(_, r)| matches!(r, hakurei_core::world::Relation::Rival)
-    ));
+    assert!(
+        sdm.relations
+            .iter()
+            .all(|(_, r)| matches!(r, hakurei_core::world::Relation::Rival))
+    );
     // Targeting: SDM hostile to Hakurei; Hakurei+Forest remain allies.
     assert!(hakurei_core::world::character::is_hostile(
         hakurei_core::world::FACTION_SDM,

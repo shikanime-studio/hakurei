@@ -8,8 +8,8 @@
 //! `ai_controlled` is the single-player-demo gate (all Mountain entities are
 //! AI). Issue #15 replaces it with an ownership-registry lookup.
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use hakurei_core::world::actor::{Apply, OwnerOf, Snapshot, Subscribe, WorldActor};
@@ -123,16 +123,24 @@ pub fn spawn_ai_driver(actor: ActorRef<WorldActor>, epoch: Arc<AtomicU64>) {
                         // player concludes their turn; the driver applies the
                         // decided action, then ends the turn unless `decide`
                         // already ended it.
-                        let _ = actor.ask(Apply { command: command.clone() }).await;
+                        let _ = actor
+                            .ask(Apply {
+                                command: command.clone(),
+                            })
+                            .await;
                         if !matches!(command, hakurei_core::world::Command::EndTurn) {
                             let _ = actor
-                                .ask(Apply { command: hakurei_core::world::Command::EndTurn })
+                                .ask(Apply {
+                                    command: hakurei_core::world::Command::EndTurn,
+                                })
                                 .await;
                         }
                     } else {
                         // Dead AI entity: just end the turn so the battle flows.
                         let _ = actor
-                            .ask(Apply { command: hakurei_core::world::Command::EndTurn })
+                            .ask(Apply {
+                                command: hakurei_core::world::Command::EndTurn,
+                            })
                             .await;
                     }
                 }

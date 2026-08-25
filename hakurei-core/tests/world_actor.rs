@@ -86,5 +86,8 @@ async fn actor_broadcast_events_to_subscribers() {
         .expect("timed out waiting for broadcast")
         .expect("broadcast channel closed");
     assert!(matches!(event, Event::TurnEnded { next_entity: 1 }));
-    assert!(tick >= 1, "broadcast event must carry an authoritative tick");
+    assert!(
+        tick >= 1,
+        "broadcast event must carry an authoritative tick"
+    );
 }

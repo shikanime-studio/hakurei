@@ -6,9 +6,9 @@
 //! duplicate cells remain a build()-level validation for hand-written
 //! layouts only.
 
+use hakurei_core::world::character::ClassId;
 use hakurei_core::world::scenario::{Scenario, Spawn};
 use hakurei_core::world::types::{FactionId, KitSpec};
-use hakurei_core::world::character::ClassId;
 use std::collections::BTreeMap;
 
 /// Map size presets (width, height).
@@ -99,8 +99,7 @@ pub fn build_encounter(spec: &EncounterSpec) -> Scenario {
         let x = side.anchor_x(w);
         // Vertical spread with a stagger so two entities can share a column
         // edge without sharing a cell; clamped inside bounds.
-        let y = (row as i32 * 2 + if x > w as i32 / 2 { 1 } else { 0 } + 1)
-            .clamp(1, h as i32 - 2);
+        let y = (row as i32 * 2 + if x > w as i32 / 2 { 1 } else { 0 } + 1).clamp(1, h as i32 - 2);
         spawns.push(Spawn {
             id,
             class,
@@ -151,7 +150,7 @@ pub fn kit_overrides(spec: &EncounterSpec) -> BTreeMap<u32, KitSpec> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::meiling::{meiling_kit, MEILING};
+    use crate::meiling::{MEILING, meiling_kit};
     use hakurei_core::world::{CIRNO, MARISA, REIMU, REMILIA};
 
     #[test]
@@ -164,7 +163,10 @@ mod tests {
                     description: "generated",
                     map: *map,
                     party: &[REIMU, MARISA],
-                    mobs: Some(MobGroup { class: CIRNO, count: mob_count }),
+                    mobs: Some(MobGroup {
+                        class: CIRNO,
+                        count: mob_count,
+                    }),
                     boss: Some(Boss {
                         class: REMILIA,
                         hp_override: 220,
@@ -173,9 +175,8 @@ mod tests {
                 };
                 let s = build_encounter(&spec);
                 assert_eq!((s.width, s.height), map.dims());
-                s.build().unwrap_or_else(|e| {
-                    panic!("preset {pi} mobs {mob_count}: {e}")
-                });
+                s.build()
+                    .unwrap_or_else(|e| panic!("preset {pi} mobs {mob_count}: {e}"));
             }
         }
     }
@@ -187,7 +188,10 @@ mod tests {
             description: "generated",
             map: MapPreset::Field,
             party: &[REIMU, MARISA],
-            mobs: Some(MobGroup { class: CIRNO, count: 2 }),
+            mobs: Some(MobGroup {
+                class: CIRNO,
+                count: 2,
+            }),
             boss: None,
         };
         let s = build_encounter(&spec);
@@ -204,7 +208,10 @@ mod tests {
             description: "Meiling gate duty",
             map: MapPreset::Field,
             party: &[REIMU, MARISA],
-            mobs: Some(MobGroup { class: CIRNO, count: 1 }),
+            mobs: Some(MobGroup {
+                class: CIRNO,
+                count: 1,
+            }),
             boss: Some(Boss {
                 class: MEILING,
                 hp_override: 140,
@@ -213,10 +220,14 @@ mod tests {
         };
         let overrides = kit_overrides(&spec);
         // party ids 0..2 + mob id 2 -> boss takes id 3.
-        assert_eq!(overrides.get(&3).map(|k| k.spellcards[0].name.as_ref()),
-                   Some("Colorful Sign"));
+        assert_eq!(
+            overrides.get(&3).map(|k| k.spellcards[0].name.as_ref()),
+            Some("Colorful Sign")
+        );
         let s = build_encounter(&spec);
-        assert_eq!(s.spawns.iter().find(|s| s.id == 3).unwrap().hp_override,
-                   Some(140));
+        assert_eq!(
+            s.spawns.iter().find(|s| s.id == 3).unwrap().hp_override,
+            Some(140)
+        );
     }
 }

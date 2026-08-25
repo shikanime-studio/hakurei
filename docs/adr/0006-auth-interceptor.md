@@ -14,19 +14,19 @@ each RPC handler invites drift — one unguarded method leaks the whole sim.
 ## Decision
 
 Enforce authentication once, at the transport layer: a Tonic interceptor
-(`AuthInterceptor`, `hakurei-server/src/bootstrap.rs`) validates the OIDC
-bearer token (JWKS via `auth.rs`) on every call before it reaches a handler.
-Handlers receive the verified subject as request metadata
-(`auth::require_subject`) and perform only *authorization* (ownership checks).
-Dev mode (`SSO_ISSUER_URL` unset) issues a guest subject; `SSO_FAIL_CLOSED=1`
-(#19) makes JWKS load failure refuse startup instead of failing open.
+(`AuthInterceptor`, `hakurei-server/src/bootstrap.rs`) validates the OIDC bearer
+token (JWKS via `auth.rs`) on every call before it reaches a handler. Handlers
+receive the verified subject as request metadata (`auth::require_subject`) and
+perform only _authorization_ (ownership checks). Dev mode (`SSO_ISSUER_URL`
+unset) issues a guest subject; `SSO_FAIL_CLOSED=1` (#19) makes JWKS load failure
+refuse startup instead of failing open.
 
 ## Consequences
 
 - New services get auth for free by joining the same interceptor; forgetting it
   is the exception, not the default.
-- Authorization stays explicit per-RPC — the interceptor answers "who", not
-  "may they touch this entity".
+- Authorization stays explicit per-RPC — the interceptor answers "who", not "may
+  they touch this entity".
 - The client mirrors this with its own interceptor attaching the token
   (`hakurei-app/src/net.rs::auth_interceptor`); token lifecycle is issue #28's
   scope.

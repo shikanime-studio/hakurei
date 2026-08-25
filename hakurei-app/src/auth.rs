@@ -180,9 +180,9 @@ pub async fn login_with_opener(cfg: &AuthConfig, opener: impl Fn(&str)) -> Resul
         .or(payload.email)
         .unwrap_or_else(|| payload.sub.clone());
 
-    let expires_at = token
-        .expires_in
-        .and_then(|secs| std::time::SystemTime::now().checked_add(std::time::Duration::from_secs(secs)));
+    let expires_at = token.expires_in.and_then(|secs| {
+        std::time::SystemTime::now().checked_add(std::time::Duration::from_secs(secs))
+    });
 
     Ok(Session {
         id_token: token.id_token,
@@ -267,7 +267,9 @@ fn b64url(bytes: &[u8]) -> String {
 pub fn needs_refresh(session: &Session, skew: std::time::Duration) -> bool {
     match session.expires_at {
         Some(exp) => {
-            let cutoff = exp.checked_sub(skew).unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+            let cutoff = exp
+                .checked_sub(skew)
+                .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
             std::time::SystemTime::now() >= cutoff
         }
         // No expiry info: nothing to refresh proactively; caller relies on the
@@ -287,10 +289,7 @@ pub async fn refresh(cfg: &AuthConfig, session: &Session) -> Result<Session, Str
         .ok_or_else(|| "session has no refresh token".to_string())?;
     let client = reqwest::Client::new();
     let token: TokenResponse = client
-        .post(format!(
-            "{}/token",
-            cfg.issuer.trim_end_matches('/')
-        ))
+        .post(format!("{}/token", cfg.issuer.trim_end_matches('/')))
         .form(&[
             ("grant_type", "refresh_token"),
             ("refresh_token", &refresh_token),
