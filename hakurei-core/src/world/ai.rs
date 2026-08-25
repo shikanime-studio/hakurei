@@ -35,7 +35,9 @@ pub fn decide(world: &World, actor: EntityId) -> Command {
         return cmd;
     }
 
-    // 2. Approach the nearest enemy while MP allows.
+    // 2. Approach the nearest enemy while MP allows (movement stays
+    // nearest-target: focus-fire on movement caused L7 SDM pursuit stalls —
+    // see issue #143; casting focus-fire is handled in best_spellcast).
     if let Some(path) = approach_path(world, actor, &enemies, entity.mp) {
         return Command::Move { actor, path };
     }
@@ -53,11 +55,18 @@ fn best_spellcast(world: &World, actor: EntityId, enemies: &[EntityId]) -> Optio
         if card.ap_cost > entity.ap {
             continue;
         }
-        for &enemy in enemies {
+        // Issue #143: among in-range enemies, prefer the lowest-HP target so
+        // damage concentrates and battles resolve decisively (more kills,
+        // more lead changes). Movement still uses nearest-target to avoid the
+        // pursuit stalls that lowest-HP chase introduced at L7 SDM.
+        let mut in_range: Vec<EntityId> = enemies
+            .iter()
+            .copied()
+            .filter(|&e| chebyshev(entity.pos, world.entities[&e].pos) <= card.range)
+            .collect();
+        in_range.sort_by_key(|&e| world.entities[&e].hp);
+        for &enemy in &in_range {
             let target = world.entities[&enemy].pos;
-            if chebyshev(entity.pos, target) > card.range {
-                continue;
-            }
             let enemy_entity = &world.entities[&enemy];
             let score = match card.effect {
                 SpellEffect::Damage(amount) => amount as i64,
@@ -93,9 +102,10 @@ fn approach_path(
     let bounds = (world.width, world.height);
     let enemy_positions: Vec<Coord> = enemies.iter().map(|&e| world.entities[&e].pos).collect();
 
-    // Direct cast-into-range: walk until the nearest enemy is at most
-    // `card_range - 1`? No — approach greedily: pick the reachable cell
-    // minimizing distance to any enemy, prefer standing adjacent (dist 1).
+    // Approach greedily: pick the reachable cell minimizing distance to any
+    // enemy, prefer standing adjacent (dist 1). Nearest-target movement is
+    // kept (not lowest-HP) because lowest-HP pursuit caused L7 SDM stalls —
+    // focus-fire is applied at cast time instead (issue #143).
     let occupied = |c: Coord| world.occupied_by_other(c, actor);
     let reachable = reachable_cells(entity.pos, mp, occupied, bounds);
 
