@@ -157,7 +157,13 @@ impl Auth {
         let validator = self.validator.clone();
         move |mut req: Request<()>| {
             let Some(validator) = &validator else {
-                req.extensions_mut().insert(DEV_SUBJECT.to_string());
+                // Dev mode: honor a client-provided subject extension when
+                // present (used by multi-client e2e tests where each
+                // BattleClient carries its own subject), otherwise default to
+                // "dev" so unauthenticated single-client demos keep working.
+                if req.extensions().get::<String>().is_none() {
+                    req.extensions_mut().insert(DEV_SUBJECT.to_string());
+                }
                 return Ok(req); // dev mode
             };
             let Some(token) = bearer_token(req.metadata()) else {
