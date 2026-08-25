@@ -68,11 +68,15 @@ impl WorldServiceImpl {
         let persistence = Persistence::connect().await;
         let runtime = tokio::runtime::Handle::current();
 
-        // Try loading a checkpoint; otherwise seed a fresh world.
-        let world = if let Some(snap) = persistence.load().await {
-            rebuild_world_from_snapshot(snap)
-        } else {
-            seed_world()
+        // Load a checkpoint if present. A corrupt/truncated blob is a FATAL
+        // boot error (issue #106): we must NOT silently fall back to a fresh
+        // world — that would resurrect a default state and lose all progress.
+        // `Ok(None)` (empty table / persistence disabled) is the only valid
+        // path to seeding a fresh world.
+        let world = match persistence.load().await {
+            Ok(Some(snap)) => rebuild_world_from_snapshot(snap),
+            Ok(None) => seed_world(),
+            Err(e) => panic!("refusing to boot on bad checkpoint: {e}"),
         };
 
         let checkpoint: Box<dyn hakurei_core::world::actor::Checkpoint> =
