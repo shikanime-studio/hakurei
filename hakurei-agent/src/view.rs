@@ -1,11 +1,11 @@
 //! Thin client-side view of the world, fed to a [`DecidePolicy`](crate::policy::DecidePolicy).
 //!
 //! `WorldView` is the projection an agent receives each turn. It is derived
-//! from the gRPC `World` snapshot (see `crate::world`) so no server internals
+//! from the gRPC `World` snapshot (see `hakurei_client::world`) so no server internals
 //! leak into policy code. `hakurei-agent` depends only on its own types here.
 
 use crate::command::{Command, Coord, EntityId};
-use crate::world::EntityState;
+use hakurei_client::world::EntityState;
 
 /// A spellcard capability projected from the server (proto `SpellcardInfo`).
 /// Lets the standalone policy pick a castable card without hakurei_core.
@@ -44,7 +44,7 @@ pub struct WorldView {
 
 impl WorldView {
     /// Build a `WorldView` from a gRPC `World` snapshot.
-    pub fn from_proto(w: &crate::world::World) -> Self {
+    pub fn from_proto(w: &hakurei_client::world::World) -> Self {
         WorldView {
             tick: w.tick,
             active_entity: w.active_entity,

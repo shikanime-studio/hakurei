@@ -1,0 +1,22 @@
+[package]
+name = "hakurei-client"
+version = "0.1.0"
+edition = "2024"
+description = "Headless shared game client for hakurei (gRPC BattleService client, world projection, command queue) — no winit/GPU. Consumed by hakurei-desktop (render) and hakurei-agent (brains)."
+
+[dependencies]
+# gRPC wire client + transport (ADR-0007: one true wire = BattleService RPCs).
+tonic = "0.13"
+prost = "0.13"
+# Async runtime for the headless connect/subscribe/apply loop.
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
+# Bevy-free: no winit/GPU here by design.
+#
+# Planned (later slices of #98): session/auth (OIDC PKCE, currently in
+# hakurei-app/src/auth.rs) moves here so both clients share one login flow.
+
+[build-dependencies]
+tonic-build = "0.13"
+
+[features]
+default = []
