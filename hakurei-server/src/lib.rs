@@ -27,4 +27,5 @@ pub mod world {
 }
 
 pub use bootstrap::serve;
+pub use bootstrap::serve_ephemeral;
 pub use world_impl::WorldServiceImpl;

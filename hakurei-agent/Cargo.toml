@@ -7,7 +7,11 @@ license = "Apache-2.0"
 # hakurei-agent is a STANDALONE autonomous entity-driver package. It connects to
 # hakurei-server over gRPC as a real client and infuses life into the world. It
 # depends only on tonic/prost + the vendored proto — never on hakurei-server or
-# hakurei-core (see issue #52).
+# hakurei-core (see issue #52) in its RUNTIME graph. The one sanctioned
+# exception is `hakurei-server` as a *dev-dependency* for the in-process live
+# regression test (tests/live_campaign.rs, #110): it boots an ephemeral server
+# and drives it through the real gRPC bridge. Dev-deps never reach the shipped
+# binary, so the standalone-agent contract holds.
 
 [dependencies]
 tokio = { version = "1", features = ["full"] }
@@ -27,3 +31,4 @@ tonic-build = "0.13"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["full", "test-util"] }
+hakurei-server = { path = "../hakurei-server" }
