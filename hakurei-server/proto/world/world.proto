@@ -145,6 +145,8 @@ service OverworldService {
   // resolve returns the party home (defeat -> shrine, non-lethal canon).
   rpc EngageEncounter(EngageEncounterRequest) returns (EngageEncounterResponse);
   rpc ResolveEncounter(ResolveEncounterRequest) returns (ResolveEncounterResponse);
+  // Hub presence roster (#87): who else is standing in a zone right now.
+  rpc GetZoneRoster(GetZoneRosterRequest) returns (GetZoneRosterResponse);
 }
 
 message GetLocationRequest {}
@@ -172,6 +174,16 @@ message EngageEncounterResponse {
 
 message ResolveEncounterRequest {
   bool victory = 1;
+}
+
+message GetZoneRosterRequest {}
+
+message GetZoneRosterResponse {
+  // Zone the caller currently occupies (rosters are per-zone).
+  string zone_id = 1;
+  // Every subject whose current location is this zone, sorted ascending for
+  // deterministic client display.
+  repeated string occupants = 2;
 }
 
 message ResolveEncounterResponse {
