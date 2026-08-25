@@ -15,7 +15,8 @@ use crate::auth;
 use crate::world::overworld_service_server::OverworldService;
 use crate::world::{
     EngageEncounterRequest, EngageEncounterResponse, GetLocationRequest, GetLocationResponse,
-    ResolveEncounterRequest, ResolveEncounterResponse, TravelRequest, TravelResponse,
+    GetZoneRosterRequest, GetZoneRosterResponse, ResolveEncounterRequest,
+    ResolveEncounterResponse, TravelRequest, TravelResponse,
 };
 use hakurei_content::{find_zone, ZONE_SHRINE};
 
@@ -131,6 +132,35 @@ impl OverworldService for OverworldServiceImpl {
         positions.insert(subject, home.clone());
 
         Ok(Response::new(ResolveEncounterResponse { zone_id: home }))
+    }
+
+    async fn get_zone_roster(
+        &self,
+        request: Request<GetZoneRosterRequest>,
+    ) -> Result<Response<GetZoneRosterResponse>, Status> {
+        let subject = auth::require_subject(&request)?;
+        let mut positions = self.positions.lock().unwrap();
+        let here = self.location_of(&positions, &subject);
+
+        // The caller is present at `here` by definition — materialize them so
+        // a brand-new subject still shows up in their own zone's roster
+        // (presence is established by querying it; no separate "login" call).
+        positions.insert(subject, here.clone());
+
+        // Everyone co-located with the caller — including the caller — sorted
+        // so two clients polling the same zone render identical rosters.
+        let mut occupants: Vec<String> = positions
+            .iter()
+            .filter(|(_, z)| z.as_str() == here)
+            .map(|(s, _)| s.clone())
+            .collect();
+        occupants.sort();
+        occupants.dedup();
+
+        Ok(Response::new(GetZoneRosterResponse {
+            zone_id: here,
+            occupants,
+        }))
     }
 }
 
@@ -313,6 +343,72 @@ mod tests {
         assert_eq!(
             res.zone_id, "hakurei_shrine",
             "defeat retreats across the barrier to the shrine"
+        );
+    }
+
+    /// #87 acceptance: two subjects co-located at the shrine list identical
+    /// occupants; travel moves a subject between rosters.
+    #[tokio::test]
+    async fn zone_roster_lists_colocated_and_tracks_travel() {
+        let svc = OverworldServiceImpl::new();
+
+        // Both subjects arrive at the shrine (querying the roster is what
+        // establishes presence). Each materializes itself on first query.
+        let _alice_first = svc
+            .get_zone_roster(req::<GetZoneRosterRequest>("alice"))
+            .await
+            .unwrap()
+            .into_inner();
+        // Bob's query materializes Bob, so Alice's next query also sees him.
+        let bob_sees = svc
+            .get_zone_roster(req::<GetZoneRosterRequest>("bob"))
+            .await
+            .unwrap()
+            .into_inner();
+        let alice_sees = svc
+            .get_zone_roster(req::<GetZoneRosterRequest>("alice"))
+            .await
+            .unwrap()
+            .into_inner();
+        assert_eq!(alice_sees.zone_id, "hakurei_shrine");
+        assert_eq!(bob_sees.zone_id, "hakurei_shrine");
+        assert_eq!(
+            alice_sees.occupants, bob_sees.occupants,
+            "co-located clients must see identical rosters"
+        );
+        assert!(alice_sees.occupants.contains(&"alice".to_string()));
+        assert!(alice_sees.occupants.contains(&"bob".to_string()));
+
+        // Bob travels to the lake: shrine roster loses him, lake roster has him.
+        let mut t = TravelRequest {
+            target_zone: "misty_lake".into(),
+        }
+        .into_request();
+        t.extensions_mut().insert("bob".to_string());
+        svc.travel(t).await.unwrap();
+
+        let shrine = svc
+            .get_zone_roster(req::<GetZoneRosterRequest>("alice"))
+            .await
+            .unwrap()
+            .into_inner();
+        assert_eq!(shrine.zone_id, "hakurei_shrine");
+        assert_eq!(
+            shrine.occupants,
+            vec!["alice".to_string()],
+            "bob left the shrine"
+        );
+
+        let lake = svc
+            .get_zone_roster(req::<GetZoneRosterRequest>("bob"))
+            .await
+            .unwrap()
+            .into_inner();
+        assert_eq!(lake.zone_id, "misty_lake");
+        assert_eq!(
+            lake.occupants,
+            vec!["bob".to_string()],
+            "bob is alone at the lake"
         );
     }
 }
