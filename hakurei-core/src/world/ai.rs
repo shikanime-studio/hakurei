@@ -82,14 +82,24 @@ fn best_spellcast(world: &World, actor: EntityId, enemies: &[EntityId]) -> Optio
         for &enemy in &in_range {
             let target = world.entities[&enemy].pos;
             let enemy_entity = &world.entities[&enemy];
+            // #215 phase urgency: a boss that has crossed thresholds leans into
+            // its newest (strongest) cards instead of cheap-tie-break cycling —
+            // each fired phase multiplies damage-card scores.
+            let phase_mult = world
+                .boss_phases
+                .get(&actor)
+                .map(|p| 1.0 + 0.5 * f64::from(p.fired))
+                .unwrap_or(1.0);
             let score = match card.effect {
-                SpellEffect::Damage(amount) => amount as i64,
+                SpellEffect::Damage(amount) => (amount as f64 * phase_mult) as i64,
                 // Freeze is worth 30 on an unfrozen target, worthless on a
                 // frozen one (idempotent).
                 SpellEffect::Freeze if enemy_entity.is_frozen() => i64::MIN,
                 SpellEffect::Freeze => 30,
                 // Drain scores as damage plus the expected lifesteal value.
-                SpellEffect::Drain(amount) => amount as i64 + amount.div_ceil(2) as i64,
+                SpellEffect::Drain(amount) => {
+                    (amount as f64 * phase_mult) as i64 + amount.div_ceil(2) as i64
+                }
             };
             let candidate = (score, u32::MAX - card.ap_cost, index as u32, target);
             if best.is_none_or(|b| candidate > b) {
