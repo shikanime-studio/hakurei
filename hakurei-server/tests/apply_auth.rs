@@ -22,7 +22,8 @@ use tonic::Request;
 /// Build a `MoveRequest` for `actor` carrying `subject` as the authenticated
 /// subject extension (mirrors what `Auth::interceptor` inserts in prod).
 fn move_req(actor: u32, subject: &str) -> Request<hakurei_server::world::MoveRequest> {
-    let mut req = Request::new(hakurei_server::world::MoveRequest { battle_id: None,
+    let mut req = Request::new(hakurei_server::world::MoveRequest {
+        battle_id: None,
         actor,
         path: vec![hakurei_server::world::Coord { x: 1, y: 1 }],
     });
@@ -32,7 +33,7 @@ fn move_req(actor: u32, subject: &str) -> Request<hakurei_server::world::MoveReq
 
 /// Build an `EndTurnRequest` carrying `subject`.
 fn end_turn_req(subject: &str) -> Request<hakurei_server::world::EndTurnRequest> {
-    let mut req = Request::new(hakurei_server::world::EndTurnRequest { battle_id: None,});
+    let mut req = Request::new(hakurei_server::world::EndTurnRequest { battle_id: None });
     req.extensions_mut().insert(subject.to_string());
     req
 }
@@ -93,8 +94,12 @@ async fn foreign_subject_rejected_owner_succeeds_ai_unaffected() {
         }
         // Only end the turn if the current active entity belongs to "dev".
         // `OwnerOf` is the same lookup the server's `owns()` uses.
-        if let Ok(Owner::Subject(owner)) =
-            svc.actor.ask(hakurei_core::world::actor::OwnerOf { entity: snap.active_entity }).await
+        if let Ok(Owner::Subject(owner)) = svc
+            .actor
+            .ask(hakurei_core::world::actor::OwnerOf {
+                entity: snap.active_entity,
+            })
+            .await
         {
             if owner == "dev" {
                 let _ = svc.end_turn(end_turn_req("dev")).await;

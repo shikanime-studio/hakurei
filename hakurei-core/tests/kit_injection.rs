@@ -49,9 +49,16 @@ fn custom_kit_differs_from_class_table() {
     }
     let (_, ev) = hakurei_core::world::sim::step(
         cur,
-        Command::ApplySpellcard { caster: 1, card_index: 0, target: Coord::new(0, 0) },
+        Command::ApplySpellcard {
+            caster: 1,
+            card_index: 0,
+            target: Coord::new(0, 0),
+        },
     );
-    assert!(ev.iter().any(|e| matches!(e, Event::Damage { amount: 9, .. })));
+    assert!(
+        ev.iter()
+            .any(|e| matches!(e, Event::Damage { amount: 9, .. }))
+    );
 }
 
 #[test]

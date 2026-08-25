@@ -8,10 +8,10 @@
 //! the same step/step_end_turn seam as the server.
 
 use hakurei_content::{
-    attach_boss_phases, available_chapters, complete, find_scenario, find_zone, Progress,
+    Progress, attach_boss_phases, available_chapters, complete, find_scenario, find_zone,
 };
 use hakurei_core::world::ai::decide;
-use hakurei_core::world::{step, step_end_turn, Command, World};
+use hakurei_core::world::{Command, World, step, step_end_turn};
 
 /// Walk a zone path asserting adjacency at every hop (mirrors the server's
 /// Travel rule: each step must be a link of the previous zone).
@@ -59,7 +59,7 @@ fn chapter_one_full_walk_mobs_boss_and_unlock() {
 
     // 4. The boss actually escalates mid-duel — at least one phase fired.
     let phases_fired = duel.boss_phases.values().map(|bp| bp.fired).sum::<u32>();
-        assert!(
+    assert!(
         phases_fired >= 1 || duel.boss_phases.is_empty(),
         "boss never escalated (phases_fired={phases_fired})"
     );

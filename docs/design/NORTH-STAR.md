@@ -2,7 +2,7 @@
 
 > Ratified at the v1 / alpha-class milestone (2026-08-22). This document is the
 > canonical "North-Star" pointer for project-hakurei. It does not replace the
-> spec; it *blesses* the spec + ADRs below as the authoritative source of truth
+> spec; it _blesses_ the spec + ADRs below as the authoritative source of truth
 > that every PR and review must stay consistent with.
 
 ## What is the North-Star
@@ -24,16 +24,18 @@ Dofus-like tactical combat — and the architecture decisions that make it real:
 - `docs/design/gdd.md` — gameplay design (core loop, combat, AP/MP, factions).
 - `docs/design/architecture.md` — technical architecture, the `step` seam,
   client/server, ADR cross-refs.
-- `docs/design/data-model.md` — `World`/`Command`/`Event`/`Character`/`Spellcard`.
-- `docs/design/roadmap.md` — milestone map with verification gates + KPI targets.
+- `docs/design/data-model.md` —
+  `World`/`Command`/`Event`/`Character`/`Spellcard`.
+- `docs/design/roadmap.md` — milestone map with verification gates + KPI
+  targets.
 - `docs/design/kpi.md`, `docs/design/qa.md` — success metrics + invariant plan.
 - `docs/adr/000`–`005` — the binding architecture decisions.
 
 ## Ratification statement
 
 The v1 work resolved the human-gated design issues (#9, #15, #16, #17, #18,
-\#19, #20) and the agent-delegatable battle-loop bugs (#11, #12, #13, #14).
-With those landed, the codebase implements the North-Star core loop:
+\#19, #20) and the agent-delegatable battle-loop bugs (#11, #12, #13, #14). With
+those landed, the codebase implements the North-Star core loop:
 
 1. Log into one shared Gensokyo (SSO; dev-mode guest for offline demo).
 2. Select a Touhou character (LobbyService `SelectCharacter` binds the session
@@ -44,6 +46,7 @@ With those landed, the codebase implements the North-Star core loop:
    with gap detection and resync.
 
 Out of scope for v1 (explicitly deferred in the spec, not regressions):
+
 - Progression persistence across sessions (ADR-004 seam present, storage
   deferred).
 - PvM dungeons vs. youkai bosses (lore exists; no dungeon zones yet).

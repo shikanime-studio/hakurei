@@ -9,11 +9,11 @@
 //! This is the essence of the reframe (issue #52): `hakurei-agent` is the
 //! autonomous driver, and its intelligence is a pluggable module.
 
-use rand::seq::SliceRandom;
 use rand::Rng;
+use rand::seq::SliceRandom;
 
 use crate::command::{Command, Coord, EntityId};
-use crate::view::{enemies_of, is_enemy_of, simple_walk, WorldView};
+use crate::view::{WorldView, enemies_of, is_enemy_of, simple_walk};
 
 /// A brain that, given the current view and the entity whose turn it is,
 /// returns the command to issue.
@@ -66,8 +66,7 @@ fn blast_cells(shape: u32, radius: u32, cell: Coord) -> Vec<Coord> {
 
 impl DecidePolicy for ScriptedPolicy {
     fn decide(&self, view: &WorldView, entity: EntityId) -> Command {
-        let Some(me) = view.entities.iter().find(|e| e.id == entity && e.alive)
-        else {
+        let Some(me) = view.entities.iter().find(|e| e.id == entity && e.alive) else {
             return Command::EndTurn;
         };
         let my_pos = Coord::new(me.x, me.y);
@@ -85,9 +84,7 @@ impl DecidePolicy for ScriptedPolicy {
         let allies: Vec<_> = view
             .entities
             .iter()
-            .filter(|e| {
-                e.alive && e.id != entity && !is_enemy_of(me.faction, e.faction)
-            })
+            .filter(|e| e.alive && e.id != entity && !is_enemy_of(me.faction, e.faction))
             .collect();
 
         // Simulate every affordable (card, cell) candidate; keep the best EV.
@@ -99,8 +96,7 @@ impl DecidePolicy for ScriptedPolicy {
             let mut cells: Vec<Coord> = Vec::new();
             for en in &enemies {
                 let ep = Coord::new(en.x, en.y);
-                if my_pos.cheb(&ep) as u32 <= card.range && !cells.contains(&ep)
-                {
+                if my_pos.cheb(&ep) as u32 <= card.range && !cells.contains(&ep) {
                     cells.push(ep);
                 }
                 if card.aoe != 0 {
@@ -112,9 +108,7 @@ impl DecidePolicy for ScriptedPolicy {
                         Coord::new(ep.x, ep.y + 1),
                         Coord::new(ep.x, ep.y.saturating_sub(1)),
                     ] {
-                        if my_pos.cheb(&c) as u32 <= card.range
-                            && !cells.contains(&c)
-                        {
+                        if my_pos.cheb(&c) as u32 <= card.range && !cells.contains(&c) {
                             cells.push(c);
                         }
                     }
@@ -124,9 +118,10 @@ impl DecidePolicy for ScriptedPolicy {
                 let blast = blast_cells(card.aoe, card.aoe_radius, cell);
                 // Friendly-fire veto (#169): any ally in the blast kills the
                 // candidate — damage, drain, and freeze alike.
-                if allies.iter().any(|al| {
-                    blast.contains(&Coord::new(al.x, al.y))
-                }) {
+                if allies
+                    .iter()
+                    .any(|al| blast.contains(&Coord::new(al.x, al.y)))
+                {
                     continue;
                 }
                 let mut score: i64 = 0;
@@ -227,7 +222,14 @@ mod tests {
     use crate::view::{EntityView, SpellcardView, WorldView};
 
     fn card(effect: u32, ap_cost: u32, range: u32, power: u32, aoe: u32) -> SpellcardView {
-        SpellcardView { ap_cost, range, effect, power, aoe, aoe_radius: 0 }
+        SpellcardView {
+            ap_cost,
+            range,
+            effect,
+            power,
+            aoe,
+            aoe_radius: 0,
+        }
     }
 
     fn unit(id: EntityId, faction: u32, x: i32, y: i32, hp: u32) -> EntityView {
@@ -296,7 +298,7 @@ mod tests {
     fn selects_lowest_hp_target_for_kills() {
         let me = unit(0, 0, 2, 2, 100);
         let tank = unit(1, 2, 6, 2, 100); // same distance as...
-        let weak = unit(2, 2, 2, 6, 8);   // ...this one, but nearly dead
+        let weak = unit(2, 2, 2, 6, 8); // ...this one, but nearly dead
         let cmd = ScriptedPolicy.decide(&view(vec![me, tank, weak]), 0);
         match cmd {
             Command::ApplySpellcard { target, .. } => {
@@ -324,7 +326,11 @@ mod tests {
         let cmd2 = ScriptedPolicy.decide(&view(vec![me, other]), 0);
         match cmd2 {
             Command::ApplySpellcard { target, .. } => {
-                assert_eq!((target.x, target.y), (7, 7), "must redirect to the living foe");
+                assert_eq!(
+                    (target.x, target.y),
+                    (7, 7),
+                    "must redirect to the living foe"
+                );
             }
             Command::Move { .. } => {} // closing distance is also correct
             other => panic!("must keep acting after ally/enemy state change: {other:?}"),

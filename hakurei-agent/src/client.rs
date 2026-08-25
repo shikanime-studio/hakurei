@@ -10,15 +10,15 @@
 //! copy. `hakurei-agent` still carries no dependency on `hakurei-server` /
 //! `hakurei-core`.
 
-use anyhow::{Context, Result};
 use crate::command::Command;
+use anyhow::{Context, Result};
 use hakurei_client::world::{
-    battle_service_client::BattleServiceClient, CastRequest, EndTurnRequest,
-    GetStateRequest, MoveRequest, SubscribeRequest, World,
+    CastRequest, EndTurnRequest, GetStateRequest, MoveRequest, SubscribeRequest, World,
+    battle_service_client::BattleServiceClient,
 };
 use tokio_stream::StreamExt;
-use tonic::transport::Channel;
 use tonic::Request;
+use tonic::transport::Channel;
 
 /// A connected battle client. `subject` is the owner identity used to authorize
 /// mutations (matches the OIDC `sub` / `dev` subject the server expects).
@@ -65,7 +65,9 @@ impl BattleClient {
     ) -> Result<impl StreamExt<Item = Result<World, tonic::Status>> + '_> {
         let stream = self
             .inner
-            .subscribe(self.authed(SubscribeRequest { battle_id: self.battle_id,}))
+            .subscribe(self.authed(SubscribeRequest {
+                battle_id: self.battle_id,
+            }))
             .await
             .context("subscribe RPC")?
             .into_inner();
@@ -85,7 +87,9 @@ impl BattleClient {
     pub async fn get_state(&mut self) -> Result<World> {
         Ok(self
             .inner
-            .get_state(self.authed(GetStateRequest { battle_id: self.battle_id,}))
+            .get_state(self.authed(GetStateRequest {
+                battle_id: self.battle_id,
+            }))
             .await
             .context("get_state RPC")?
             .into_inner())
@@ -94,44 +98,53 @@ impl BattleClient {
     /// Issue a command. Returns whether the sim accepted it.
     pub async fn apply(&mut self, cmd: Command) -> Result<bool> {
         let accepted = match cmd {
-            Command::Move { actor, path } => self
-                .inner
-                .r#move(self.authed(MoveRequest { battle_id: self.battle_id,
-                    actor,
-                    path: path
-                        .into_iter()
-                        .map(|c| hakurei_client::world::Coord { x: c.x, y: c.y })
-                        .collect(),
-                }))
-                .await
-                .context("move RPC")?
-                .into_inner()
-                .accepted,
+            Command::Move { actor, path } => {
+                self.inner
+                    .r#move(
+                        self.authed(MoveRequest {
+                            battle_id: self.battle_id,
+                            actor,
+                            path: path
+                                .into_iter()
+                                .map(|c| hakurei_client::world::Coord { x: c.x, y: c.y })
+                                .collect(),
+                        }),
+                    )
+                    .await
+                    .context("move RPC")?
+                    .into_inner()
+                    .accepted
+            }
             Command::ApplySpellcard {
                 caster,
                 card_index,
                 target,
-            } => self
-                .inner
-                .cast_spellcard(self.authed(CastRequest { battle_id: self.battle_id,
-                    caster,
-                    card_index,
-                    target: Some(hakurei_client::world::Coord {
-                        x: target.x,
-                        y: target.y,
-                    }),
-                }))
-                .await
-                .context("cast RPC")?
-                .into_inner()
-                .accepted,
-            Command::EndTurn => self
-                .inner
-                .end_turn(self.authed(EndTurnRequest { battle_id: self.battle_id,}))
-                .await
-                .context("end_turn RPC")?
-                .into_inner()
-                .accepted,
+            } => {
+                self.inner
+                    .cast_spellcard(self.authed(CastRequest {
+                        battle_id: self.battle_id,
+                        caster,
+                        card_index,
+                        target: Some(hakurei_client::world::Coord {
+                            x: target.x,
+                            y: target.y,
+                        }),
+                    }))
+                    .await
+                    .context("cast RPC")?
+                    .into_inner()
+                    .accepted
+            }
+            Command::EndTurn => {
+                self.inner
+                    .end_turn(self.authed(EndTurnRequest {
+                        battle_id: self.battle_id,
+                    }))
+                    .await
+                    .context("end_turn RPC")?
+                    .into_inner()
+                    .accepted
+            }
         };
         Ok(accepted)
     }

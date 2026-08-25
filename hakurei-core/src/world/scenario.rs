@@ -39,10 +39,34 @@ pub fn skirmish() -> Scenario {
         width: 10,
         height: 10,
         spawns: vec![
-            Spawn { id: 0, class: REIMU, faction: FACTION_HAKUREI, pos: (0, 0), hp_override: None },
-            Spawn { id: 1, class: MARISA, faction: FACTION_FOREST, pos: (1, 1), hp_override: None },
-            Spawn { id: 2, class: CIRNO, faction: FACTION_MOUNTAIN, pos: (8, 8), hp_override: None },
-            Spawn { id: 3, class: CIRNO, faction: FACTION_MOUNTAIN, pos: (7, 9), hp_override: None },
+            Spawn {
+                id: 0,
+                class: REIMU,
+                faction: FACTION_HAKUREI,
+                pos: (0, 0),
+                hp_override: None,
+            },
+            Spawn {
+                id: 1,
+                class: MARISA,
+                faction: FACTION_FOREST,
+                pos: (1, 1),
+                hp_override: None,
+            },
+            Spawn {
+                id: 2,
+                class: CIRNO,
+                faction: FACTION_MOUNTAIN,
+                pos: (8, 8),
+                hp_override: None,
+            },
+            Spawn {
+                id: 3,
+                class: CIRNO,
+                faction: FACTION_MOUNTAIN,
+                pos: (7, 9),
+                hp_override: None,
+            },
         ],
     }
 }
@@ -56,10 +80,34 @@ pub fn misty_lake() -> Scenario {
         width: 12,
         height: 10,
         spawns: vec![
-            Spawn { id: 0, class: REIMU, faction: FACTION_HAKUREI, pos: (1, 4), hp_override: None },
-            Spawn { id: 1, class: MARISA, faction: FACTION_FOREST, pos: (1, 5), hp_override: None },
-            Spawn { id: 2, class: CIRNO, faction: FACTION_MOUNTAIN, pos: (9, 2), hp_override: None },
-            Spawn { id: 3, class: CIRNO, faction: FACTION_MOUNTAIN, pos: (10, 5), hp_override: None },
+            Spawn {
+                id: 0,
+                class: REIMU,
+                faction: FACTION_HAKUREI,
+                pos: (1, 4),
+                hp_override: None,
+            },
+            Spawn {
+                id: 1,
+                class: MARISA,
+                faction: FACTION_FOREST,
+                pos: (1, 5),
+                hp_override: None,
+            },
+            Spawn {
+                id: 2,
+                class: CIRNO,
+                faction: FACTION_MOUNTAIN,
+                pos: (9, 2),
+                hp_override: None,
+            },
+            Spawn {
+                id: 3,
+                class: CIRNO,
+                faction: FACTION_MOUNTAIN,
+                pos: (10, 5),
+                hp_override: None,
+            },
         ],
     }
 }
@@ -73,9 +121,27 @@ pub fn scarlet_devil_mansion() -> Scenario {
         width: 10,
         height: 12,
         spawns: vec![
-            Spawn { id: 0, class: REIMU, faction: FACTION_HAKUREI, pos: (4, 10), hp_override: None },
-            Spawn { id: 1, class: MARISA, faction: FACTION_FOREST, pos: (5, 10), hp_override: None },
-            Spawn { id: 2, class: REMILIA, faction: FACTION_MOUNTAIN, pos: (4, 1), hp_override: Some(220) },
+            Spawn {
+                id: 0,
+                class: REIMU,
+                faction: FACTION_HAKUREI,
+                pos: (4, 10),
+                hp_override: None,
+            },
+            Spawn {
+                id: 1,
+                class: MARISA,
+                faction: FACTION_FOREST,
+                pos: (5, 10),
+                hp_override: None,
+            },
+            Spawn {
+                id: 2,
+                class: REMILIA,
+                faction: FACTION_MOUNTAIN,
+                pos: (4, 1),
+                hp_override: Some(220),
+            },
         ],
     }
 }
@@ -113,7 +179,10 @@ impl Scenario {
                 ));
             }
             if !seen_ids.insert(s.id) {
-                return Err(format!("scenario {}: duplicate entity id {}", self.name, s.id));
+                return Err(format!(
+                    "scenario {}: duplicate entity id {}",
+                    self.name, s.id
+                ));
             }
             if !seen_cells.insert((s.pos.0, s.pos.1)) {
                 return Err(format!(

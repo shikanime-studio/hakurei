@@ -73,10 +73,34 @@ pub fn sdm_front_garden() -> Scenario {
         width: 12,
         height: 10,
         spawns: vec![
-            Spawn { id: 0, class: REIMU, faction: FACTION_HAKUREI, pos: (1, 5), hp_override: None },
-            Spawn { id: 1, class: MARISA, faction: FACTION_FOREST, pos: (1, 6), hp_override: None },
-            Spawn { id: 2, class: MEILING, faction: FACTION_MOUNTAIN, pos: (9, 5), hp_override: None },
-            Spawn { id: 3, class: CIRNO, faction: FACTION_MOUNTAIN, pos: (10, 7), hp_override: None },
+            Spawn {
+                id: 0,
+                class: REIMU,
+                faction: FACTION_HAKUREI,
+                pos: (1, 5),
+                hp_override: None,
+            },
+            Spawn {
+                id: 1,
+                class: MARISA,
+                faction: FACTION_FOREST,
+                pos: (1, 6),
+                hp_override: None,
+            },
+            Spawn {
+                id: 2,
+                class: MEILING,
+                faction: FACTION_MOUNTAIN,
+                pos: (9, 5),
+                hp_override: None,
+            },
+            Spawn {
+                id: 3,
+                class: CIRNO,
+                faction: FACTION_MOUNTAIN,
+                pos: (10, 7),
+                hp_override: None,
+            },
         ],
     }
 }
@@ -109,14 +133,15 @@ mod tests {
         // The pipeline claim: adding Meiling touched no core table. The
         // class-table lookup for id 4 must return empty/zero.
         assert!(hakurei_core::world::character::spellcards_for_class(MEILING).is_empty());
-        assert_eq!(hakurei_core::world::character::budget_for_class(MEILING), (0, 0));
+        assert_eq!(
+            hakurei_core::world::character::budget_for_class(MEILING),
+            (0, 0)
+        );
     }
 
     #[test]
     fn scenario_seeds_and_fields_meiling_via_injection() {
-        let mut w = sdm_front_garden()
-            .build()
-            .expect("sdm_front_garden valid");
+        let mut w = sdm_front_garden().build().expect("sdm_front_garden valid");
         // Inject before battle start: rebuild her from the override.
         w.spawn_entity_with_kit(
             2,
@@ -172,7 +197,10 @@ mod tests {
             Coord::new(5, 5),
         ];
         let (w2, ev) = hakurei_core::world::sim::step(w, Command::Move { actor: 2, path });
-        assert!(ev.iter().any(|e| matches!(e, Event::Moved { .. })), "{ev:?}");
+        assert!(
+            ev.iter().any(|e| matches!(e, Event::Moved { .. })),
+            "{ev:?}"
+        );
 
         // Reimu at (1,5): Chebyshev dist 4 from (5,5) <= Rain Dragon range 4.
         let (_, ev) = hakurei_core::world::sim::step(

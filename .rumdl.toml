@@ -1,0 +1,9 @@
+# rumdl configuration.
+#
+# MD013 (line-length) is disabled repo-wide: devenv runs treefmt on every
+# shell entry, and rumdl's fixer greedily refills paragraphs around
+# unbreakable code spans, producing >80-char lines its own checker then
+# rejects — a permanent red loop (see #198). Docs stay hand-wrapped at
+# 80 columns by convention; enforcement just cannot be automated here.
+[rules.MD013]
+enabled = false

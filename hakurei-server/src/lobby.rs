@@ -17,7 +17,7 @@ use crate::world::{
 };
 use hakurei_core::world::actor::{OwnerOf, SetOwner, Snapshot, WorldActor};
 use hakurei_core::world::ownership::Owner;
-use hakurei_core::world::{REIMU, MARISA};
+use hakurei_core::world::{MARISA, REIMU};
 
 /// The playable roster the server advertises. Youkai Mountain is the AI
 /// faction, so its characters are not offered to players.
@@ -69,16 +69,12 @@ impl LobbyService for LobbyServiceImpl {
         // stays available (re-select is allowed) — only a foreign claim blocks.
         let mut characters = Vec::with_capacity(ROSTER.len());
         for (class, name) in ROSTER {
-            let taken = snap
-                .entities
-                .iter()
-                .filter(|e| e.class == *class)
-                .any(|e| {
-                    matches!(
-                        owners.get(&e.id),
-                        Some(Owner::Subject(owner)) if owner != &caller
-                    )
-                });
+            let taken = snap.entities.iter().filter(|e| e.class == *class).any(|e| {
+                matches!(
+                    owners.get(&e.id),
+                    Some(Owner::Subject(owner)) if owner != &caller
+                )
+            });
             characters.push(CharacterInfo {
                 class: *class,
                 name: name.to_string(),
@@ -132,15 +128,15 @@ impl LobbyService for LobbyServiceImpl {
         } else {
             None
         };
-        Ok(Response::new(SelectCharacterResponse {
-            entity,
-            battle_id,
-        }))
+        Ok(Response::new(SelectCharacterResponse { entity, battle_id }))
     }
 }
 
 /// Build the lobby service, sharing the authoritative actor with the world
 /// service.
 pub fn build(actor: ActorRef<WorldActor>) -> LobbyServiceImpl {
-    LobbyServiceImpl { actor, registry: None }
+    LobbyServiceImpl {
+        actor,
+        registry: None,
+    }
 }

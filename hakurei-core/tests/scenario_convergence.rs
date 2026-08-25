@@ -4,7 +4,7 @@
 //! resolves to a winner well before the 200-turn cap and that freeze/stun dead
 //! air is eliminated.
 
-use hakurei_core::world::{ai, find_scenario, step, step_end_turn, Event, World};
+use hakurei_core::world::{Event, World, ai, find_scenario, step, step_end_turn};
 
 fn drive(mut w: World, cap: u64) -> (Option<u32>, u64, u64, u32) {
     let mut damage = 0u64;
@@ -20,7 +20,10 @@ fn drive(mut w: World, cap: u64) -> (Option<u32>, u64, u64, u32) {
         for e in &events {
             match e {
                 Event::Damage { .. } => damage += 1,
-                Event::StatusApplied { status: hakurei_core::world::StatusKind::Frozen, .. } => {
+                Event::StatusApplied {
+                    status: hakurei_core::world::StatusKind::Frozen,
+                    ..
+                } => {
                     freeze += 1;
                 }
                 _ => {}
@@ -50,8 +53,16 @@ fn all_scenarios_resolve_before_cap() {
         let s = find_scenario(name);
         let w = s.build().expect("scenario valid");
         let (winner, ticks, damage, stalls) = drive(w, 200);
-        assert!(winner.is_some(), "{name} must resolve to a winner (got None, {ticks} ticks)");
-        assert!(damage > 0, "{name} must produce damage, not a no-op stalemate");
-        eprintln!("{name}: resolved in {ticks} ticks, winner={winner:?}, damage_events={damage}, stalls={stalls}");
+        assert!(
+            winner.is_some(),
+            "{name} must resolve to a winner (got None, {ticks} ticks)"
+        );
+        assert!(
+            damage > 0,
+            "{name} must produce damage, not a no-op stalemate"
+        );
+        eprintln!(
+            "{name}: resolved in {ticks} ticks, winner={winner:?}, damage_events={damage}, stalls={stalls}"
+        );
     }
 }

@@ -51,9 +51,9 @@ Agent workflow configuration lives in `docs/agents/`:
 
 ## Game server quick facts
 
-- Wire contract is `BattleService` (ADR-0007): GetState / Move /
-  CastSpellcard / EndTurn / Subscribe / Reset. No event stream on the wire.
+- Wire contract is `BattleService` (ADR-0007): GetState / Move / CastSpellcard /
+  EndTurn / Subscribe / Reset. No event stream on the wire.
 - Encounter selection: `HAKUREI_SCENARIO` env (skirmish | misty_lake |
   scarlet_devil_mansion). Default skirmish; unknown falls back.
-- e2e: start a server, then `HAKUREI_TEST_ADDR=http://127.0.0.1:<port>
-  cargo test -p hakurei-server --test e2e_battle`.
+- e2e: start a server, then
+  `HAKUREI_TEST_ADDR=http://127.0.0.1:<port> cargo test -p hakurei-server --test e2e_battle`.

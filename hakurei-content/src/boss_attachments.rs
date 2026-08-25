@@ -37,28 +37,88 @@ pub fn remilia_sdm_phases(max_hp: u32, phase_count: u32) -> BossPhases {
         // #144 attrition stalemate (sustain == player throughput) at L3+.
         vec![
             card("Fate Steal", 3, 6, AoeShape::Single, SpellEffect::Drain(2)),
-            card("Scarlet Needle", 3, 1, AoeShape::Single, SpellEffect::Damage(13)),
+            card(
+                "Scarlet Needle",
+                3,
+                1,
+                AoeShape::Single,
+                SpellEffect::Damage(13),
+            ),
         ],
         // P1 pressure (#165/#160): melee bite window — the L1 finale stays a
         // readable engage check (boss must close). Ranged punishment starts at
         // P2 so tier climb reads as new threats, not just stat scaling.
         vec![
-            card("Scarlet Needle", 3, 1, AoeShape::Single, SpellEffect::Damage(13)),
-            card("Vampire Bite", 5, 1, AoeShape::Radius(1), SpellEffect::Drain(3)),
+            card(
+                "Scarlet Needle",
+                3,
+                1,
+                AoeShape::Single,
+                SpellEffect::Damage(13),
+            ),
+            card(
+                "Vampire Bite",
+                5,
+                1,
+                AoeShape::Radius(1),
+                SpellEffect::Drain(3),
+            ),
         ],
         // P2 storm (tier 3+): ranged pressure escalates too — Scarlet Rave
         // reaches r5; melee Needle remains the payoff if players close.
         vec![
-            card("Scarlet Storm", 4, 1, AoeShape::Single, SpellEffect::Damage(15)),
-            card("Demon Cradle", 4, 5, AoeShape::Cross, SpellEffect::Damage(9)),
-            card("Scarlet Rave", 4, 5, AoeShape::Single, SpellEffect::Damage(11)),
-            card("Scarlet Needle", 3, 1, AoeShape::Single, SpellEffect::Damage(13)),
+            card(
+                "Scarlet Storm",
+                4,
+                1,
+                AoeShape::Single,
+                SpellEffect::Damage(15),
+            ),
+            card(
+                "Demon Cradle",
+                4,
+                5,
+                AoeShape::Cross,
+                SpellEffect::Damage(9),
+            ),
+            card(
+                "Scarlet Rave",
+                4,
+                5,
+                AoeShape::Single,
+                SpellEffect::Damage(11),
+            ),
+            card(
+                "Scarlet Needle",
+                3,
+                1,
+                AoeShape::Single,
+                SpellEffect::Damage(13),
+            ),
         ],
         // P3 devil ender (tier 7): biggest hits + ranged cross, NO lifesteal.
         vec![
-            card("Scarlet Devil", 4, 1, AoeShape::Single, SpellEffect::Damage(17)),
-            card("Scarlet Storm", 4, 1, AoeShape::Single, SpellEffect::Damage(15)),
-            card("Midnight King", 5, 6, AoeShape::Cross, SpellEffect::Damage(12)),
+            card(
+                "Scarlet Devil",
+                4,
+                1,
+                AoeShape::Single,
+                SpellEffect::Damage(17),
+            ),
+            card(
+                "Scarlet Storm",
+                4,
+                1,
+                AoeShape::Single,
+                SpellEffect::Damage(15),
+            ),
+            card(
+                "Midnight King",
+                5,
+                6,
+                AoeShape::Cross,
+                SpellEffect::Damage(12),
+            ),
         ],
     ];
     let n = phase_count.min(kits.len() as u32) as usize;
@@ -102,7 +162,8 @@ pub fn attach_boss_phases(w: &mut World, phase_count: u32) {
         .unwrap_or(false);
     if is_sdm_boss {
         let max_hp = w.entities[&2].max_hp;
-        w.boss_phases.insert(2, remilia_sdm_phases(max_hp, phase_count));
+        w.boss_phases
+            .insert(2, remilia_sdm_phases(max_hp, phase_count));
     }
 }
 
@@ -110,8 +171,8 @@ pub fn attach_boss_phases(w: &mut World, phase_count: u32) {
 mod tests {
     use super::*;
     use crate::scenarios::find_scenario;
-    use hakurei_core::world::types::Command;
     use hakurei_core::world::grid::Coord;
+    use hakurei_core::world::types::Command;
 
     #[test]
     fn sdm_boss_carries_three_phase_kits() {
@@ -122,7 +183,12 @@ mod tests {
         assert_eq!(phases.cards.len(), 2);
         assert_eq!(phases.fired, 0);
         // Base kit unchanged until first threshold.
-        assert!(w.entities[&2].spellcard_set.iter().any(|c| c.name == "Fate Steal"));
+        assert!(
+            w.entities[&2]
+                .spellcard_set
+                .iter()
+                .any(|c| c.name == "Fate Steal")
+        );
     }
 
     #[test]

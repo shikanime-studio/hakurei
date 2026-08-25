@@ -78,29 +78,63 @@ mod tests {
 
     #[test]
     fn win_beats_draw_beats_loss() {
-        let mk = |o| award_xp(XpInput { outcome: o, survivors: 0, clear_count: 1 });
+        let mk = |o| {
+            award_xp(XpInput {
+                outcome: o,
+                survivors: 0,
+                clear_count: 1,
+            })
+        };
         assert!(mk(BattleOutcome::Win) > mk(BattleOutcome::Draw));
         assert!(mk(BattleOutcome::Draw) > mk(BattleOutcome::Loss));
     }
 
     #[test]
     fn survivors_reward_clean_wins_only() {
-        let win = award_xp(XpInput { outcome: BattleOutcome::Win, survivors: 2, clear_count: 1 });
+        let win = award_xp(XpInput {
+            outcome: BattleOutcome::Win,
+            survivors: 2,
+            clear_count: 1,
+        });
         assert_eq!(win, XP_WIN + 2 * XP_PER_SURVIVOR);
-        let loss = award_xp(XpInput { outcome: BattleOutcome::Loss, survivors: 2, clear_count: 1 });
+        let loss = award_xp(XpInput {
+            outcome: BattleOutcome::Loss,
+            survivors: 2,
+            clear_count: 1,
+        });
         assert_eq!(loss, XP_LOSS);
     }
 
     #[test]
     fn repeat_farm_decays_and_floors() {
-        let first = award_xp(XpInput { outcome: BattleOutcome::Win, survivors: 0, clear_count: 1 });
-        let second = award_xp(XpInput { outcome: BattleOutcome::Win, survivors: 0, clear_count: 2 });
-        let third = award_xp(XpInput { outcome: BattleOutcome::Win, survivors: 0, clear_count: 3 });
+        let first = award_xp(XpInput {
+            outcome: BattleOutcome::Win,
+            survivors: 0,
+            clear_count: 1,
+        });
+        let second = award_xp(XpInput {
+            outcome: BattleOutcome::Win,
+            survivors: 0,
+            clear_count: 2,
+        });
+        let third = award_xp(XpInput {
+            outcome: BattleOutcome::Win,
+            survivors: 0,
+            clear_count: 3,
+        });
         assert!(second < first && third < second);
 
         // Deep farming converges to the floor (20% of base) and stays there.
-        let deep = award_xp(XpInput { outcome: BattleOutcome::Win, survivors: 0, clear_count: 12 });
-        let deeper = award_xp(XpInput { outcome: BattleOutcome::Win, survivors: 0, clear_count: 30 });
+        let deep = award_xp(XpInput {
+            outcome: BattleOutcome::Win,
+            survivors: 0,
+            clear_count: 12,
+        });
+        let deeper = award_xp(XpInput {
+            outcome: BattleOutcome::Win,
+            survivors: 0,
+            clear_count: 30,
+        });
         let floor = XP_WIN * FARM_FLOOR_PCT / 100;
         assert_eq!(deep, floor);
         assert_eq!(deeper, floor);
@@ -110,16 +144,32 @@ mod tests {
 
     #[test]
     fn deterministic() {
-        let a = award_xp(XpInput { outcome: BattleOutcome::Draw, survivors: 1, clear_count: 4 });
-        let b = award_xp(XpInput { outcome: BattleOutcome::Draw, survivors: 1, clear_count: 4 });
+        let a = award_xp(XpInput {
+            outcome: BattleOutcome::Draw,
+            survivors: 1,
+            clear_count: 4,
+        });
+        let b = award_xp(XpInput {
+            outcome: BattleOutcome::Draw,
+            survivors: 1,
+            clear_count: 4,
+        });
         assert_eq!(a, b);
     }
 
     #[test]
     fn zero_clear_count_treated_as_first() {
         assert_eq!(
-            award_xp(XpInput { outcome: BattleOutcome::Win, survivors: 0, clear_count: 0 }),
-            award_xp(XpInput { outcome: BattleOutcome::Win, survivors: 0, clear_count: 1 }),
+            award_xp(XpInput {
+                outcome: BattleOutcome::Win,
+                survivors: 0,
+                clear_count: 0
+            }),
+            award_xp(XpInput {
+                outcome: BattleOutcome::Win,
+                survivors: 0,
+                clear_count: 1
+            }),
         );
     }
 }

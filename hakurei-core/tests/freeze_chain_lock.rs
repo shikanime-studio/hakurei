@@ -30,8 +30,14 @@ fn freeze_excludes_caster_and_ally() {
             target: Coord::new(8, 8),
         },
     );
-    assert!(!w2.entities[&2].is_frozen(), "caster must not freeze itself");
-    assert!(!w2.entities[&3].is_frozen(), "faction ally must not be frozen");
+    assert!(
+        !w2.entities[&2].is_frozen(),
+        "caster must not freeze itself"
+    );
+    assert!(
+        !w2.entities[&3].is_frozen(),
+        "faction ally must not be frozen"
+    );
 }
 
 #[test]

@@ -12,8 +12,8 @@
 
 pub mod actor;
 pub mod ai;
-pub mod claims;
 pub mod character;
+pub mod claims;
 pub mod grid;
 pub mod ownership;
 pub mod scenario;
@@ -21,17 +21,17 @@ pub mod sim;
 pub mod types;
 
 pub use character::{
-    CIRNO, FACTION_FOREST, FACTION_HAKUREI, FACTION_MOUNTAIN, FACTION_SDM, MARISA, REMILIA,
-    REIMU, Relation,
-    SpellEffect,
-    Spellcard, budget_for_class, cirno_spellcards, factions, marisa_spellcards, reimu_spellcards,
-    spellcards_for_class,
+    CIRNO, FACTION_FOREST, FACTION_HAKUREI, FACTION_MOUNTAIN, FACTION_SDM, MARISA, REIMU, REMILIA,
+    Relation, SpellEffect, Spellcard, budget_for_class, cirno_spellcards, factions,
+    marisa_spellcards, reimu_spellcards, spellcards_for_class,
 };
 pub use character::{ClassId, Faction};
 pub use grid::{
     AoeShape, Coord, aoe_cells, chebyshev, in_bounds, manhattan, pathfind, reachable_cells,
 };
 pub use ownership::{Owner, OwnershipRegistry};
-pub use scenario::{find as find_scenario, all as all_scenarios};
+pub use scenario::{all as all_scenarios, find as find_scenario};
 pub use sim::{step, step_end_turn};
-pub use types::{Command, Entity, EntityId, Event, FactionId, KitSpec, SpellcardId, StatusKind, World};
+pub use types::{
+    Command, Entity, EntityId, Event, FactionId, KitSpec, SpellcardId, StatusKind, World,
+};

@@ -107,7 +107,9 @@ mod tests {
         assert_eq!(f.rgba.len(), 16);
         assert_eq!(
             &f.rgba,
-            &[10, 20, 30, 255, 10, 20, 30, 255, 10, 20, 30, 255, 10, 20, 30, 255]
+            &[
+                10, 20, 30, 255, 10, 20, 30, 255, 10, 20, 30, 255, 10, 20, 30, 255
+            ]
         );
         // Second call yields None (single-shot source).
         assert!(src.next_frame().is_none());

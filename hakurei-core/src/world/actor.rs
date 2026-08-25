@@ -85,11 +85,8 @@ impl kameo::Actor for WorldActor {
     async fn on_start(args: Self::Args, _actor_ref: ActorRef<Self>) -> Result<Self, Self::Error> {
         let (world, checkpoint) = args;
         let ai_faction = crate::world::FACTION_MOUNTAIN;
-        let entities: Vec<(EntityId, FactionId)> = world
-            .entities
-            .values()
-            .map(|e| (e.id, e.faction))
-            .collect();
+        let entities: Vec<(EntityId, FactionId)> =
+            world.entities.values().map(|e| (e.id, e.faction)).collect();
         let ownership = crate::world::ownership::seed_registry(&entities, ai_faction);
         let (event_tx, _) = broadcast::channel(256);
         Ok(WorldActor {

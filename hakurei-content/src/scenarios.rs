@@ -6,10 +6,10 @@
 //! travel.
 
 use hakurei_core::world::character::ClassId;
-use hakurei_core::world::types::FactionId;
 use hakurei_core::world::scenario::{Scenario, Spawn};
+use hakurei_core::world::types::FactionId;
 use hakurei_core::world::{
-    CIRNO, FACTION_FOREST, FACTION_HAKUREI, FACTION_SDM, FACTION_MOUNTAIN, MARISA, REIMU, REMILIA,
+    CIRNO, FACTION_FOREST, FACTION_HAKUREI, FACTION_MOUNTAIN, FACTION_SDM, MARISA, REIMU, REMILIA,
 };
 
 /// The default 2v2 skirmish — parity with the historical hardcoded seed.
@@ -20,10 +20,34 @@ pub fn skirmish() -> Scenario {
         width: 10,
         height: 10,
         spawns: vec![
-            Spawn { id: 0, class: REIMU, faction: FACTION_HAKUREI, pos: (0, 0), hp_override: None },
-            Spawn { id: 1, class: MARISA, faction: FACTION_FOREST, pos: (1, 1), hp_override: None },
-            Spawn { id: 2, class: CIRNO, faction: FACTION_MOUNTAIN, pos: (8, 8), hp_override: None },
-            Spawn { id: 3, class: CIRNO, faction: FACTION_MOUNTAIN, pos: (7, 9), hp_override: None },
+            Spawn {
+                id: 0,
+                class: REIMU,
+                faction: FACTION_HAKUREI,
+                pos: (0, 0),
+                hp_override: None,
+            },
+            Spawn {
+                id: 1,
+                class: MARISA,
+                faction: FACTION_FOREST,
+                pos: (1, 1),
+                hp_override: None,
+            },
+            Spawn {
+                id: 2,
+                class: CIRNO,
+                faction: FACTION_MOUNTAIN,
+                pos: (8, 8),
+                hp_override: None,
+            },
+            Spawn {
+                id: 3,
+                class: CIRNO,
+                faction: FACTION_MOUNTAIN,
+                pos: (7, 9),
+                hp_override: None,
+            },
         ],
     }
 }
@@ -37,10 +61,34 @@ pub fn misty_lake() -> Scenario {
         width: 12,
         height: 10,
         spawns: vec![
-            Spawn { id: 0, class: REIMU, faction: FACTION_HAKUREI, pos: (1, 4), hp_override: None },
-            Spawn { id: 1, class: MARISA, faction: FACTION_FOREST, pos: (1, 5), hp_override: None },
-            Spawn { id: 2, class: CIRNO, faction: FACTION_MOUNTAIN, pos: (9, 2), hp_override: None },
-            Spawn { id: 3, class: CIRNO, faction: FACTION_MOUNTAIN, pos: (10, 5), hp_override: None },
+            Spawn {
+                id: 0,
+                class: REIMU,
+                faction: FACTION_HAKUREI,
+                pos: (1, 4),
+                hp_override: None,
+            },
+            Spawn {
+                id: 1,
+                class: MARISA,
+                faction: FACTION_FOREST,
+                pos: (1, 5),
+                hp_override: None,
+            },
+            Spawn {
+                id: 2,
+                class: CIRNO,
+                faction: FACTION_MOUNTAIN,
+                pos: (9, 2),
+                hp_override: None,
+            },
+            Spawn {
+                id: 3,
+                class: CIRNO,
+                faction: FACTION_MOUNTAIN,
+                pos: (10, 5),
+                hp_override: None,
+            },
         ],
     }
 }
@@ -57,10 +105,34 @@ pub fn bamboo_forest() -> Scenario {
         spawns: vec![
             // BOSS PAIR (#74): even action economy, enemy bulk edge — trades,
             // not tempo, decide these fights.
-            Spawn { id: 0, class: REIMU, faction: FACTION_HAKUREI, pos: (0, 6), hp_override: None },
-            Spawn { id: 1, class: MARISA, faction: FACTION_FOREST, pos: (0, 7), hp_override: None },
-            Spawn { id: 2, class: REMILIA, faction: FACTION_SDM, pos: (6, 4), hp_override: Some(150) },
-            Spawn { id: 3, class: CIRNO, faction: FACTION_MOUNTAIN, pos: (7, 8), hp_override: None },
+            Spawn {
+                id: 0,
+                class: REIMU,
+                faction: FACTION_HAKUREI,
+                pos: (0, 6),
+                hp_override: None,
+            },
+            Spawn {
+                id: 1,
+                class: MARISA,
+                faction: FACTION_FOREST,
+                pos: (0, 7),
+                hp_override: None,
+            },
+            Spawn {
+                id: 2,
+                class: REMILIA,
+                faction: FACTION_SDM,
+                pos: (6, 4),
+                hp_override: Some(150),
+            },
+            Spawn {
+                id: 3,
+                class: CIRNO,
+                faction: FACTION_MOUNTAIN,
+                pos: (7, 8),
+                hp_override: None,
+            },
         ],
     }
 }
@@ -74,16 +146,39 @@ pub fn scarlet_devil_mansion() -> Scenario {
         width: 10,
         height: 12,
         spawns: vec![
-            Spawn { id: 0, class: REIMU, faction: FACTION_HAKUREI, pos: (4, 10), hp_override: None },
-            Spawn { id: 1, class: MARISA, faction: FACTION_FOREST, pos: (5, 10), hp_override: None },
-            Spawn { id: 2, class: REMILIA, faction: FACTION_SDM, pos: (4, 1), hp_override: Some(220) },
+            Spawn {
+                id: 0,
+                class: REIMU,
+                faction: FACTION_HAKUREI,
+                pos: (4, 10),
+                hp_override: None,
+            },
+            Spawn {
+                id: 1,
+                class: MARISA,
+                faction: FACTION_FOREST,
+                pos: (5, 10),
+                hp_override: None,
+            },
+            Spawn {
+                id: 2,
+                class: REMILIA,
+                faction: FACTION_SDM,
+                pos: (4, 1),
+                hp_override: Some(220),
+            },
         ],
     }
 }
 
 /// Registry: every shippable scenario, in roster order.
 pub fn all_scenarios() -> Vec<Scenario> {
-    vec![skirmish(), misty_lake(), scarlet_devil_mansion(), bamboo_forest()]
+    vec![
+        skirmish(),
+        misty_lake(),
+        scarlet_devil_mansion(),
+        bamboo_forest(),
+    ]
 }
 
 /// Look up a scenario by stable name (case-insensitive); falls back to
@@ -134,7 +229,12 @@ pub const ZONES: &[Zone] = &[
         name: "Hakurei Shrine",
         role: ZoneRole::Hub,
         source: "TH01",
-        links: &["human_village", "forest_of_magic", "misty_lake", "youkai_mountain"],
+        links: &[
+            "human_village",
+            "forest_of_magic",
+            "misty_lake",
+            "youkai_mountain",
+        ],
         encounter: None,
     },
     Zone {
@@ -219,7 +319,8 @@ mod tests {
     #[test]
     fn every_scenario_is_seed_valid() {
         for s in all_scenarios() {
-            s.build().unwrap_or_else(|e| panic!("scenario {} invalid: {e}", s.name));
+            s.build()
+                .unwrap_or_else(|e| panic!("scenario {} invalid: {e}", s.name));
         }
     }
 
@@ -257,7 +358,8 @@ mod tests {
         // Every link is bidirectional and resolves to a real zone.
         for z in ZONES {
             for l in z.links {
-                let other = find_zone(l).unwrap_or_else(|| panic!("zone {} links to missing {}", z.id, l));
+                let other =
+                    find_zone(l).unwrap_or_else(|| panic!("zone {} links to missing {}", z.id, l));
                 assert!(
                     other.links.contains(&z.id),
                     "{} -> {} not bidirectional",
