@@ -39,18 +39,18 @@ pub fn remilia_sdm_phases(max_hp: u32, phase_count: u32) -> BossPhases {
             card("Fate Steal", 3, 6, AoeShape::Single, SpellEffect::Drain(2)),
             card("Scarlet Needle", 3, 1, AoeShape::Single, SpellEffect::Damage(13)),
         ],
-        // P1 pressure (#165): add "Demon Cradle" — ranged cross so the boss can
-        // actually punish the park-at-range-4-6 line instead of only poking
-        // with drain(2). Critic panel: the coin-flip feel is a RANGE problem.
+        // P1 pressure (#165/#160): melee bite window — the L1 finale stays a
+        // readable engage check (boss must close). Ranged punishment starts at
+        // P2 so tier climb reads as new threats, not just stat scaling.
         vec![
             card("Scarlet Needle", 3, 1, AoeShape::Single, SpellEffect::Damage(13)),
-            card("Demon Cradle", 4, 5, AoeShape::Cross, SpellEffect::Damage(9)),
             card("Vampire Bite", 5, 1, AoeShape::Radius(1), SpellEffect::Drain(3)),
         ],
         // P2 storm (tier 3+): ranged pressure escalates too — Scarlet Rave
         // reaches r5; melee Needle remains the payoff if players close.
         vec![
             card("Scarlet Storm", 4, 1, AoeShape::Single, SpellEffect::Damage(15)),
+            card("Demon Cradle", 4, 5, AoeShape::Cross, SpellEffect::Damage(9)),
             card("Scarlet Rave", 4, 5, AoeShape::Single, SpellEffect::Damage(11)),
             card("Scarlet Needle", 3, 1, AoeShape::Single, SpellEffect::Damage(13)),
         ],
