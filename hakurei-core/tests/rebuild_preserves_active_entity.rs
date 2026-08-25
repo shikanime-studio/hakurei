@@ -8,12 +8,13 @@
 //! `EndTurn` for every AI entity forever — a battle-wide stalemate.
 
 use hakurei_core::world::actor::{NoCheckpoint, Snapshot, WorldActor};
-use hakurei_core::world::{ai::decide, find_scenario, grid::Coord, Command, World};
+use hakurei_core::world::{Command, World, ai::decide, find_scenario, grid::Coord};
 use kameo::actor::{ActorRef, Spawn};
 
 async fn snapshot_of(world: &World) -> hakurei_core::world::actor::WorldSnapshot {
     let actor: ActorRef<WorldActor> = WorldActor::spawn((world.clone(), Box::new(NoCheckpoint)));
-    let snap: hakurei_core::world::actor::WorldSnapshot = actor.ask(Snapshot).await.expect("snapshot");
+    let snap: hakurei_core::world::actor::WorldSnapshot =
+        actor.ask(Snapshot).await.expect("snapshot");
     snap
 }
 
@@ -37,7 +38,9 @@ fn rebuild(snap: &hakurei_core::world::actor::WorldSnapshot) -> World {
 
 #[tokio::test]
 async fn rebuilt_world_keeps_active_entity() {
-    let built = find_scenario("scarlet_devil_mansion").build().expect("valid");
+    let built = find_scenario("scarlet_devil_mansion")
+        .build()
+        .expect("valid");
     let snap = snapshot_of(&built).await;
     let rebuilt = rebuild(&snap);
     assert_eq!(rebuilt.active_entity, snap.active_entity);

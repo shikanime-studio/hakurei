@@ -355,25 +355,42 @@ fn ai_respects_mp_budget_when_approaching() {
 #[test]
 fn drain_damages_and_heals_caster() {
     let mut w = World::new(10, 10);
-    w.spawn_entity(0, hakurei_core::world::REMILIA, FACTION_MOUNTAIN, Coord::new(0, 0));
+    w.spawn_entity(
+        0,
+        hakurei_core::world::REMILIA,
+        FACTION_MOUNTAIN,
+        Coord::new(0, 0),
+    );
     w.spawn_entity(1, REIMU, FACTION_HAKUREI, Coord::new(2, 0));
     // Put the caster at half HP so the heal is observable.
     w.entities.get_mut(&0).unwrap().hp = 50;
 
     // Fate Steal (card 0): Drain(4), range 6, cost 3. Caster must be active.
     w.active_entity = 0;
-    let (result, events) = step(w, Command::ApplySpellcard {
-        caster: 0,
-        card_index: 0,
-        target: Coord::new(2, 0),
-    });
+    let (result, events) = step(
+        w,
+        Command::ApplySpellcard {
+            caster: 0,
+            card_index: 0,
+            target: Coord::new(2, 0),
+        },
+    );
 
     // Target took 4.
     assert_eq!(result.entities[&1].hp, 96, "drain deals its damage");
     // Caster healed by ceil(4/2) = 2 → 52 (lifesteal floor).
     assert_eq!(result.entities[&0].hp, 52, "caster heals half the damage");
     assert!(
-        matches!(events.iter().find(|e| matches!(e, Event::Healed { target: 0, amount: 2 })), Some(_)),
+        matches!(
+            events.iter().find(|e| matches!(
+                e,
+                Event::Healed {
+                    target: 0,
+                    amount: 2
+                }
+            )),
+            Some(_)
+        ),
         "a Healed event records the lifesteal"
     );
 }
@@ -381,16 +398,24 @@ fn drain_damages_and_heals_caster() {
 #[test]
 fn drain_heal_caps_at_max_hp() {
     let mut w = World::new(10, 10);
-    w.spawn_entity(0, hakurei_core::world::REMILIA, FACTION_MOUNTAIN, Coord::new(0, 0));
+    w.spawn_entity(
+        0,
+        hakurei_core::world::REMILIA,
+        FACTION_MOUNTAIN,
+        Coord::new(0, 0),
+    );
     w.spawn_entity(1, REIMU, FACTION_HAKUREI, Coord::new(1, 0));
 
     // Caster already at full HP: no heal event, hp stays capped.
     w.active_entity = 0;
-    let (result, events) = step(w, Command::ApplySpellcard {
-        caster: 0,
-        card_index: 0,
-        target: Coord::new(1, 0),
-    });
+    let (result, events) = step(
+        w,
+        Command::ApplySpellcard {
+            caster: 0,
+            card_index: 0,
+            target: Coord::new(1, 0),
+        },
+    );
     assert_eq!(result.entities[&0].hp, result.entities[&0].max_hp);
     assert!(
         !events.iter().any(|e| matches!(e, Event::Healed { .. })),
@@ -402,8 +427,12 @@ fn drain_heal_caps_at_max_hp() {
 fn remilia_kit_is_registered() {
     let cards = hakurei_core::world::spellcards_for_class(hakurei_core::world::REMILIA);
     assert_eq!(cards.len(), 3, "boss carries a three-card kit");
-    assert!(cards.iter().any(|c| matches!(c.effect, hakurei_core::world::SpellEffect::Drain(_))),
-        "kit includes a lifesteal card");
+    assert!(
+        cards
+            .iter()
+            .any(|c| matches!(c.effect, hakurei_core::world::SpellEffect::Drain(_))),
+        "kit includes a lifesteal card"
+    );
     let budget = hakurei_core::world::budget_for_class(hakurei_core::world::REMILIA);
     assert_eq!(budget, (8, 4), "boss-grade AP budget (post budget-bind)");
 }

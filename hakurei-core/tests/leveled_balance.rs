@@ -12,7 +12,7 @@
 
 use hakurei_content::scenarios::find_scenario;
 use hakurei_core::world::character::{SpellEffect, Spellcard};
-use hakurei_core::world::grid::{chebyshev, Coord};
+use hakurei_core::world::grid::{Coord, chebyshev};
 use hakurei_core::world::types::{KitSpec, World};
 use hakurei_core::world::{
     Command, EntityId, Event, FACTION_FOREST, FACTION_HAKUREI, FACTION_MOUNTAIN, FactionId, ai,

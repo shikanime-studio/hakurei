@@ -12,12 +12,10 @@
 
 use hakurei_core::world::actor::{OwnerOf, SetOwner};
 use hakurei_core::world::ownership::Owner;
-use hakurei_core::world::{REIMU, MARISA};
+use hakurei_core::world::{MARISA, REIMU};
 use hakurei_server::lobby::LobbyServiceImpl;
 use hakurei_server::world::lobby_service_server::LobbyService;
-use hakurei_server::world::{
-    ListCharactersRequest, SelectCharacterRequest,
-};
+use hakurei_server::world::{ListCharactersRequest, SelectCharacterRequest};
 use hakurei_server::world_impl::WorldServiceImpl;
 use tonic::{Request, Status};
 
@@ -63,9 +61,15 @@ async fn second_client_join_flow_rejects_double_claim() {
 
     // 1. Player A claims Reimu.
     let a_claim: Result<_, Status> = lobby
-        .select_character(lobby_req(SelectCharacterRequest { class: REIMU }, "player-a"))
+        .select_character(lobby_req(
+            SelectCharacterRequest { class: REIMU },
+            "player-a",
+        ))
         .await;
-    assert!(a_claim.is_ok(), "player-a should claim Reimu, got {a_claim:?}");
+    assert!(
+        a_claim.is_ok(),
+        "player-a should claim Reimu, got {a_claim:?}"
+    );
 
     // 2. Player B lists characters: Reimu taken, Marisa free.
     let listed: Result<_, Status> = lobby
@@ -87,7 +91,10 @@ async fn second_client_join_flow_rejects_double_claim() {
 
     // 3. Player B cannot double-claim Reimu.
     let b_double: Result<_, Status> = lobby
-        .select_character(lobby_req(SelectCharacterRequest { class: REIMU }, "player-b"))
+        .select_character(lobby_req(
+            SelectCharacterRequest { class: REIMU },
+            "player-b",
+        ))
         .await;
     assert!(
         matches!(b_double, Err(ref s) if s.code() == tonic::Code::AlreadyExists),
@@ -96,9 +103,15 @@ async fn second_client_join_flow_rejects_double_claim() {
 
     // 4. Player B claims Marisa (from the remainder).
     let b_claim: Result<_, Status> = lobby
-        .select_character(lobby_req(SelectCharacterRequest { class: MARISA }, "player-b"))
+        .select_character(lobby_req(
+            SelectCharacterRequest { class: MARISA },
+            "player-b",
+        ))
         .await;
-    assert!(b_claim.is_ok(), "player-b should claim Marisa, got {b_claim:?}");
+    assert!(
+        b_claim.is_ok(),
+        "player-b should claim Marisa, got {b_claim:?}"
+    );
 
     // 5. Both bindings persist: A owns Reimu's entity, B owns Marisa's entity.
     // Resolve actual owners from the actor's ownership registry.

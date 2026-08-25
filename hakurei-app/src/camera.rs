@@ -3,10 +3,10 @@
 use bevy::input::mouse::MouseWheel;
 use bevy::prelude::*;
 
+use crate::PlayerCharacter;
 use crate::battle_input::active_player;
 use crate::grid::grid_to_world;
 use crate::net::WorldProjection;
-use crate::PlayerCharacter;
 
 /// Iso tile metrics shared across board rendering (kept in one place).
 pub const TILE_W: f32 = 64.0;
@@ -169,7 +169,9 @@ pub(crate) struct CameraPlugin;
 
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, setup_camera)
-            .add_systems(Update, (camera_input, camera_system).run_if(in_state(crate::AppState::Battle)));
+        app.add_systems(Startup, setup_camera).add_systems(
+            Update,
+            (camera_input, camera_system).run_if(in_state(crate::AppState::Battle)),
+        );
     }
 }

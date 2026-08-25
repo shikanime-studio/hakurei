@@ -2,8 +2,8 @@
 //! Reproduces the playtest's "skirmish resolves fast, real 2v2 fighting" check.
 
 use hakurei_core::world::{
-    ai, step, step_end_turn, Command, Coord, Event, World,
-    FACTION_FOREST, FACTION_HAKUREI, FACTION_MOUNTAIN,
+    Command, Coord, Event, FACTION_FOREST, FACTION_HAKUREI, FACTION_MOUNTAIN, World, ai, step,
+    step_end_turn,
 };
 
 fn build_skirmish() -> World {
@@ -20,7 +20,10 @@ fn skirmish_resolves_with_real_teamfighting() {
     // Sanity: check factions match the 2v2 intent.
     let factions: Vec<u32> = w.entities.values().map(|e| e.faction).collect();
     // Two Hakurei/Forest (team) vs two Mountain (enemy).
-    let team = factions.iter().filter(|&&f| f == FACTION_HAKUREI || f == FACTION_FOREST).count();
+    let team = factions
+        .iter()
+        .filter(|&&f| f == FACTION_HAKUREI || f == FACTION_FOREST)
+        .count();
     let enemy = factions.iter().filter(|&&f| f == FACTION_MOUNTAIN).count();
     assert_eq!(team, 2, "two allied (Hakurei+Forest) entities");
     assert_eq!(enemy, 2, "two Mountain enemies");
@@ -37,7 +40,10 @@ fn skirmish_resolves_with_real_teamfighting() {
         for e in &events {
             match e {
                 Event::Damage { .. } => damage_events += 1,
-                Event::StatusApplied { status: hakurei_core::world::StatusKind::Frozen, .. } => {
+                Event::StatusApplied {
+                    status: hakurei_core::world::StatusKind::Frozen,
+                    ..
+                } => {
                     freeze_events += 1;
                 }
                 _ => {}

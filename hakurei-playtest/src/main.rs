@@ -9,10 +9,13 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand};
 use hakurei_agent::policy::{DecidePolicy, RandomPolicy, ScriptedPolicy};
-use hakurei_playtest::campaign::{DEFAULT_SCENARIOS, CampaignConfig, run_campaign};
+use hakurei_playtest::campaign::{CampaignConfig, DEFAULT_SCENARIOS, run_campaign};
 
 #[derive(Parser)]
-#[command(name = "hakurei-playtest", about = "Testing/critique harness for hakurei (drives hakurei-agent)")]
+#[command(
+    name = "hakurei-playtest",
+    about = "Testing/critique harness for hakurei (drives hakurei-agent)"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Command_,
@@ -95,7 +98,10 @@ async fn run_campaign_cmd(a: CampaignArgs) -> Result<()> {
         report.aggregates.scenarios,
         report.aggregates.resolved
     );
-    println!("{}", hakurei_playtest::render_findings(&report.aggregates.findings));
+    println!(
+        "{}",
+        hakurei_playtest::render_findings(&report.aggregates.findings)
+    );
     Ok(())
 }
 

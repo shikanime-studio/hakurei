@@ -9,7 +9,14 @@ description = "Headless shared game client for hakurei (gRPC BattleService clien
 tonic = "0.13"
 prost = "0.13"
 # Async runtime for the headless connect/subscribe/apply loop.
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
+tokio = { version = "1", features = [
+  "rt-multi-thread",
+  "macros",
+  "sync",
+  "time",
+  "net",
+  "io-util",
+] }
 # Bevy-free: no winit/GPU here by design.
 #
 # Planned (later slices of #98): session/auth (OIDC PKCE, currently in

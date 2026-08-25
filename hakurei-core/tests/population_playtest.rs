@@ -10,10 +10,10 @@
 //! Windows/MSYS harness timing flakiness. Drives the sim through the same
 //! `step`/`step_end_turn` seam the live server uses.
 
-use hakurei_core::world::{
-    ai, find_scenario, step, step_end_turn, Command, EntityId, Event, FactionId, World,
-};
 use hakurei_core::world::grid::Coord;
+use hakurei_core::world::{
+    Command, EntityId, Event, FactionId, World, ai, find_scenario, step, step_end_turn,
+};
 
 use std::collections::BTreeMap;
 
@@ -28,7 +28,9 @@ trait Archetype {
 /// card available, never plays safe.
 struct Rusher;
 impl Archetype for Rusher {
-    fn name(&self) -> &'static str { "Rusher" }
+    fn name(&self) -> &'static str {
+        "Rusher"
+    }
     fn decide(&self, w: &World, me: EntityId) -> Command {
         generic_player(w, me, PlayerStyle::Aggro)
     }
@@ -37,7 +39,9 @@ impl Archetype for Rusher {
 /// Defensive turtle: kites, casts only when safe, prefers control/freeze.
 struct Turtle;
 impl Archetype for Turtle {
-    fn name(&self) -> &'static str { "Turtle" }
+    fn name(&self) -> &'static str {
+        "Turtle"
+    }
     fn decide(&self, w: &World, me: EntityId) -> Command {
         generic_player(w, me, PlayerStyle::Defensive)
     }
@@ -46,7 +50,9 @@ impl Archetype for Turtle {
 /// Balanced generalist: server-style rational play for the player team.
 struct Generalist;
 impl Archetype for Generalist {
-    fn name(&self) -> &'static str { "Generalist" }
+    fn name(&self) -> &'static str {
+        "Generalist"
+    }
     fn decide(&self, w: &World, me: EntityId) -> Command {
         ai::decide(w, me)
     }
@@ -56,7 +62,9 @@ impl Archetype for Generalist {
 /// game" player). Uses the agent crate's RandomPolicy logic inline.
 struct Casual;
 impl Archetype for Casual {
-    fn name(&self) -> &'static str { "Casual(random)" }
+    fn name(&self) -> &'static str {
+        "Casual(random)"
+    }
     fn decide(&self, w: &World, me: EntityId) -> Command {
         generic_player(w, me, PlayerStyle::Random)
     }
@@ -72,14 +80,18 @@ enum PlayerStyle {
 /// Shared player-side brain: picks the nearest hostile enemy, then either
 /// casts (if a card reaches) or moves toward it, modulated by style.
 fn generic_player(w: &World, me: EntityId, style: PlayerStyle) -> Command {
-    let Some(entity) = w.entities.get(&me) else { return Command::EndTurn };
+    let Some(entity) = w.entities.get(&me) else {
+        return Command::EndTurn;
+    };
     if !entity.alive || me != w.active_entity {
         return Command::EndTurn;
     }
     let enemies: Vec<EntityId> = w
         .entities
         .values()
-        .filter(|e| e.alive && hakurei_core::world::character::is_hostile(entity.faction, e.faction))
+        .filter(|e| {
+            e.alive && hakurei_core::world::character::is_hostile(entity.faction, e.faction)
+        })
         .map(|e| e.id)
         .collect();
     if enemies.is_empty() {
@@ -89,9 +101,9 @@ fn generic_player(w: &World, me: EntityId, style: PlayerStyle) -> Command {
     let mut near = enemies[0];
     let mut best_d = i32::MAX;
     for &e in &enemies {
-        let d = (w.entities[&me].pos.x - w.entities[&e].pos.x).abs().max(
-            (w.entities[&me].pos.y - w.entities[&e].pos.y).abs(),
-        );
+        let d = (w.entities[&me].pos.x - w.entities[&e].pos.x)
+            .abs()
+            .max((w.entities[&me].pos.y - w.entities[&e].pos.y).abs());
         if d < best_d {
             best_d = d;
             near = e;
@@ -102,9 +114,9 @@ fn generic_player(w: &World, me: EntityId, style: PlayerStyle) -> Command {
     // Try cast: among cards in range and affordable, choose by style.
     let mut castable: Vec<(u32, u32, u32)> = Vec::new(); // (index, ap, effect)
     for (i, c) in entity.spellcard_set.iter().enumerate() {
-        let reach = (w.entities[&me].pos.x - target.x).abs().max(
-            (w.entities[&me].pos.y - target.y).abs(),
-        ) as u32;
+        let reach = (w.entities[&me].pos.x - target.x)
+            .abs()
+            .max((w.entities[&me].pos.y - target.y).abs()) as u32;
         if c.ap_cost <= entity.ap && reach <= c.range {
             let eff = match c.effect {
                 hakurei_core::world::character::SpellEffect::Damage(_) => 0u32,
@@ -117,8 +129,13 @@ fn generic_player(w: &World, me: EntityId, style: PlayerStyle) -> Command {
     if !castable.is_empty() {
         if matches!(style, PlayerStyle::Random) {
             // Casual: pick a random castable card.
-            let pick = castable[fast_rand(me + w.tick as u32 + entity.class as u32) as usize % castable.len()];
-            return Command::ApplySpellcard { caster: me, card_index: pick.0, target };
+            let pick = castable
+                [fast_rand(me + w.tick as u32 + entity.class as u32) as usize % castable.len()];
+            return Command::ApplySpellcard {
+                caster: me,
+                card_index: pick.0,
+                target,
+            };
         }
         // Aggro: biggest damage; Defensive: prefer freeze/control then damage.
         castable.sort_by(|a, b| match style {
@@ -126,7 +143,11 @@ fn generic_player(w: &World, me: EntityId, style: PlayerStyle) -> Command {
             PlayerStyle::Defensive => (a.2 != 0).cmp(&(b.2 != 0)).then(a.1.cmp(&b.1)),
             PlayerStyle::Random => std::cmp::Ordering::Equal,
         });
-        return Command::ApplySpellcard { caster: me, card_index: castable[0].0, target };
+        return Command::ApplySpellcard {
+            caster: me,
+            card_index: castable[0].0,
+            target,
+        };
     }
 
     // No cast: move toward target (Aggro/Generalist), or hold (Defensive).
@@ -150,7 +171,10 @@ fn generic_player(w: &World, me: EntityId, style: PlayerStyle) -> Command {
             Coord::new(entity.pos.x + dx, entity.pos.y + dy)
         };
         if step.x >= 0 && step.x < w.width && step.y >= 0 && step.y < w.height {
-            return Command::Move { actor: me, path: vec![step] };
+            return Command::Move {
+                actor: me,
+                path: vec![step],
+            };
         }
     }
     Command::EndTurn
@@ -252,8 +276,7 @@ fn population_playtest_review() {
     }
 
     // Aggregate per-archetype.
-    let mut agg: BTreeMap<&'static str, (u64, u64, u64, u64, u64, u64)> =
-        BTreeMap::new(); // (wins, runs, ticks_sum, dmg_sum, cmd_sum, rej_sum)
+    let mut agg: BTreeMap<&'static str, (u64, u64, u64, u64, u64, u64)> = BTreeMap::new(); // (wins, runs, ticks_sum, dmg_sum, cmd_sum, rej_sum)
     for r in &results {
         let e = agg.entry(r.archetype).or_insert((0, 0, 0, 0, 0, 0));
         if r.player_won {
@@ -288,7 +311,9 @@ fn population_playtest_review() {
         assert!(
             r.winner.is_some(),
             "{} vs {} did not resolve (ticks={})",
-            r.archetype, r.scenario, r.ticks
+            r.archetype,
+            r.scenario,
+            r.ticks
         );
     }
 

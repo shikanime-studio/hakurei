@@ -108,7 +108,11 @@ pub fn is_hostile(a: FactionId, b: FactionId) -> bool {
         factions()
             .iter()
             .find(|f| f.id == x)
-            .map(|f| f.relations.iter().any(|(id, r)| *r == Relation::Ally && *id == y))
+            .map(|f| {
+                f.relations
+                    .iter()
+                    .any(|(id, r)| *r == Relation::Ally && *id == y)
+            })
             .unwrap_or(false)
     };
     // Hostile unless either side declares the other an ally (relations are

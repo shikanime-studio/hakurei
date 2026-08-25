@@ -1,9 +1,7 @@
 //! Regression tests for issue #65: sudden-death escalation must guarantee a
 //! stalled battle resolves instead of treading water to the turn cap.
 
-use hakurei_core::world::{
-    step, step_end_turn, Coord, CIRNO, Event, FACTION_MOUNTAIN, World,
-};
+use hakurei_core::world::{CIRNO, Coord, Event, FACTION_MOUNTAIN, World, step, step_end_turn};
 
 #[test]
 fn stalemate_resolves_via_escalation() {
@@ -27,14 +25,12 @@ fn stalemate_resolves_via_escalation() {
             break;
         }
     }
-    assert!(resolved, "stalled battle must resolve via escalation, not cap out");
     assert!(
-        world
-            .entities
-            .values()
-            .filter(|e| e.alive)
-            .count()
-            <= 1,
+        resolved,
+        "stalled battle must resolve via escalation, not cap out"
+    );
+    assert!(
+        world.entities.values().filter(|e| e.alive).count() <= 1,
         "exactly one (or zero) survivor once a winner is declared"
     );
 }

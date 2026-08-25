@@ -15,10 +15,10 @@ use crate::auth;
 use crate::world::overworld_service_server::OverworldService;
 use crate::world::{
     EngageEncounterRequest, EngageEncounterResponse, GetLocationRequest, GetLocationResponse,
-    GetZoneRosterRequest, GetZoneRosterResponse, ResolveEncounterRequest,
-    ResolveEncounterResponse, TravelRequest, TravelResponse,
+    GetZoneRosterRequest, GetZoneRosterResponse, ResolveEncounterRequest, ResolveEncounterResponse,
+    TravelRequest, TravelResponse,
 };
-use hakurei_content::{find_zone, ZONE_SHRINE};
+use hakurei_content::{ZONE_SHRINE, find_zone};
 
 /// Login/return point (lore §6: crossing the barrier).
 pub const LOGIN_ZONE: &str = ZONE_SHRINE;
@@ -66,9 +66,8 @@ impl OverworldService for OverworldServiceImpl {
         let target = request.into_inner().target_zone;
 
         // Unknown zone: reject loudly rather than teleporting into the void.
-        let zone = find_zone(&target).ok_or_else(|| {
-            Status::invalid_argument(format!("unknown zone {target:?}"))
-        })?;
+        let zone = find_zone(&target)
+            .ok_or_else(|| Status::invalid_argument(format!("unknown zone {target:?}")))?;
 
         let mut positions = self.positions.lock().unwrap();
         let current = self.location_of(&positions, &subject);
@@ -298,10 +297,11 @@ mod tests {
         back.extensions_mut().insert("reimu".to_string());
         svc.travel(back).await.unwrap();
 
-        assert!(svc
-            .engage_encounter(req::<EngageEncounterRequest>("reimu"))
-            .await
-            .is_err());
+        assert!(
+            svc.engage_encounter(req::<EngageEncounterRequest>("reimu"))
+                .await
+                .is_err()
+        );
     }
 
     /// #85 acceptance: win at the lake -> party remains at the lake; lose at

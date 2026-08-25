@@ -2,11 +2,11 @@
 //! Hakurei + Forest of Magic are allied; neither may target the other while a
 //! Mountain enemy is alive.
 
+use hakurei_core::world::character::is_hostile;
 use hakurei_core::world::{
     CIRNO, Command, Coord, Event, FACTION_FOREST, FACTION_HAKUREI, FACTION_MOUNTAIN, MARISA, REIMU,
     World, step, step_end_turn,
 };
-use hakurei_core::world::character::is_hostile;
 
 #[test]
 fn hakurei_and_forest_are_not_hostile() {
@@ -44,7 +44,9 @@ fn reimu_does_not_damage_marisa_while_mountain_lives() {
         let cmd = hakurei_core::world::ai::decide(&world, 0);
         step(world, cmd)
     };
-    let marisa_hit = events.iter().any(|e| matches!(e, Event::Damage { target: 1, .. }));
+    let marisa_hit = events
+        .iter()
+        .any(|e| matches!(e, Event::Damage { target: 1, .. }));
     assert!(!marisa_hit, "Reimu must not damage her Forest ally");
     // The command must have targeted a Mountain enemy (or moved toward one).
     let _ = world2;

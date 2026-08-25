@@ -6,13 +6,13 @@ use std::sync::Arc;
 use tonic::service::interceptor::{InterceptedService, Interceptor};
 use tonic::{Request, Status};
 
+use crate::WorldServiceImpl;
 use crate::ai::spawn_ai_driver;
 use crate::auth::Auth;
 use crate::lobby;
 use crate::overworld;
-use crate::world::lobby_service_server::LobbyServiceServer;
 use crate::world::battle_service_server::BattleServiceServer;
-use crate::WorldServiceImpl;
+use crate::world::lobby_service_server::LobbyServiceServer;
 
 /// Concrete interceptor type so the served services can be stored in a struct
 /// (a bare `impl Trait` closure is not a valid field type).
@@ -31,8 +31,7 @@ impl Interceptor for AuthInterceptor {
 pub struct ServePair {
     pub world: InterceptedService<BattleServiceServer<WorldServiceImpl>, AuthInterceptor>,
     pub lobby: InterceptedService<LobbyServiceServer<lobby::LobbyServiceImpl>, AuthInterceptor>,
-    pub overworld:
-        InterceptedService<overworld::OverworldServiceServerWrap, AuthInterceptor>,
+    pub overworld: InterceptedService<overworld::OverworldServiceServerWrap, AuthInterceptor>,
 }
 
 /// Build the battle + lobby + overworld services, arm the AI driver for the
@@ -47,26 +46,30 @@ pub async fn serve() -> Result<ServePair, String> {
     spawn_ai_driver(service.actor.clone(), service.epoch.clone());
     // OIDC gate (ADR-006): Apply/Watch/Reset require a bearer token when
     // SSO_ISSUER_URL is configured; dev mode passes everything through.
-    let auth_mw = Auth::from_env()
-        .await
-        .map_err(|e| {
-            tracing::error!(error = %e, "auth init failed (SSO_FAIL_CLOSED)");
-            e
-        })?;
+    let auth_mw = Auth::from_env().await.map_err(|e| {
+        tracing::error!(error = %e, "auth init failed (SSO_FAIL_CLOSED)");
+        e
+    })?;
     let interceptor = AuthInterceptor {
         inner: Arc::new(move |req| auth_mw.interceptor()(req)),
     };
     let lobby_actor = service.actor.clone();
     let world = BattleServiceServer::with_interceptor(service, interceptor.clone());
-    let lobby = LobbyServiceServer::with_interceptor(lobby::build(lobby_actor), interceptor.clone());
+    let lobby =
+        LobbyServiceServer::with_interceptor(lobby::build(lobby_actor), interceptor.clone());
     let overworld = overworld::build(overworld::OverworldServiceImpl::new(), interceptor);
-    Ok(ServePair { world, lobby, overworld })
+    Ok(ServePair {
+        world,
+        lobby,
+        overworld,
+    })
 }
 
 /// Bind all services on an OS-assigned ephemeral port and return the bound
 /// address. Used by real-gRPC integration tests (e.g. hakurei-agent's #110
 /// regression: a live campaign must resolve through the Subscribe bridge).
-pub async fn serve_ephemeral() -> Result<(std::net::SocketAddr, tokio::task::JoinHandle<()>), String> {
+pub async fn serve_ephemeral() -> Result<(std::net::SocketAddr, tokio::task::JoinHandle<()>), String>
+{
     let pair = serve().await?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await

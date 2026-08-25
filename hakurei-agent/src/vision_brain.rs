@@ -18,7 +18,7 @@ use std::sync::Mutex;
 
 use hakurei_client::vision::{FrameSource, VisionFrame};
 
-use crate::brain::{parse_command, LlmClient, LLM_TIMEOUT};
+use crate::brain::{LLM_TIMEOUT, LlmClient, parse_command};
 use crate::command::{Command, Coord, EntityId};
 use crate::policy::{DecidePolicy, ScriptedPolicy};
 use crate::view::WorldView;
@@ -72,19 +72,29 @@ impl<L: LlmClient + 'static> DecidePolicy for VisionBrain<L> {
                 match rt {
                     Err(e) => Err(format!("vision llm runtime: {e}")),
                     Ok(rt) => rt.block_on(async {
-                        match tokio::time::timeout(LLM_TIMEOUT, llm.complete(VISION_SYSTEM_PROMPT, &prompt)).await {
+                        match tokio::time::timeout(
+                            LLM_TIMEOUT,
+                            llm.complete(VISION_SYSTEM_PROMPT, &prompt),
+                        )
+                        .await
+                        {
                             Err(_) => Err("vision llm timeout".to_string()),
                             Ok(r) => r,
                         }
                     }),
                 }
             });
-            handle.join().map_err(|_| "vision llm thread panicked".to_string())
+            handle
+                .join()
+                .map_err(|_| "vision llm thread panicked".to_string())
         });
 
         if let Ok(Ok(answer)) = outcome {
             if let Ok(cmd) = parse_command(entity, me.x, me.y, &answer) {
-                if let Command::ApplySpellcard { card_index, target, .. } = &cmd {
+                if let Command::ApplySpellcard {
+                    card_index, target, ..
+                } = &cmd
+                {
                     let dist = Coord::new(me.x, me.y).cheb(target);
                     let legal = me
                         .spellcards
@@ -104,11 +114,7 @@ impl<L: LlmClient + 'static> DecidePolicy for VisionBrain<L> {
 
 /// Render the world into a brief annotated with the vision seam marker and
 /// the observed frame (if any).
-fn render_vision_brief(
-    view: &WorldView,
-    entity: EntityId,
-    frame: Option<&VisionFrame>,
-) -> String {
+fn render_vision_brief(view: &WorldView, entity: EntityId, frame: Option<&VisionFrame>) -> String {
     let mut lines = vec![format!(
         "[vision] tick {} grid {}x{} you are entity {}",
         view.tick, view.width, view.height, entity
@@ -130,7 +136,11 @@ fn render_vision_brief(
         if !e.alive {
             continue;
         }
-        let role = if e.id == entity { "you" } else { "ally-or-enemy" };
+        let role = if e.id == entity {
+            "you"
+        } else {
+            "ally-or-enemy"
+        };
         lines.push(format!(
             "e{} f{} at {},{} hp {}/{} ap {} mp {} ({})",
             e.id, e.faction, e.x, e.y, e.hp, e.max_hp, e.ap, e.mp, role

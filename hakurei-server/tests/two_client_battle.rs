@@ -61,13 +61,25 @@ async fn two_human_clients_resolve_one_battle() {
 
     // Player A claims Reimu; Player B claims Marisa.
     let a_claim: Result<_, Status> = lobby
-        .select_character(lobby_req(SelectCharacterRequest { class: REIMU }, "player-a"))
+        .select_character(lobby_req(
+            SelectCharacterRequest { class: REIMU },
+            "player-a",
+        ))
         .await;
-    assert!(a_claim.is_ok(), "player-a should claim Reimu, got {a_claim:?}");
+    assert!(
+        a_claim.is_ok(),
+        "player-a should claim Reimu, got {a_claim:?}"
+    );
     let b_claim: Result<_, Status> = lobby
-        .select_character(lobby_req(SelectCharacterRequest { class: MARISA }, "player-b"))
+        .select_character(lobby_req(
+            SelectCharacterRequest { class: MARISA },
+            "player-b",
+        ))
         .await;
-    assert!(b_claim.is_ok(), "player-b should claim Marisa, got {b_claim:?}");
+    assert!(
+        b_claim.is_ok(),
+        "player-b should claim Marisa, got {b_claim:?}"
+    );
 
     // Verify the roster now shows both characters taken for a third observer.
     let listed: Result<_, Status> = lobby

@@ -13,9 +13,7 @@ use hakurei_core::world::character::{SpellEffect, Spellcard};
 use hakurei_core::world::grid::{AoeShape, Coord};
 use hakurei_core::world::scenario::Spawn;
 use hakurei_core::world::types::{BossPhases, Command, Event};
-use hakurei_core::world::{
-    CIRNO, FACTION_HAKUREI, FACTION_MOUNTAIN, REIMU, REMILIA,
-};
+use hakurei_core::world::{CIRNO, FACTION_HAKUREI, FACTION_MOUNTAIN, REIMU, REMILIA};
 
 fn card(name: &'static str, dmg: u32) -> Spellcard {
     Spellcard {
@@ -37,17 +35,17 @@ fn phased_world() -> hakurei_core::world::types::World {
         1,
         BossPhases {
             hp_thresholds: vec![60, 30],
-            cards: vec![
-                vec![card("phase1", 8)],
-                vec![card("phase2", 12)],
-            ],
+            cards: vec![vec![card("phase1", 8)], vec![card("phase2", 12)]],
             fired: 0,
         },
     );
     w
 }
 
-fn cast_at(w: hakurei_core::world::types::World, idx: u32) -> (hakurei_core::world::types::World, Vec<Event>) {
+fn cast_at(
+    w: hakurei_core::world::types::World,
+    idx: u32,
+) -> (hakurei_core::world::types::World, Vec<Event>) {
     // Reimu's Dream Seal: range 4 from (0,0); boss at Chebyshev distance 9 —
     // walk her into range first via a legal path along row 0 then down col 9?
     // Simpler: cast from adjacent after one move. Use direct adjacency setup:
@@ -81,9 +79,16 @@ fn phase_fires_on_crossing_threshold() {
     // Dream Seal deals 10; boss 100 -> 90: no fire yet.
     let (w3, ev) = hakurei_core::world::sim::step(
         w2.clone(),
-        Command::ApplySpellcard { caster: 0, card_index: 0, target: Coord::new(3, 0) },
+        Command::ApplySpellcard {
+            caster: 0,
+            card_index: 0,
+            target: Coord::new(3, 0),
+        },
     );
-    assert!(ev.iter().any(|e| matches!(e, Event::Damage { amount: 10, .. })));
+    assert!(
+        ev.iter()
+            .any(|e| matches!(e, Event::Damage { amount: 10, .. }))
+    );
     assert!(!ev.iter().any(|e| matches!(e, Event::PhaseChanged { .. })));
     assert_eq!(w3.boss_phases[&1].fired, 0);
     assert_eq!(w3.entities[&1].hp, 90);
@@ -101,11 +106,22 @@ fn phase_fires_on_crossing_threshold() {
         }
         let (next, ev2) = hakurei_core::world::sim::step(
             cur,
-            Command::ApplySpellcard { caster: 0, card_index: 0, target: Coord::new(3, 0) },
+            Command::ApplySpellcard {
+                caster: 0,
+                card_index: 0,
+                target: Coord::new(3, 0),
+            },
         );
         if expected_hp == 60 {
             assert!(
-                ev2.iter().any(|e| matches!(e, Event::PhaseChanged { entity: 1, phase: 0, hp_threshold: 60 })),
+                ev2.iter().any(|e| matches!(
+                    e,
+                    Event::PhaseChanged {
+                        entity: 1,
+                        phase: 0,
+                        hp_threshold: 60
+                    }
+                )),
                 "expected PhaseChanged, got {ev2:?}"
             );
             assert_eq!(next.entities[&1].spellcard_set[0].name, "phase1");
@@ -136,7 +152,11 @@ fn healing_does_not_rearm_fired_phase() {
     // Any further damage must NOT re-fire phase 0 (fired stays 1, kit stays).
     let (_, ev) = hakurei_core::world::sim::step(
         w,
-        Command::ApplySpellcard { caster: 0, card_index: 0, target: Coord::new(3, 0) },
+        Command::ApplySpellcard {
+            caster: 0,
+            card_index: 0,
+            target: Coord::new(3, 0),
+        },
     );
     assert!(!ev.iter().any(|e| matches!(e, Event::PhaseChanged { .. })));
 }
@@ -148,7 +168,11 @@ fn no_phase_data_is_noop() {
     w.spawn_entity(1, CIRNO, FACTION_MOUNTAIN, Coord::new(3, 0));
     let (_, ev) = hakurei_core::world::sim::step(
         w,
-        Command::ApplySpellcard { caster: 0, card_index: 0, target: Coord::new(3, 0) },
+        Command::ApplySpellcard {
+            caster: 0,
+            card_index: 0,
+            target: Coord::new(3, 0),
+        },
     );
     assert!(!ev.iter().any(|e| matches!(e, Event::PhaseChanged { .. })));
 }

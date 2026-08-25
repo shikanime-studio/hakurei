@@ -108,22 +108,17 @@ impl WorldServiceImpl {
     /// id resolves to its registry actor; absent/zero falls back to the
     /// legacy boot actor; an unknown id is a NOT_FOUND.
     /// Test/registry-facing alias for `resolve_actor` (#84 isolation proof).
-    pub fn resolve_actor_pub(
-        &self,
-        battle_id: u64,
-    ) -> Result<ActorRef<WorldActor>, Status> {
+    pub fn resolve_actor_pub(&self, battle_id: u64) -> Result<ActorRef<WorldActor>, Status> {
         self.resolve_actor(battle_id)
     }
 
-    fn resolve_actor(
-        &self,
-        battle_id: u64,
-    ) -> Result<ActorRef<WorldActor>, Status> {
+    fn resolve_actor(&self, battle_id: u64) -> Result<ActorRef<WorldActor>, Status> {
         match (battle_id, &self.registry) {
             (0, _) | (_, None) => Ok(self.actor.clone()),
-            (id, Some(reg)) => reg.get(id).map(|h| h.actor).ok_or_else(|| {
-                Status::not_found(format!("battle {id} not found"))
-            }),
+            (id, Some(reg)) => reg
+                .get(id)
+                .map(|h| h.actor)
+                .ok_or_else(|| Status::not_found(format!("battle {id} not found"))),
         }
     }
 
@@ -131,10 +126,7 @@ impl WorldServiceImpl {
         self.snapshot_of(self.actor.clone()).await
     }
 
-    async fn snapshot_of(
-        &self,
-        actor: ActorRef<WorldActor>,
-    ) -> Result<WorldSnapshot, Status> {
+    async fn snapshot_of(&self, actor: ActorRef<WorldActor>) -> Result<WorldSnapshot, Status> {
         actor
             .ask(Snapshot)
             .await
@@ -290,10 +282,7 @@ impl BattleService for WorldServiceImpl {
         Ok(Response::new(world))
     }
 
-    async fn r#move(
-        &self,
-        request: Request<MoveRequest>,
-    ) -> Result<Response<MoveResult>, Status> {
+    async fn r#move(&self, request: Request<MoveRequest>) -> Result<Response<MoveResult>, Status> {
         let subject = auth::require_subject(&request)?;
         let req = request.into_inner();
         let actor = self.resolve_actor(req.battle_id.unwrap_or(0))?;
@@ -433,9 +422,9 @@ impl BattleService for WorldServiceImpl {
         let battle_id = request.get_ref().battle_id.unwrap_or(0);
         let (actor, epoch) = match (battle_id, &self.registry) {
             (id, Some(reg)) if id != 0 => {
-                let h = reg.get(id).ok_or_else(|| {
-                    Status::not_found(format!("battle {id} not found"))
-                })?;
+                let h = reg
+                    .get(id)
+                    .ok_or_else(|| Status::not_found(format!("battle {id} not found")))?;
                 (h.actor, h.epoch)
             }
             _ => (self.actor.clone(), self.epoch.clone()),
