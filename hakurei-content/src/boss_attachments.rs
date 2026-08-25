@@ -39,22 +39,26 @@ pub fn remilia_sdm_phases(max_hp: u32, phase_count: u32) -> BossPhases {
             card("Fate Steal", 3, 6, AoeShape::Single, SpellEffect::Drain(2)),
             card("Scarlet Needle", 3, 1, AoeShape::Single, SpellEffect::Damage(13)),
         ],
-        // P1 pressure: needle + Vampire Bite lifesteal (canon, reduced drain).
+        // P1 pressure (#165): add "Demon Cradle" — ranged cross so the boss can
+        // actually punish the park-at-range-4-6 line instead of only poking
+        // with drain(2). Critic panel: the coin-flip feel is a RANGE problem.
         vec![
             card("Scarlet Needle", 3, 1, AoeShape::Single, SpellEffect::Damage(13)),
+            card("Demon Cradle", 4, 5, AoeShape::Cross, SpellEffect::Damage(9)),
             card("Vampire Bite", 5, 1, AoeShape::Radius(1), SpellEffect::Drain(3)),
         ],
-        // P2 storm (tier 3+): pure pressure, NO lifesteal — extra phases escalate
-        // behaviour (card variety + cadence), not sustain, to avoid the #144
-        // attrition-stalemate pattern when boss HP is tier-scaled.
+        // P2 storm (tier 3+): ranged pressure escalates too — Scarlet Rave
+        // reaches r5; melee Needle remains the payoff if players close.
         vec![
             card("Scarlet Storm", 4, 1, AoeShape::Single, SpellEffect::Damage(15)),
+            card("Scarlet Rave", 4, 5, AoeShape::Single, SpellEffect::Damage(11)),
             card("Scarlet Needle", 3, 1, AoeShape::Single, SpellEffect::Damage(13)),
         ],
-        // P3 devil ender (tier 7): biggest hits, NO lifesteal.
+        // P3 devil ender (tier 7): biggest hits + ranged cross, NO lifesteal.
         vec![
             card("Scarlet Devil", 4, 1, AoeShape::Single, SpellEffect::Damage(17)),
             card("Scarlet Storm", 4, 1, AoeShape::Single, SpellEffect::Damage(15)),
+            card("Midnight King", 5, 6, AoeShape::Cross, SpellEffect::Damage(12)),
         ],
     ];
     let n = phase_count.min(kits.len() as u32) as usize;
