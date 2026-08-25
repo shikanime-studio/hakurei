@@ -15,7 +15,7 @@ use crate::world::{
     CharacterInfo, GetSessionRequest, GetSessionResponse, ListCharactersRequest,
     ListCharactersResponse, SelectCharacterRequest, SelectCharacterResponse,
 };
-use hakurei_core::world::actor::{SetOwner, Snapshot, WorldActor};
+use hakurei_core::world::actor::{OwnerOf, SetOwner, Snapshot, WorldActor};
 use hakurei_core::world::ownership::Owner;
 use hakurei_core::world::{REIMU, MARISA};
 
@@ -44,15 +44,43 @@ impl LobbyService for LobbyServiceImpl {
 
     async fn list_characters(
         &self,
-        _request: Request<ListCharactersRequest>,
+        request: Request<ListCharactersRequest>,
     ) -> Result<Response<ListCharactersResponse>, Status> {
-        let characters = ROSTER
-            .iter()
-            .map(|(class, name)| CharacterInfo {
+        let caller = auth::require_subject(&request)?;
+        let snap = self
+            .actor
+            .ask(Snapshot)
+            .await
+            .map_err(|e| Status::internal(format!("actor error: {e}")))?;
+        // Resolve current owners once (issue #15 registry) so we can mark
+        // foreign-claimed characters without awaiting inside the roster loop.
+        let mut owners: std::collections::HashMap<u32, Owner> = std::collections::HashMap::new();
+        for e in &snap.entities {
+            if let Ok(owner) = self.actor.ask(OwnerOf { entity: e.id }).await {
+                owners.insert(e.id, owner);
+            }
+        }
+        // Build the roster, marking each character "taken" if a DIFFERENT
+        // subject already owns an entity of its class. The caller's own claim
+        // stays available (re-select is allowed) — only a foreign claim blocks.
+        let mut characters = Vec::with_capacity(ROSTER.len());
+        for (class, name) in ROSTER {
+            let taken = snap
+                .entities
+                .iter()
+                .filter(|e| e.class == *class)
+                .any(|e| {
+                    matches!(
+                        owners.get(&e.id),
+                        Some(Owner::Subject(owner)) if owner != &caller
+                    )
+                });
+            characters.push(CharacterInfo {
                 class: *class,
                 name: name.to_string(),
-            })
-            .collect();
+                taken,
+            });
+        }
         Ok(Response::new(ListCharactersResponse { characters }))
     }
 
@@ -62,22 +90,29 @@ impl LobbyService for LobbyServiceImpl {
     ) -> Result<Response<SelectCharacterResponse>, Status> {
         let subject = auth::require_subject(&request)?;
         let req = request.into_inner();
-        // Find a player entity of the requested class and bind it to the
-        // caller. Re-selecting rebinds (last writer wins) — fine for a demo,
-        // and exactly the multiplayer hand-off the registry enables (#15).
         let snap = self
             .actor
             .ask(Snapshot)
             .await
             .map_err(|e| Status::internal(format!("actor error: {e}")))?;
+        // A player entity of the requested class, still unclaimed by a foreign
+        // subject (issue #104: the second client joins from the remainder).
         let entity = snap
             .entities
             .iter()
             .find(|e| e.class == req.class)
             .map(|e| e.id)
-            .ok_or_else(|| {
-                Status::not_found(format!("no character of class {}", req.class))
-            })?;
+            .ok_or_else(|| Status::not_found(format!("no character of class {}", req.class)))?;
+        // Reject double-claim: if a DIFFERENT subject already owns this entity,
+        // the joining client must pick a free character.
+        if let Ok(Owner::Subject(ref owner)) = self.actor.ask(OwnerOf { entity }).await {
+            if owner != &subject {
+                return Err(Status::already_exists(format!(
+                    "character class {} already claimed by another player",
+                    req.class
+                )));
+            }
+        }
         self.actor
             .ask(SetOwner {
                 entity,
