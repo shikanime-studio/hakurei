@@ -22,6 +22,7 @@ pub mod command;
 pub mod gateway;
 pub mod policy;
 pub mod view;
+pub mod vision_brain;
 
 pub use agent::{AgentMode, AgentOutcome, run_agent};
 pub use brain::{AgentPolicy, LlmClient, LlmConfig, OpenAiCompatClient};
@@ -29,3 +30,4 @@ pub use client::BattleClient;
 pub use command::{Command, Coord, EntityId};
 pub use policy::{DecidePolicy, RandomPolicy, ScriptedPolicy};
 pub use view::{WorldView, enemies_of, simple_walk};
+pub use vision_brain::VisionBrain;

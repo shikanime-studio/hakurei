@@ -15,6 +15,8 @@
 //! Deferred to later slices: OIDC session/auth (currently `hakurei-app/src/
 //! auth.rs`) and the session-state folding layer.
 
+pub mod vision;
+pub mod vision_stubs;
 pub mod world {
     //! Generated gRPC types for the `world` package (ADR-0007).
     tonic::include_proto!("world");
