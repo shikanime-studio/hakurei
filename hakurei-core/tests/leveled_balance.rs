@@ -72,7 +72,8 @@ fn build_leveled(scenario: &str, player_tier: Tier) -> World {
     // her escalation kits. Without this the gate never witnesses phases —
     // that was the source of the it3 "phase_reach=0" finding, a harness gap,
     // not a game defect.
-    hakurei_content::attach_boss_phases(&mut w);
+    // Boss-phase attachments are applied AFTER enemy HP scaling (see end of
+    // this fn) so their thresholds track the post-scaling boss max HP (#141).
     // Re-kit the WHOLE player side (Hakurei + Forest) by #91's budget field
     // so tiers actually shift player power, not just one entity.
     let ids: Vec<u32> = w
@@ -126,6 +127,15 @@ fn build_leveled(scenario: &str, player_tier: Tier) -> World {
             e.hp = mob_bulk;
         }
     }
+    // #141: boss escalation depth scales with player tier — higher tiers meet a
+    // longer, nastier spellcard sequence (behaviour, not just HP bulk). Applied
+    // after enemy HP scaling so thresholds use the post-scaling boss max HP.
+    let boss_phase_count: u32 = match player_tier {
+        Tier::L1 => 2,
+        Tier::L3 => 3,
+        Tier::L7 => 4,
+    };
+    hakurei_content::attach_boss_phases(&mut w, boss_phase_count);
     w
 }
 
@@ -669,6 +679,33 @@ fn leveled_population_balance_gate() {
             bound.1
         );
     }
+
+    // GATE 4 (#141): boss escalation must climb with player tier. SDM is the
+    // only phase-carrying encounter; its PhaseReach must strictly increase
+    // across tiers — otherwise tier scaling is HP-sponge-only and the endgame
+    // boss reaches no deeper a sequence than the intro (the it5 3/10 finding).
+    let sdm_phase = |tname: &str| -> u32 {
+        results
+            .iter()
+            .filter(|(t, _, r)| *t == tname && r.scenario == "scarlet_devil_mansion")
+            .map(|(_, _, r)| r.phase_reach)
+            .max()
+            .unwrap_or(0)
+    };
+    let p1 = sdm_phase("L1");
+    let p3 = sdm_phase("L3");
+    let p7 = sdm_phase("L7");
+    eprintln!(
+        "SDM PHASE_REACH BY TIER: L1 {} -> L3 {} -> L7 {}",
+        p1, p3, p7
+    );
+    assert!(
+        p1 < p3 && p3 < p7,
+        "boss phase_reach must strictly increase with tier (L1 {} L3 {} L7 {}) — #141 regression",
+        p1,
+        p3,
+        p7
+    );
 
     let decisive = results.iter().filter(|(_, _, r)| r.resolved).count();
     eprintln!(

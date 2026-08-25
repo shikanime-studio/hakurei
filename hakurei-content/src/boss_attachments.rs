@@ -20,32 +20,76 @@ fn card(name: &'static str, ap: u32, range: u32, aoe: AoeShape, effect: SpellEff
     }
 }
 
-/// Remilia Scarlet's SDM duel (TH06 chapter 1 finale), three canon-flavored
-/// phases on her 220 HP:
-/// - P0 "Scarlet Devil" (>=110): opener — Fate Steal poke pressure.
-/// - P1 "Queen of the Night" (<110): Needle burst at close range.
-/// - P2 "Vampire Kiss" (<55): Bite AoE lifesteal ender.
-pub fn remilia_sdm_phases() -> BossPhases {
-    BossPhases {
-        hp_thresholds: vec![110, 55],
-        cards: vec![
-            // Phase 1 kit: drain poke + needle.
-            vec![
-                card("Fate Steal", 3, 6, AoeShape::Single, SpellEffect::Drain(4)),
-                card("Scarlet Needle", 3, 1, AoeShape::Single, SpellEffect::Damage(13)),
-            ],
-            // Phase 2 kit: needle + bite, tighter and meaner.
-            vec![
-                card("Scarlet Needle", 3, 1, AoeShape::Single, SpellEffect::Damage(13)),
-                card("Vampire Bite", 5, 1, AoeShape::Radius(1), SpellEffect::Drain(6)),
-            ],
+/// Remilia Scarlet's SDM duel (TH06 chapter 1 finale) escalation.
+///
+/// `phase_count` selects how many spellcard phases she carries; `max_hp` is her
+/// *current* (post tier-bulk-scaling) HP so thresholds stay in range. Higher
+/// player tiers (via `attach_boss_phases`) attach MORE phases (#141) — the
+/// endgame boss reaches a deeper, nastier sequence than the intro instead of
+/// just being a bigger HP sponge.
+pub fn remilia_sdm_phases(max_hp: u32, phase_count: u32) -> BossPhases {
+    // Escalating kits: opener -> pressure -> (tier-gated) storm -> devil ender.
+    // Each phase is a little harder than the last so the escalation reads as
+    // behaviour, not just a longer fight (#141).
+    let kits: Vec<Vec<Spellcard>> = vec![
+        // P0 opener: Fate Steal poke + Scarlet Needle (canon, as authored).
+        // Drain kept modest so tier-scaled boss HP (#135) cannot recreate the
+        // #144 attrition stalemate (sustain == player throughput) at L3+.
+        vec![
+            card("Fate Steal", 3, 6, AoeShape::Single, SpellEffect::Drain(2)),
+            card("Scarlet Needle", 3, 1, AoeShape::Single, SpellEffect::Damage(13)),
         ],
+        // P1 pressure: needle + Vampire Bite lifesteal (canon, reduced drain).
+        vec![
+            card("Scarlet Needle", 3, 1, AoeShape::Single, SpellEffect::Damage(13)),
+            card("Vampire Bite", 5, 1, AoeShape::Radius(1), SpellEffect::Drain(3)),
+        ],
+        // P2 storm (tier 3+): pure pressure, NO lifesteal — extra phases escalate
+        // behaviour (card variety + cadence), not sustain, to avoid the #144
+        // attrition-stalemate pattern when boss HP is tier-scaled.
+        vec![
+            card("Scarlet Storm", 4, 1, AoeShape::Single, SpellEffect::Damage(15)),
+            card("Scarlet Needle", 3, 1, AoeShape::Single, SpellEffect::Damage(13)),
+        ],
+        // P3 devil ender (tier 7): biggest hits, NO lifesteal.
+        vec![
+            card("Scarlet Devil", 4, 1, AoeShape::Single, SpellEffect::Damage(17)),
+            card("Scarlet Storm", 4, 1, AoeShape::Single, SpellEffect::Damage(15)),
+        ],
+    ];
+    let n = phase_count.min(kits.len() as u32) as usize;
+    let cards = kits[..n].to_vec();
+
+    // Threshold fractions per phase count (#141: strictly descending, last > 0).
+    let fracs: &[f64] = match n {
+        2 => &[0.5, 0.25],
+        3 => &[0.5, 0.33, 0.16],
+        4 => &[0.5, 0.375, 0.25, 0.125],
+        _ => &[0.5, 0.25],
+    };
+    let mut hp_thresholds: Vec<u32> = fracs
+        .iter()
+        .map(|f| ((max_hp as f64) * f).round().max(1.0) as u32)
+        .collect();
+    // Guarantee strictly descending (rounding can collide).
+    for i in 1..hp_thresholds.len() {
+        if hp_thresholds[i] >= hp_thresholds[i - 1] {
+            hp_thresholds[i] = hp_thresholds[i - 1].saturating_sub(1).max(1);
+        }
+    }
+    BossPhases {
+        hp_thresholds,
+        cards,
         fired: 0,
     }
 }
 
 /// Apply every registered boss-phase attachment to a built world.
-pub fn attach_boss_phases(w: &mut World) {
+///
+/// `phase_count` ties the boss's escalation depth to the player's kit tier so
+/// higher tiers meet a longer spellcard sequence (#141). Call AFTER any enemy
+/// HP bulk-scaling so thresholds are computed against the post-scaling max HP.
+pub fn attach_boss_phases(w: &mut World, phase_count: u32) {
     // scarlet_devil_mansion: entity id 2 is Remilia (SDM faction, #128).
     let is_sdm_boss = w
         .entities
@@ -53,7 +97,8 @@ pub fn attach_boss_phases(w: &mut World) {
         .map(|e| e.class == REMILIA && e.faction == FACTION_SDM)
         .unwrap_or(false);
     if is_sdm_boss {
-        w.boss_phases.insert(2, remilia_sdm_phases());
+        let max_hp = w.entities[&2].max_hp;
+        w.boss_phases.insert(2, remilia_sdm_phases(max_hp, phase_count));
     }
 }
 
@@ -67,7 +112,7 @@ mod tests {
     #[test]
     fn sdm_boss_carries_three_phase_kits() {
         let mut w = find_scenario("scarlet_devil_mansion").build().unwrap();
-        attach_boss_phases(&mut w);
+        attach_boss_phases(&mut w, 2);
         let phases = w.boss_phases.get(&2).expect("Remilia has phases");
         assert_eq!(phases.hp_thresholds, vec![110, 55]);
         assert_eq!(phases.cards.len(), 2);
@@ -79,7 +124,7 @@ mod tests {
     #[test]
     fn phases_fire_in_combat() {
         let mut w2 = find_scenario("scarlet_devil_mansion").build().unwrap();
-        attach_boss_phases(&mut w2);
+        attach_boss_phases(&mut w2, 2);
         w2.entities.get_mut(&2).unwrap().hp = 100;
         // Cross the threshold via sudden-death chip damage (12+ consecutive
         // no-damage turns chip everyone by 5): 100 -> below 110 fires P0->P1.
