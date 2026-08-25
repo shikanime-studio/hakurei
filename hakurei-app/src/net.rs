@@ -216,7 +216,7 @@ async fn net_main(
         channel.clone(),
         auth_interceptor(token_slot.clone()),
     );
-    let mut stream = match subscribe_client.subscribe(SubscribeRequest {}).await {
+    let mut stream = match subscribe_client.subscribe(SubscribeRequest { battle_id: None,}).await {
         Ok(s) => s.into_inner(),
         Err(e) => {
             eprintln!("net: subscribe failed: {e}");
@@ -273,7 +273,7 @@ async fn net_main(
             cmd = cmd_rx.recv() => {
                 match cmd {
                     Some(Command::Move { actor, path }) => {
-                        if let Err(e) = move_client.r#move(MoveRequest {
+                        if let Err(e) = move_client.r#move(MoveRequest { battle_id: None,
                             actor,
                             path,
                         }).await {
@@ -281,7 +281,7 @@ async fn net_main(
                         }
                     }
                     Some(Command::Cast { caster, card_index, target }) => {
-                        if let Err(e) = cast_client.cast_spellcard(CastRequest {
+                        if let Err(e) = cast_client.cast_spellcard(CastRequest { battle_id: None,
                             caster,
                             card_index,
                             target: Some(target),
@@ -290,7 +290,7 @@ async fn net_main(
                         }
                     }
                     Some(Command::EndTurn) => {
-                        if let Err(e) = turn_client.end_turn(EndTurnRequest {}).await {
+                        if let Err(e) = turn_client.end_turn(EndTurnRequest { battle_id: None,}).await {
                             eprintln!("net: end_turn failed: {e}");
                         }
                     }
@@ -304,7 +304,7 @@ async fn net_main(
             reset = reset_rx.recv() => {
                 match reset {
                     Some(()) => {
-                        if let Err(e) = reset_client.reset(ResetRequest {}).await {
+                        if let Err(e) = reset_client.reset(ResetRequest { battle_id: None,}).await {
                             eprintln!("net: reset failed: {e}");
                         }
                         return true; // reconnect for a fresh Subscribe stream
@@ -318,7 +318,7 @@ async fn net_main(
             // Liveness: cheap unary GetState keeps intermediaries happy and
             // detects a dead connection even when no snapshots are flowing.
             _ = keepalive.tick() => {
-                if let Err(e) = state_client.get_state(GetStateRequest {}).await {
+                if let Err(e) = state_client.get_state(GetStateRequest { battle_id: None,}).await {
                     eprintln!("net: liveness get_state failed: {e}");
                     return true; // reconnect
                 }

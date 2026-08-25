@@ -22,7 +22,7 @@ use tonic::Request;
 /// Build a `MoveRequest` for `actor` carrying `subject` as the authenticated
 /// subject extension (mirrors what `Auth::interceptor` inserts in prod).
 fn move_req(actor: u32, subject: &str) -> Request<hakurei_server::world::MoveRequest> {
-    let mut req = Request::new(hakurei_server::world::MoveRequest {
+    let mut req = Request::new(hakurei_server::world::MoveRequest { battle_id: None,
         actor,
         path: vec![hakurei_server::world::Coord { x: 1, y: 1 }],
     });
@@ -32,7 +32,7 @@ fn move_req(actor: u32, subject: &str) -> Request<hakurei_server::world::MoveReq
 
 /// Build an `EndTurnRequest` carrying `subject`.
 fn end_turn_req(subject: &str) -> Request<hakurei_server::world::EndTurnRequest> {
-    let mut req = Request::new(hakurei_server::world::EndTurnRequest {});
+    let mut req = Request::new(hakurei_server::world::EndTurnRequest { battle_id: None,});
     req.extensions_mut().insert(subject.to_string());
     req
 }

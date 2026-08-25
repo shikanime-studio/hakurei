@@ -55,7 +55,7 @@ impl BattleClient {
     ) -> Result<impl StreamExt<Item = Result<World, tonic::Status>> + '_> {
         let stream = self
             .inner
-            .subscribe(self.authed(SubscribeRequest {}))
+            .subscribe(self.authed(SubscribeRequest { battle_id: None,}))
             .await
             .context("subscribe RPC")?
             .into_inner();
@@ -75,7 +75,7 @@ impl BattleClient {
     pub async fn get_state(&mut self) -> Result<World> {
         Ok(self
             .inner
-            .get_state(self.authed(GetStateRequest {}))
+            .get_state(self.authed(GetStateRequest { battle_id: None,}))
             .await
             .context("get_state RPC")?
             .into_inner())
@@ -86,7 +86,7 @@ impl BattleClient {
         let accepted = match cmd {
             Command::Move { actor, path } => self
                 .inner
-                .r#move(self.authed(MoveRequest {
+                .r#move(self.authed(MoveRequest { battle_id: None,
                     actor,
                     path: path
                         .into_iter()
@@ -103,7 +103,7 @@ impl BattleClient {
                 target,
             } => self
                 .inner
-                .cast_spellcard(self.authed(CastRequest {
+                .cast_spellcard(self.authed(CastRequest { battle_id: None,
                     caster,
                     card_index,
                     target: Some(hakurei_client::world::Coord {
@@ -117,7 +117,7 @@ impl BattleClient {
                 .accepted,
             Command::EndTurn => self
                 .inner
-                .end_turn(self.authed(EndTurnRequest {}))
+                .end_turn(self.authed(EndTurnRequest { battle_id: None,}))
                 .await
                 .context("end_turn RPC")?
                 .into_inner()
