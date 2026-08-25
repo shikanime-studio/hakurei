@@ -15,6 +15,7 @@ use hakurei_core::world::{
 };
 use hakurei_core::world::actor::Snapshot;
 use hakurei_server::battle_registry::BattleRegistry;
+use tonic::Request;
 
 fn duel_world(seed_offset: u32) -> World {
     // Two-faction duel: Reimu+Marisa vs Cirno. Deterministic build; the seed
@@ -75,4 +76,59 @@ async fn resolve_actor_routes_by_id() {
     // (expand phase: legacy path never errors on unknown ids).
     svc.resolve_actor_pub(0).expect("legacy route");
     svc.resolve_actor_pub(u64::MAX).expect("no-registry fallback");
+}
+
+#[tokio::test]
+async fn lobby_joins_route_to_distinct_instances() {
+    use hakurei_server::lobby::LobbyServiceImpl;
+    use hakurei_server::world::lobby_service_server::LobbyService;
+    use hakurei_server::world::{SelectCharacterRequest, ListCharactersRequest};
+
+    unsafe {
+        std::env::remove_var("DATABASE_URL");
+        std::env::set_var("HAKUREI_AI_PACE_MS", "0");
+    }
+    let svc = hakurei_server::world_impl::WorldServiceImpl::new().await;
+    let registry = Some(hakurei_server::battle_registry::BattleRegistry::new());
+    let lobby = LobbyServiceImpl {
+        actor: svc.actor.clone(),
+        registry: registry.clone(),
+    };
+
+    // Release the seeded dev ownership so joins find free entities.
+    let snap0 = svc
+        .actor
+        .ask(hakurei_core::world::actor::Snapshot)
+        .await
+        .expect("snapshot");
+    for e in &snap0.entities {
+        svc.actor
+            .ask(hakurei_core::world::actor::SetOwner {
+                entity: e.id,
+                owner: hakurei_core::world::Owner::Ai,
+            })
+            .await
+            .expect("release");
+    }
+
+    let mut req = Request::new(SelectCharacterRequest { class: 0 });
+    req.extensions_mut().insert("player-x".to_string());
+    let resp = lobby.select_character(req).await.expect("join x").into_inner();
+    assert!(resp.battle_id.is_some(), "registry lobby must return a battle id");
+
+    let mut req = Request::new(SelectCharacterRequest { class: 1 });
+    req.extensions_mut().insert("player-y".to_string());
+    let resp2 = lobby.select_character(req).await.expect("join y").into_inner();
+    assert!(resp2.battle_id.is_some());
+    assert_ne!(
+        resp.battle_id, resp2.battle_id,
+        "two joins must land in distinct instances"
+    );
+
+    // The spawned instances are live in the registry.
+    if let (Some(a), Some(b)) = (resp.battle_id, resp2.battle_id) {
+        let reg = registry.as_ref().unwrap();
+        assert!(reg.get(a).is_some() && reg.get(b).is_some());
+        assert_eq!(reg.len(), 2);
+    }
 }
