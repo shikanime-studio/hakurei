@@ -96,10 +96,17 @@ fn build_leveled(scenario: &str, player_tier: Tier) -> World {
     // HP bulk, so the matrix develops a real progression curve instead of a
     // flat 81.2%. The player's own HP is class-fixed, so scaling the enemy
     // pool is the clean lever — low tiers stay easy, high tiers grind.
-    let enemy_bulk: u32 = match player_tier {
-        Tier::L1 => 100,
-        Tier::L3 => 130,
-        Tier::L7 => 170,
+    //
+    // #144: bosses keep their authored identity. A scenario's `hp_override`
+    // (Remilia's 220) is an authored design number with phase thresholds
+    // (110/55) tuned against it — flattening it to tier bulk erased that
+    // identity and produced the L3 attrition stalemate (130-HP boss whose
+    // Drain sustain exactly matched L3 throughput). Bosses scale by factor,
+    // mobs by the flat bulk table.
+    let (mob_bulk, boss_factor): (u32, u32) = match player_tier {
+        Tier::L1 => (100, 100),
+        Tier::L3 => (130, 115),
+        Tier::L7 => (170, 135),
     };
     let enemy_ids: Vec<u32> = w
         .entities
@@ -109,8 +116,15 @@ fn build_leveled(scenario: &str, player_tier: Tier) -> World {
         .collect();
     for id in enemy_ids {
         let e = w.entities.get_mut(&id).unwrap();
-        e.max_hp = enemy_bulk;
-        e.hp = enemy_bulk;
+        if e.max_hp != 100 {
+            // Authored override (boss): scale relative to the class baseline.
+            let scaled = ((e.max_hp as u64) * (boss_factor as u64) / 100) as u32;
+            e.max_hp = scaled;
+            e.hp = scaled;
+        } else {
+            e.max_hp = mob_bulk;
+            e.hp = mob_bulk;
+        }
     }
     w
 }
@@ -487,10 +501,10 @@ fn leveled_population_balance_gate() {
     // DRAWS (never credited as wins) and allow-listed so the gate ships honest
     // telemetry while #144 stays open. A stall anywhere else — or a third one —
     // fails the gate.
-    const KNOWN_STALLS: [(&str, &str, &str); 2] = [
-        ("L3", "Rusher", "scarlet_devil_mansion"),
-        ("L3", "Turtle", "scarlet_devil_mansion"),
-    ];
+    // #144 fixed: the L3 SDM attrition stalemates are gone (bosses keep their
+    // authored HP identity instead of being flattened to tier bulk). The
+    // known-stall budget shrinks to empty — any stall now fails the gate.
+    const KNOWN_STALLS: [(&str, &str, &str); 0] = [];
     let unexpected: Vec<_> = results
         .iter()
         .filter(|(t, s, r)| {
