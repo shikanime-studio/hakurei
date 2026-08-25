@@ -34,8 +34,12 @@ sha2 = "0.10"
 rand = "0.8"
 open = "5"
 accesskit = "0.18"
+# Domain types for rendering (grid math, factions, entity budgets).
 hakurei-core = { path = "../hakurei-core" }
-hakurei-server = { path = "../hakurei-server" }
+# Shared headless gRPC client: generated BattleService client + world
+# projection (issue #96/#98). Replaces the old hakurei-server wire-type link —
+# the desktop is now a true thin client that never compiles server internals.
+hakurei-client = { path = "../hakurei-client" }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["time"] }

@@ -96,7 +96,7 @@ fn sync_entities(
         let pos = entity
             .pos
             .clone()
-            .unwrap_or(hakurei_server::world::Coord { x: 0, y: 0 });
+            .unwrap_or(hakurei_client::world::Coord { x: 0, y: 0 });
         let world_pos = grid_to_world(pos.x, pos.y);
         let is_active = id == projection.active_entity;
         let is_frozen = projection.frozen_entities.contains(&id);
@@ -189,7 +189,7 @@ fn sync_entities(
         let pos = entity
             .pos
             .clone()
-            .unwrap_or(hakurei_server::world::Coord { x: 0, y: 0 });
+            .unwrap_or(hakurei_client::world::Coord { x: 0, y: 0 });
         let world_pos = grid_to_world(pos.x, pos.y);
         let hp_frac = entity.hp as f32 / entity.max_hp.max(1) as f32;
 
