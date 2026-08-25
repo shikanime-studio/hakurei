@@ -154,6 +154,8 @@ message SelectCharacterRequest {
 
 message SelectCharacterResponse {
   uint32 entity = 1;
+  // #84: the battle instance this character joined; route BattleService calls here.
+  optional uint64 battle_id = 20;
 }
 
 // ---------------------------------------------------------------------------
