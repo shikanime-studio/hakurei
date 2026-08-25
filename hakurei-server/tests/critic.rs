@@ -85,7 +85,7 @@ async fn critic_adversarial_playtest() {
 
     // ---------- CHECK 1: subscribe snapshot ----------
     let mut stream = client
-        .subscribe(SubscribeRequest {})
+        .subscribe(SubscribeRequest { battle_id: None,})
         .await
         .expect("subscribe RPC")
         .into_inner();
@@ -114,7 +114,7 @@ async fn critic_adversarial_playtest() {
         p = orth_path(wp, (wp.0, wp.1 + 1), 1, false);
     }
     let r2 = client
-        .r#move(MoveRequest {
+        .r#move(MoveRequest { battle_id: None,
             actor: wrong_actor,
             path: p.clone(),
         })
@@ -130,7 +130,7 @@ async fn critic_adversarial_playtest() {
 
     // ---------- CHECK 3: path longer than MP budget ----------
     let st = client
-        .get_state(GetStateRequest {})
+        .get_state(GetStateRequest { battle_id: None,})
         .await
         .expect("state")
         .into_inner();
@@ -141,7 +141,7 @@ async fn critic_adversarial_playtest() {
         .map(|d| Coord { x: mp0.0 + d, y: mp0.1 })
         .collect();
     let r3 = client
-        .r#move(MoveRequest {
+        .r#move(MoveRequest { battle_id: None,
             actor: st.active_entity,
             path: long.clone(),
         })
@@ -158,7 +158,7 @@ async fn critic_adversarial_playtest() {
 
     // ---------- CHECK 4: move onto occupied cell ----------
     let mut st = client
-        .get_state(GetStateRequest {})
+        .get_state(GetStateRequest { battle_id: None,})
         .await
         .expect("state")
         .into_inner();
@@ -173,12 +173,12 @@ async fn critic_adversarial_playtest() {
         .unwrap_or(false)
     {
         let _ = client
-            .end_turn(EndTurnRequest {})
+            .end_turn(EndTurnRequest { battle_id: None,})
             .await
             .expect("end_turn to reach a player turn");
         tokio::time::sleep(Duration::from_millis(700)).await;
         st = client
-            .get_state(GetStateRequest {})
+            .get_state(GetStateRequest { battle_id: None,})
             .await
             .expect("state")
             .into_inner();
@@ -192,7 +192,7 @@ async fn critic_adversarial_playtest() {
     let occ = pos(other);
     let path_occ = orth_path(pos(me), occ, me.mp as usize, true);
     let r4 = client
-        .r#move(MoveRequest {
+        .r#move(MoveRequest { battle_id: None,
             actor: me.id,
             path: path_occ.clone(),
         })
@@ -208,7 +208,7 @@ async fn critic_adversarial_playtest() {
         r4.accepted
     );
     let st4 = client
-        .get_state(GetStateRequest {})
+        .get_state(GetStateRequest { battle_id: None,})
         .await
         .expect("state")
         .into_inner();
@@ -241,7 +241,7 @@ async fn critic_adversarial_playtest() {
             break;
         }
         let st = client
-            .get_state(GetStateRequest {})
+            .get_state(GetStateRequest { battle_id: None,})
             .await
             .expect("state")
             .into_inner();
@@ -279,7 +279,7 @@ async fn critic_adversarial_playtest() {
             // PermissionDenied by design — only the AI driver can advance it.
             // The AI normally acts within its driver tick; if it stalls, no
             // human can force the turn forward (see report).
-            match client.end_turn(EndTurnRequest {}).await {
+            match client.end_turn(EndTurnRequest { battle_id: None,}).await {
                 Ok(resp) => {
                     let _ = resp.into_inner();
                 }
@@ -301,7 +301,7 @@ async fn critic_adversarial_playtest() {
                 dump("AIFRAME", &w);
             }
             let st2 = client
-                .get_state(GetStateRequest {})
+                .get_state(GetStateRequest { battle_id: None,})
                 .await
                 .expect("state")
                 .into_inner();
@@ -336,7 +336,7 @@ async fn critic_adversarial_playtest() {
         if dist <= 4 && actor.ap > 0 {
             let hp_before = cirno.hp;
             let cast = client
-                .cast_spellcard(CastRequest {
+                .cast_spellcard(CastRequest { battle_id: None,
                     caster: actor.id,
                     card_index: 0,
                     target: Some(Coord {
@@ -354,7 +354,7 @@ async fn critic_adversarial_playtest() {
                 dump("CASTFRAME", &w);
             }
             let st2 = client
-                .get_state(GetStateRequest {})
+                .get_state(GetStateRequest { battle_id: None,})
                 .await
                 .expect("state")
                 .into_inner();
@@ -376,7 +376,7 @@ async fn critic_adversarial_playtest() {
             // PermissionDenied by design — only the AI driver can advance it.
             // The AI normally acts within its driver tick; if it stalls, no
             // human can force the turn forward (see report).
-            match client.end_turn(EndTurnRequest {}).await {
+            match client.end_turn(EndTurnRequest { battle_id: None,}).await {
                 Ok(resp) => {
                     let _ = resp.into_inner();
                 }
@@ -403,7 +403,7 @@ async fn critic_adversarial_playtest() {
         // Move toward the cirno.
         let pathf = orth_path(from, target, actor.mp as usize, true);
         let mv = client
-            .r#move(MoveRequest {
+            .r#move(MoveRequest { battle_id: None,
                 actor: actor.id,
                 path: pathf.clone(),
             })
@@ -413,7 +413,7 @@ async fn critic_adversarial_playtest() {
         if !mv.accepted {
             let pathg = orth_path(from, target, actor.mp as usize, false);
             let mv2 = client
-                .r#move(MoveRequest {
+                .r#move(MoveRequest { battle_id: None,
                     actor: actor.id,
                     path: pathg.clone(),
                 })
@@ -434,7 +434,7 @@ async fn critic_adversarial_playtest() {
             );
         }
         let _ = client
-            .end_turn(EndTurnRequest {})
+            .end_turn(EndTurnRequest { battle_id: None,})
             .await
             .expect("end_turn")
             .into_inner();
@@ -448,7 +448,7 @@ async fn critic_adversarial_playtest() {
 
     // Track hp history sanity
     let stf = client
-        .get_state(GetStateRequest {})
+        .get_state(GetStateRequest { battle_id: None,})
         .await
         .expect("state")
         .into_inner();
@@ -464,7 +464,7 @@ async fn critic_adversarial_playtest() {
     // ---------- CHECK 6b: commands after winner ----------
     if stf.winner.is_some() {
         let m = client
-            .r#move(MoveRequest {
+            .r#move(MoveRequest { battle_id: None,
                 actor: 0,
                 path: vec![Coord { x: 0, y: 1 }],
             })
@@ -472,7 +472,7 @@ async fn critic_adversarial_playtest() {
             .expect("move after win")
             .into_inner();
         let c = client
-            .cast_spellcard(CastRequest {
+            .cast_spellcard(CastRequest { battle_id: None,
                 caster: 0,
                 card_index: 0,
                 target: Some(Coord { x: 1, y: 1 }),
@@ -481,7 +481,7 @@ async fn critic_adversarial_playtest() {
             .expect("cast after win")
             .into_inner();
         let t = client
-            .end_turn(EndTurnRequest {})
+            .end_turn(EndTurnRequest { battle_id: None,})
             .await
             .expect("end_turn after win")
             .into_inner();
