@@ -2876,6 +2876,8 @@ dependencies = [
  "base64 0.22.1",
  "clap",
  "futures",
+ "hakurei-agent",
+ "hakurei-client",
  "hakurei-content",
  "hakurei-core",
  "hmac",

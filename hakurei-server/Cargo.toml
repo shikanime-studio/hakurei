@@ -41,6 +41,8 @@ opentelemetry-otlp = { version = "0.32.0", features = ["metrics"] }
 rsa = { version = "0.9", features = ["pem"] }
 rand = "0.8"
 base64 = "0.22"
+hakurei-client = { path = "../hakurei-client" }
+hakurei-agent = { path = "../hakurei-agent" }
 
 [build-dependencies]
 tonic-build = "0.13"
