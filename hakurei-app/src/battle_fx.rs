@@ -209,7 +209,19 @@ fn sync_entities(
         {
             transform.translation.x = world_pos.x;
             transform.translation.y = world_pos.y + TILE_H * 0.95;
-            text.0 = format!("{}", entity.hp);
+            // #168 status overlay: the HP number carries a status suffix so a
+            // player can read the board at a glance —
+            //   ❄  frozen (locked; skips its next turn)
+            //   ·  spent (acted this turn — AP and MP both empty)
+            let is_frozen = projection.frozen_entities.contains(entity_id);
+            let is_spent = !is_frozen && entity.ap == 0 && entity.mp == 0;
+            text.0 = if is_frozen {
+                format!("❄ {}", entity.hp)
+            } else if is_spent {
+                format!("· {}", entity.hp)
+            } else {
+                format!("{}", entity.hp)
+            };
         }
     }
 }

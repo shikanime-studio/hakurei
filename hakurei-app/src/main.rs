@@ -151,7 +151,10 @@ struct NetUpdates(mpsc::UnboundedReceiver<ProjectionUpdate>);
 /// The server gRPC address (from `HAKUREI_SERVER`).
 /// Player-controlled faction check (shared by input, HUD, and FX).
 pub(crate) fn is_player(faction: u32) -> bool {
-    faction != core::FACTION_MOUNTAIN
+    // Player alliance = Hakurei (0) + Forest (1). The SDM boss faction (3)
+    // was previously treated as friendly here because only Mountain was
+    // excluded (#168 relation-overlay fix).
+    matches!(faction, core::FACTION_HAKUREI | core::FACTION_FOREST)
 }
 
 // ---------- Network event application ----------

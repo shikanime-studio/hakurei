@@ -528,9 +528,15 @@ pub(crate) fn update_ui(
                 .map(|w| format!("{} wins!", faction_name(w)))
                 .unwrap_or_default();
         } else if let Some(chip) = chip {
+            // #168 relation visibility: every chip is prefixed with the
+            // unit's stance toward the player alliance — ✚ ally, ⚔ enemy —
+            // so the turn strip reads as friend/foe at a glance.
             text.0 = match projection.entities.get(&chip.entity) {
                 Some(e) if !e.alive => format!("✕ {}", class_name(e.class)),
-                Some(e) => class_name(e.class).to_string(),
+                Some(e) => {
+                    let stance = if is_player(e.faction) { "✚" } else { "⚔" };
+                    format!("{} {}", stance, class_name(e.class))
+                }
                 None => "?".to_string(),
             };
             if projection.active_entity == chip.entity {
