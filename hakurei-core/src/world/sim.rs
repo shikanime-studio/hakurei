@@ -92,7 +92,7 @@ impl World {
     }
 
     /// Whether a cell is occupied by a living combatant other than `exclude`.
-    pub(crate) fn occupied_by_other(&self, cell: Coord, exclude: EntityId) -> bool {
+    pub fn occupied_by_other(&self, cell: Coord, exclude: EntityId) -> bool {
         self.entities
             .values()
             .any(|e| e.alive && e.id != exclude && e.pos == cell)
@@ -376,9 +376,7 @@ fn step_spellcard(
                         }
                     }
                     SpellEffect::Freeze => {
-                        if !entity.statuses.contains(&StatusKind::Frozen)
-                            && !entity.freeze_immune
-                        {
+                        if !entity.statuses.contains(&StatusKind::Frozen) && !entity.freeze_immune {
                             entity.statuses.push(StatusKind::Frozen);
                             events.push(Event::StatusApplied {
                                 target: *id,

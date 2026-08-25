@@ -10,13 +10,13 @@
 //! match must resolve on a real battle end — tick-cap draws are reported as
 //! draws, never as player wins (#140).
 
-use hakurei_core::world::character::{SpellEffect, Spellcard};
-use hakurei_core::world::grid::Coord;
-use hakurei_core::world::types::{KitSpec, World};
 use hakurei_content::scenarios::find_scenario;
+use hakurei_core::world::character::{SpellEffect, Spellcard};
+use hakurei_core::world::grid::{chebyshev, Coord};
+use hakurei_core::world::types::{KitSpec, World};
 use hakurei_core::world::{
-    ai, step, step_end_turn, Command, EntityId, Event, FactionId, FACTION_FOREST, FACTION_HAKUREI,
-    FACTION_MOUNTAIN,
+    Command, EntityId, Event, FACTION_FOREST, FACTION_HAKUREI, FACTION_MOUNTAIN, FactionId, ai,
+    step, step_end_turn,
 };
 
 use std::collections::BTreeMap;
@@ -148,6 +148,7 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
     let cap = 200u64;
     let mut lead_changes = 0u64;
     let mut idle_turns = 0u64;
+    let mut idle_frozen = 0u64;
     let mut last_leader: Option<bool> = None;
     let mut max_fired = 0u32;
 
@@ -163,11 +164,7 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
                 max += e.max_hp as i64;
             }
         }
-        if max == 0 {
-            0
-        } else {
-            hp * 100 / max
-        }
+        if max == 0 { 0 } else { hp * 100 / max }
     }
 
     while w.winner.is_none() && ticks < cap {
@@ -190,10 +187,22 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
         let acted_damage_free = matches!(cmd, Command::EndTurn);
         if acted_damage_free {
             idle_turns += 1;
+            // #166 diagnostics: WHY was this turn dead? A freshly-thawed
+            // victim has its status CLEARED by step_end_turn before it acts,
+            // leaving ap=0/mp=0 + freeze_immune as the only fingerprint —
+            // checking is_frozen() here always reports false. Counting those
+            // turns separately keeps the acceptance metric honest: crowd-
+            // control passes are by-design ("present but powerless" is the
+            // point of Freeze), kit-poverty idles are the defect.
+            let cc_pass = w
+                .entities
+                .get(&active)
+                .is_some_and(|e| e.freeze_immune || (e.ap == 0 && e.mp == 0));
+            if cc_pass {
+                idle_frozen += 1;
+            }
         }
-        max_fired = max_fired.max(
-            w.boss_phases.values().map(|bp| bp.fired).max().unwrap_or(0),
-        );
+        max_fired = max_fired.max(w.boss_phases.values().map(|bp| bp.fired).max().unwrap_or(0));
         let (next, events) = step(w, cmd);
         if events.iter().any(|e| matches!(e, Event::Rejected)) {
             rejected += 1;
@@ -239,6 +248,7 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
         lead_changes,
         margin_pct: final_margin,
         idle_turns,
+        idle_frozen,
         phase_reach: max_fired,
     }
 }
@@ -258,6 +268,9 @@ struct MatchResult {
     /// |player HP% - enemy HP%| at the end; small = close match.
     margin_pct: i64,
     idle_turns: u64,
+    /// Subset of `idle_turns` where the actor was frozen — CC, not kit
+    /// poverty (#166 diagnostics).
+    idle_frozen: u64,
     phase_reach: u32,
 }
 
@@ -317,35 +330,59 @@ fn generic_player(w: &World, me: EntityId, style: Style, seed: u32) -> Command {
     };
     let target_pos = w.entities[&target].pos;
 
-    // Cast the best in-range card; else move toward; Casual adds noise.
-    let mut best: Option<(usize, u32)> = None; // (card_index, damage)
+    // #166: score ALL offensive effects against ALL enemies, mirroring
+    // ai::decide. The old brain fixed on the single nearest target: if that
+    // one entity was behind a wall or just out of reach, the brain refused to
+    // cast at OTHER in-range enemies and path-block-looped into EndTurn
+    // streaks (~half the gate's free-resource idle). Damage = amount,
+    // Freeze = 30 on an unfrozen target, Drain = amount + expected lifesteal.
+    let mut best: Option<(u32, i64, Coord)> = None; // (card_index, score, target)
     for (i, card) in entity.spellcard_set.iter().enumerate() {
-        let dist = (target_pos.x - entity.pos.x)
-            .abs()
-            .max((target_pos.y - entity.pos.y).abs());
-        let in_range = match card.effect {
-            SpellEffect::Damage(_) => {
-                dist <= card.range as i32 && entity.ap >= card.ap_cost
+        if entity.ap < card.ap_cost {
+            continue;
+        }
+        for &enemy in &enemies {
+            let epos = w.entities[&enemy].pos;
+            let dist = (epos.x - entity.pos.x)
+                .abs()
+                .max((epos.y - entity.pos.y).abs());
+            if dist > card.range as i32 {
+                continue;
             }
-            _ => false,
-        };
-        if let SpellEffect::Damage(dmg) = card.effect {
-            if in_range && best.map_or(true, |(_, bd)| dmg > bd) {
-                best = Some((i, dmg));
+            let te = &w.entities[&enemy];
+            let score = match card.effect {
+                SpellEffect::Damage(dmg) => dmg as i64,
+                SpellEffect::Freeze if !te.is_frozen() => 30,
+                SpellEffect::Drain(amount) => amount as i64 + amount.div_ceil(2) as i64,
+                _ => continue,
+            };
+            // Prefer higher score; break ties toward the nearer enemy.
+            let better = match best {
+                None => true,
+                Some((_, bs, bpos)) => {
+                    score > bs
+                        || (score == bs
+                            && (epos.x - entity.pos.x).abs() + (epos.y - entity.pos.y).abs()
+                                < (bpos.x - entity.pos.x).abs() + (bpos.y - entity.pos.y).abs())
+                }
+            };
+            if better {
+                best = Some((i as u32, score, epos));
             }
         }
     }
+    let best = best.map(|(i, _, tpos)| (i as usize, tpos));
 
     match style {
         Style::Defensive => {
             // Turtle: fight at range first; kite ONLY as a fallback when
             // nothing is castable and an enemy is close. Casting takes
             // priority so the match always progresses toward resolution.
-            if let Some((i, _)) = best {
+            if let Some((i, cast_pos)) = best {
                 return Command::ApplySpellcard {
                     caster: me,
                     card_index: i as u32,
-                    target: target_pos,
+                    target: cast_pos,
                 };
             }
             let dist = (target_pos.x - entity.pos.x)
@@ -374,25 +411,28 @@ fn generic_player(w: &World, me: EntityId, style: Style, seed: u32) -> Command {
         }
         Style::Casual => {
             if seed % 3 == 0 {
-                if let Some((i, _)) = best {
+                // #166: the "passive" branch no longer stands still when a
+                // cast is available — it casts. Standing idle with full AP/MP
+                // was the Casual archetype's private idle streak.
+                if let Some((i, cast_pos)) = best {
                     return Command::ApplySpellcard {
                         caster: me,
                         card_index: i as u32,
-                        target: target_pos,
+                        target: cast_pos,
                     };
                 }
-                Command::EndTurn
+                step_toward(w, me, target_pos)
             } else {
                 step_toward(w, me, target_pos)
             }
         }
         _ => {
             // Aggro: cast now or close hard.
-            if let Some((i, _)) = best {
+            if let Some((i, cast_pos)) = best {
                 return Command::ApplySpellcard {
                     caster: me,
                     card_index: i as u32,
-                    target: target_pos,
+                    target: cast_pos,
                 };
             }
             step_toward(w, me, target_pos)
@@ -424,27 +464,56 @@ fn move_one(w: &World, me: EntityId, anchor: Coord, toward: bool) -> Command {
     };
     let cell = Coord::new(nx, ny);
     let in_bounds = hakurei_core::world::in_bounds(cell, (w.width, w.height));
-    let occupied = w.entities.values().any(|o| o.alive && o.id != me && o.pos == cell);
+    let occupied = w
+        .entities
+        .values()
+        .any(|o| o.alive && o.id != me && o.pos == cell);
     if !in_bounds || occupied {
-        // #140: the greedy axis-first step can be blocked (teammate or wall).
-        // EndTurn here re-deadlocks the match every turn; instead try the
-        // other axis, then diagonal sidesteps, so a blocked brain still makes
-        // progress toward the anchor instead of idling to the tick cap.
-        for (ax, ay) in [
-            (if dx != 0 { 0 } else { dx.signum() }, if dy != 0 { dy.signum() } else { 0 }),
-            (-dx.signum(), 0),
-            (0, -dy.signum()),
-            (dx.signum(), dy.signum()),
-            (-dx.signum(), dy.signum()),
-            (dx.signum(), -dy.signum()),
-        ] {
-            if ax == 0 && ay == 0 {
-                continue;
+        // #140/#166: blocked direct step. Follow the FIRST STEP of the true
+        // shortest path (same primitive the server ai::decide uses): routing
+        // around wall/teammate pockets instead of idling, without the
+        // oscillation a free-cell rescan produced (a shortest-path prefix is
+        // strictly monotone along a real route). Kiting instead steps to the
+        // reachable neighbor that maximizes distance.
+        let candidates: Vec<Coord> = if toward {
+            match hakurei_core::world::grid::pathfind(
+                e.pos,
+                anchor,
+                e.mp,
+                |c| {
+                    w.entities
+                        .values()
+                        .any(|o| o.alive && o.id != me && o.pos == c)
+                },
+                (w.width, w.height),
+            ) {
+                Some(p) => p.into_iter().skip(1).take(1).collect(),
+                None => vec![],
             }
-            let alt = Coord::new(e.pos.x + ax, e.pos.y + ay);
-            let alt_ok = hakurei_core::world::in_bounds(alt, (w.width, w.height))
-                && !w.entities.values().any(|o| o.alive && o.id != me && o.pos == alt);
-            if alt_ok {
+        } else {
+            [
+                Coord::new(e.pos.x + 1, e.pos.y),
+                Coord::new(e.pos.x.saturating_sub(1), e.pos.y),
+                Coord::new(e.pos.x, e.pos.y + 1),
+                Coord::new(e.pos.x, e.pos.y.saturating_sub(1)),
+            ]
+            .into_iter()
+            .filter(|c| {
+                hakurei_core::world::in_bounds(*c, (w.width, w.height))
+                    && !w
+                        .entities
+                        .values()
+                        .any(|o| o.alive && o.id != me && o.pos == *c)
+            })
+            .collect()
+        };
+        for alt in candidates {
+            let improves = if toward {
+                chebyshev(alt, anchor) < chebyshev(e.pos, anchor)
+            } else {
+                chebyshev(alt, anchor) > chebyshev(e.pos, anchor)
+            };
+            if improves {
                 return Command::Move {
                     actor: me,
                     path: vec![alt],
@@ -468,7 +537,12 @@ fn leveled_population_balance_gate() {
         Style::Casual,
     ];
     let tiers = [(Tier::L1, "L1"), (Tier::L3, "L3"), (Tier::L7, "L7")];
-    let scenarios = ["skirmish", "misty_lake", "scarlet_devil_mansion", "bamboo_forest"];
+    let scenarios = [
+        "skirmish",
+        "misty_lake",
+        "scarlet_devil_mansion",
+        "bamboo_forest",
+    ];
 
     let mut results: Vec<(String, String, MatchResult)> = Vec::new();
     for &(tier, tname) in &tiers {
@@ -560,8 +634,7 @@ fn leveled_population_balance_gate() {
         let avg_ticks = rs.iter().map(|r| r.ticks).sum::<u64>() as f64 / rs.len() as f64;
         let _ = rs.iter().map(|r| r.damage_player).sum::<u64>();
         let avg_leads = rs.iter().map(|r| r.lead_changes).sum::<u64>() as f64 / rs.len() as f64;
-        let avg_margin =
-            rs.iter().map(|r| r.margin_pct).sum::<i64>() as f64 / rs.len() as f64;
+        let avg_margin = rs.iter().map(|r| r.margin_pct).sum::<i64>() as f64 / rs.len() as f64;
         // #143: idle share must be measured against ticks actually PLAYED,
         // not the 200-tick cap — dividing by the cap understates dead turns
         // ~2.5x at these match lengths (avg 60-97 ticks).
@@ -569,10 +642,15 @@ fn leveled_population_balance_gate() {
         let idle_pct = rs.iter().map(|r| r.idle_turns).sum::<u64>() as f64
             / (total_ticks.max(1) as f64)
             * 100.0;
+        // #166: split idle into frozen (crowd-control, by design) vs free
+        // (actor had AP/MP and chose nothing — the real kit-poverty signal).
+        let frozen_pct = rs.iter().map(|r| r.idle_frozen).sum::<u64>() as f64
+            / (total_ticks.max(1) as f64)
+            * 100.0;
         let max_phase = rs.iter().map(|r| r.phase_reach).max().unwrap_or(0);
         eprintln!(
-            "{:>10} | {:>4.1} | ticks {:>5.1} | leads {:.1} | margin {:>4.1}% | idle {:>4.1}% | phase_reach {}",
-            tname, pct, avg_ticks, avg_leads, avg_margin, idle_pct, max_phase
+            "{:>10} | {:>4.1} | ticks {:>5.1} | leads {:.1} | margin {:>4.1}% | idle {:>4.1}% (frozen {:>4.1}) | phase_reach {}",
+            tname, pct, avg_ticks, avg_leads, avg_margin, idle_pct, frozen_pct, max_phase
         );
         // Bounds: no archetype shut out (<20%). Upper bound 85% catches
         // trivialization by progression; the shared ~83% baseline (all tiers)
@@ -629,21 +707,28 @@ fn leveled_population_balance_gate() {
     // difficulty signal, not a defect. The hard encounter (bamboo_forest) is
     // explicitly allowed to be losable — genuine difficulty identity (#74).
     for (t, s, r) in &results {
-        if s == "Generalist"
-            && !r.player_won
-            && t == "L1"
-            && r.scenario != "bamboo_forest"
-        {
-            panic!("Generalist lost at L1 in {}: intro skilled play must win", r.scenario);
+        if s == "Generalist" && !r.player_won && t == "L1" && r.scenario != "bamboo_forest" {
+            panic!(
+                "Generalist lost at L1 in {}: intro skilled play must win",
+                r.scenario
+            );
         }
     }
 
     // Per-scenario difficulty identity (#74): intro scenarios may run hot,
     // but the HARD encounter must stay genuinely contestable — a losable
     // matrix cell is the whole point of difficulty spread.
-    for sc in ["skirmish", "misty_lake", "scarlet_devil_mansion", "bamboo_forest"] {
-        let rs: Vec<&MatchResult> =
-            results.iter().filter(|(_, _, r)| r.scenario == sc).map(|(_, _, r)| r).collect();
+    for sc in [
+        "skirmish",
+        "misty_lake",
+        "scarlet_devil_mansion",
+        "bamboo_forest",
+    ] {
+        let rs: Vec<&MatchResult> = results
+            .iter()
+            .filter(|(_, _, r)| r.scenario == sc)
+            .map(|(_, _, r)| r)
+            .collect();
         let wins = rs.iter().filter(|r| r.player_won).count();
         let pct = wins as f64 / rs.len() as f64 * 100.0;
         eprintln!(
