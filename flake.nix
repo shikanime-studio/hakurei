@@ -79,8 +79,80 @@
             vulkan-loader
             wayland
           ];
+
+          # Shared arguments for workspace-member builds. protoc feeds
+          # tonic-build's codegen (same reason it sits on the devenv PATH);
+          # the lockfile pins every workspace member to identical dep
+          # versions, so building one member still resolves through the
+          # shared closure. Tests are skipped here because several of them
+          # bind loopback sockets (gRPC harnesses), which the build sandbox
+          # denies; the CI Checks pipeline remains the test authority.
+          commonRustArgs = {
+            src = lib.cleanSource ./.;
+            cargoLock.lockFile = ./Cargo.lock;
+            nativeBuildInputs = [ pkgs.protobuf ];
+            env.PROTOC = "${pkgs.protobuf}/bin/protoc";
+            doCheck = false;
+          };
+
+          hakurei-server = pkgs.rustPlatform.buildRustPackage (commonRustArgs // {
+            pname = "hakurei-server";
+            version = "0.1.0";
+            buildAndTestSubdir = "hakurei-server";
+            meta = {
+              description = "Hakurei world-sim gRPC server (BattleService wire)";
+              license = lib.licenses.asl20;
+              mainProgram = "hakurei-server";
+            };
+          });
+
+          hakurei-agent = pkgs.rustPlatform.buildRustPackage (commonRustArgs // {
+            pname = "hakurei-agent";
+            version = "0.1.0";
+            buildAndTestSubdir = "hakurei-agent";
+            meta = {
+              description =
+                "Pluggable-brain battle agent runner for hakurei";
+              license = lib.licenses.asl20;
+              mainProgram = "hakurei-agent";
+            };
+          });
+
+          # Distroless-style OCI image derived from the server's Nix
+          # closure: no Dockerfile, no dependency redeclaration. Runs
+          # in-memory (no DATABASE_URL); persistence stays an env concern.
+          # cacert covers OIDC discovery over TLS when SSO_* env is set.
+          hakurei-server-oci = pkgs.dockerTools.buildImage {
+            name = "hakurei-server";
+            copyToRoot = pkgs.buildEnv {
+              name = "hakurei-server-image-root";
+              paths = [
+                hakurei-server
+                pkgs.cacert
+              ];
+              pathsToLink = [
+                "/bin"
+                "/etc"
+              ];
+            };
+            config = {
+              Cmd = [
+                "/bin/hakurei-server"
+                "--addr"
+                "0.0.0.0:50051"
+              ];
+              Env = [ "SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt" ];
+              ExposedPorts = {
+                "50051/tcp" = { };
+              };
+            };
+          };
         in
         {
+          packages = {
+            inherit hakurei-server hakurei-agent hakurei-server-oci;
+          };
+
           devenv.shells.default = {
             imports = [
               devlib.devenvModules.git
