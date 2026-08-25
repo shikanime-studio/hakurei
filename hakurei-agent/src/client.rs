@@ -26,6 +26,9 @@ use tonic::Request;
 pub struct BattleClient {
     inner: BattleServiceClient<Channel>,
     pub subject: String,
+    /// #84: which battle instance this client talks to; None = legacy
+    /// shared-world path (boot actor).
+    pub battle_id: Option<u64>,
 }
 
 impl BattleClient {
@@ -46,7 +49,14 @@ impl BattleClient {
         Ok(BattleClient {
             inner: BattleServiceClient::new(channel),
             subject: subject.to_string(),
+            battle_id: None,
         })
+    }
+
+    /// Bind this client to a specific battle instance (#84): subsequent
+    /// BattleService calls route to that battle's actor.
+    pub fn set_battle(&mut self, battle_id: u64) {
+        self.battle_id = Some(battle_id);
     }
 
     /// Subscribe to the full-world snapshot stream.
@@ -55,7 +65,7 @@ impl BattleClient {
     ) -> Result<impl StreamExt<Item = Result<World, tonic::Status>> + '_> {
         let stream = self
             .inner
-            .subscribe(self.authed(SubscribeRequest { battle_id: None,}))
+            .subscribe(self.authed(SubscribeRequest { battle_id: self.battle_id,}))
             .await
             .context("subscribe RPC")?
             .into_inner();
@@ -75,7 +85,7 @@ impl BattleClient {
     pub async fn get_state(&mut self) -> Result<World> {
         Ok(self
             .inner
-            .get_state(self.authed(GetStateRequest { battle_id: None,}))
+            .get_state(self.authed(GetStateRequest { battle_id: self.battle_id,}))
             .await
             .context("get_state RPC")?
             .into_inner())
@@ -86,7 +96,7 @@ impl BattleClient {
         let accepted = match cmd {
             Command::Move { actor, path } => self
                 .inner
-                .r#move(self.authed(MoveRequest { battle_id: None,
+                .r#move(self.authed(MoveRequest { battle_id: self.battle_id,
                     actor,
                     path: path
                         .into_iter()
@@ -103,7 +113,7 @@ impl BattleClient {
                 target,
             } => self
                 .inner
-                .cast_spellcard(self.authed(CastRequest { battle_id: None,
+                .cast_spellcard(self.authed(CastRequest { battle_id: self.battle_id,
                     caster,
                     card_index,
                     target: Some(hakurei_client::world::Coord {
@@ -117,7 +127,7 @@ impl BattleClient {
                 .accepted,
             Command::EndTurn => self
                 .inner
-                .end_turn(self.authed(EndTurnRequest { battle_id: None,}))
+                .end_turn(self.authed(EndTurnRequest { battle_id: self.battle_id,}))
                 .await
                 .context("end_turn RPC")?
                 .into_inner()
