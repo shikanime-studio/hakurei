@@ -279,6 +279,9 @@ fn ai_casts_in_range_damage_card() {
                 effect: hakurei_core::world::SpellEffect::Damage(20),
             });
         w.active_entity = 1;
+        // Even posture phase (tick+actor): the #215 strafe cadence must not
+        // hijack a cast-test scenario.
+        w.tick = 1;
         w
     };
     match ai::decide(&world, 1) {
@@ -300,6 +303,9 @@ fn ai_approaches_enemy_when_out_of_range() {
         let mut w = world;
         w.entities.get_mut(&1).unwrap().pos = Coord::new(7, 9);
         w.active_entity = 1;
+        // Even posture phase (tick+actor): the #215 strafe cadence must not
+        // hijack a cast-test scenario.
+        w.tick = 1;
         w
     };
     match ai::decide(&world, 1) {
