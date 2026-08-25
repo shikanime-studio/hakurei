@@ -2791,6 +2791,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "hakurei-client",
  "hakurei-server",
  "prost 0.13.5",
  "prost-types",
@@ -2801,7 +2802,6 @@ dependencies = [
  "tokio",
  "tokio-stream",
  "tonic",
- "tonic-build",
 ]
 
 [[package]]
@@ -2823,6 +2823,16 @@ dependencies = [
  "tokio",
  "tonic",
  "url",
+]
+
+[[package]]
+name = "hakurei-client"
+version = "0.1.0"
+dependencies = [
+ "prost 0.13.5",
+ "tokio",
+ "tonic",
+ "tonic-build",
 ]
 
 [[package]]

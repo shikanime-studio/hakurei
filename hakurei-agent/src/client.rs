@@ -5,12 +5,14 @@
 //! graceful: it returns `Err` (no panic) when no server is reachable (PR #46
 //! skip discipline) rather than panicking.
 //!
-//! The gRPC types come from the vendored `world.proto` (compiled in `build.rs`),
-//! so this crate carries no dependency on `hakurei-server` / `hakurei-core`.
+//! The gRPC types now come from the shared `hakurei-client` crate (issue #96/
+//! #98) — one vendored `world.proto` for the whole project, not a per-crate
+//! copy. `hakurei-agent` still carries no dependency on `hakurei-server` /
+//! `hakurei-core`.
 
 use anyhow::{Context, Result};
 use crate::command::Command;
-use crate::world::{
+use hakurei_client::world::{
     battle_service_client::BattleServiceClient, CastRequest, EndTurnRequest,
     GetStateRequest, MoveRequest, SubscribeRequest, World,
 };
@@ -78,7 +80,7 @@ impl BattleClient {
                     actor,
                     path: path
                         .into_iter()
-                        .map(|c| crate::world::Coord { x: c.x, y: c.y })
+                        .map(|c| hakurei_client::world::Coord { x: c.x, y: c.y })
                         .collect(),
                 })
                 .await
@@ -94,7 +96,7 @@ impl BattleClient {
                 .cast_spellcard(CastRequest {
                     caster,
                     card_index,
-                    target: Some(crate::world::Coord {
+                    target: Some(hakurei_client::world::Coord {
                         x: target.x,
                         y: target.y,
                     }),
