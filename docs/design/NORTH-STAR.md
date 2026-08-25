@@ -32,7 +32,7 @@ Dofus-like tactical combat — and the architecture decisions that make it real:
 ## Ratification statement
 
 The v1 work resolved the human-gated design issues (#9, #15, #16, #17, #18,
-#19, #20) and the agent-delegatable battle-loop bugs (#11, #12, #13, #14).
+\#19, #20) and the agent-delegatable battle-loop bugs (#11, #12, #13, #14).
 With those landed, the codebase implements the North-Star core loop:
 
 1. Log into one shared Gensokyo (SSO; dev-mode guest for offline demo).
