@@ -154,6 +154,20 @@ impl WorldActor {
                             crate::world::character::SpellEffect::Freeze => 1,
                             crate::world::character::SpellEffect::Drain(_) => 2,
                         },
+                        power: match c.effect {
+                            crate::world::character::SpellEffect::Damage(n)
+                            | crate::world::character::SpellEffect::Drain(n) => n,
+                            crate::world::character::SpellEffect::Freeze => 0,
+                        },
+                        aoe: match c.aoe {
+                            crate::world::grid::AoeShape::Single => 0,
+                            crate::world::grid::AoeShape::Cross => 1,
+                            crate::world::grid::AoeShape::Radius(_) => 2,
+                        },
+                        aoe_radius: match c.aoe {
+                            crate::world::grid::AoeShape::Radius(n) => n,
+                            _ => 0,
+                        },
                     })
                     .collect(),
             })
