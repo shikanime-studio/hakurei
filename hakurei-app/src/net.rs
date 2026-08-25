@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::thread;
 
 use bevy::prelude::Resource;
-use hakurei_server::world::{
+use hakurei_client::world::{
     battle_service_client::BattleServiceClient, CastRequest, EndTurnRequest, EntityState,
     GetStateRequest, MoveRequest, ResetRequest, SubscribeRequest, World,
 };
@@ -28,8 +28,8 @@ pub struct NetCommands(pub mpsc::UnboundedSender<Command>);
 /// A command from Bevy, already split by verb (ADR-0007: one RPC per verb
 /// instead of a generic Apply envelope).
 pub enum Command {
-    Move { actor: u32, path: Vec<hakurei_server::world::Coord> },
-    Cast { caster: u32, card_index: u32, target: hakurei_server::world::Coord },
+    Move { actor: u32, path: Vec<hakurei_client::world::Coord> },
+    Cast { caster: u32, card_index: u32, target: hakurei_client::world::Coord },
     EndTurn,
 }
 
