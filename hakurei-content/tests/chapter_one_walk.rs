@@ -44,7 +44,7 @@ fn chapter_one_full_walk_mobs_boss_and_unlock() {
     let mut duel = find_scenario("scarlet_devil_mansion")
         .build()
         .expect("SDM duel builds");
-    attach_boss_phases(&mut duel);
+    attach_boss_phases(&mut duel, 2);
     assert!(
         !duel.boss_phases.is_empty(),
         "Remilia must carry her phase kits"
