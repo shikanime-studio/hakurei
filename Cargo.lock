@@ -2791,6 +2791,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "hakurei-server",
  "prost 0.13.5",
  "prost-types",
  "rand 0.8.7",

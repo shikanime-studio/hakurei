@@ -102,16 +102,33 @@ pub async fn run_agent(
                 // (#110): the world HAS advanced but no frame arrived. Poll
                 // GetWorldState directly; if that shows a fresh turn of ours,
                 // act on it instead of giving up. A poll that also shows no
-                // change means a genuine stall -> end.
+                // change AND no turn of ours pending means a genuine stall.
                 let polled = match client.get_state().await {
                     Ok(w) => w,
                     Err(_) => break,
                 };
-                if polled.tick == outcome.last_tick && last_acted.is_some() {
-                    // Confirmed stall: even the authoritative state agrees.
+                // Only treat it as a confirmed stall if the authoritative state
+                // agrees the world is unchanged AND it is not still our turn to
+                // act. If our entity is active (a denied command, or a slow
+                // bridge that just hadn't delivered the turn frame yet) we MUST
+                // retry rather than break — otherwise a single denied command
+                // or one slow delivery ends the whole campaign as a false stall.
+                let view = WorldView::from_proto(&polled);
+                // NOTE: entity id 0 (Reimu) is a *valid* player entity, so the
+                // "active != 0" guard that was here was wrong — it forced a
+                // false stall whenever Reimu was the active unit. Just check
+                // ownership + battle-not-over.
+                let still_ours = is_ours(view.active_entity, ours)
+                    && view.winner.is_none();
+                if polled.tick == outcome.last_tick
+                    && last_acted.is_some()
+                    && !still_ours
+                {
+                    // Confirmed stall: authoritative state unchanged and no turn
+                    // of ours pending — nothing more to do.
                     break;
                 }
-                // Wrap the poll result into the stream's frame shape.
+                // Retry path: wrap the fresh poll as a frame and continue.
                 Some(Ok(polled))
             }
         };
@@ -149,9 +166,22 @@ pub async fn run_agent(
             }
             Ok(false) => {
                 outcome.denied += 1;
-                // State did not change, so this frame is spent; do not retry
-                // it (would just re-reject). Wait for the next state change.
-                last_acted = Some((world.tick, active));
+                // The command was illegal/rejected and the tick did NOT
+                // advance. We must NOT just block on `last_acted` here — that
+                // would deadlock the agent on this (unchanged) turn forever
+                // (#110 false-stall: a single rejected roll from RandomPolicy
+                // left last_acted set, so claim_turn never fired again and the
+                // 15s poll then force-broke the campaign). Instead, yield the
+                // turn so the battle advances; only mark last_acted if the
+                // yield itself is rejected (genuine stall).
+                match client.end_turn().await {
+                    Ok(true) => {
+                        last_acted = None;
+                    }
+                    _ => {
+                        last_acted = Some((world.tick, active));
+                    }
+                }
             }
             Err(_) => {
                 // Unauthorized / not-our-entity (e.g. an AI-owned entity the
