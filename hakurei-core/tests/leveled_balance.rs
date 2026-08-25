@@ -112,7 +112,7 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
             if !e.alive {
                 continue;
             }
-            let is_player = e.faction != FACTION_MOUNTAIN;
+            let is_player = is_player_team(e.faction);
             if is_player == player_side {
                 hp += e.hp as i64;
                 max += e.max_hp as i64;
@@ -177,7 +177,7 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
         let hp_pool = |player_side: bool| -> i64 {
             w.entities
                 .values()
-                .filter(|e| e.alive && (e.faction != FACTION_MOUNTAIN) == player_side)
+                .filter(|e| e.alive && is_player_team(e.faction) == player_side)
                 .map(|e| e.hp as i64)
                 .sum()
         };
