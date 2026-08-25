@@ -30,9 +30,23 @@ pub fn decide(world: &World, actor: EntityId) -> Command {
         return Command::EndTurn;
     }
 
-    // 1. Cast the best spellcard on the best in-range target.
+    // 1. Cast the best spellcard on the best in-range target — EXCEPT when
+    //    the boss posture applies (#215): a hostile boss with full AP and an
+    //    enemy already in cast range spends this turn repositioning every
+    //    other tick so duels read as movement + pressure, not turret siege.
     if let Some(cmd) = best_spellcast(world, actor, &enemies) {
         return cmd;
+    }
+
+    // #215 repositioning posture: once this entity can no longer afford any
+    // cast (AP spent this cycle) but MP remains, strafe laterally while keeping
+    // an enemy inside its range band — duels read as movement + pressure
+    // instead of turret sieges (wide-panel consensus).
+    let min_cost = entity.spellcard_set.iter().map(|c| c.ap_cost).min().unwrap_or(u32::MAX);
+    if entity.ap < min_cost {
+        if let Some(strafe) = boss_strafe(world, actor, &enemies) {
+            return strafe;
+        }
     }
 
     // 2. Approach the nearest enemy while MP allows (movement stays
@@ -127,4 +141,104 @@ fn approach_path(
 
     let (_, _, goal) = best_cell?;
     pathfind(entity.pos, goal, mp, occupied, bounds)
+}
+
+
+/// #215 repositioning posture: pick a lateral strafe cell that keeps at least
+/// one enemy inside the widest-range card's reach while maximizing distance
+/// from the current tile (visible motion). Fires only on this entity's odd
+/// phase ticks and only when an enemy is already in that range band — else it
+/// returns None and normal cast/approach logic runs.
+fn boss_strafe(world: &World, actor: EntityId, enemies: &[EntityId]) -> Option<Command> {
+    let entity = &world.entities[&actor];
+    // Every other round for THIS entity (deterministic alternation, no RNG):
+    // mixing the actor id into the parity avoids the case where an entity's
+    // turns always land on the same global-tick parity and it never strafes.
+    let phase = world.tick.wrapping_add(actor as u64);
+    if phase % 2 == 0 || entity.mp == 0 {
+        return None;
+    }
+    let range = entity.spellcard_set.iter().map(|c| c.range).max()?;
+    // An enemy must already be in the band; else closing distance matters more.
+    if !enemies.iter().any(|&e| chebyshev(entity.pos, world.entities[&e].pos) <= range) {
+        return None;
+    }
+
+    let occupied = |c: Coord| world.occupied_by_other(c, actor);
+    let bounds = (world.width, world.height);
+    let reachable = reachable_cells(entity.pos, entity.mp.min(2), occupied, bounds);
+
+    // Prefer the cell farthest from current pos that still keeps >=1 enemy
+    // inside `range`; ties broken by lowest coordinate order (determinism).
+    let mut best: Option<(u32, Coord)> = None;
+    for cell in reachable {
+        if cell == entity.pos {
+            continue;
+        }
+        let keeps_range = enemies
+            .iter()
+            .any(|&e| chebyshev(cell, world.entities[&e].pos) <= range);
+        if !keeps_range {
+            continue;
+        }
+        let moved = chebyshev(entity.pos, cell) as u32;
+        let candidate = (moved, cell);
+        if best.is_none_or(|b| candidate > b) {
+            best = Some(candidate);
+        }
+    }
+    let (_, goal) = best?;
+    let path = pathfind(entity.pos, goal, entity.mp, occupied, bounds)?;
+    Some(Command::Move { actor, path })
+}
+
+
+#[cfg(test)]
+mod strafe_tests {
+    use super::decide;
+    use crate::world::character::{FACTION_HAKUREI, FACTION_SDM, REMILIA, REIMU};
+    use crate::world::grid::Coord;
+    use crate::world::types::{Command, World};
+
+    #[test]
+    fn boss_strafes_when_enemy_in_range() {
+        let mut w = World::new(16, 16);
+        w.active_entity = 2;
+        let _boss = w.spawn_entity(2, REMILIA, FACTION_SDM, Coord::new(9, 5));
+        let _p = w.spawn_entity(0, REIMU, FACTION_HAKUREI, Coord::new(6, 5));
+        // Posture fires only once AP is too low for any card (post-cast window).
+        w.entities.get_mut(&2u32).unwrap().ap = 0;
+        w.tick = 1; // odd phase for actor 2
+        let cmd = decide(&w, 2);
+        match cmd {
+            Command::Move { path, .. } => assert!(!path.is_empty(), "empty strafe path"),
+            Command::ApplySpellcard { .. } => panic!("expected strafe, got cast"),
+            Command::EndTurn => panic!("expected strafe, got end turn"),
+        }
+    }
+}
+
+
+#[cfg(test)]
+mod strafe_live_tests {
+    use super::decide;
+    use crate::world::types::Command;
+
+    #[test]
+    fn sdm_scenario_boss_strafes_sometimes() {
+        let sc = crate::world::scenario::find("scarlet_devil_mansion");
+        let mut strafes = 0;
+        for tick in 0..60u64 {
+            let mut w = sc.build().expect("build sdm");
+            w.tick = tick;
+            w.active_entity = 2;
+            // Simulate the post-cast window: AP spent, MP remains.
+            w.entities.get_mut(&2u32).unwrap().ap = 0;
+            let cmd = decide(&w, 2);
+            if matches!(cmd, Command::Move { .. }) {
+                strafes += 1;
+            }
+        }
+        assert!(strafes > 0, "boss never strafed across 60 ticks");
+    }
 }
