@@ -15,6 +15,12 @@ pub struct SpellcardView {
     pub ap_cost: u32,
     pub range: u32,
     pub effect: u32, // 0=Damage, 1=Freeze, 2=Drain (SpellEffect discriminant order)
+    /// #169 blast simulation: Damage/Drain amount (0 for Freeze).
+    pub power: u32,
+    /// #169 blast shape: 0=Single, 1=Cross (+4 orthogonal), 2=Radius.
+    pub aoe: u32,
+    /// #169 blast radius when `aoe == 2`.
+    pub aoe_radius: u32,
 }
 
 /// Per-entity view exposed to policies.
@@ -29,6 +35,8 @@ pub struct EntityView {
     pub ap: u32,
     pub mp: u32,
     pub alive: bool,
+    /// #169 situational decisions: is this entity currently locked?
+    pub frozen: bool,
     pub spellcards: Vec<SpellcardView>,
 }
 
@@ -65,6 +73,7 @@ impl WorldView {
                     ap: e.ap,
                     mp: e.mp,
                     alive: e.alive,
+                    frozen: e.frozen,
                     spellcards: e
                         .spellcards
                         .iter()
@@ -72,6 +81,9 @@ impl WorldView {
                             ap_cost: c.ap_cost,
                             range: c.range,
                             effect: c.effect,
+                            power: c.power,
+                            aoe: c.aoe,
+                            aoe_radius: c.aoe_radius,
                         })
                         .collect(),
                 })
