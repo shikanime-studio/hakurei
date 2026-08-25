@@ -28,10 +28,10 @@ pub struct BattleClient {
 }
 
 impl BattleClient {
-    /// Connect to a running server. `addr` may be `host:port` or a full
-    /// `http://host:port` URI. Returns `Err` (no panic) if unreachable, so
-    /// callers/tests can skip instead of hard-fail.
-    pub async fn connect(addr: &str) -> Result<Self> {
+    /// Connect to a running server using `subject` as the authenticated
+    /// subject extension. `subject` must match a dev-mode registered player
+    /// or a real OIDC sub for prod auth.
+    pub async fn connect(addr: &str, subject: &str) -> Result<Self> {
         let uri = if addr.starts_with("http://") || addr.starts_with("https://") {
             addr.to_string()
         } else {

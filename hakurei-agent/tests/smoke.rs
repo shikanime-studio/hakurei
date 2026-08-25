@@ -10,7 +10,7 @@ use hakurei_agent::BattleClient;
 async fn agent_client_connects_or_skips() {
     let addr = std::env::var("HAKUREI_TEST_ADDR")
         .unwrap_or_else(|_| "http://127.0.0.1:50051".into());
-    match BattleClient::connect(&addr).await {
+    match BattleClient::connect(&addr, "dev").await {
         Ok(mut c) => {
             // A reachable server: get_state must return a well-formed world.
             let w = c.get_state().await.expect("get_state RPC");
