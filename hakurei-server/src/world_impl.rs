@@ -54,8 +54,13 @@ impl hakurei_core::world::actor::Checkpoint for PgCheckpoint {
 /// authoritative sim (ADR-001) — and routes state-oriented RPCs to actor asks.
 #[derive(Clone)]
 pub struct WorldServiceImpl {
+    /// Legacy boot actor: serves every request that carries no `battle_id`
+    /// (expand phase of #84 — the singleton remains the default path).
     pub actor: ActorRef<WorldActor>,
     pub epoch: Arc<AtomicU64>,
+    /// Per-battle instances (#84). `None` = registry routing disabled (pure
+    /// legacy service, e.g. the plain boot path).
+    pub registry: Option<crate::battle_registry::BattleRegistry>,
     /// Latest authoritative snapshot kept warm for subscribers. Written on
     /// every mutation; each Subscribe stream reads it.
     latest: Arc<tokio::sync::RwLock<Option<ProtoWorld>>>,
@@ -94,12 +99,43 @@ impl WorldServiceImpl {
         Self {
             actor,
             epoch,
+            registry: None,
             latest: Arc::new(tokio::sync::RwLock::new(None)),
         }
     }
 
+    /// Route to the battle instance addressed by `battle_id` (#84): a live
+    /// id resolves to its registry actor; absent/zero falls back to the
+    /// legacy boot actor; an unknown id is a NOT_FOUND.
+    /// Test/registry-facing alias for `resolve_actor` (#84 isolation proof).
+    pub fn resolve_actor_pub(
+        &self,
+        battle_id: u64,
+    ) -> Result<ActorRef<WorldActor>, Status> {
+        self.resolve_actor(battle_id)
+    }
+
+    fn resolve_actor(
+        &self,
+        battle_id: u64,
+    ) -> Result<ActorRef<WorldActor>, Status> {
+        match (battle_id, &self.registry) {
+            (0, _) | (_, None) => Ok(self.actor.clone()),
+            (id, Some(reg)) => reg.get(id).map(|h| h.actor).ok_or_else(|| {
+                Status::not_found(format!("battle {id} not found"))
+            }),
+        }
+    }
+
     async fn snapshot(&self) -> Result<WorldSnapshot, Status> {
-        self.actor
+        self.snapshot_of(self.actor.clone()).await
+    }
+
+    async fn snapshot_of(
+        &self,
+        actor: ActorRef<WorldActor>,
+    ) -> Result<WorldSnapshot, Status> {
+        actor
             .ask(Snapshot)
             .await
             .map_err(|e| Status::internal(format!("actor error: {e}")))
@@ -129,12 +165,12 @@ impl WorldServiceImpl {
     /// sim accepted it (`Event::Rejected` alone = rejected).
     async fn apply_command(
         &self,
+        actor: ActorRef<WorldActor>,
         command: Command,
         kind: &'static str,
         op: &'static str,
     ) -> Result<bool, Status> {
-        let events: Vec<Event> = self
-            .actor
+        let events: Vec<Event> = actor
             .ask(Apply { command })
             .into_future()
             .instrument(tracing::info_span!("battle.apply", kind))
@@ -150,17 +186,17 @@ impl WorldServiceImpl {
     }
 
     /// The entity whose turn is currently active (authorizes `EndTurn`).
-    async fn active_entity(&self) -> u32 {
-        match self.actor.ask(Snapshot).await {
+    async fn active_entity_of(&self, actor: &ActorRef<WorldActor>) -> u32 {
+        match actor.ask(Snapshot).await {
             Ok(s) => s.active_entity,
             Err(_) => 0,
         }
     }
 
     /// Whether `entity` is owned by `subject` (issues #15/#20).
-    async fn owns(&self, entity: u32, subject: &str) -> bool {
+    async fn owns(&self, actor: &ActorRef<WorldActor>, entity: u32, subject: &str) -> bool {
         matches!(
-            self.actor.ask(OwnerOf { entity }).await,
+            actor.ask(OwnerOf { entity }).await,
             Ok(Owner::Subject(ref owner)) if owner == subject
         )
     }
@@ -249,7 +285,8 @@ impl BattleService for WorldServiceImpl {
         request: Request<GetStateRequest>,
     ) -> Result<Response<ProtoWorld>, Status> {
         auth::require_subject(&request)?;
-        let world = Self::proto_world(&self.snapshot().await?);
+        let actor = self.resolve_actor(request.get_ref().battle_id.unwrap_or(0))?;
+        let world = Self::proto_world(&self.snapshot_of(actor).await?);
         Ok(Response::new(world))
     }
 
@@ -259,7 +296,8 @@ impl BattleService for WorldServiceImpl {
     ) -> Result<Response<MoveResult>, Status> {
         let subject = auth::require_subject(&request)?;
         let req = request.into_inner();
-        if !self.owns(req.actor, &subject).await {
+        let actor = self.resolve_actor(req.battle_id.unwrap_or(0))?;
+        if !self.owns(&actor, req.actor, &subject).await {
             return Err(Status::permission_denied(format!(
                 "entity {} is not controlled by {}",
                 req.actor, subject
@@ -275,7 +313,7 @@ impl BattleService for WorldServiceImpl {
             path,
         };
         let kind = kind_name(&command);
-        let accepted = self.apply_command(command, kind, "move").await?;
+        let accepted = self.apply_command(actor, command, kind, "move").await?;
         Ok(Response::new(MoveResult { accepted }))
     }
 
@@ -285,7 +323,8 @@ impl BattleService for WorldServiceImpl {
     ) -> Result<Response<CastResult>, Status> {
         let subject = auth::require_subject(&request)?;
         let req = request.into_inner();
-        if !self.owns(req.caster, &subject).await {
+        let actor = self.resolve_actor(req.battle_id.unwrap_or(0))?;
+        if !self.owns(&actor, req.caster, &subject).await {
             return Err(Status::permission_denied(format!(
                 "entity {} is not controlled by {}",
                 req.caster, subject
@@ -300,7 +339,7 @@ impl BattleService for WorldServiceImpl {
             target: core::Coord::new(target.x, target.y),
         };
         let accepted = self
-            .apply_command(command, "apply_spellcard", "cast")
+            .apply_command(actor, command, "apply_spellcard", "cast")
             .await?;
         Ok(Response::new(CastResult { accepted }))
     }
@@ -310,14 +349,15 @@ impl BattleService for WorldServiceImpl {
         request: Request<EndTurnRequest>,
     ) -> Result<Response<EndTurnResult>, Status> {
         let subject = auth::require_subject(&request)?;
-        let controlled = self.active_entity().await;
-        if !self.owns(controlled, &subject).await {
+        let actor = self.resolve_actor(request.get_ref().battle_id.unwrap_or(0))?;
+        let controlled = self.active_entity_of(&actor).await;
+        if !self.owns(&actor, controlled, &subject).await {
             return Err(Status::permission_denied(format!(
                 "entity {controlled} is not controlled by {subject}"
             )));
         }
         let accepted = self
-            .apply_command(Command::EndTurn, "end_turn", "end_turn")
+            .apply_command(actor, Command::EndTurn, "end_turn", "end_turn")
             .await?;
         Ok(Response::new(EndTurnResult { accepted }))
     }
@@ -329,12 +369,12 @@ impl BattleService for WorldServiceImpl {
         request: Request<SubscribeRequest>,
     ) -> Result<Response<Self::SubscribeStream>, Status> {
         auth::require_subject(&request)?;
+        let actor = self.resolve_actor(request.get_ref().battle_id.unwrap_or(0))?;
 
         // First frame: current state immediately.
-        let first = self.refresh_latest().await?;
+        let first = Self::proto_world(&self.snapshot_of(actor.clone()).await?);
 
-        let mut rx = self
-            .actor
+        let mut rx = actor
             .ask(Subscribe)
             .into_future()
             .instrument(tracing::info_span!("battle.subscribe"))
@@ -390,7 +430,17 @@ impl BattleService for WorldServiceImpl {
         request: Request<ResetRequest>,
     ) -> Result<Response<ResetResponse>, Status> {
         auth::require_subject(&request)?;
-        self.actor
+        let battle_id = request.get_ref().battle_id.unwrap_or(0);
+        let (actor, epoch) = match (battle_id, &self.registry) {
+            (id, Some(reg)) if id != 0 => {
+                let h = reg.get(id).ok_or_else(|| {
+                    Status::not_found(format!("battle {id} not found"))
+                })?;
+                (h.actor, h.epoch)
+            }
+            _ => (self.actor.clone(), self.epoch.clone()),
+        };
+        actor
             .ask(Reset {
                 world: seed_world(),
             })
@@ -400,8 +450,8 @@ impl BattleService for WorldServiceImpl {
             .map_err(|e| Status::internal(format!("actor error: {e}")))?;
         // Bump the epoch so any in-flight driver stops itself, then spawn a
         // fresh driver for the reset world (issue #12).
-        self.epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        crate::ai::spawn_ai_driver(self.actor.clone(), self.epoch.clone());
+        epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        crate::ai::spawn_ai_driver(actor.clone(), epoch.clone());
         Ok(Response::new(ResetResponse {}))
     }
 }

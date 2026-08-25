@@ -70,7 +70,7 @@ async fn playtest_report() {
 
     // ---- CHECK 1: boot snapshot integrity ----
     let mut stream = client
-        .subscribe(SubscribeRequest {})
+        .subscribe(SubscribeRequest { battle_id: None,})
         .await
         .expect("subscribe")
         .into_inner();
@@ -90,7 +90,7 @@ async fn playtest_report() {
     let active0 = w0.active_entity;
     let other = w0.entities.iter().find(|e| e.id != active0).unwrap().id;
     let r = client
-        .r#move(MoveRequest {
+        .r#move(MoveRequest { battle_id: None,
             actor: other,
             path: vec![Coord {
                 x: pxy(find(&w0, other)).0 + 1,
@@ -123,7 +123,7 @@ async fn playtest_report() {
         if budget_start.elapsed() > Duration::from_secs(150) {
             break;
         }
-        let st = client.get_state(GetStateRequest {}).await.expect("state").into_inner();
+        let st = client.get_state(GetStateRequest { battle_id: None,}).await.expect("state").into_inner();
         if let Some(w) = st.winner {
             outcome = format!("battle-ended winner=faction{}", w);
             break;
@@ -145,7 +145,7 @@ async fn playtest_report() {
         }
 
         if !actor.alive {
-            let _ = client.end_turn(EndTurnRequest {}).await;
+            let _ = client.end_turn(EndTurnRequest { battle_id: None,}).await;
             tokio::time::sleep(Duration::from_millis(400)).await;
             continue;
         }
@@ -157,7 +157,7 @@ async fn playtest_report() {
             {
                 let _ = w;
             }
-            let st2 = client.get_state(GetStateRequest {}).await.expect("state").into_inner();
+            let st2 = client.get_state(GetStateRequest { battle_id: None,}).await.expect("state").into_inner();
             if st2.tick > st.tick || st2.active_entity != st.active_entity {
                 ai_moves += 1;
                 for e in &st2.entities {
@@ -189,7 +189,7 @@ async fn playtest_report() {
         };
         if dist <= 5 && actor.ap >= 3 {
             let r = client
-                .cast_spellcard(CastRequest {
+                .cast_spellcard(CastRequest { battle_id: None,
                     caster: actor.id,
                     card_index: 0,
                     target: Some(Coord { x: tpos.0, y: tpos.1 }),
@@ -201,19 +201,19 @@ async fn playtest_report() {
             else {
                 // Out of range or AP: move closer.
                 let path = walk_path(pxy(actor), tpos, actor.mp as usize);
-                let _ = client.r#move(MoveRequest { actor: actor.id, path }).await.expect("move").into_inner();
+                let _ = client.r#move(MoveRequest { battle_id: None, actor: actor.id, path }).await.expect("move").into_inner();
             }
         } else {
             let path = walk_path(pxy(actor), tpos, actor.mp as usize);
             let r = client
-                .r#move(MoveRequest { actor: actor.id, path })
+                .r#move(MoveRequest { battle_id: None, actor: actor.id, path })
                 .await
                 .expect("move")
                 .into_inner();
             let _ = r;
         }
         // End turn to advance.
-        let et = client.end_turn(EndTurnRequest {}).await;
+        let et = client.end_turn(EndTurnRequest { battle_id: None,}).await;
         if et.is_err() {
             println!("FIND ENDTURN BUG: player end_turn denied for own entity {}", actor.id);
         }
@@ -222,7 +222,7 @@ async fn playtest_report() {
             tokio::time::timeout(Duration::from_millis(200), stream.next()).await {}
     }
 
-    let final_state = client.get_state(GetStateRequest {}).await.expect("final").into_inner();
+    let final_state = client.get_state(GetStateRequest { battle_id: None,}).await.expect("final").into_inner();
     dump("FINAL", &final_state);
     println!(
         "STATS casts={} ai_moves={} stalls={} elapsed={:?}s",

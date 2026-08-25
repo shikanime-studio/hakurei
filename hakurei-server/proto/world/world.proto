@@ -54,6 +54,8 @@ message Coord {
 // Move an entity along an explicit path.
 message MoveRequest {
   uint32 actor = 1;
+  // #84 battle routing.
+  optional uint64 battle_id = 20;
   repeated Coord path = 2;
 }
 
@@ -68,22 +70,36 @@ message CastRequest {
   uint32 caster = 1;
   uint32 card_index = 2;
   Coord target = 3;
+  // #84 battle routing.
+  optional uint64 battle_id = 20;
 }
 
 message CastResult {
   bool accepted = 1;
 }
 
-message EndTurnRequest {}
+message EndTurnRequest {
+  // #84: which battle instance to route to; absent/0 = legacy boot actor.
+  optional uint64 battle_id = 20;
+}
 
 message EndTurnResult {
   bool accepted = 1;
 }
 
-message GetStateRequest {}
-message ResetRequest {}
+message GetStateRequest {
+  // #84: which battle instance to route to; absent/0 = legacy boot actor.
+  optional uint64 battle_id = 20;
+}
+message ResetRequest {
+  // #84: which battle instance to route to; absent/0 = legacy boot actor.
+  optional uint64 battle_id = 20;
+}
 message ResetResponse {}
-message SubscribeRequest {}
+message SubscribeRequest {
+  // #84: which battle instance to route to; absent/0 = legacy boot actor.
+  optional uint64 battle_id = 20;
+}
 
 // Authoritative sim over gRPC (ADR-005), state-oriented surface (ADR-0007).
 service BattleService {

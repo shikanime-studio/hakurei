@@ -32,7 +32,7 @@ async fn subscribe_delivers_snapshots_and_verbs_roundtrip() {
 
     // 1. Subscribe — first message must be a full snapshot with entity data.
     let mut stream = client
-        .subscribe(SubscribeRequest {})
+        .subscribe(SubscribeRequest { battle_id: None,})
         .await
         .expect("subscribe RPC")
         .into_inner();
@@ -54,7 +54,7 @@ async fn subscribe_delivers_snapshots_and_verbs_roundtrip() {
 
     // 2. GetState — liveness probe returns a consistent tick.
     let state = client
-        .get_state(GetStateRequest {})
+        .get_state(GetStateRequest { battle_id: None,})
         .await
         .expect("get_state")
         .into_inner();
@@ -62,7 +62,7 @@ async fn subscribe_delivers_snapshots_and_verbs_roundtrip() {
 
     // 3. Move entity 0 one cell; the mutation must be accepted.
     let mv = client
-        .r#move(MoveRequest {
+        .r#move(MoveRequest { battle_id: None,
             actor: 0,
             path: vec![Coord { x: 1, y: 0 }],
         })
@@ -94,7 +94,7 @@ async fn subscribe_delivers_snapshots_and_verbs_roundtrip() {
 
     // 5. CastSpellcard — Reimu card 0 at an in-range target; accepted.
     let cast = client
-        .cast_spellcard(hakurei_server::world::CastRequest {
+        .cast_spellcard(hakurei_server::world::CastRequest { battle_id: None,
             caster: 0,
             card_index: 0,
             target: Some(Coord { x: 2, y: 0 }),
@@ -106,12 +106,12 @@ async fn subscribe_delivers_snapshots_and_verbs_roundtrip() {
 
     // 6. Reset — battle restarts; tick returns to 0 and the winner clears.
     client
-        .reset(ResetRequest {})
+        .reset(ResetRequest { battle_id: None,})
         .await
         .expect("reset RPC")
         .into_inner();
     let state2 = client
-        .get_state(GetStateRequest {})
+        .get_state(GetStateRequest { battle_id: None,})
         .await
         .expect("get_state after reset")
         .into_inner();
