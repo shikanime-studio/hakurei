@@ -18,6 +18,7 @@ use hakurei_client::world::{
 };
 use tokio_stream::StreamExt;
 use tonic::transport::Channel;
+use tonic::Request;
 
 /// A connected battle client. `subject` is the owner identity used to authorize
 /// mutations (matches the OIDC `sub` / `dev` subject the server expects).
@@ -44,7 +45,7 @@ impl BattleClient {
             .with_context(|| format!("no server at {uri}"))?;
         Ok(BattleClient {
             inner: BattleServiceClient::new(channel),
-            subject: "agent".to_string(),
+            subject: subject.to_string(),
         })
     }
 
@@ -54,18 +55,27 @@ impl BattleClient {
     ) -> Result<impl StreamExt<Item = Result<World, tonic::Status>> + '_> {
         let stream = self
             .inner
-            .subscribe(SubscribeRequest {})
+            .subscribe(self.authed(SubscribeRequest {}))
             .await
             .context("subscribe RPC")?
             .into_inner();
         Ok(stream)
     }
 
+    /// Build a request carrying this client's subject as an auth extension,
+    /// so the server's OIDC interceptor (dev mode) honors per-client identity
+    /// instead of collapsing everyone to "dev".
+    fn authed<T>(&self, inner: T) -> Request<T> {
+        let mut req = Request::new(inner);
+        req.extensions_mut().insert(self.subject.clone());
+        req
+    }
+
     /// Single authoritative snapshot (also the liveness probe).
     pub async fn get_state(&mut self) -> Result<World> {
         Ok(self
             .inner
-            .get_state(GetStateRequest {})
+            .get_state(self.authed(GetStateRequest {}))
             .await
             .context("get_state RPC")?
             .into_inner())
@@ -76,13 +86,13 @@ impl BattleClient {
         let accepted = match cmd {
             Command::Move { actor, path } => self
                 .inner
-                .r#move(MoveRequest {
+                .r#move(self.authed(MoveRequest {
                     actor,
                     path: path
                         .into_iter()
                         .map(|c| hakurei_client::world::Coord { x: c.x, y: c.y })
                         .collect(),
-                })
+                }))
                 .await
                 .context("move RPC")?
                 .into_inner()
@@ -93,21 +103,21 @@ impl BattleClient {
                 target,
             } => self
                 .inner
-                .cast_spellcard(CastRequest {
+                .cast_spellcard(self.authed(CastRequest {
                     caster,
                     card_index,
                     target: Some(hakurei_client::world::Coord {
                         x: target.x,
                         y: target.y,
                     }),
-                })
+                }))
                 .await
                 .context("cast RPC")?
                 .into_inner()
                 .accepted,
             Command::EndTurn => self
                 .inner
-                .end_turn(EndTurnRequest {})
+                .end_turn(self.authed(EndTurnRequest {}))
                 .await
                 .context("end_turn RPC")?
                 .into_inner()

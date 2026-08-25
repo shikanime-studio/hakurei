@@ -69,6 +69,11 @@ struct RunArgs {
     /// Pace between turns in ms (0 = full speed).
     #[arg(long, default_value_t = 5)]
     pace_ms: u64,
+
+    /// Subject extension used for auth (default: "dev"; for prod, a user ID
+    /// or OIDC sub must be provided so ownership checks succeed).
+    #[arg(short = 's', long, default_value = "dev")]
+    subject: String,
 }
 
 fn build_policy(brain: &str) -> Result<Box<dyn DecidePolicy>> {
