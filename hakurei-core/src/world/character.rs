@@ -174,8 +174,12 @@ pub fn marisa_spellcards() -> Vec<Spellcard> {
 pub fn cirno_spellcards() -> Vec<Spellcard> {
     vec![
         Spellcard {
+            // #195: was 5 AP — 62.5% of Cirno's budget for a 1-turn skip made
+            // the flagship CC card dead (critic panel consensus). At 3 AP,
+            // freeze + Icicle Fall fits one turn: denial becomes setup for
+            // damage, not a whole-turn tax.
             name: "Perfect Freeze",
-            ap_cost: 5,
+            ap_cost: 3,
             range: 3,
             aoe: AoeShape::Radius(1),
             effect: SpellEffect::Freeze,
