@@ -116,6 +116,10 @@ message ListCharactersRequest {}
 message CharacterInfo {
   uint32 class = 1;
   string name = 2;
+  // Whether another subject has already claimed this character. Set
+  // subject-aware by ListCharacters so a joining client sees the live roster
+  // (issue #104 second-client join flow).
+  bool taken = 3;
 }
 
 message ListCharactersResponse {
