@@ -25,14 +25,30 @@ struct Cli {
 enum Command_ {
     /// Run an autonomous agent (player/NPC) against a live server.
     Run(RunArgs),
+    /// External-agent gateway: bridge stdin/stdout JSON-RPC to the shared
+    /// client so an outside process can attach and play (issue #101).
+    Gateway(GatewayArgs),
 }
 
+#[derive(Args)]
+struct GatewayArgs {
+    /// Server address (host:port or http://host:port).
+    #[arg(short = 'a', long, default_value = "http://127.0.0.1:50051")]
+    addr: String,
+    /// Subject extension used for auth (default: "dev"; for prod, a user ID
+    /// or OIDC sub must be provided so ownership checks succeed).
+    #[arg(short = 's', long, default_value = "dev")]
+    subject: String,
+}
 #[derive(Args)]
 struct RunArgs {
     /// Server address (host:port or http://host:port).
     #[arg(short = 'a', long, default_value = "http://127.0.0.1:50051")]
     addr: String,
-
+    /// Subject extension used for auth (default: "dev"; for prod, a user ID
+    /// or OIDC sub must be provided so ownership checks succeed).
+    #[arg(short = 's', long, default_value = "dev")]
+    subject: String,
     /// Entity ids this agent controls (comma-separated). e.g. `0,1`.
     #[arg(short = 'e', long, default_value = "0", value_delimiter = ',')]
     entities: Vec<EntityId>,
@@ -80,7 +96,7 @@ async fn run_agent_cmd(a: RunArgs) -> Result<()> {
     } else {
         hakurei_agent::AgentMode::Bounded { cap: a.turn_cap }
     };
-    let mut client = hakurei_agent::BattleClient::connect(&a.addr)
+    let mut client = hakurei_agent::BattleClient::connect(&a.addr, &a.subject)
         .await
         .with_context(|| format!("connect {}", a.addr))?;
     let outcome = hakurei_agent::run_agent(&mut client, policy.as_ref(), &a.entities, mode, a.pace_ms).await?;
@@ -92,10 +108,23 @@ async fn run_agent_cmd(a: RunArgs) -> Result<()> {
     Ok(())
 }
 
+async fn run_gateway_cmd(a: GatewayArgs) -> Result<()> {
+    let client = hakurei_agent::BattleClient::connect(&a.addr, &a.subject)
+        .await
+        .with_context(|| format!("connect {} as {}", a.addr, a.subject))?;
+    // Bridge stdin/stdout to the shared client. The external process drives
+    // the battle through line-delimited JSON (see gateway::run_gateway).
+    hakurei_agent::gateway::run_gateway(client, tokio::io::stdin(), tokio::io::stdout())
+        .await
+        .context("gateway loop")?;
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
         Command_::Run(a) => run_agent_cmd(a).await,
+        Command_::Gateway(a) => run_gateway_cmd(a).await,
     }
 }

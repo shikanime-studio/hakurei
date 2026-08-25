@@ -26,15 +26,13 @@ async fn live_campaign_resolves_through_subscribe_bridge() {
         }
     };
 
-    let mut client = match BattleClient::connect(&addr.to_string()).await {
+    let mut client = match BattleClient::connect(&addr.to_string(), "dev").await {
         Ok(c) => c,
         Err(e) => {
             eprintln!("live_campaign: connect failed ({e}); skipping");
             return;
         }
     };
-    // Player entities are seeded under the "dev" subject (ownership.rs).
-    client.subject = "dev".to_string();
 
     let policy = RandomPolicy;
     // Drive both player entities so neither is orphaned; the battle resolves

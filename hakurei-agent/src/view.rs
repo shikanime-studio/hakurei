@@ -6,10 +6,11 @@
 
 use crate::command::{Command, Coord, EntityId};
 use hakurei_client::world::EntityState;
+use serde::{Deserialize, Serialize};
 
 /// A spellcard capability projected from the server (proto `SpellcardInfo`).
 /// Lets the standalone policy pick a castable card without hakurei_core.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpellcardView {
     pub ap_cost: u32,
     pub range: u32,
@@ -17,7 +18,7 @@ pub struct SpellcardView {
 }
 
 /// Per-entity view exposed to policies.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EntityView {
     pub id: EntityId,
     pub faction: u32,
@@ -32,7 +33,7 @@ pub struct EntityView {
 }
 
 /// The world as seen by an agent on its turn.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorldView {
     pub tick: u64,
     pub active_entity: EntityId,
