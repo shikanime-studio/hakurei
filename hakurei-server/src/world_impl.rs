@@ -26,7 +26,7 @@ use hakurei_core::world::actor::{
     Apply, NoCheckpoint, OwnerOf, Reset, Snapshot, Subscribe, WorldActor, WorldSnapshot,
 };
 use hakurei_core::world::ownership::Owner;
-use hakurei_core::world::types::{Command, Event};
+use hakurei_core::world::types::{Command, Event, StatusKind};
 
 /// How long the subscriber bridge waits before re-polling after observing an
 /// event: small enough to feel instant, large enough to coalesce a burst of
@@ -217,6 +217,7 @@ fn snapshot_to_proto_entities(snap: &WorldSnapshot) -> Vec<EntityState> {
             ap: e.ap,
             mp: e.mp,
             alive: e.alive,
+            frozen: e.statuses.iter().any(|s| matches!(s, StatusKind::Frozen)),
             spellcards: e
                 .spellcard_set
                 .iter()
@@ -224,6 +225,9 @@ fn snapshot_to_proto_entities(snap: &WorldSnapshot) -> Vec<EntityState> {
                     ap_cost: c.ap_cost,
                     range: c.range,
                     effect: c.effect,
+                    power: c.power,
+                    aoe: c.aoe,
+                    aoe_radius: c.aoe_radius,
                 })
                 .collect(),
         })

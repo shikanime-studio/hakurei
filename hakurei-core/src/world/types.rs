@@ -36,6 +36,12 @@ pub struct SpellcardCap {
     pub range: u32,
     /// `SpellEffect` discriminant: 0=Damage, 1=Freeze, 2=Drain.
     pub effect: u32,
+    /// #169 blast simulation: Damage/Drain amount (0 for Freeze).
+    pub power: u32,
+    /// Blast shape discriminant: 0=Single, 1=Cross, 2=Radius(n).
+    pub aoe: u32,
+    /// Blast radius when `aoe == 2`.
+    pub aoe_radius: u32,
 }
 
 /// Authoritative Gensokyo world state — the single shared universe (ADR-001).

@@ -29,6 +29,8 @@ message EntityState {
   // Cast capability projection for standalone AI clients (issue #49): lets an
   // agent pick a castable card without depending on hakurei_core internals.
   repeated SpellcardInfo spellcards = 10;
+  // #169 situational decisions: is this entity currently locked (frozen)?
+  bool frozen = 11;
 }
 
 // Spellcard capability exposed to clients so a policy can pick a castable card
@@ -37,6 +39,10 @@ message SpellcardInfo {
   uint32 ap_cost = 1;
   uint32 range = 2;
   uint32 effect = 3; // 0=Damage, 1=Freeze, 2=Drain (SpellEffect discriminant order)
+  // #169 blast simulation: what the effect does and how wide it lands.
+  uint32 power = 4;  // Damage/Drain amount (0 for Freeze)
+  uint32 aoe = 5;    // 0=Single (target cell only), 1=Cross (+4 orth), 2=Radius
+  uint32 aoe_radius = 6; // meaningful when aoe==2
 }
 
 // A grid coordinate.
