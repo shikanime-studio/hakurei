@@ -62,3 +62,26 @@ pub async fn serve() -> Result<ServePair, String> {
     let overworld = overworld::build(overworld::OverworldServiceImpl::new(), interceptor);
     Ok(ServePair { world, lobby, overworld })
 }
+
+/// Bind all services on an OS-assigned ephemeral port and return the bound
+/// address. Used by real-gRPC integration tests (e.g. hakurei-agent's #110
+/// regression: a live campaign must resolve through the Subscribe bridge).
+pub async fn serve_ephemeral() -> Result<(std::net::SocketAddr, tokio::task::JoinHandle<()>), String> {
+    let pair = serve().await?;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .map_err(|e| format!("bind failed: {e}"))?;
+    let addr = listener.local_addr().unwrap();
+    let handle = tokio::spawn(async move {
+        if let Err(e) = tonic::transport::Server::builder()
+            .add_service(pair.world)
+            .add_service(pair.lobby)
+            .add_service(pair.overworld)
+            .serve_with_incoming(tokio_stream::wrappers::TcpListenerStream::new(listener))
+            .await
+        {
+            tracing::error!(error = %e, "test server exited");
+        }
+    });
+    Ok((addr, handle))
+}
