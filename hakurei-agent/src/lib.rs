@@ -19,6 +19,7 @@ pub mod agent;
 pub mod brain;
 pub mod client;
 pub mod command;
+pub mod gateway;
 pub mod policy;
 pub mod view;
 

@@ -79,7 +79,7 @@ pub struct MatchConfig {
 /// `ai::decide` and are critiqued, not replaced (see issue #45 / #47).
 pub async fn run_match(cfg: &MatchConfig, policy: &dyn DecidePolicy) -> Result<MatchReport> {
     let start = Instant::now();
-    let mut client = BattleClient::connect(&cfg.addr).await?;
+    let mut client = BattleClient::connect(&cfg.addr, "dev").await?;
     // Prime: read one state to confirm the server is live before the match.
     let _boot = client.get_state().await?;
 
@@ -91,7 +91,7 @@ pub async fn run_match(cfg: &MatchConfig, policy: &dyn DecidePolicy) -> Result<M
     let ours = cfg.ours.clone();
 
     for _ in 0..cfg.agent_count.max(1) {
-        let mut c = BattleClient::connect(&cfg.addr).await?;
+        let mut c = BattleClient::connect(&cfg.addr, "dev").await?;
         let out = run_agent(
             &mut c,
             policy,

@@ -61,7 +61,7 @@ async fn agent_drives_world_forward() {
         return;
     }
 
-    let mut client = match BattleClient::connect(ADDR).await {
+    let mut client = match BattleClient::connect(ADDR, "dev").await {
         Ok(c) => c,
         Err(_) => {
             let _ = server.kill();
