@@ -37,6 +37,7 @@ async fn two_human_clients_resolve_one_battle() {
     let svc = WorldServiceImpl::new().await;
     let lobby = LobbyServiceImpl {
         actor: svc.actor.clone(),
+        registry: None,
     };
 
     // Release the seeded "dev" ownership on both player entities so the two

@@ -26,6 +26,10 @@ const ROSTER: &[(u32, &str)] = &[(REIMU, "Reimu"), (MARISA, "Marisa")];
 #[derive(Clone)]
 pub struct LobbyServiceImpl {
     pub actor: ActorRef<WorldActor>,
+    /// #84: when present, `SelectCharacter` spawns a fresh battle instance
+    /// through the registry and returns its id; `None` keeps the legacy
+    /// shared-world join path.
+    pub registry: Option<crate::battle_registry::BattleRegistry>,
 }
 
 #[async_trait::async_trait]
@@ -120,12 +124,23 @@ impl LobbyService for LobbyServiceImpl {
             })
             .await
             .map_err(|e| Status::internal(format!("actor error: {e}")))?;
-        Ok(Response::new(SelectCharacterResponse { entity }))
+        // #84: with a registry attached, every joining player gets a private
+        // battle instance (expand-contract contract phase). The spawned world
+        // is the same scenario layout as the legacy boot world.
+        let battle_id = if let Some(registry) = &self.registry {
+            Some(registry.spawn_battle(crate::world_impl::seed_world()).id)
+        } else {
+            None
+        };
+        Ok(Response::new(SelectCharacterResponse {
+            entity,
+            battle_id,
+        }))
     }
 }
 
 /// Build the lobby service, sharing the authoritative actor with the world
 /// service.
 pub fn build(actor: ActorRef<WorldActor>) -> LobbyServiceImpl {
-    LobbyServiceImpl { actor }
+    LobbyServiceImpl { actor, registry: None }
 }

@@ -38,6 +38,7 @@ async fn second_client_join_flow_rejects_double_claim() {
     let svc = WorldServiceImpl::new().await;
     let lobby = LobbyServiceImpl {
         actor: svc.actor.clone(),
+        registry: None,
     };
 
     // Release the seeded "dev" ownership on both player entities so the join
