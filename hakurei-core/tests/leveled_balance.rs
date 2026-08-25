@@ -538,8 +538,12 @@ fn leveled_population_balance_gate() {
         let avg_leads = rs.iter().map(|r| r.lead_changes).sum::<u64>() as f64 / rs.len() as f64;
         let avg_margin =
             rs.iter().map(|r| r.margin_pct).sum::<i64>() as f64 / rs.len() as f64;
+        // #143: idle share must be measured against ticks actually PLAYED,
+        // not the 200-tick cap — dividing by the cap understates dead turns
+        // ~2.5x at these match lengths (avg 60-97 ticks).
+        let total_ticks: u64 = rs.iter().map(|r| r.ticks).sum();
         let idle_pct = rs.iter().map(|r| r.idle_turns).sum::<u64>() as f64
-            / (rs.len() as f64 * 200.0)
+            / (total_ticks.max(1) as f64)
             * 100.0;
         let max_phase = rs.iter().map(|r| r.phase_reach).max().unwrap_or(0);
         eprintln!(
