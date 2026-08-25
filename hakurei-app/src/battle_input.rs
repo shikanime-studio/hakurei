@@ -14,12 +14,12 @@ use crate::SelectedCard;
 
 // ---------- Input ----------
 
-pub(crate) fn gcoord(c: &hakurei_server::world::Coord) -> core::Coord {
+pub(crate) fn gcoord(c: &hakurei_client::world::Coord) -> core::Coord {
     core::Coord::new(c.x, c.y)
 }
 
-pub(crate) fn wcoord(c: core::Coord) -> hakurei_server::world::Coord {
-    hakurei_server::world::Coord { x: c.x, y: c.y }
+pub(crate) fn wcoord(c: core::Coord) -> hakurei_client::world::Coord {
+    hakurei_client::world::Coord { x: c.x, y: c.y }
 }
 
 /// True when the entity is controlled by a human (not the server AI).
@@ -28,7 +28,7 @@ pub(crate) fn is_player(faction: u32) -> bool {
 }
 
 /// The active entity if it is player-controlled.
-pub(crate) fn active_player(proj: &WorldProjection) -> Option<&hakurei_server::world::EntityState> {
+pub(crate) fn active_player(proj: &WorldProjection) -> Option<&hakurei_client::world::EntityState> {
     let entity = proj.entities.get(&proj.active_entity)?;
     is_player(entity.faction).then_some(entity)
 }
@@ -120,7 +120,7 @@ pub(crate) fn mouse_and_highlights(
             let pos = entity
                 .pos
                 .clone()
-                .unwrap_or(hakurei_server::world::Coord { x: 0, y: 0 });
+                .unwrap_or(hakurei_client::world::Coord { x: 0, y: 0 });
             active_pos = Some(gcoord(&pos));
             if let Some(idx) = selected.0 {
                 let cards = core::spellcards_for_class(entity.class);
