@@ -82,7 +82,7 @@
 ## Phase 4.7 — PvM scenarios (DONE)
 
 - `hakurei-core/src/world/scenario.rs`: named `Scenario` definitions (map size
-  + spawns + optional boss HP overrides) with a registry and seed validation
+  - spawns + optional boss HP overrides) with a registry and seed validation
   (bounds, duplicate cells/ids, >= 2 factions). Three scenarios ship:
   `skirmish` (the historical 2v2, parity-tested), `misty_lake` (3-mob PvM
   intro, 12x10), `scarlet_devil_mansion` (single 300-HP Remilia boss with

@@ -6,7 +6,7 @@
     };
 
     devlib = {
-      url = "github:shikanime-studio/devlib";
+      url = "github:shikanime-studio/devlib?rev=6c48126f7924f60497afe6733d53e234a7ee16c1";
       inputs = {
         devenv.follows = "devenv";
         flake-parts.follows = "flake-parts";
@@ -180,6 +180,7 @@
               ({ lib, ... }: {
                 git-hooks.hooks.clippy.enable = lib.mkForce false;
               })
+
             ];
             # protoc on PATH so tonic-build (hakurei-server build.rs) works
             # without a machine-local PROTOC env var.
