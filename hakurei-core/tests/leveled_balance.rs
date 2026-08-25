@@ -624,14 +624,23 @@ fn leveled_population_balance_gate() {
             pct,
             rs.len()
         );
-        // Discrete 12-cell samples flip wholesale; a band this wide still
-        // guarantees losable cells exist while tolerating style skew.
-        // Tiers scale enemy bulk, so intro scenarios can read hot; keep a
-        // generous band and let the per-tier PRINT show the progression curve.
-        let bound = if sc == "bamboo_forest" {
-            (20.0, 90.0)
-        } else {
-            (0.0, 100.0)
+        // Difficulty identity bands (#142): every scenario gets a meaningful
+        // band — no vacuous (0,100) assertions. skirmish is an explicit
+        // TUTORIAL: its band documents the exemption (parity by design, so
+        // first-contact always teaches the loop) rather than asserting
+        // nothing; misty_lake is the first real check, SDM the boss gate,
+        // bamboo the hard cell. Bands re-baselined post-#146 on
+        // timeout-excluded win rates.
+        let bound = match sc {
+            // tutorial: parity is the design; assert it can't flip to a loss-fest
+            "skirmish" => (70.0, 100.0),
+            // intro check: must stay winnable but genuinely losable cells exist
+            "misty_lake" => (40.0, 95.0),
+            // boss duel: coin-flip by design
+            "scarlet_devil_mansion" => (25.0, 85.0),
+            // hard encounter: contestable, losable
+            "bamboo_forest" => (20.0, 90.0),
+            _ => (20.0, 90.0),
         };
         assert!(
             pct >= bound.0 && pct <= bound.1,
