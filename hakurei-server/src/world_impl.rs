@@ -19,7 +19,7 @@ use crate::persistence::Persistence;
 use crate::world::battle_service_server::BattleService;
 use crate::world::{
     CastRequest, CastResult, Coord as ProtoCoord, EndTurnRequest, EndTurnResult, EntityState,
-    GetStateRequest, MoveRequest, MoveResult, ResetRequest, ResetResponse, SpellcardInfo,
+    GetStateRequest, MoveRequest, MoveResult, ProgressionInfo, ResetRequest, ResetResponse, SpellcardInfo,
     SubscribeRequest, World as ProtoWorld,
 };
 use hakurei_core::world::actor::{
@@ -256,6 +256,7 @@ impl WorldServiceImpl {
             width: snap.width as u32,
             height: snap.height as u32,
             winner: snap.winner,
+            progress: None,
             entities: snapshot_to_proto_entities(snap),
         }
     }
@@ -399,9 +400,12 @@ impl BattleService for WorldServiceImpl {
         &self,
         request: Request<GetStateRequest>,
     ) -> Result<Response<ProtoWorld>, Status> {
-        auth::require_subject(&request)?;
+        let subject = auth::require_subject(&request)?;
         let actor = self.resolve_actor(request.get_ref().battle_id.unwrap_or(0))?;
-        let world = Self::proto_world(&self.snapshot_of(actor).await?);
+        let mut world = Self::proto_world(&self.snapshot_of(actor).await?);
+        // #229: surface the subject's account progression so the client HUD can
+        // show the carry (XP bar, level, kit-unlock hint) during play.
+        world.progress = self.progression_for(&subject).await;
         Ok(Response::new(world))
     }
 
@@ -565,5 +569,38 @@ impl BattleService for WorldServiceImpl {
         epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         crate::ai::spawn_ai_driver(actor.clone(), epoch.clone());
         Ok(Response::new(ResetResponse {}))
+    }
+}
+
+
+/// #229 progression resolution for the HUD (inherent helper, not a trait method).
+impl WorldServiceImpl {
+    async fn progression_for(&self, subject: &str) -> Option<ProgressionInfo> {
+        // Live store wins when present (same battle, pre-mirror); fall back to
+        // the durable sheet, then defaults. Mirrors `get_progress` precedence.
+        // Both sheet types carry `xp`/`level`; the durable sheet is the one with
+        // `xp_for_level` thresholds, so read through it when available.
+        let live: Option<hakurei_core::progression::CharacterSheet> = self
+            .progression
+            .try_lock()
+            .ok()
+            .and_then(|s| s.get(subject).cloned());
+        if let Some(l) = live {
+            let cur = crate::sheet::xp_for_level(l.level);
+            let next = crate::sheet::xp_for_level(l.level + 1);
+            return Some(ProgressionInfo {
+                xp: l.xp.saturating_sub(cur),
+                level: l.level,
+                xp_for_next: next.saturating_sub(cur).max(1),
+            });
+        }
+        let durable = self.sheets.load(subject).await;
+        let cur = crate::sheet::xp_for_level(durable.level);
+        let next = crate::sheet::xp_for_level(durable.level + 1);
+        Some(ProgressionInfo {
+            xp: durable.xp.saturating_sub(cur),
+            level: durable.level,
+            xp_for_next: next.saturating_sub(cur).max(1),
+        })
     }
 }
