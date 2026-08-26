@@ -4,9 +4,10 @@
 //! coupling. The server owns a `ProgressionStore`; the sim never sees sheets
 //! (progression is pre-battle configuration, ADR-001 invariant).
 //!
-//! Grant rules (slice 1): win 100 / loss 40, with a -25% diminishing factor
-//! per repeat of the same scenario within a store's lifetime (anti-farm
-//! guard). Level thresholds are cumulative: level N requires
+//! Grant rules (slice 1 + #230): win 100 / loss 60, with a -25% diminishing
+//! factor per repeat of the same scenario (anti-farm guard; losses exempt the
+//! first repeat and floor at half base so beginners keep earning). Level
+//! thresholds are cumulative: level N requires
 //! `100 * N * (N + 1) / 2` total XP (arithmetic series — smooth early curve).
 
 use std::collections::HashMap;
@@ -51,11 +52,26 @@ impl CharacterSheet {
 
 /// XP for a resolved battle. `won` = the subject's side took the winner.
 /// `repeat` = how many times this subject already played this scenario
-/// (0 = first time). Diminishing: each repeat multiplies by 3/4.
+/// (0 = first time).
+///
+/// #230: losses are learning reps, not farm. The loss base is raised to 60
+/// (60% of a win), the FIRST repeat is exempt from decay, and the loss grant
+/// never falls below half base — three straight losses at one scenario pay
+/// 165 XP >= 1.5x a single win. Wins keep the strict anti-farm geometric
+/// decay (100, 75, 56...) unchanged.
 pub fn grant_for(won: bool, repeat: u32) -> u64 {
-    let base: u64 = if won { 100 } else { 40 };
-    let repeats = repeat.min(6);
-    base * 3u64.pow(repeats) / 4u64.pow(repeats)
+    if won {
+        let base: u64 = 100;
+        let repeats = repeat.min(6);
+        return base * 3u64.pow(repeats) / 4u64.pow(repeats);
+    }
+    let base: u64 = 60;
+    if repeat <= 1 {
+        return base; // first two plays at full loss value (learning reps)
+    }
+    let repeats = (repeat - 1).min(6);
+    let decayed = base * 3u64.pow(repeats) / 4u64.pow(repeats);
+    decayed.max(base / 2) // floor at 50% — losing never approaches zero
 }
 
 /// Outcome of a resolved battle for one subject.
@@ -145,7 +161,34 @@ mod tests {
     fn diminishing_repeat_grant_shrinks() {
         assert!(grant_for(true, 0) > grant_for(true, 1));
         assert!(grant_for(true, 1) > grant_for(true, 2));
-        assert_eq!(grant_for(false, 0), 40);
+        assert_eq!(grant_for(false, 0), 60);
+    }
+
+    /// #230 acceptance: three consecutive losses at one scenario yield at
+    /// least 1.5x a single win's XP (learning reps stay valuable).
+    #[test]
+    fn three_losses_beat_one_point_five_wins() {
+        let three_losses = grant_for(false, 0) + grant_for(false, 1) + grant_for(false, 2);
+        let win = grant_for(true, 0);
+        assert!(
+            three_losses * 2 >= win * 3,
+            "3 losses ({three_losses}) must be >= 1.5x a win ({win})"
+        );
+    }
+
+    /// #230 acceptance: anti-farm preserved — repeated WINS still decay.
+    #[test]
+    fn win_farming_still_decays() {
+        let first = grant_for(true, 0);
+        let fifth = grant_for(true, 4);
+        assert!(fifth < first, "win repeat 5 ({fifth}) must decay below first ({first})");
+    }
+
+    /// #230: the loss grant floors at half base — it never approaches zero.
+    #[test]
+    fn deep_loss_repeat_floors_at_half() {
+        let floor = grant_for(false, 50);
+        assert_eq!(floor, 30, "loss grant floors at 50% of the 60 base");
     }
 
     #[test]
