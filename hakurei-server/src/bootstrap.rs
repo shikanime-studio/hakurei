@@ -63,9 +63,11 @@ pub async fn build_pair(service: WorldServiceImpl) -> Result<ServePair, String> 
     service.spawn_progression_watcher();
     let lobby_actor = service.actor.clone();
     let progression = service.progression.clone();
+    let sheets = service.sheets.clone();
     let world = BattleServiceServer::with_interceptor(service, interceptor.clone());
     let mut lobby_svc = lobby::build(lobby_actor);
     lobby_svc.progression = Some(progression);
+    lobby_svc.sheets = Some(sheets);
     let lobby = LobbyServiceServer::with_interceptor(lobby_svc, interceptor.clone());
     let overworld = overworld::build(overworld::OverworldServiceImpl::new(), interceptor);
     Ok(ServePair {

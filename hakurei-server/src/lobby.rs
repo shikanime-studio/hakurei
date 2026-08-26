@@ -33,6 +33,8 @@ pub struct LobbyServiceImpl {
     /// #79: shared progression store (same Arc as the world service's).
     pub progression:
         Option<std::sync::Arc<tokio::sync::Mutex<hakurei_core::progression::ProgressionStore>>>,
+    /// #79 slice 2: durable sheet store (pg when configured).
+    pub sheets: Option<crate::sheet::SheetStore>,
 }
 
 #[async_trait::async_trait]
@@ -139,14 +141,28 @@ impl LobbyService for LobbyServiceImpl {
         request: Request<GetProgressRequest>,
     ) -> Result<Response<GetProgressResponse>, Status> {
         let subject = auth::require_subject(&request)?;
-        let sheet = match &self.progression {
-            Some(store) => store.lock().await.get(subject.as_str()).cloned(),
+        // Durable sheet first (survives restarts); fall back to the live
+        // session store for awards not yet mirrored, then defaults (#79).
+        let durable = match &self.sheets {
+            Some(store) => Some(store.load(&subject).await),
             None => None,
         };
-        Ok(Response::new(GetProgressResponse {
-            xp: sheet.as_ref().map(|s| s.xp).unwrap_or(0),
-            level: sheet.as_ref().map(|s| s.level).unwrap_or(1),
-        }))
+        let live = self
+            .progression
+            .as_ref()
+            .and_then(|store| {
+                store
+                    .try_lock()
+                    .ok()
+                    .and_then(|s| s.get(subject.as_str()).cloned())
+            });
+        let (xp, level) = match (live, durable) {
+            // Live wins when fresher (same battle, pre-mirror).
+            (Some(l), _) if l.xp > 0 => (l.xp, l.level),
+            (_, Some(d)) if d.xp > 0 => (d.xp, d.level),
+            _ => (0, 1),
+        };
+        Ok(Response::new(GetProgressResponse { xp, level }))
     }
 }
 
@@ -157,5 +173,6 @@ pub fn build(actor: ActorRef<WorldActor>) -> LobbyServiceImpl {
         actor,
         registry: None,
         progression: None,
+        sheets: None,
     }
 }

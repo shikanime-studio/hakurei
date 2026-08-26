@@ -37,10 +37,12 @@ async fn two_human_clients_resolve_one_battle() {
     let svc = WorldServiceImpl::new().await;
     let svc_clone = svc.clone();
     let progression = svc.progression.clone();
+    let sheets_shared = svc.sheets.clone();
     let lobby = LobbyServiceImpl {
         actor: svc.actor.clone(),
         registry: None,
         progression: Some(progression),
+        sheets: Some(sheets_shared),
     };
 
     // Release the seeded "dev" ownership on both player entities so the two
@@ -215,5 +217,12 @@ async fn two_human_clients_resolve_one_battle() {
             .get(subject)
             .unwrap_or_else(|| panic!("{subject} has no progression sheet after a resolved battle"));
         assert!(sheet.xp > 0, "{subject} earned no XP");
+    }
+    drop(prog);
+    // Slice 2: awards are mirrored into the durable sheet store (in-memory
+    // here since DATABASE_URL is unset) — reconnect reads survive.
+    for subject in ["player-a", "player-b"] {
+        let durable = lobby.sheets.as_ref().unwrap().load(subject).await;
+        assert!(durable.xp > 0, "{subject}'s durable sheet was not mirrored");
     }
 }
