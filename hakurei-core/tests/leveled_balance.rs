@@ -254,7 +254,11 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
         damage_player,
         commands,
         rejected,
-        ai_move_ratio: if ai_turns > 0 { ai_moves as f64 / ai_turns as f64 } else { 0.0 },
+        ai_move_ratio: if ai_turns > 0 {
+            ai_moves as f64 / ai_turns as f64
+        } else {
+            0.0
+        },
         lead_changes,
         margin_pct: final_margin,
         idle_turns,
@@ -664,7 +668,15 @@ fn leveled_population_balance_gate() {
         let max_phase = rs.iter().map(|r| r.phase_reach).max().unwrap_or(0);
         eprintln!(
             "{:>10} | {:>4.1} | ticks {:>5.1} | leads {:.1} | margin {:>4.1}% | idle {:>4.1}% (frozen {:>4.1}) | phase_reach {} | ai_move% {:.1}",
-            tname, pct, avg_ticks, avg_leads, avg_margin, idle_pct, frozen_pct, max_phase, ai_move_pct
+            tname,
+            pct,
+            avg_ticks,
+            avg_leads,
+            avg_margin,
+            idle_pct,
+            frozen_pct,
+            max_phase,
+            ai_move_pct
         );
         // Bounds: no archetype shut out (<20%). Upper bound 85% catches
         // trivialization by progression; the shared ~83% baseline (all tiers)
