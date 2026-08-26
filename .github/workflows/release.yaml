@@ -7,7 +7,7 @@ permissions:
       - main
       - release-[0-9]+.[0-9]+
     tags:
-      - v?[0-9]+.[0-9]+.[0-9]+*
+      - v[0-9]+.[0-9]+.[0-9]+*
   workflow_call:
     secrets:
       CACHIX_AUTH_TOKEN:
@@ -30,6 +30,18 @@ jobs:
     uses: ./.github/workflows/nix.yaml
     with:
       cachix-name: shikanime-studio
+  skaffold:
+    # #258: continuous container flow — build+push the OCI image to GHCR via
+    # the standard nix-containers skaffold path on every main merge and tag.
+    # Only tags push the stable channel; main pushes are the rolling edge.
+    needs:
+      - nix
+    secrets:
+      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      OPERATOR_PRIVATE_KEY: ${{ secrets.OPERATOR_PRIVATE_KEY }}
+    uses: ./.github/workflows/skaffold.yaml
+    with:
+      push: true
   release:
     if:
       (startsWith(github.ref, 'refs/tags/v')) || (github.event_name ==
@@ -48,13 +60,13 @@ jobs:
           permission-contents: write
           permission-workflows: write
           private-key: ${{ secrets.OPERATOR_PRIVATE_KEY }}
-      - uses: shikanime-studio/actions/nix/setup@68a5b49e707bb499fe73cd1b7dddb95fd4a66716
+      - uses: shikanime-labs/actions/nix/setup@68a5b49e707bb499fe73cd1b7dddb95fd4a66716
         with:
           github-token: ${{ steps.createGithubAppToken.outputs.token }}
-      - uses: shikanime-studio/actions/checkout@68a5b49e707bb499fe73cd1b7dddb95fd4a66716
+      - uses: shikanime-labs/actions/checkout@68a5b49e707bb499fe73cd1b7dddb95fd4a66716
         with:
           github-token: ${{ steps.createGithubAppToken.outputs.token }}
-      - uses: shikanime-studio/actions/release@68a5b49e707bb499fe73cd1b7dddb95fd4a66716
+      - uses: shikanime-labs/actions/release@68a5b49e707bb499fe73cd1b7dddb95fd4a66716
         with:
           github-token: ${{ steps.createGithubAppToken.outputs.token }}
           ref: ${{ github.ref_name || github.event.inputs.ref_name }}
