@@ -145,6 +145,8 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
     let mut commands = 0u64;
     let mut ai_turns = 0u64;
     let mut ai_moves = 0u64;
+    let mut cast_streaks: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
+    let mut max_cast_streak = 0u32;
     let mut rejected = 0u64;
     let mut ticks = 0u64;
     let cap = 200u64;
@@ -178,6 +180,19 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
             ai::decide(&w, active)
         };
         commands += 1;
+        // #227 telemetry: per-entity consecutive casting turns. A streak >=3
+        // from one tile is the turret-siege fingerprint; the fix direction
+        // chosen for #227 must drive this to <=2 in normal play.
+        match cmd {
+            Command::ApplySpellcard { caster, .. } => {
+                let streak = cast_streaks.entry(caster).or_insert(0);
+                *streak += 1;
+                max_cast_streak = max_cast_streak.max(*streak);
+            }
+            _ => {
+                cast_streaks.insert(active, 0);
+            }
+        }
         let is_ai_side = !(faction == FACTION_HAKUREI || faction == 1);
         if is_ai_side {
             ai_turns += 1;
@@ -254,6 +269,7 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
         damage_player,
         commands,
         rejected,
+        max_cast_streak,
         ai_move_ratio: if ai_turns > 0 {
             ai_moves as f64 / ai_turns as f64
         } else {
@@ -278,6 +294,8 @@ struct MatchResult {
     rejected: u64,
     /// #215: share of AI turns that reposition (forced-motion proxy).
     ai_move_ratio: f64,
+    /// #227: longest run of consecutive casting turns by one entity.
+    max_cast_streak: u32,
     // Drama telemetry (playtester-it2 request): lead changes, closeness,
     // idle pressure, and boss-phase reach.
     lead_changes: u64,
@@ -653,6 +671,8 @@ fn leveled_population_balance_gate() {
         let avg_margin = rs.iter().map(|r| r.margin_pct).sum::<i64>() as f64 / rs.len() as f64;
         // #215: share of AI turns that reposition (forced-motion proxy).
         let ai_move_pct = rs.iter().map(|r| r.ai_move_ratio).sum::<f64>() / rs.len() as f64 * 100.0;
+        // #227: worst consecutive-cast run seen (turret-siege fingerprint).
+        let max_streak = rs.iter().map(|r| r.max_cast_streak).max().unwrap_or(0);
         // #143: idle share must be measured against ticks actually PLAYED,
         // not the 200-tick cap — dividing by the cap understates dead turns
         // ~2.5x at these match lengths (avg 60-97 ticks).
@@ -667,7 +687,7 @@ fn leveled_population_balance_gate() {
             * 100.0;
         let max_phase = rs.iter().map(|r| r.phase_reach).max().unwrap_or(0);
         eprintln!(
-            "{:>10} | {:>4.1} | ticks {:>5.1} | leads {:.1} | margin {:>4.1}% | idle {:>4.1}% (frozen {:>4.1}) | phase_reach {} | ai_move% {:.1}",
+            "{:>10} | {:>4.1} | ticks {:>5.1} | leads {:.1} | margin {:>4.1}% | idle {:>4.1}% (frozen {:>4.1}) | phase_reach {} | ai_move% {:.1} | max_streak {}",
             tname,
             pct,
             avg_ticks,
@@ -676,7 +696,8 @@ fn leveled_population_balance_gate() {
             idle_pct,
             frozen_pct,
             max_phase,
-            ai_move_pct
+            ai_move_pct,
+            max_streak
         );
         // Bounds: no archetype shut out (<20%). Upper bound 85% catches
         // trivialization by progression; the shared ~83% baseline (all tiers)
