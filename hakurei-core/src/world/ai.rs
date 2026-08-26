@@ -42,7 +42,12 @@ pub fn decide(world: &World, actor: EntityId) -> Command {
     // cast (AP spent this cycle) but MP remains, strafe laterally while keeping
     // an enemy inside its range band — duels read as movement + pressure
     // instead of turret sieges (wide-panel consensus).
-    let min_cost = entity.spellcard_set.iter().map(|c| c.ap_cost).min().unwrap_or(u32::MAX);
+    let min_cost = entity
+        .spellcard_set
+        .iter()
+        .map(|c| c.ap_cost)
+        .min()
+        .unwrap_or(u32::MAX);
     if entity.ap < min_cost {
         if let Some(strafe) = boss_strafe(world, actor, &enemies) {
             return strafe;
@@ -153,7 +158,6 @@ fn approach_path(
     pathfind(entity.pos, goal, mp, occupied, bounds)
 }
 
-
 /// #215 repositioning posture: pick a lateral strafe cell that keeps at least
 /// one enemy inside the widest-range card's reach while maximizing distance
 /// from the current tile (visible motion). Fires only on this entity's odd
@@ -170,7 +174,10 @@ fn boss_strafe(world: &World, actor: EntityId, enemies: &[EntityId]) -> Option<C
     }
     let range = entity.spellcard_set.iter().map(|c| c.range).max()?;
     // An enemy must already be in the band; else closing distance matters more.
-    if !enemies.iter().any(|&e| chebyshev(entity.pos, world.entities[&e].pos) <= range) {
+    if !enemies
+        .iter()
+        .any(|&e| chebyshev(entity.pos, world.entities[&e].pos) <= range)
+    {
         return None;
     }
 
@@ -202,11 +209,10 @@ fn boss_strafe(world: &World, actor: EntityId, enemies: &[EntityId]) -> Option<C
     Some(Command::Move { actor, path })
 }
 
-
 #[cfg(test)]
 mod strafe_tests {
     use super::decide;
-    use crate::world::character::{FACTION_HAKUREI, FACTION_SDM, REMILIA, REIMU};
+    use crate::world::character::{FACTION_HAKUREI, FACTION_SDM, REIMU, REMILIA};
     use crate::world::grid::Coord;
     use crate::world::types::{Command, World};
 
@@ -227,7 +233,6 @@ mod strafe_tests {
         }
     }
 }
-
 
 #[cfg(test)]
 mod strafe_live_tests {
