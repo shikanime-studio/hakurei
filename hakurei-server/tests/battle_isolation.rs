@@ -106,6 +106,7 @@ async fn lobby_joins_route_to_distinct_instances() {
         actor: svc.actor.clone(),
         registry: registry.clone(),
         progression: None,
+        sheets: None,
     };
 
     // Release the seeded dev ownership so joins find free entities.

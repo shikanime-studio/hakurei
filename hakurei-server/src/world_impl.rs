@@ -63,6 +63,10 @@ pub struct WorldServiceImpl {
     pub registry: Option<crate::battle_registry::BattleRegistry>,
     /// Account-level progression (#79): XP/level sheets keyed by subject.
     pub progression: std::sync::Arc<tokio::sync::Mutex<hakurei_core::progression::ProgressionStore>>,
+    /// Durable sheet persistence (#79 slice 2): Postgres when `DATABASE_URL`
+    /// is set, in-memory otherwise. The watcher mirrors every award here so
+    /// sheets survive restarts.
+    pub sheets: crate::sheet::SheetStore,
     /// Scenario name for grant attribution (env-selected at boot).
     scenario_name: String,
     /// #79 idempotence: the winner already granted this actor lifetime.
@@ -109,6 +113,7 @@ impl WorldServiceImpl {
             progression: std::sync::Arc::new(tokio::sync::Mutex::new(
                 hakurei_core::progression::ProgressionStore::new(),
             )),
+            sheets: crate::sheet::SheetStore::connect().await,
             scenario_name: std::env::var("HAKUREI_SCENARIO").unwrap_or_else(|_| "skirmish".into()),
             awarded_winner: std::sync::Arc::new(tokio::sync::Mutex::new(None)),
             latest: Arc::new(tokio::sync::RwLock::new(None)),
@@ -162,6 +167,7 @@ impl WorldServiceImpl {
         let progression = self.progression.clone();
         let awarded = self.awarded_winner.clone();
         let scenario = self.scenario_name.clone();
+        let sheets = self.sheets.clone();
         tokio::spawn(async move {
             let Ok(mut rx) = actor.ask(Subscribe).into_future().await else {
                 tracing::error!("progression watcher: subscribe failed");
@@ -198,6 +204,14 @@ impl WorldServiceImpl {
                         };
                         let (xp, levels) = prog.record(subject, &outcome);
                         tracing::info!(subject, xp, levels, "progression: battle recorded");
+                        // #79 slice 2: mirror into the durable sheet store so
+                        // the sheet survives restarts (pg when configured).
+                        if let Some(sheet) = prog.get(subject) {
+                            let mut durable = sheets.load(subject).await;
+                            durable.xp = sheet.xp;
+                            durable.level = sheet.level;
+                            sheets.save(subject, &durable).await;
+                        }
                     }
                 }
             }
