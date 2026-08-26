@@ -595,7 +595,7 @@ pub(crate) fn update_ui(
                 .filter(|p| p.next_unlock_level != 0)
                 .map(|p| {
                     format!(
-                        "L{} → L{}: {} ({} XP to go)",
+                        "L{} → L{}: {} ({} XP total)",
                         p.level, p.next_unlock_level, p.next_unlock_label, p.next_unlock_xp
                     )
                 })
