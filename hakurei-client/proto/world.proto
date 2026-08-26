@@ -18,7 +18,17 @@ message World {
   uint32 height = 5;
   repeated EntityState entities = 6;
   optional uint32 winner = 7; // set (faction id) once the battle is decided; None = undecided
+  // #229: account progression (level + XP) for the authenticated subject.
+  ProgressionInfo progress = 8;
 }
+
+// #229: account-level progression readout carried on every GetState.
+message ProgressionInfo {
+  uint64 xp = 1;
+  uint32 level = 2;
+  uint64 xp_for_next = 3; // XP threshold for the NEXT level
+}
+
 
 // Per-entity combat state for the thin-client projection.
 message EntityState {

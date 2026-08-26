@@ -25,6 +25,18 @@ pub(crate) struct UiUnitApText;
 #[derive(Component)]
 pub(crate) struct UiUnitMpText;
 
+/// #229: active unit's account level (survives restarts; kit unlocks at L3/L5).
+#[derive(Component)]
+pub(crate) struct UiUnitLevelText;
+
+/// #229: "cur/next XP" readout beside the XP bar.
+#[derive(Component)]
+pub(crate) struct UiUnitXpText;
+
+/// #229: XP progress fill (0..100%).
+#[derive(Component)]
+pub(crate) struct UiXpFill;
+
 #[derive(Component)]
 pub(crate) struct UiHpFill;
 
@@ -275,6 +287,63 @@ pub(crate) fn setup_ui(mut commands: Commands, asset_server: Res<AssetServer>) {
                             UiUnitMpText,
                         ));
                     });
+
+                // Progression row (#229): level + XP bar so the account-level
+                // carry (XP per battle, kit unlocks) is visible during play.
+                panel
+                    .spawn(Node {
+                        flex_direction: FlexDirection::Row,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    })
+                    .with_children(|row| {
+                        row.spawn((
+                            Node::default(),
+                            Text::new("Lv"),
+                            TextFont {
+                                font_size: 14.0,
+                                ..default()
+                            },
+                            TextColor(Color::srgb(0.8, 0.8, 0.8)),
+                        ));
+                        row.spawn((
+                            Node::default(),
+                            Text::new("1"),
+                            TextFont {
+                                font_size: 14.0,
+                                ..default()
+                            },
+                            TextColor(Color::srgb(0.9, 0.9, 0.6)),
+                            UiUnitLevelText,
+                        ));
+                        row.spawn(Node {
+                            width: Val::Px(FULL_BAR),
+                            height: Val::Px(10.0),
+                            margin: UiRect::axes(Val::Px(6.0), Val::Px(0.0)),
+                            ..default()
+                        })
+                        .with_children(|track| {
+                            track.spawn((
+                                Node {
+                                    width: Val::Percent(0.0),
+                                    height: Val::Percent(100.0),
+                                    ..default()
+                                },
+                                BackgroundColor(Color::srgb(0.4, 0.8, 0.4)),
+                                UiXpFill,
+                            ));
+                        });
+                        row.spawn((
+                            Node::default(),
+                            Text::new(""),
+                            TextFont {
+                                font_size: 12.0,
+                                ..default()
+                            },
+                            TextColor(Color::srgb(0.7, 0.7, 0.7)),
+                            UiUnitXpText,
+                        ));
+                    });
             });
 
             // Bottom bar: spellbook + end-turn button.
@@ -423,6 +492,7 @@ pub(crate) fn update_ui(
         Option<&UiHpFill>,
         Option<&UiApFill>,
         Option<&UiMpFill>,
+        Option<&UiXpFill>,
     )>,
     overlay: Single<&mut Visibility, With<UiWinnerOverlay>>,
     mut chip_colors: Query<(&mut TextColor, &TurnChip), Without<CardButton>>,
@@ -543,7 +613,7 @@ pub(crate) fn update_ui(
         }
     }
 
-    for (mut node, hp_fill, ap_fill, mp_fill) in &mut fills {
+    for (mut node, hp_fill, ap_fill, mp_fill, xp_fill) in &mut fills {
         let width = |frac: f32| Val::Px(FULL_BAR * frac.clamp(0.0, 1.0));
         if hp_fill.is_some() {
             node.width = width(
@@ -561,6 +631,14 @@ pub(crate) fn update_ui(
             node.width = width(
                 active
                     .map(|e| e.mp as f32 / core::budget_for_class(e.class).1.max(1) as f32)
+                    .unwrap_or(0.0),
+            );
+        } else if xp_fill.is_some() {
+            node.width = width(
+                projection
+                    .progression
+                    .as_ref()
+                    .map(|p| (p.xp as f32 / p.xp_for_next.max(1) as f32).clamp(0.0, 1.0))
                     .unwrap_or(0.0),
             );
         }

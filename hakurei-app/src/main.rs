@@ -185,6 +185,7 @@ fn drain_updates(
         projection.width = world.width;
         projection.height = world.height;
         projection.winner = world.winner;
+        projection.progression = world.progression.clone();
         projection.entities.clear();
         projection.frozen_entities.clear();
         projection.flash_rejected = false;

@@ -56,6 +56,18 @@ pub struct WorldProjection {
     pub entities: HashMap<u32, EntityState>,
     pub frozen_entities: HashSet<u32>,
     pub flash_rejected: bool,
+    /// #229: account progression (level + XP) for the authenticated subject,
+    /// carried on every GetState so the HUD can show the carry during play.
+    pub progression: Option<ProgressionInfo>,
+}
+
+/// #229: minimal progression readout for the HUD.
+#[derive(Clone, Debug)]
+pub(crate) struct ProgressionInfo {
+    pub level: u32,
+    pub xp: u64,
+    /// XP required to clear the *current* level (i.e. threshold for `level+1`).
+    pub xp_for_next: u64,
 }
 
 impl Default for WorldProjection {
@@ -69,6 +81,7 @@ impl Default for WorldProjection {
             entities: HashMap::new(),
             frozen_entities: HashSet::new(),
             flash_rejected: false,
+            progression: None,
         }
     }
 }
@@ -86,6 +99,8 @@ pub struct ProjectionWorld {
     pub height: u32,
     pub winner: Option<u32>,
     pub entities: Vec<EntityState>,
+    /// #229: account progression for the authenticated subject.
+    pub progression: Option<ProgressionInfo>,
 }
 
 /// Spawns the background tokio runtime + net task in a dedicated OS thread.
@@ -342,5 +357,13 @@ fn handle_snapshot(world: World, update_tx: &mpsc::UnboundedSender<ProjectionUpd
         height: world.height,
         winner: world.winner,
         entities: world.entities,
+        progression: world
+            .progress
+            .as_ref()
+            .map(|p| ProgressionInfo {
+                level: p.level,
+                xp: p.xp,
+                xp_for_next: p.xp_for_next,
+            }),
     }));
 }
