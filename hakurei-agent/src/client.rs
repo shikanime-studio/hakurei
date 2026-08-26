@@ -79,6 +79,12 @@ impl BattleClient {
     /// instead of collapsing everyone to "dev".
     fn authed<T>(&self, inner: T) -> Request<T> {
         let mut req = Request::new(inner);
+        // Extensions do NOT cross the wire; the subject must travel in
+        // metadata so the server's dev-mode interceptor can read it (#79 e2e).
+        req.metadata_mut().insert(
+            "x-hakurei-subject",
+            self.subject.parse().expect("subject is valid header value"),
+        );
         req.extensions_mut().insert(self.subject.clone());
         req
     }

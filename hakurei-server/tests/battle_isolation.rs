@@ -105,6 +105,7 @@ async fn lobby_joins_route_to_distinct_instances() {
     let lobby = LobbyServiceImpl {
         actor: svc.actor.clone(),
         registry: registry.clone(),
+        progression: None,
     };
 
     // Release the seeded dev ownership so joins find free entities.

@@ -35,9 +35,12 @@ async fn two_human_clients_resolve_one_battle() {
     }
 
     let svc = WorldServiceImpl::new().await;
+    let svc_clone = svc.clone();
+    let progression = svc.progression.clone();
     let lobby = LobbyServiceImpl {
         actor: svc.actor.clone(),
         registry: None,
+        progression: Some(progression),
     };
 
     // Release the seeded "dev" ownership on both player entities so the two
@@ -91,11 +94,24 @@ async fn two_human_clients_resolve_one_battle() {
         "all player characters must be taken after both joins"
     );
 
-    // Boot an ephemeral gRPC server so the two BattleClients connect over the
-    // real transport (same authoritative actor).
-    let (addr, _handle) = hakurei_server::serve_ephemeral()
+    // Boot a gRPC server around THE SAME WorldServiceImpl instance so the two
+    // BattleClients hit the same actor AND progression store (#79 assertion).
+    let pair = hakurei_server::bootstrap::build_pair(svc_clone)
         .await
-        .expect("ephemeral server");
+        .expect("service pair");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let addr = listener.local_addr().unwrap();
+    let _handle = tokio::spawn(async move {
+        tonic::transport::Server::builder()
+            .add_service(pair.world)
+            .add_service(pair.lobby)
+            .add_service(pair.overworld)
+            .serve_with_incoming(tokio_stream::wrappers::TcpListenerStream::new(listener))
+            .await
+            .expect("ephemeral server");
+    });
 
     // Two distinct human clients, each authenticated as its own subject.
     let mut client_a = BattleClient::connect(&addr.to_string(), "player-a")
@@ -131,7 +147,10 @@ async fn two_human_clients_resolve_one_battle() {
                 match client_a.apply(Command::EndTurn).await {
                     Ok(true) => accepted += 1,
                     Ok(false) => denied += 1,
-                    Err(e) => eprintln!("drive_a apply err: {e}"),
+                    Err(e) => {
+                        eprintln!("drive_a apply err: {e:?}");
+                        break;
+                    }
                 }
             } else {
                 tokio::task::yield_now().await;
@@ -188,4 +207,13 @@ async fn two_human_clients_resolve_one_battle() {
         out_a.2,
         out_b.2
     );
+
+    // #79: both subjects earned XP from the resolved battle.
+    let prog = svc.progression.lock().await;
+    for subject in ["player-a", "player-b"] {
+        let sheet = prog
+            .get(subject)
+            .unwrap_or_else(|| panic!("{subject} has no progression sheet after a resolved battle"));
+        assert!(sheet.xp > 0, "{subject} earned no XP");
+    }
 }

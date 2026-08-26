@@ -12,8 +12,8 @@ use tonic::{Request, Response, Status};
 use crate::auth;
 use crate::world::lobby_service_server::LobbyService;
 use crate::world::{
-    CharacterInfo, GetSessionRequest, GetSessionResponse, ListCharactersRequest,
-    ListCharactersResponse, SelectCharacterRequest, SelectCharacterResponse,
+    CharacterInfo, GetProgressRequest, GetProgressResponse, GetSessionRequest, GetSessionResponse,
+    ListCharactersRequest, ListCharactersResponse, SelectCharacterRequest, SelectCharacterResponse,
 };
 use hakurei_core::world::actor::{OwnerOf, SetOwner, Snapshot, WorldActor};
 use hakurei_core::world::ownership::Owner;
@@ -30,6 +30,9 @@ pub struct LobbyServiceImpl {
     /// through the registry and returns its id; `None` keeps the legacy
     /// shared-world join path.
     pub registry: Option<crate::battle_registry::BattleRegistry>,
+    /// #79: shared progression store (same Arc as the world service's).
+    pub progression:
+        Option<std::sync::Arc<tokio::sync::Mutex<hakurei_core::progression::ProgressionStore>>>,
 }
 
 #[async_trait::async_trait]
@@ -130,6 +133,21 @@ impl LobbyService for LobbyServiceImpl {
         };
         Ok(Response::new(SelectCharacterResponse { entity, battle_id }))
     }
+
+    async fn get_progress(
+        &self,
+        request: Request<GetProgressRequest>,
+    ) -> Result<Response<GetProgressResponse>, Status> {
+        let subject = auth::require_subject(&request)?;
+        let sheet = match &self.progression {
+            Some(store) => store.lock().await.get(subject.as_str()).cloned(),
+            None => None,
+        };
+        Ok(Response::new(GetProgressResponse {
+            xp: sheet.as_ref().map(|s| s.xp).unwrap_or(0),
+            level: sheet.as_ref().map(|s| s.level).unwrap_or(1),
+        }))
+    }
 }
 
 /// Build the lobby service, sharing the authoritative actor with the world
@@ -138,5 +156,6 @@ pub fn build(actor: ActorRef<WorldActor>) -> LobbyServiceImpl {
     LobbyServiceImpl {
         actor,
         registry: None,
+        progression: None,
     }
 }

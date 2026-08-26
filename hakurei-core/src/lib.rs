@@ -7,4 +7,5 @@
 //! its responsibilities are now owned by the session/ownership layer (issues
 //! #15/#20) instead of a separate Phoenix-style tree.
 
+pub mod progression;
 pub mod world;

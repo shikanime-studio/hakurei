@@ -129,6 +129,8 @@ service LobbyService {
   rpc GetSession(GetSessionRequest) returns (GetSessionResponse);
   rpc ListCharacters(ListCharactersRequest) returns (ListCharactersResponse);
   rpc SelectCharacter(SelectCharacterRequest) returns (SelectCharacterResponse);
+  // #79: the caller's persistent character sheet.
+  rpc GetProgress(GetProgressRequest) returns (GetProgressResponse);
 }
 
 message GetSessionRequest {}
@@ -161,4 +163,11 @@ message SelectCharacterResponse {
   uint32 entity = 1;
   // #84: the battle instance this character joined; route BattleService calls here.
   optional uint64 battle_id = 20;
+}
+
+// #79 progression loop: the caller's account-level sheet.
+message GetProgressRequest {}
+message GetProgressResponse {
+  uint64 xp = 1;
+  uint32 level = 2;
 }
