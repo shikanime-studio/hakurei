@@ -118,6 +118,7 @@ impl LobbyService for LobbyServiceImpl {
                 )));
             }
         }
+        let subject_ref = subject.clone();
         self.actor
             .ask(SetOwner {
                 entity,
@@ -129,7 +130,28 @@ impl LobbyService for LobbyServiceImpl {
         // battle instance (expand-contract contract phase). The spawned world
         // is the same scenario layout as the legacy boot world.
         let battle_id = if let Some(registry) = &self.registry {
-            Some(registry.spawn_battle(crate::world_impl::seed_world()).id)
+            // #79 slice 3: the private battle's player entity spawns with the
+            // sheet's kit tier (L1-2 first card, L3-4 two, L5+ full kit).
+            let mut world = crate::world_impl::seed_world();
+            let tier = match &self.sheets {
+                Some(store) => store.load(subject_ref.as_str()).await.kit_tier(),
+                None => 3,
+            };
+            if let Some(pos) = world.entities.get(&entity).map(|e| e.pos) {
+                let class = world.entities.get(&entity).map(|e| e.class);
+                if let Some(class) = class {
+                    let faction = hakurei_core::world::FACTION_HAKUREI;
+                    world.entities.remove(&entity);
+                    world.spawn_entity_with_kit(
+                        entity,
+                        class,
+                        faction,
+                        pos,
+                        hakurei_core::world::sim::kit_for_tier(class, tier),
+                    );
+                }
+            }
+            Some(registry.spawn_battle(world).id)
         } else {
             None
         };
