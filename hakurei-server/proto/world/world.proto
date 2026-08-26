@@ -124,6 +124,8 @@ service LobbyService {
   rpc GetSession(GetSessionRequest) returns (GetSessionResponse);
   rpc ListCharacters(ListCharactersRequest) returns (ListCharactersResponse);
   rpc SelectCharacter(SelectCharacterRequest) returns (SelectCharacterResponse);
+  // #79: the caller's persistent character sheet.
+  rpc GetProgress(GetProgressRequest) returns (GetProgressResponse);
 }
 
 message GetSessionRequest {}
@@ -214,4 +216,11 @@ message ResolveEncounterResponse {
   // Zone the party returns to: current zone on victory, shrine on defeat
   // (non-lethal canon — defeat is a retreat across the barrier).
   string zone_id = 1;
+}
+
+// #79 progression loop: the caller's account-level sheet.
+message GetProgressRequest {}
+message GetProgressResponse {
+  uint64 xp = 1;
+  uint32 level = 2;
 }

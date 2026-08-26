@@ -42,6 +42,13 @@ pub struct ServePair {
 /// (issues #15/#20). The overworld service is sim-free (#78/#83).
 pub async fn serve() -> Result<ServePair, String> {
     let service = WorldServiceImpl::new().await;
+    build_pair(service).await
+}
+
+/// Assemble the gRPC service pair around a CALLER-OWNED `WorldServiceImpl`
+/// (test seam: lets an integration test drive one shared instance and inspect
+/// its progression store after resolution).
+pub async fn build_pair(service: WorldServiceImpl) -> Result<ServePair, String> {
     // AI plays the non-player faction on the same authoritative actor.
     spawn_ai_driver(service.actor.clone(), service.epoch.clone());
     // OIDC gate (ADR-006): Apply/Watch/Reset require a bearer token when
@@ -53,10 +60,13 @@ pub async fn serve() -> Result<ServePair, String> {
     let interceptor = AuthInterceptor {
         inner: Arc::new(move |req| auth_mw.interceptor()(req)),
     };
+    service.spawn_progression_watcher();
     let lobby_actor = service.actor.clone();
+    let progression = service.progression.clone();
     let world = BattleServiceServer::with_interceptor(service, interceptor.clone());
-    let lobby =
-        LobbyServiceServer::with_interceptor(lobby::build(lobby_actor), interceptor.clone());
+    let mut lobby_svc = lobby::build(lobby_actor);
+    lobby_svc.progression = Some(progression);
+    let lobby = LobbyServiceServer::with_interceptor(lobby_svc, interceptor.clone());
     let overworld = overworld::build(overworld::OverworldServiceImpl::new(), interceptor);
     Ok(ServePair {
         world,
