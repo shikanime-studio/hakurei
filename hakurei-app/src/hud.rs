@@ -587,14 +587,16 @@ pub(crate) fn update_ui(
         } else if let Some(_unlock) = unlock {
             // #233: name the payoff the XP bar fills toward so the carry reads
             // as a real unlock, not a decorative bar (Casual + MMO panel demand).
+            // #236: lead with current -> target ("L1 -> L3") so the callout can
+            // never be misread as the current-level badge the HUD shows beside it.
             text.0 = projection
                 .progression
                 .as_ref()
                 .filter(|p| p.next_unlock_level != 0)
                 .map(|p| {
                     format!(
-                        "L{} → {} ({} XP to go)",
-                        p.next_unlock_level, p.next_unlock_label, p.next_unlock_xp
+                        "L{} → L{}: {} ({} XP to go)",
+                        p.level, p.next_unlock_level, p.next_unlock_label, p.next_unlock_xp
                     )
                 })
                 .unwrap_or_default();
