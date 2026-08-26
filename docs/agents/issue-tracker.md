@@ -74,4 +74,9 @@ context. Labels are a controlled vocabulary — do not invent free-form values.
 1. New issue → apply `needs-triage`.
 2. Triage: ask for detail with `needs-info`, or set `ready-for-agent` /
    `ready-for-human`, and apply the 3-axis labels above.
-3. `ready-for-agent` issues feed `to-spec` → `to-tickets`.
+3. `ready-for-agent` issues go through the development loop documented in
+   `workflow.md` (issue-first → branch → implement → adversarial self-review →
+   PR → `sks-land` squash-merge → deliberate close). For issue authoring itself
+   use `sks-issue-workflow` (create → refine → triage).
+4. **Panel before every cycle:** run a wide playtest panel and let its findings
+   re-prioritize the backlog (see `workflow.md`).
