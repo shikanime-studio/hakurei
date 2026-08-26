@@ -191,14 +191,20 @@ mod tests {
     /// #230: the loss grant floors at half base while that stays under the
     /// win tail; the anti-inversion clamp caps it below the win grant at
     /// deep repeats instead (a loss never out-pays a win at the same index).
+    /// #252: enforce a MINIMUM margin too — the tail premium is +1 XP at
+    /// indices 5-7, fragile against any future multiplier/rounding change.
+    /// The floor is 1 today (the current curve's honest tail); a conscious
+    /// constant, bumpable when the curve is deliberately retuned.
     #[test]
     fn deep_loss_repeat_never_outpays_win() {
+        const MIN_WIN_PREMIUM: u64 = 1;
         for repeat in 0..40 {
             let loss = grant_for(false, repeat);
             let win = grant_for(true, repeat);
             assert!(
-                loss < win,
-                "repeat {repeat}: loss ({loss}) must stay below win ({win})"
+                win - loss >= MIN_WIN_PREMIUM,
+                "repeat {repeat}: win premium ({}) below floor {MIN_WIN_PREMIUM} (win {win}, loss {loss})",
+                win - loss
             );
         }
         // The floor binds once decay reaches it (repeat 4: decayed 30) and the
