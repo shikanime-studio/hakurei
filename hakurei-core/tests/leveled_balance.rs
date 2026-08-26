@@ -560,6 +560,27 @@ fn generic_player(w: &World, me: EntityId, style: Style, seed: u32) -> Command {
             Command::EndTurn
         }
         Style::Casual => {
+            // #203: survival instinct. The Casual archetype walks into
+            // crossfire and never disengages — it loses the SDM finale at
+            // every tier. Apply the #169 situational pattern: when low or an
+            // enemy is adjacent, disengage (step away) instead of advancing.
+            // Identity kept imperfect: still casts when a card is ready and
+            // it is NOT in immediate danger, and the seed-gaited "stand and
+            // hope" streak (seed % 3 != 0) is preserved as casual noise.
+            let cheb = |a: Coord, b: Coord| {
+                (a.x - b.x).abs().max((a.y - b.y).abs())
+            };
+            let adjacent_threat = enemies
+                .iter()
+                .any(|&e| cheb(w.entities[&e].pos, entity.pos) <= 1);
+            let low_hp = entity.hp * 5 <= entity.max_hp * 2; // <= 40%
+            let in_danger = adjacent_threat || low_hp;
+            if in_danger {
+                // Threat-avoidance: kite away from the nearest enemy rather
+                // than into it. Casting is dropped while disengaging so the
+                // casual player actually survives the finale.
+                return step_away(w, me, target_pos);
+            }
             if seed % 3 == 0 {
                 // #166: the "passive" branch no longer stands still when a
                 // cast is available — it casts. Standing idle with full AP/MP
