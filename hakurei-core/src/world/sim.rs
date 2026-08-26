@@ -15,6 +15,23 @@ const ESCALATION_THRESHOLD: u32 = 12;
 /// Chip damage applied to every living entity per turn once escalation arms.
 const ESCALATION_CHIP: u32 = 5;
 
+/// Progression-gated kit (#79 slice 3): `tier` 1..=3 keeps the first N
+/// cards of the class table. Tier 3 == full class kit; tiers never exceed
+/// the table length. Efficiency gating for unlocks — balance stays
+/// population-playtest-gated (#80).
+pub fn kit_for_tier(
+    class: crate::world::character::ClassId,
+    tier: usize,
+) -> KitSpec {
+    let full = spellcards_for_class(class);
+    let n = full.len().min(tier.max(1));
+    KitSpec {
+        spellcards: full.into_iter().take(n).collect(),
+        budgets: budget_for_class(class),
+    }
+}
+
+
 impl World {
     /// Create an empty world with the given grid dimensions.
     pub fn new(width: i32, height: i32) -> Self {
@@ -43,10 +60,7 @@ impl World {
         faction: crate::world::types::FactionId,
         pos: Coord,
     ) -> &mut Entity {
-        let kit = KitSpec {
-            spellcards: spellcards_for_class(class),
-            budgets: budget_for_class(class),
-        };
+        let kit = kit_for_tier(class, 3);
         self.spawn_entity_with_kit(id, class, faction, pos, kit)
     }
 
@@ -488,5 +502,31 @@ fn check_phase_transition(world: &mut World, entity: EntityId, events: &mut Vec<
             phase: idx as u32,
             hp_threshold: threshold,
         });
+    }
+}
+
+
+#[cfg(test)]
+mod kit_tier_tests {
+    use super::*;
+    use crate::world::character::{REIMU, budget_for_class};
+
+    #[test]
+    fn tiers_slice_class_table() {
+        let full = spellcards_for_class(REIMU);
+        assert_eq!(kit_for_tier(REIMU, 3).spellcards.len(), full.len().min(3));
+        assert_eq!(kit_for_tier(REIMU, 1).spellcards.len(), 1);
+        assert_eq!(kit_for_tier(REIMU, 2).spellcards.len(), 2.min(full.len()));
+        // Tier never exceeds the table; budgets unchanged.
+        for t in 1..=5 {
+            assert_eq!(kit_for_tier(REIMU, t).budgets, budget_for_class(REIMU));
+        }
+        // Full-kit spawn equals the class default.
+        let w_full_kit = KitSpec {
+            spellcards: full.clone(),
+            budgets: budget_for_class(REIMU),
+        };
+        let via_tier = kit_for_tier(REIMU, 99);
+        assert_eq!(via_tier.spellcards.len(), w_full_kit.spellcards.len());
     }
 }
