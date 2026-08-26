@@ -30,6 +30,21 @@ pub fn decide(world: &World, actor: EntityId) -> Command {
         return Command::EndTurn;
     }
 
+    // 1a. #227 positional staleness: a boss that has cast from THIS tile on
+    //     3+ consecutive own-turns repositions even while it can still afford
+    //     to cast — short fights deserve visible motion too. Deterministic:
+    //     pure function of tracked state.
+    let stale = world.boss_phases.contains_key(&actor)
+        && world
+            .cast_streaks
+            .get(&actor)
+            .is_some_and(|(tile, n)| *n >= 3 && Some(*tile) == world.entities.get(&actor).map(|e| e.pos));
+    if stale {
+        if let Some(strafe) = boss_strafe(world, actor, &enemies) {
+            return strafe;
+        }
+    }
+
     // 1. Cast the best spellcard on the best in-range target — EXCEPT when
     //    the boss posture applies (#215): a hostile boss with full AP and an
     //    enemy already in cast range spends this turn repositioning every

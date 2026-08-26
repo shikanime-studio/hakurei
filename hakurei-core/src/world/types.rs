@@ -70,6 +70,9 @@ pub struct World {
     /// and a `PhaseChanged` event fires — the "named, sequenced, bounded"
     /// danmaku phases of canon boss duels (lore §5).
     pub boss_phases: BTreeMap<EntityId, BossPhases>,
+    /// #227 AI-posture state: per-entity (tile, consecutive-casts-there).
+    /// Decision support only — never part of snapshots or authoritative state.
+    pub cast_streaks: BTreeMap<EntityId, (Coord, u32)>,
 }
 
 /// Escalating spellcard phases for a boss-grade entity (#80/#94).

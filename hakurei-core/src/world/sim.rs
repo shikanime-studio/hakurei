@@ -45,6 +45,7 @@ impl World {
             winner: None,
             escalation: 0,
             boss_phases: std::collections::BTreeMap::new(),
+            cast_streaks: std::collections::BTreeMap::new(),
         }
     }
 
@@ -230,7 +231,26 @@ pub fn step_end_turn(mut world: World) -> (World, Vec<Event>) {
             if !frozen && ent.freeze_immune {
                 ent.freeze_immune = false;
             }
-            ent.ap = ap;
+            // #227: bosses earn a quarter-budget income instead of a full
+            // refill, and a boss that cast from its current tile 3+ turns
+            // running earns NO income this turn — it must reposition. Decided
+            // here (actor-authoritative) so it holds regardless of which
+            // process runs the AI policy. Mobs keep full refills (stationary
+            // guards; scarcity there caused tick-cap stalls).
+            if world.boss_phases.contains_key(&next_entity) {
+                let stale = world
+                    .cast_streaks
+                    .get(&next_entity)
+                    .is_some_and(|(_, n)| *n >= 3);
+                if stale {
+                    ent.ap = 0;
+                } else {
+                    let income = (ap / 4).max(1);
+                    ent.ap = (ent.ap + income).min(ap);
+                }
+            } else {
+                ent.ap = ap;
+            }
             ent.mp = mp;
             world.tick += 1;
             world.active_entity = next_entity;
@@ -249,6 +269,9 @@ pub fn step_end_turn(mut world: World) -> (World, Vec<Event>) {
 
 fn step_move(mut world: World, actor: EntityId, path: Vec<Coord>) -> (World, Vec<Event>) {
     // Validate: actor exists, alive, unfrozen, and it's their turn.
+
+    // #227: moving breaks any positional cast-streak.
+    world.cast_streaks.remove(&actor);
     let Some(entity) = world.entities.get(&actor) else {
         return reject(world);
     };
@@ -356,6 +379,15 @@ fn step_spellcard(
 
     // Apply: deduct AP from caster.
     world.entities.get_mut(&caster).unwrap().ap -= card_ap_cost;
+
+    // #227 positional staleness: track consecutive casts from the same tile.
+    let caster_pos = world.entities.get(&caster).map(|e| e.pos).expect("caster");
+    let entry = world.cast_streaks.entry(caster).or_insert((caster_pos, 0));
+    if entry.0 == caster_pos {
+        entry.1 += 1;
+    } else {
+        *entry = (caster_pos, 1);
+    }
 
     let mut events = vec![Event::SpellCast {
         caster,
