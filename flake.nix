@@ -163,6 +163,12 @@
               devlib.devenvModules.git
               devlib.devenvModules.nix
               devlib.devenvModules.rust
+              # #258: devlib-generated CI — skaffold profile enables
+              # github.workflows.skaffold (container build/push) and puts
+              # skaffold on PATH; all workflow YAML becomes generated
+              # (devlib:github:workflows:install) instead of hand-maintained
+              # copies pinned to stale revs.
+              devlib.devenvModules.skaffold
               devlib.devenvModules.shell
               devlib.devenvModules.shikanime-studio
               # devlib's ghstack task installs a pre-commit hook into a hardcoded
