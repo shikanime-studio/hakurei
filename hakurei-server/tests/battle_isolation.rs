@@ -39,8 +39,8 @@ fn duel_world(seed_offset: u32) -> World {
 #[tokio::test]
 async fn interleaved_battles_stay_isolated() {
     let registry = BattleRegistry::new();
-    let a = registry.spawn_battle(duel_world(0));
-    let b = registry.spawn_battle(duel_world(1));
+    let a = registry.spawn_battle(duel_world(0), "dev");
+    let b = registry.spawn_battle(duel_world(1), "dev");
 
     // Drive both battles: end-turn cycles advance each sim deterministically.
     for _ in 0..6 {

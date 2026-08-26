@@ -19,6 +19,10 @@ pub struct BattleHandle {
     pub id: u64,
     pub actor: ActorRef<WorldActor>,
     pub epoch: Arc<AtomicU64>,
+    /// #214: the subject whose `SelectCharacter` spawned this battle. Only
+    /// the creator may reset it — a bearer token alone must not be enough to
+    /// tear down someone else's match.
+    pub creator: String,
 }
 
 /// Registry of live battles. Clone-friendly (shared inner state), like the
@@ -36,12 +40,21 @@ impl BattleRegistry {
 
     /// Spawn a new battle from a prebuilt world and register it. Each call
     /// yields an independent actor: commands to battle A never queue behind
-    /// battle B.
-    pub fn spawn_battle(&self, world: hakurei_core::world::types::World) -> BattleHandle {
+    /// battle B. `creator` is the authenticated subject responsible (#214).
+    pub fn spawn_battle(
+        &self,
+        world: hakurei_core::world::types::World,
+        creator: impl Into<String>,
+    ) -> BattleHandle {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let epoch = Arc::new(AtomicU64::new(0));
         let actor = WorldActor::spawn((world, Box::new(NoCheckpoint)));
-        let handle = BattleHandle { id, actor, epoch };
+        let handle = BattleHandle {
+            id,
+            actor,
+            epoch,
+            creator: creator.into(),
+        };
         self.battles.lock().unwrap().insert(id, handle.clone());
         handle
     }
@@ -82,8 +95,8 @@ mod tests {
             w.spawn_entity(1, CIRNO, FACTION_MOUNTAIN, b);
             w
         };
-        let a = reg.spawn_battle(mk_world(Coord::new(0, 0), Coord::new(3, 0)));
-        let b = reg.spawn_battle(mk_world(Coord::new(5, 5), Coord::new(7, 7)));
+        let a = reg.spawn_battle(mk_world(Coord::new(0, 0), Coord::new(3, 0)), "dev");
+        let b = reg.spawn_battle(mk_world(Coord::new(5, 5), Coord::new(7, 7)), "dev");
         (reg, a, b)
     }
 
@@ -133,6 +146,19 @@ mod tests {
         assert!(!reg.remove(b.id), "double-remove is false");
         assert!(reg.get(b.id).is_none());
         assert_eq!(reg.len(), 1);
+    }
+
+    /// #214: the handle records its creator — the only subject allowed to
+    /// reset the battle. `spawn_battle` callers must not be able to omit it.
+    #[tokio::test]
+    async fn handle_records_creator_subject() {
+        let reg = BattleRegistry::new();
+        let w = hakurei_core::world::types::World::new(4, 4);
+        let a = reg.spawn_battle(w.clone(), "alice");
+        let b = reg.spawn_battle(w, "bob");
+        assert_eq!(a.creator, "alice");
+        assert_eq!(b.creator, "bob");
+        assert_ne!(a.creator, b.creator);
     }
 
     #[tokio::test]

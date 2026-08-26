@@ -151,7 +151,7 @@ impl LobbyService for LobbyServiceImpl {
                     );
                 }
             }
-            Some(registry.spawn_battle(world).id)
+            Some(registry.spawn_battle(world, subject_ref).id)
         } else {
             None
         };
