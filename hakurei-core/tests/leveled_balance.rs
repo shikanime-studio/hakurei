@@ -163,6 +163,17 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
     let mut band_far = 0u64;
     let mut band_samples = 0u64;
     let mut damage_taken_player = 0u64;
+    // #250 cause attribution: when band membership CHANGES between samples,
+    // who moved? Boss closing = approach, boss opening = stance, no boss move
+    // = player-forced, nobody = idle/frozen drift. Without this, a post-#249
+    // mid-band rise could be player kiting masquerading as boss agency.
+    let mut prev_band: Option<u32> = None;
+    let mut boss_moved_since_sample = false;
+    let mut player_moved_since_sample = false;
+    let mut cause_approach = 0u64;
+    let mut cause_stance = 0u64;
+    let mut cause_player = 0u64;
+    let mut cause_idle = 0u64;
 
     fn team_hp_pct(w: &World, player_side: bool) -> i64 {
         let (mut hp, mut max) = (0i64, 0i64);
@@ -242,6 +253,8 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
         max_fired = max_fired.max(w.boss_phases.values().map(|bp| bp.fired).max().unwrap_or(0));
         // #243: sample the boss-to-nearest-player distance band each tick
         // (boss scenarios only — mob fights have no boss_phases entry).
+        // #250: on band CHANGE, attribute the cause from the deferred move
+        // flags accumulated since the previous sample.
         if let Some((&boss, _)) = w.boss_phases.iter().next() {
             if let (Some(b), Some(nearest)) = (
                 w.entities.get(&boss).filter(|e| e.alive).map(|e| e.pos),
@@ -251,12 +264,52 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
                     .map(|e| e.pos)
                     .min_by_key(|pos| chebyshev(*pos, w.entities[&boss].pos)),
             ) {
-                match chebyshev(b, nearest) {
-                    0..=1 => band_adjacent += 1,
-                    2..=3 => band_mid += 1,
-                    _ => band_far += 1,
+                let band = match chebyshev(b, nearest) {
+                    0..=1 => {
+                        band_adjacent += 1;
+                        1
+                    }
+                    2..=3 => {
+                        band_mid += 1;
+                        2
+                    }
+                    _ => {
+                        band_far += 1;
+                        3
+                    }
+                };
+                if let Some(pb) = prev_band {
+                    if band != pb {
+                        if boss_moved_since_sample {
+                            if band < pb {
+                                cause_approach += 1;
+                            } else {
+                                cause_stance += 1;
+                            }
+                        } else if player_moved_since_sample {
+                            cause_player += 1;
+                        } else {
+                            cause_idle += 1;
+                        }
+                    }
                 }
+                prev_band = Some(band);
+                boss_moved_since_sample = false;
+                player_moved_since_sample = false;
                 band_samples += 1;
+            }
+        }
+        // #250: record who commanded a Move this tick (used at the next
+        // sample to attribute the band transition). A Move that gets rejected
+        // still counts — the intent was movement (attribution is about
+        // agency, not success), and rejected moves don't change the band.
+        if let Command::Move { actor, .. } = &cmd {
+            if let Some(e) = w.entities.get(actor) {
+                if is_player_team(e.faction) {
+                    player_moved_since_sample = true;
+                } else if w.boss_phases.contains_key(actor) {
+                    boss_moved_since_sample = true;
+                }
             }
         }
         let (next, events) = step(w, cmd);
@@ -324,6 +377,11 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
         band_far,
         band_samples,
         damage_taken_player,
+        // #250 cause attribution (band transitions by mover)
+        cause_approach,
+        cause_stance,
+        cause_player,
+        cause_idle,
     }
 }
 
@@ -356,6 +414,13 @@ struct MatchResult {
     band_far: u64,
     band_samples: u64,
     damage_taken_player: u64,
+    // #250: band transitions attributed by mover — approach (boss closed),
+    // stance (boss opened), player (nearest player moved, boss didn't),
+    // idle (drift with no move intent recorded).
+    cause_approach: u64,
+    cause_stance: u64,
+    cause_player: u64,
+    cause_idle: u64,
     phase_reach: u32,
 }
 
@@ -746,8 +811,16 @@ fn leveled_population_balance_gate() {
             rs.iter().map(|r| r.band_samples).sum::<u64>().max(1),
         );
         let dmg_taken = rs.iter().map(|r| r.damage_taken_player).sum::<u64>();
+        // #250: band-transition causes, aggregated per tier.
+        let (c_app, c_st, c_pl, c_id) = (
+            rs.iter().map(|r| r.cause_approach).sum::<u64>(),
+            rs.iter().map(|r| r.cause_stance).sum::<u64>(),
+            rs.iter().map(|r| r.cause_player).sum::<u64>(),
+            rs.iter().map(|r| r.cause_idle).sum::<u64>(),
+        );
+        let c_total = (c_app + c_st + c_pl + c_id).max(1);
         eprintln!(
-            "{:>10} | {:>4.1} | ticks {:>5.1} | leads {:.1} | margin {:>4.1}% | idle {:>4.1}% (frozen {:>4.1}) | phase_reach {} | ai_move% {:.1} | max_streak {} | band adj/mid/far {:.0}/{:.0}/{:.0}% (n={}) | dmg_taken {}",
+            "{:>10} | {:>4.1} | ticks {:>5.1} | leads {:.1} | margin {:>4.1}% | idle {:>4.1}% (frozen {:>4.1}) | phase_reach {} | ai_move% {:.1} | max_streak {} | band adj/mid/far {:.0}/{:.0}/{:.0}% (n={}) | dmg_taken {} | causes app/stance/player/idle {:.0}/{:.0}/{:.0}/{:.0}%",
             tname,
             pct,
             avg_ticks,
@@ -762,7 +835,11 @@ fn leveled_population_balance_gate() {
             b_mid as f64 / b_n as f64 * 100.0,
             b_far as f64 / b_n as f64 * 100.0,
             b_n,
-            dmg_taken
+            dmg_taken,
+            c_app as f64 / c_total as f64 * 100.0,
+            c_st as f64 / c_total as f64 * 100.0,
+            c_pl as f64 / c_total as f64 * 100.0,
+            c_id as f64 / c_total as f64 * 100.0
         );
         // Bounds: no archetype shut out (<20%). Upper bound 85% catches
         // trivialization by progression; the shared ~83% baseline (all tiers)
