@@ -545,16 +545,49 @@ impl BattleService for WorldServiceImpl {
         &self,
         request: Request<ResetRequest>,
     ) -> Result<Response<ResetResponse>, Status> {
-        auth::require_subject(&request)?;
+        // #214: ownership check. A bearer token alone must not be enough to
+        // tear down someone else's match.
+        let subject = auth::require_subject(&request)?;
         let battle_id = request.get_ref().battle_id.unwrap_or(0);
         let (actor, epoch) = match (battle_id, &self.registry) {
             (id, Some(reg)) if id != 0 => {
                 let h = reg
                     .get(id)
                     .ok_or_else(|| Status::not_found(format!("battle {id} not found")))?;
+                if h.creator != subject {
+                    return Err(Status::permission_denied(format!(
+                        "battle {id} belongs to another subject"
+                    )));
+                }
                 (h.actor, h.epoch)
             }
-            _ => (self.actor.clone(), self.epoch.clone()),
+            // Legacy singleton: only a subject owning an entity in this world
+            // may reset it. Fresh boot binds player entities to the dev
+            // subject, so dev mode keeps working (#15 seed).
+            _ => {
+                let snap = self
+                    .actor
+                    .ask(Snapshot)
+                    .await
+                    .map_err(|e| Status::internal(format!("actor error: {e}")))?;
+                let mut owns_any = false;
+                for e in &snap.entities {
+                    if let Ok(Owner::Subject(ref owner)) =
+                        self.actor.ask(OwnerOf { entity: e.id }).await
+                    {
+                        if owner == &subject {
+                            owns_any = true;
+                            break;
+                        }
+                    }
+                }
+                if !owns_any {
+                    return Err(Status::permission_denied(
+                        "only a participant may reset this battle",
+                    ));
+                }
+                (self.actor.clone(), self.epoch.clone())
+            }
         };
         actor
             .ask(Reset {
