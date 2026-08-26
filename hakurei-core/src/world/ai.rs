@@ -90,33 +90,57 @@ pub fn decide(world: &World, actor: EntityId) -> Command {
     //      taken once an affordable cast exists.
     //    - Nobody in any range → approach (unchanged behavior).
     if world.boss_phases.contains_key(&actor) {
-        // Effective band: the widest range among cards the boss can CURRENTLY
-        // afford (starved → narrow band; flush → wide). An enemy inside it
-        // means a cast is one bank away — hold and reposition on the parity
-        // cadence, never closer. Nobody inside → advance WITH STANCE (#249):
-        // walk to the affordable band, not into melee.
-        let band = entity
+        // #249: ENGAGED means an enemy stands within range of the CHEAPEST
+        // card — the cast banking is actually building toward. Priority 1
+        // already cast every affordable-reachable turn, so here the boss is
+        // starved; holding is rational ONLY while the imminent cast reaches.
+        // (Keying on the widest card instead made the boss a statue: 100%
+        // player wins at L1.) While engaged: strafe on parity, dodge
+        // adjacency on banking turns, never walk closer. Not engaged: advance
+        // to the affordable band edge via boss_advance — never melee.
+        let cheapest = entity
             .spellcard_set
             .iter()
-            .filter(|c| c.ap_cost <= entity.ap)
-            .map(|c| c.range)
-            .max();
-        let in_band = band.is_some_and(|r| {
+            .min_by_key(|c| (c.ap_cost, c.range));
+        let engaged = cheapest.is_some_and(|c| {
             enemies
                 .iter()
-                .any(|&e| chebyshev(entity.pos, world.entities[&e].pos) <= r)
+                .any(|&e| chebyshev(entity.pos, world.entities[&e].pos) <= c.range)
         });
-        if in_band {
+        if engaged {
             if (world.tick.wrapping_add(actor as u64)) % 2 == 1 {
                 if let Some(strafe) = boss_strafe(world, actor, &enemies) {
                     return strafe;
                 }
             }
-            return Command::EndTurn; // bank AP; never walk INTO adjacency
+            // #249 second half: dodge adjacency even on banking turns — a
+            // player who closed into melee must not get free point-blank
+            // rests while the boss saves for its next cast.
+            let adjacent = enemies
+                .iter()
+                .any(|&e| chebyshev(entity.pos, world.entities[&e].pos) <= 1);
+            if adjacent {
+                if let Some(strafe) = boss_strafe(world, actor, &enemies) {
+                    return strafe;
+                }
+            }
+            return Command::EndTurn; // bank AP; never walk closer while engaged
         }
+        let band = entity
+            .spellcard_set
+            .iter()
+            .filter(|c| c.ap_cost <= entity.ap)
+            .map(|c| c.range)
+            .max()
+            .or_else(|| cheapest.map(|c| c.range))
+            // #249: floor the advance target at 3 — advancing toward a
+            // range-2 card parks the boss in the melee scrum.
+            .map(|r| r.max(3));
         if let Some(advance) = boss_advance(world, actor, &enemies, band) {
             return advance;
         }
+        // boss_advance can be None (no MP / no legal cell) — fall through to
+        // the generic approach so pursuit pressure never dies.
     }
     if let Some(path) = approach_path(world, actor, &enemies, entity.mp) {
         return Command::Move { actor, path };
