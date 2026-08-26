@@ -71,7 +71,11 @@ pub fn grant_for(won: bool, repeat: u32) -> u64 {
     }
     let repeats = (repeat - 1).min(6);
     let decayed = base * 3u64.pow(repeats) / 4u64.pow(repeats);
-    decayed.max(base / 2) // floor at 50% — losing never approaches zero
+    let floored = decayed.max(base / 2); // losing never approaches zero
+    // Anti-inversion (Cycle-6 panel): a loss must never out-pay a win at the
+    // same repeat index — the 30 floor would exceed the capped win tail
+    // (23 at repeat 5), making losing the optimal farm route.
+    floored.min(grant_for(true, repeat).saturating_sub(1))
 }
 
 /// Outcome of a resolved battle for one subject.
@@ -184,11 +188,24 @@ mod tests {
         assert!(fifth < first, "win repeat 5 ({fifth}) must decay below first ({first})");
     }
 
-    /// #230: the loss grant floors at half base — it never approaches zero.
+    /// #230: the loss grant floors at half base while that stays under the
+    /// win tail; the anti-inversion clamp caps it below the win grant at
+    /// deep repeats instead (a loss never out-pays a win at the same index).
     #[test]
-    fn deep_loss_repeat_floors_at_half() {
-        let floor = grant_for(false, 50);
-        assert_eq!(floor, 30, "loss grant floors at 50% of the 60 base");
+    fn deep_loss_repeat_never_outpays_win() {
+        for repeat in 0..40 {
+            let loss = grant_for(false, repeat);
+            let win = grant_for(true, repeat);
+            assert!(
+                loss < win,
+                "repeat {repeat}: loss ({loss}) must stay below win ({win})"
+            );
+        }
+        // The floor binds once decay reaches it (repeat 4: decayed 30) and the
+        // clamp dominates afterwards (repeat 5+: capped just under the win tail).
+        assert_eq!(grant_for(false, 4), 30, "floor applies once decay reaches it");
+        assert_eq!(grant_for(false, 5), 22, "clamped to win tail 23 minus 1");
+        assert_eq!(grant_for(false, 50), 16, "deep loss follows the capped win tail");
     }
 
     #[test]
