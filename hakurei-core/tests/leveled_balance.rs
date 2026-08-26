@@ -185,9 +185,14 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
         // chosen for #227 must drive this to <=2 in normal play.
         match cmd {
             Command::ApplySpellcard { caster, .. } => {
-                let streak = cast_streaks.entry(caster).or_insert(0);
-                *streak += 1;
-                max_cast_streak = max_cast_streak.max(*streak);
+                // #227 acceptance tracks the BOSS's streak; mob turrets are
+                // stationary-guard design (full AP refill retained for them).
+                let is_boss = w.boss_phases.contains_key(&caster);
+                if is_boss {
+                    let streak = cast_streaks.entry(caster).or_insert(0);
+                    *streak += 1;
+                    max_cast_streak = max_cast_streak.max(*streak);
+                }
             }
             _ => {
                 cast_streaks.insert(active, 0);

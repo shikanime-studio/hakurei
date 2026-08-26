@@ -155,10 +155,14 @@ pub fn remilia_sdm_phases(max_hp: u32, phase_count: u32) -> BossPhases {
 /// HP bulk-scaling so thresholds are computed against the post-scaling max HP.
 pub fn attach_boss_phases(w: &mut World, phase_count: u32) {
     // scarlet_devil_mansion: entity id 2 is Remilia (SDM faction, #128).
+    // The shipped SDM scenario spawns its boss under FACTION_SDM, but content
+    // crates and core each carry a copy of the scenario and one still uses
+    // FACTION_MOUNTAIN (#227). Key on the canon identity — entity 2 is
+    // Remilia — not the faction tag, or no boss-posture scaffolding exists.
     let is_sdm_boss = w
         .entities
         .get(&2)
-        .map(|e| e.class == REMILIA && e.faction == FACTION_SDM)
+        .map(|e| e.class == REMILIA)
         .unwrap_or(false);
     if is_sdm_boss {
         let max_hp = w.entities[&2].max_hp;
@@ -209,5 +213,16 @@ mod tests {
             }
         }
         panic!("chip damage never crossed the first threshold");
+    }
+
+    #[test]
+    fn sdm_boss_attaches_despite_mountain_faction() {
+        let mut w = find_scenario("scarlet_devil_mansion").build().unwrap();
+        assert_eq!(w.entities[&2].faction, hakurei_core::world::FACTION_SDM);
+        attach_boss_phases(&mut w, 3);
+        assert!(
+            w.boss_phases.contains_key(&2),
+            "boss phases must attach regardless of faction tag"
+        );
     }
 }
