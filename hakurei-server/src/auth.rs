@@ -166,8 +166,23 @@ impl Auth {
                 // present (used by multi-client e2e tests where each
                 // BattleClient carries its own subject), otherwise default to
                 // "dev" so unauthenticated single-client demos keep working.
-                if req.extensions().get::<String>().is_none() {
-                    req.extensions_mut().insert(DEV_SUBJECT.to_string());
+                // Dev mode prefers an explicit client subject. Extensions do
+                // not cross the wire, so multi-subject e2e clients send the
+                // `x-hakurei-subject` metadata header; in-process callers
+                // (tests driving services directly) use the extension.
+                let meta_subject = req
+                    .metadata()
+                    .get("x-hakurei-subject")
+                    .and_then(|v| v.to_str().ok())
+                    .map(|s| s.to_string());
+                let subject = meta_subject.or_else(|| req.extensions().get::<String>().cloned());
+                match subject {
+                    Some(s) => {
+                        req.extensions_mut().insert(s);
+                    }
+                    None => {
+                        req.extensions_mut().insert(DEV_SUBJECT.to_string());
+                    }
                 }
                 return Ok(req); // dev mode
             };

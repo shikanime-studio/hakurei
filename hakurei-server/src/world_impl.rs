@@ -61,6 +61,12 @@ pub struct WorldServiceImpl {
     /// Per-battle instances (#84). `None` = registry routing disabled (pure
     /// legacy service, e.g. the plain boot path).
     pub registry: Option<crate::battle_registry::BattleRegistry>,
+    /// Account-level progression (#79): XP/level sheets keyed by subject.
+    pub progression: std::sync::Arc<tokio::sync::Mutex<hakurei_core::progression::ProgressionStore>>,
+    /// Scenario name for grant attribution (env-selected at boot).
+    scenario_name: String,
+    /// #79 idempotence: the winner already granted this actor lifetime.
+    awarded_winner: std::sync::Arc<tokio::sync::Mutex<Option<hakurei_core::world::types::FactionId>>>,
     /// Latest authoritative snapshot kept warm for subscribers. Written on
     /// every mutation; each Subscribe stream reads it.
     latest: Arc<tokio::sync::RwLock<Option<ProtoWorld>>>,
@@ -100,8 +106,102 @@ impl WorldServiceImpl {
             actor,
             epoch,
             registry: None,
+            progression: std::sync::Arc::new(tokio::sync::Mutex::new(
+                hakurei_core::progression::ProgressionStore::new(),
+            )),
+            scenario_name: std::env::var("HAKUREI_SCENARIO").unwrap_or_else(|_| "skirmish".into()),
+            awarded_winner: std::sync::Arc::new(tokio::sync::Mutex::new(None)),
             latest: Arc::new(tokio::sync::RwLock::new(None)),
         }
+    }
+
+    /// #79: award XP to every subject owning an entity once a battle resolves.
+    /// Idempotent per resolution: only fires on the None -> Some transition.
+    async fn maybe_award_progress(&self, snap: &WorldSnapshot) {
+        self.maybe_award_progress_on(&self.actor, snap).await;
+    }
+
+    async fn maybe_award_progress_on(
+        &self,
+        battle_actor: &ActorRef<WorldActor>,
+        snap: &WorldSnapshot,
+    ) {
+        let Some(winner) = snap.winner else {
+            return;
+        };
+        // Cheap idempotence: the award map rides the progression lock; a
+        // resolved battle is only granted once per actor lifetime (reset
+        // clears winner back to None, re-arming).
+        let mut awarded = self.awarded_winner.lock().await;
+        if awarded.is_some() {
+            return;
+        }
+        *awarded = Some(winner);
+
+        let mut prog = self.progression.lock().await;
+        for e in &snap.entities {
+            if let Ok(hakurei_core::world::Owner::Subject(ref subject)) =
+                battle_actor.ask(hakurei_core::world::actor::OwnerOf { entity: e.id }).await
+            {
+                let won = e.faction == winner;
+                let outcome = hakurei_core::progression::BattleOutcome {
+                    won,
+                    scenario: self.scenario_name.clone(),
+                };
+                let (xp, levels) = prog.record(subject, &outcome);
+                tracing::info!(subject, xp, levels, won, "progression: battle recorded");
+            }
+        }
+    }
+
+    /// #79: watch the actor's event stream and grant XP when a battle ends.
+    /// Lives on the actor broadcast so EVERY resolution path (human RPCs AND
+    /// the AI driver's direct applies) is covered exactly once.
+    pub fn spawn_progression_watcher(&self) {
+        let actor = self.actor.clone();
+        let progression = self.progression.clone();
+        let awarded = self.awarded_winner.clone();
+        let scenario = self.scenario_name.clone();
+        tokio::spawn(async move {
+            let Ok(mut rx) = actor.ask(Subscribe).into_future().await else {
+                tracing::error!("progression watcher: subscribe failed");
+                return;
+            };
+            loop {
+                // Broadcast receiver: a lagged recv wraps; the battle this
+                // watcher cares about is over by then, so treat errors as exit.
+                let Ok((_, event)) = rx.recv().await else {
+                    break;
+                };
+                let hakurei_core::world::Event::BattleEnded { winner } = event else {
+                    continue;
+                };
+                let mut awarded = awarded.lock().await;
+                if awarded.is_some() {
+                    continue;
+                }
+                *awarded = Some(winner);
+                drop(awarded);
+
+                // Resolve ownership for every entity via the actor seam.
+                let Ok(snap) = actor.ask(Snapshot).into_future().await else {
+                    continue;
+                };
+                let mut prog = progression.lock().await;
+                for e in &snap.entities {
+                    if let Ok(hakurei_core::world::Owner::Subject(ref subject)) =
+                        actor.ask(hakurei_core::world::actor::OwnerOf { entity: e.id }).await
+                    {
+                        let outcome = hakurei_core::progression::BattleOutcome {
+                            won: e.faction == winner,
+                            scenario: scenario.clone(),
+                        };
+                        let (xp, levels) = prog.record(subject, &outcome);
+                        tracing::info!(subject, xp, levels, "progression: battle recorded");
+                    }
+                }
+            }
+        });
     }
 
     /// Route to the battle instance addressed by `battle_id` (#84): a live
@@ -173,7 +273,9 @@ impl WorldServiceImpl {
                 Status::internal(format!("actor error: {e}"))
             })?;
         obs::metrics().commands.add(1, &[obs::kv("kind", kind)]);
-        self.refresh_latest().await?;
+        if actor == self.actor {
+            self.refresh_latest().await?;
+        }
         Ok(!matches!(events.as_slice(), [Event::Rejected]))
     }
 
