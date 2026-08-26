@@ -3,7 +3,7 @@ permissions:
   contents: read
 "on":
   schedule:
-    - cron: 0 4 * * 0
+    - cron: '0 4 * * 0'
   workflow_dispatch: {}
 jobs:
   dependencies:
@@ -17,17 +17,17 @@ jobs:
           permission-pull-requests: write
           permission-workflows: write
           private-key: ${{ secrets.OPERATOR_PRIVATE_KEY }}
-      - uses: shikanime-studio/actions/nix/setup@68a5b49e707bb499fe73cd1b7dddb95fd4a66716
+      - uses: shikanime-labs/actions/nix/setup@v9
         with:
           github-token: ${{ steps.createGithubAppToken.outputs.token }}
-      - uses: shikanime-studio/actions/checkout@68a5b49e707bb499fe73cd1b7dddb95fd4a66716
+      - uses: shikanime-labs/actions/checkout@v9
         with:
           github-token: ${{ steps.createGithubAppToken.outputs.token }}
           gpg-passphrase: ${{ secrets.GPG_PASSPHRASE }}
           gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
           sign-commits: true
           username: operator6o
-      - uses: shikanime-studio/actions/update@68a5b49e707bb499fe73cd1b7dddb95fd4a66716
+      - uses: shikanime-labs/actions/update@v9
         with:
           github-token: ${{ steps.createGithubAppToken.outputs.token }}
           username: operator6o
@@ -41,10 +41,12 @@ jobs:
           permission-issues: write
           permission-pull-requests: write
           private-key: ${{ secrets.OPERATOR_PRIVATE_KEY }}
-      - uses: actions/stale@v10
+      - uses: shikanime-labs/actions/nix/setup@v9
         with:
-          days-before-close: 14
-          days-before-stale: 30
-          repo-token: ${{ steps.createGithubAppToken.outputs.token }}
-          stale-issue-label: stale
-          stale-pr-label: stale
+          github-token: ${{ steps.createGithubAppToken.outputs.token }}
+      - uses: shikanime-labs/actions/checkout@v9
+        with:
+          github-token: ${{ steps.createGithubAppToken.outputs.token }}
+      - uses: shikanime-labs/actions/close@v9
+        with:
+          github-token: ${{ steps.createGithubAppToken.outputs.token }}
