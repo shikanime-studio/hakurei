@@ -604,11 +604,15 @@ pub(crate) fn update_ui(
             text.0 = if projection.winner.is_some() {
                 "Battle over — restart the server to play again".to_string()
             } else if let Some(e) = active {
+                // #251: telegraph the PLAYER's own idle causes first — your
+                // unit silently not acting is the worst place for the "game
+                // stalled" confusion to survive #244.
+                let self_frozen = projection.frozen_entities.contains(&e.id);
                 if !is_player(e.faction) {
                     // #244: idle turns must telegraph WHY the enemy sits — a
                     // silently skipped turn reads as a hang, not a mechanic
                     // (Cycle-6 Accessibility: comprehension, not economy).
-                    let frozen = projection.frozen_entities.contains(&e.id);
+                    let frozen = self_frozen;
                     if frozen {
                         format!("❄ {} is frozen — turn skipped", class_name(e.class))
                     } else if e.ap == 0 {
@@ -616,6 +620,16 @@ pub(crate) fn update_ui(
                     } else {
                         format!("{} is thinking...", class_name(e.class))
                     }
+                } else if self_frozen {
+                    format!(
+                        "❄ {} is frozen — turn skipped; end turn to pass it",
+                        class_name(e.class)
+                    )
+                } else if e.ap == 0 && e.mp == 0 {
+                    format!(
+                        "{} has no AP — end turn to recover",
+                        class_name(e.class)
+                    )
                 } else if let Some(idx) = selected.0 {
                     let cards = core::spellcards_for_class(e.class);
                     match cards.get(idx as usize) {
