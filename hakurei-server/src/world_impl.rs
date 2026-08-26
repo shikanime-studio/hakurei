@@ -580,27 +580,44 @@ impl WorldServiceImpl {
         // the durable sheet, then defaults. Mirrors `get_progress` precedence.
         // Both sheet types carry `xp`/`level`; the durable sheet is the one with
         // `xp_for_level` thresholds, so read through it when available.
-        let live: Option<hakurei_core::progression::CharacterSheet> = self
-            .progression
-            .try_lock()
-            .ok()
-            .and_then(|s| s.get(subject).cloned());
-        if let Some(l) = live {
-            let cur = crate::sheet::xp_for_level(l.level);
-            let next = crate::sheet::xp_for_level(l.level + 1);
-            return Some(ProgressionInfo {
-                xp: l.xp.saturating_sub(cur),
-                level: l.level,
-                xp_for_next: next.saturating_sub(cur).max(1),
-            });
-        }
-        let durable = self.sheets.load(subject).await;
-        let cur = crate::sheet::xp_for_level(durable.level);
-        let next = crate::sheet::xp_for_level(durable.level + 1);
+        let (level, xp) = {
+            let live: Option<hakurei_core::progression::CharacterSheet> = self
+                .progression
+                .try_lock()
+                .ok()
+                .and_then(|s| s.get(subject).cloned());
+            if let Some(l) = live {
+                (l.level, l.xp)
+            } else {
+                let d = self.sheets.load(subject).await;
+                (d.level, d.xp)
+            }
+        };
+        let cur = crate::sheet::xp_for_level(level);
+        let next = crate::sheet::xp_for_level(level + 1);
+        // #233: next kit-width unlock (L3 = 2nd card, L5 = 3rd card). The
+        // cumulative-XP thresholds come from the same curve `xp_for_level` uses,
+        // so the HUD can name the payoff the XP bar fills toward.
+        let (unlock_level, unlock_label) = match level {
+            0..=1 => (3, "2nd spellcard"),
+            2..=3 => (5, "3rd spellcard"),
+            _ => (0, ""),
+        };
+        let unlock_xp = if unlock_level == 0 {
+            0
+        } else {
+            // Remaining cumulative XP from the current total to the unlock level
+            // (not the within-level `xp` the proto also carries), so the client
+            // can print "N XP to go" directly without re-deriving the curve.
+            crate::sheet::xp_for_level(unlock_level).saturating_sub(xp)
+        };
         Some(ProgressionInfo {
-            xp: durable.xp.saturating_sub(cur),
-            level: durable.level,
+            xp: xp.saturating_sub(cur),
+            level,
             xp_for_next: next.saturating_sub(cur).max(1),
+            next_unlock_level: unlock_level,
+            next_unlock_xp: unlock_xp,
+            next_unlock_label: unlock_label.to_string(),
         })
     }
 }
