@@ -341,6 +341,13 @@ pub(crate) fn seed_world() -> core::World {
     let scenario = hakurei_core::world::find_scenario(&name);
     match scenario.build() {
         Ok(world) => {
+            // #227 wiring gap: phase attachments (#165) and the boss-posture
+            // scaffolding existed only in content-crate tests — the live boot
+            // path never attached them, so every boss-driven posture rule
+            // no-op'd in production. Attach here so the SDM boss gets its
+            // three-phase kit and the AP-economy posture can engage.
+            let mut world = world;
+            hakurei_content::boss_attachments::attach_boss_phases(&mut world, 3);
             tracing::info!(scenario = scenario.name, "seeded battle scenario");
             world
         }
