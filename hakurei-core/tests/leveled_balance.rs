@@ -155,6 +155,14 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
     let mut idle_frozen = 0u64;
     let mut last_leader: Option<bool> = None;
     let mut max_fired = 0u32;
+    // #243 threat telemetry: boss distance-band occupancy (chebyshev to the
+    // nearest living player entity per tick) and player damage taken. These
+    // make the #234 "stance = menace" claim falsifiable from gate output.
+    let mut band_adjacent = 0u64;
+    let mut band_mid = 0u64;
+    let mut band_far = 0u64;
+    let mut band_samples = 0u64;
+    let mut damage_taken_player = 0u64;
 
     fn team_hp_pct(w: &World, player_side: bool) -> i64 {
         let (mut hp, mut max) = (0i64, 0i64);
@@ -232,6 +240,25 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
             }
         }
         max_fired = max_fired.max(w.boss_phases.values().map(|bp| bp.fired).max().unwrap_or(0));
+        // #243: sample the boss-to-nearest-player distance band each tick
+        // (boss scenarios only — mob fights have no boss_phases entry).
+        if let Some((&boss, _)) = w.boss_phases.iter().next() {
+            if let (Some(b), Some(nearest)) = (
+                w.entities.get(&boss).filter(|e| e.alive).map(|e| e.pos),
+                w.entities
+                    .values()
+                    .filter(|e| e.alive && is_player_team(e.faction))
+                    .map(|e| e.pos)
+                    .min_by_key(|pos| chebyshev(*pos, w.entities[&boss].pos)),
+            ) {
+                match chebyshev(b, nearest) {
+                    0..=1 => band_adjacent += 1,
+                    2..=3 => band_mid += 1,
+                    _ => band_far += 1,
+                }
+                band_samples += 1;
+            }
+        }
         let (next, events) = step(w, cmd);
         if events.iter().any(|e| matches!(e, Event::Rejected)) {
             rejected += 1;
@@ -239,6 +266,12 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
         for e in &events {
             if let Event::Damage { target, .. } = e {
                 if let Some(t) = next.entities.get(target) {
+                    // #243: pressure ON the player — damage landing on player
+                    // team entities, the threat-side counterpart of
+                    // damage_player.
+                    if is_player_team(t.faction) {
+                        damage_taken_player += 1;
+                    }
                     // #140: count damage dealt to ANY enemy faction. Keying on
                     // FACTION_MOUNTAIN alone reported dmg=0 for every
                     // scarlet_devil_mansion row (its enemies are faction 3),
@@ -285,6 +318,12 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
         idle_turns,
         idle_frozen,
         phase_reach: max_fired,
+        // #243 threat telemetry
+        band_adjacent,
+        band_mid,
+        band_far,
+        band_samples,
+        damage_taken_player,
     }
 }
 
@@ -310,6 +349,13 @@ struct MatchResult {
     /// Subset of `idle_turns` where the actor was frozen — CC, not kit
     /// poverty (#166 diagnostics).
     idle_frozen: u64,
+    // #243 threat telemetry: boss distance-band occupancy (adjacent 0-1,
+    // mid 2-3, far 4+) and total damage events landed on the player team.
+    band_adjacent: u64,
+    band_mid: u64,
+    band_far: u64,
+    band_samples: u64,
+    damage_taken_player: u64,
     phase_reach: u32,
 }
 
@@ -691,8 +737,17 @@ fn leveled_population_balance_gate() {
             / (total_ticks.max(1) as f64)
             * 100.0;
         let max_phase = rs.iter().map(|r| r.phase_reach).max().unwrap_or(0);
+        // #243 threat telemetry: aggregate distance-band occupancy and player
+        // pressure across the tier (boss scenarios contribute samples).
+        let (b_adj, b_mid, b_far, b_n) = (
+            rs.iter().map(|r| r.band_adjacent).sum::<u64>(),
+            rs.iter().map(|r| r.band_mid).sum::<u64>(),
+            rs.iter().map(|r| r.band_far).sum::<u64>(),
+            rs.iter().map(|r| r.band_samples).sum::<u64>().max(1),
+        );
+        let dmg_taken = rs.iter().map(|r| r.damage_taken_player).sum::<u64>();
         eprintln!(
-            "{:>10} | {:>4.1} | ticks {:>5.1} | leads {:.1} | margin {:>4.1}% | idle {:>4.1}% (frozen {:>4.1}) | phase_reach {} | ai_move% {:.1} | max_streak {}",
+            "{:>10} | {:>4.1} | ticks {:>5.1} | leads {:.1} | margin {:>4.1}% | idle {:>4.1}% (frozen {:>4.1}) | phase_reach {} | ai_move% {:.1} | max_streak {} | band adj/mid/far {:.0}/{:.0}/{:.0}% (n={}) | dmg_taken {}",
             tname,
             pct,
             avg_ticks,
@@ -702,7 +757,12 @@ fn leveled_population_balance_gate() {
             frozen_pct,
             max_phase,
             ai_move_pct,
-            max_streak
+            max_streak,
+            b_adj as f64 / b_n as f64 * 100.0,
+            b_mid as f64 / b_n as f64 * 100.0,
+            b_far as f64 / b_n as f64 * 100.0,
+            b_n,
+            dmg_taken
         );
         // Bounds: no archetype shut out (<20%). Upper bound 85% catches
         // trivialization by progression; the shared ~83% baseline (all tiers)
