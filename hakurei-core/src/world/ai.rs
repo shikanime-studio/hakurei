@@ -78,9 +78,46 @@ pub fn decide(world: &World, actor: EntityId) -> Command {
         }
     }
 
-    // 2. Approach the nearest enemy while MP allows (movement stays
-    // nearest-target: focus-fire on movement caused L7 SDM pursuit stalls —
-    // see issue #143; casting focus-fire is handled in best_spellcast).
+    // 2. #249 stance-aware approach. Telemetry (#250): approach moves cause
+    //    50-65% of band transitions and leave the boss adjacent 46-55% of
+    //    the fight. New rule, by situation:
+    //    - An AFFORDABLE card reaches an enemy → never close; reposition on
+    //      the tick+actor parity cadence (#143 discipline: every-turn strafe
+    //      starves AP), bank AP on off-turns.
+    //    - Some card's RANGE covers an enemy but nothing affordable reaches
+    //      (starved or mismatch) → close to effective range (approach_path),
+    //      not to melee: the path targets the nearest enemy and stops being
+    //      taken once an affordable cast exists.
+    //    - Nobody in any range → approach (unchanged behavior).
+    if world.boss_phases.contains_key(&actor) {
+        // Effective band: the widest range among cards the boss can CURRENTLY
+        // afford (starved → narrow band; flush → wide). An enemy inside it
+        // means a cast is one bank away — hold and reposition on the parity
+        // cadence, never closer. Nobody inside → advance WITH STANCE (#249):
+        // walk to the affordable band, not into melee.
+        let band = entity
+            .spellcard_set
+            .iter()
+            .filter(|c| c.ap_cost <= entity.ap)
+            .map(|c| c.range)
+            .max();
+        let in_band = band.is_some_and(|r| {
+            enemies
+                .iter()
+                .any(|&e| chebyshev(entity.pos, world.entities[&e].pos) <= r)
+        });
+        if in_band {
+            if (world.tick.wrapping_add(actor as u64)) % 2 == 1 {
+                if let Some(strafe) = boss_strafe(world, actor, &enemies) {
+                    return strafe;
+                }
+            }
+            return Command::EndTurn; // bank AP; never walk INTO adjacency
+        }
+        if let Some(advance) = boss_advance(world, actor, &enemies, band) {
+            return advance;
+        }
+    }
     if let Some(path) = approach_path(world, actor, &enemies, entity.mp) {
         return Command::Move { actor, path };
     }
@@ -180,6 +217,52 @@ fn approach_path(
 
     let (_, _, goal) = best_cell?;
     pathfind(entity.pos, goal, mp, occupied, bounds)
+}
+
+/// #249 stance-aware advance: when no affordable card reaches anyone, walk to
+/// the affordable band edge — the cell whose distance to the nearest enemy
+/// equals the band range (never closer than 2; never adjacency). This keeps
+/// approach DPS available when the boss is pinned at the wrong range without
+/// reintroducing the walk-into-melee defect.
+fn boss_advance(
+    world: &World,
+    actor: EntityId,
+    enemies: &[EntityId],
+    band: Option<u32>,
+) -> Option<Command> {
+    let band = band?;
+    let entity = &world.entities[&actor];
+    if entity.mp == 0 {
+        return None;
+    }
+    let occupied = |c: Coord| world.occupied_by_other(c, actor);
+    let bounds = (world.width, world.height);
+    let reachable = reachable_cells(entity.pos, entity.mp, occupied, bounds);
+    let enemy_positions: Vec<Coord> = enemies.iter().map(|&e| world.entities[&e].pos).collect();
+
+    // Best cell: distance-to-nearest-enemy closest to `band`, ties by path
+    // length then coordinate order (deterministic).
+    let mut best: Option<(u32, u32, Coord)> = None; // (|dist-band|, path_len, cell)
+    for cell in &reachable {
+        let dist = enemy_positions
+            .iter()
+            .map(|&e| chebyshev(*cell, e))
+            .min()
+            .unwrap_or(u32::MAX);
+        if dist < 2 {
+            continue; // never advance INTO adjacency
+        }
+        let cand = (
+            dist.abs_diff(band),
+            cell.x.abs_diff(entity.pos.x) + cell.y.abs_diff(entity.pos.y),
+            *cell,
+        );
+        if best.is_none_or(|b| cand < b) {
+            best = Some(cand);
+        }
+    }
+    let (_, _, goal) = best?;
+    pathfind(entity.pos, goal, entity.mp, occupied, bounds).map(|path| Command::Move { actor, path })
 }
 
 /// #234 board-aware boss reposition: pick a tactical strafe cell instead of a
