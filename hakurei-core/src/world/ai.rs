@@ -64,8 +64,17 @@ pub fn decide(world: &World, actor: EntityId) -> Command {
         .min()
         .unwrap_or(u32::MAX);
     if entity.ap < min_cost {
-        if let Some(strafe) = boss_strafe(world, actor, &enemies) {
-            return strafe;
+        // #234: when starved, reposition with BOARD-AWARE scoring (dodge
+        // adjacency, hold mid-range) instead of the old farthest-cell shuffle.
+        // Cadence: only strafe on alternating own-turns (deterministic via
+        // tick+actor parity) so the off-turns bank AP and the boss can actually
+        // cast again — an every-turn strafe starves the boss of AP and stalls
+        // the duel (#143 risk). The streak backstop (sim.rs ap=0) still forces
+        // motion when truly stuck.
+        if (world.tick.wrapping_add(actor as u64)) % 2 == 1 {
+            if let Some(strafe) = boss_strafe(world, actor, &enemies) {
+                return strafe;
+            }
         }
     }
 
@@ -173,22 +182,25 @@ fn approach_path(
     pathfind(entity.pos, goal, mp, occupied, bounds)
 }
 
-/// #215 repositioning posture: pick a lateral strafe cell that keeps at least
-/// one enemy inside the widest-range card's reach while maximizing distance
-/// from the current tile (visible motion). Fires only on this entity's odd
-/// phase ticks and only when an enemy is already in that range band — else it
-/// returns None and normal cast/approach logic runs.
+/// #234 board-aware boss reposition: pick a tactical strafe cell instead of a
+/// counter-driven one. The boss *chooses* to move for positional reasons —
+/// dodge being adjacent to an enemy, hold a comfortable mid-range band, and
+/// keep >=1 enemy inside its widest card's reach — rather than shuffling only
+/// because a streak counter tripped.
+///
+/// Deterministic (no RNG): cells are scored by a composite tactical metric and
+/// ties break by coordinate order, so battles replay identically. The sim-side
+/// `ap = 0` staleness backstop in `sim.rs` still guarantees the boss can never
+/// turret-siege; this function only makes the *voluntary* movement read as a
+/// living opponent.
 fn boss_strafe(world: &World, actor: EntityId, enemies: &[EntityId]) -> Option<Command> {
     let entity = &world.entities[&actor];
-    // Every other round for THIS entity (deterministic alternation, no RNG):
-    // mixing the actor id into the parity avoids the case where an entity's
-    // turns always land on the same global-tick parity and it never strafes.
-    let phase = world.tick.wrapping_add(actor as u64);
-    if phase % 2 == 0 || entity.mp == 0 {
+    if entity.mp == 0 {
         return None;
     }
     let range = entity.spellcard_set.iter().map(|c| c.range).max()?;
-    // An enemy must already be in the band; else closing distance matters more.
+    // A target must be reachable in-range; if nobody is in the band yet, closing
+    // distance (handled by approach_path) matters more than repositioning.
     if !enemies
         .iter()
         .any(|&e| chebyshev(entity.pos, world.entities[&e].pos) <= range)
@@ -198,28 +210,47 @@ fn boss_strafe(world: &World, actor: EntityId, enemies: &[EntityId]) -> Option<C
 
     let occupied = |c: Coord| world.occupied_by_other(c, actor);
     let bounds = (world.width, world.height);
-    let reachable = reachable_cells(entity.pos, entity.mp.min(2), occupied, bounds);
+    let reachable = reachable_cells(entity.pos, entity.mp.min(3), occupied, bounds);
 
-    // Prefer the cell farthest from current pos that still keeps >=1 enemy
-    // inside `range`; ties broken by lowest coordinate order (determinism).
-    let mut best: Option<(u32, Coord)> = None;
-    for cell in reachable {
-        if cell == entity.pos {
+    let enemy_positions: Vec<Coord> = enemies
+        .iter()
+        .map(|&e| world.entities[&e].pos)
+        .collect();
+
+    let mut best: Option<(i64, u32, Coord)> = None; // (score, order, cell)
+    for (order, cell) in reachable.iter().enumerate() {
+        if *cell == entity.pos {
             continue;
         }
         let keeps_range = enemies
             .iter()
-            .any(|&e| chebyshev(cell, world.entities[&e].pos) <= range);
+            .any(|&e| chebyshev(*cell, world.entities[&e].pos) <= range);
         if !keeps_range {
-            continue;
+            continue; // never leave the firing band
         }
-        let moved = chebyshev(entity.pos, cell) as u32;
-        let candidate = (moved, cell);
+        let nearest = enemy_positions
+            .iter()
+            .map(|&e| chebyshev(*cell, e))
+            .min()
+            .unwrap_or(u32::MAX);
+        let moved = chebyshev(entity.pos, *cell) as i64;
+        // Tactical score: hold the ideal 2..=3 mid-range stance (dodge adjacency,
+        // avoid the out-of-range edge), with movement as a *tiebreaker only* so the
+        // boss settles into a stance instead of fleeing in a loop (#143 stall risk).
+        let stance = match nearest {
+            0..=1 => -50,                 // adjacent: dodge
+            2..=3 => 20,                  // ideal firing stance
+            d if d == range => 8,         // acceptable, at band edge
+            d if d > range => -100,       // out of range: bad
+            _ => 4,                       // range-1: fine
+        };
+        let score = stance * 10 - moved; // stance dominates; small anti-stall pull
+        let candidate = (score, order as u32, *cell);
         if best.is_none_or(|b| candidate > b) {
             best = Some(candidate);
         }
     }
-    let (_, goal) = best?;
+    let (_, _, goal) = best?;
     let path = pathfind(entity.pos, goal, entity.mp, occupied, bounds)?;
     Some(Command::Move { actor, path })
 }
@@ -270,5 +301,47 @@ mod strafe_live_tests {
             }
         }
         assert!(strafes > 0, "boss never strafed across 60 ticks");
+    }
+
+    #[test]
+    fn boss_strafe_is_board_aware_not_arbitrary() {
+        // #234: when the boss is starved (ap < min card cost) it repositions via
+        // board-aware scoring — dodging adjacency and holding a mid-range firing
+        // stance — instead of the old "farthest cell" shuffle. Verify a boss
+        // placed adjacent to the enemy on an odd tick picks a NON-adjacent cell.
+        use crate::world::character::{FACTION_HAKUREI, FACTION_SDM, REIMU, REMILIA};
+        use crate::world::grid::Coord;
+        use crate::world::types::BossPhases;
+        use crate::world::{chebyshev, World};
+        let mut w = World::new(16, 16);
+        w.active_entity = 2;
+        w.boss_phases.insert(
+            2,
+            BossPhases {
+                hp_thresholds: vec![],
+                cards: vec![],
+                fired: 0,
+            },
+        );
+        let _boss = w.spawn_entity(2, REMILIA, FACTION_SDM, Coord::new(8, 8));
+        let _p = w.spawn_entity(0, REIMU, FACTION_HAKUREI, Coord::new(9, 8)); // adjacent
+        // Starved: cannot cast this turn, so it must reposition.
+        w.entities.get_mut(&2u32).unwrap().ap = 0;
+        w.entities.get_mut(&2u32).unwrap().mp = 6;
+        w.tick = 1; // odd tick + actor 2 -> strafe fires on this parity
+        let cmd = decide(&w, 2);
+        match cmd {
+            Command::Move { path, .. } => {
+                assert!(!path.is_empty(), "empty strafe path");
+                // The destination must not be adjacent to the enemy (dodges in).
+                let dest = *path.last().unwrap();
+                assert!(
+                    chebyshev(dest, Coord::new(9, 8)) >= 2,
+                    "board-aware strafe stayed adjacent: {dest:?}"
+                );
+            }
+            Command::ApplySpellcard { .. } => panic!("boss cast while starved"),
+            Command::EndTurn => panic!("boss ended turn instead of repositioning"),
+        }
     }
 }
