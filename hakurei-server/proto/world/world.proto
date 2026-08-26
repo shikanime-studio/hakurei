@@ -22,6 +22,12 @@ message ProgressionInfo {
   uint64 xp = 1;
   uint32 level = 2;
   uint64 xp_for_next = 3; // XP threshold for the NEXT level
+  // #233: next KIT-WIDTH unlock (L3 = 2nd card, L5 = 3rd card) so the HUD can
+  // name the payoff the XP bar is filling toward. Both are the cumulative XP
+  // required to reach that level; 0 means already at/above that unlock.
+  uint32 next_unlock_level = 4;   // e.g. 3 then 5, or 0 when maxed
+  uint64 next_unlock_xp = 5;      // cumulative XP needed for next_unlock_level
+  string next_unlock_label = 6;   // e.g. "2nd spellcard"
 }
 
 

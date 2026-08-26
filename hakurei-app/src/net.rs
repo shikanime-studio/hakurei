@@ -68,6 +68,13 @@ pub(crate) struct ProgressionInfo {
     pub xp: u64,
     /// XP required to clear the *current* level (i.e. threshold for `level+1`).
     pub xp_for_next: u64,
+    /// #233: next kit-width unlock level (L3 = 2nd card, L5 = 3rd card), or 0
+    /// when maxed.
+    pub next_unlock_level: u32,
+    /// Cumulative XP needed for `next_unlock_level`.
+    pub next_unlock_xp: u64,
+    /// Human label for the next unlock, e.g. "2nd spellcard".
+    pub next_unlock_label: String,
 }
 
 impl Default for WorldProjection {
@@ -364,6 +371,9 @@ fn handle_snapshot(world: World, update_tx: &mpsc::UnboundedSender<ProjectionUpd
                 level: p.level,
                 xp: p.xp,
                 xp_for_next: p.xp_for_next,
+                next_unlock_level: p.next_unlock_level,
+                next_unlock_xp: p.next_unlock_xp,
+                next_unlock_label: p.next_unlock_label.clone(),
             }),
     }));
 }

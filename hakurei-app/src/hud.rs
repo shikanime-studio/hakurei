@@ -37,6 +37,10 @@ pub(crate) struct UiUnitXpText;
 #[derive(Component)]
 pub(crate) struct UiXpFill;
 
+/// #233: next kit-width unlock callout (e.g. "L3 → 2nd spellcard (12 XP to go)").
+#[derive(Component)]
+pub(crate) struct UiUnitUnlockText;
+
 #[derive(Component)]
 pub(crate) struct UiHpFill;
 
@@ -344,6 +348,19 @@ pub(crate) fn setup_ui(mut commands: Commands, asset_server: Res<AssetServer>) {
                             UiUnitXpText,
                         ));
                     });
+
+                // #233: next kit-width unlock callout so the player sees the
+                // payoff the XP bar is filling toward (L3 = 2nd card, L5 = 3rd).
+                panel.spawn((
+                    Node::default(),
+                    Text::new(""),
+                    TextFont {
+                        font_size: 12.0,
+                        ..default()
+                    },
+                    TextColor(Color::srgb(0.6, 0.95, 0.7)),
+                    UiUnitUnlockText,
+                ));
             });
 
             // Bottom bar: spellbook + end-turn button.
@@ -481,6 +498,7 @@ pub(crate) fn update_ui(
             Option<&UiUnitHpText>,
             Option<&UiUnitApText>,
             Option<&UiUnitMpText>,
+            Option<&UiUnitUnlockText>,
             Option<&UiHint>,
             Option<&UiWinnerText>,
             Option<&TurnChip>,
@@ -540,7 +558,7 @@ pub(crate) fn update_ui(
         Visibility::Hidden
     };
 
-    for (mut text, banner, name, hp_text, ap_text, mp_text, hint, winner, chip) in &mut texts {
+    for (mut text, banner, name, hp_text, ap_text, mp_text, unlock, hint, winner, chip) in &mut texts {
         if banner.is_some() {
             text.0 = if let Some(w) = projection.winner {
                 format!("{} wins!", faction_name(w))
@@ -565,6 +583,20 @@ pub(crate) fn update_ui(
         } else if mp_text.is_some() {
             text.0 = active
                 .map(|e| format!("{}/{}", e.mp, core::budget_for_class(e.class).1))
+                .unwrap_or_default();
+        } else if let Some(_unlock) = unlock {
+            // #233: name the payoff the XP bar fills toward so the carry reads
+            // as a real unlock, not a decorative bar (Casual + MMO panel demand).
+            text.0 = projection
+                .progression
+                .as_ref()
+                .filter(|p| p.next_unlock_level != 0)
+                .map(|p| {
+                    format!(
+                        "L{} → {} ({} XP to go)",
+                        p.next_unlock_level, p.next_unlock_label, p.next_unlock_xp
+                    )
+                })
                 .unwrap_or_default();
         } else if hint.is_some() {
             text.0 = if projection.winner.is_some() {
