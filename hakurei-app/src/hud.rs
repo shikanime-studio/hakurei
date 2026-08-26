@@ -605,7 +605,17 @@ pub(crate) fn update_ui(
                 "Battle over — restart the server to play again".to_string()
             } else if let Some(e) = active {
                 if !is_player(e.faction) {
-                    format!("{} is thinking...", class_name(e.class))
+                    // #244: idle turns must telegraph WHY the enemy sits — a
+                    // silently skipped turn reads as a hang, not a mechanic
+                    // (Cycle-6 Accessibility: comprehension, not economy).
+                    let frozen = projection.frozen_entities.contains(&e.id);
+                    if frozen {
+                        format!("❄ {} is frozen — turn skipped", class_name(e.class))
+                    } else if e.ap == 0 {
+                        format!("{} has no AP — recovering", class_name(e.class))
+                    } else {
+                        format!("{} is thinking...", class_name(e.class))
+                    }
                 } else if let Some(idx) = selected.0 {
                     let cards = core::spellcards_for_class(e.class);
                     match cards.get(idx as usize) {
