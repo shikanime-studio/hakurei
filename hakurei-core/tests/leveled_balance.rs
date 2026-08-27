@@ -179,6 +179,7 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
     let mut cause_stance = 0u64;
     let mut cause_player = 0u64;
     let mut cause_idle = 0u64;
+    let mut draw_events = 0u64;
 
     fn team_hp_pct(w: &World, player_side: bool) -> i64 {
         let (mut hp, mut max) = (0i64, 0i64);
@@ -321,6 +322,15 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
         if events.iter().any(|e| matches!(e, Event::Rejected)) {
             rejected += 1;
         }
+        // #267: a terminal draw MUST emit Event::Draw alongside the
+        // mutual_elimination flag — clients depend on the event to announce
+        // the cause.
+        if events
+            .iter()
+            .any(|e| matches!(e, Event::Draw { .. }))
+        {
+            draw_events += 1;
+        }
         for e in &events {
             if let Event::Damage { target, .. } = e {
                 last_damage_tick = ticks;
@@ -359,6 +369,16 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
     // the battle itself (sudden-death escalation annihilated both sides).
     // It is not a win and not a stall; count it resolved.
     let timed_out = winner.is_none() && !w.mutual_elimination;
+    // #267 invariant: a mutual-elimination draw MUST have emitted Event::Draw
+    // (clients/HUD announce the cause from the event, not the flag).
+    if w.mutual_elimination {
+        assert!(
+            draw_events >= 1,
+            "#267 violation: mutual_elimination set but no Event::Draw emitted \
+             ({scenario}/{}): the terminal draw is silent",
+            style.name(),
+        );
+    }
     let final_margin = (team_hp_pct(&w, true) - team_hp_pct(&w, false)).abs();
     // #262 stall diagnostics: on a tick-cap draw, dump the deadlock shape —
     // final board state per entity (HP, banked AP/MP, position, posture).
