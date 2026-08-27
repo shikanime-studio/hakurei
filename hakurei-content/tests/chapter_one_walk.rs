@@ -11,7 +11,7 @@ use hakurei_content::{
     Progress, attach_boss_phases, available_chapters, complete, find_scenario, find_zone,
 };
 use hakurei_core::world::ai::decide;
-use hakurei_core::world::{Command, World, step, step_end_turn};
+use hakurei_core::world::{Command, Event, World, step, step_end_turn};
 
 /// Walk a zone path asserting adjacency at every hop (mirrors the server's
 /// Travel rule: each step must be a link of the previous zone).
@@ -51,11 +51,12 @@ fn chapter_one_full_walk_mobs_boss_and_unlock() {
     );
     let (duel, _events) = drive_to_completion(duel);
     assert!(
-        duel.winner.is_some(),
-        "the boss duel must resolve under rational play both sides"
+        duel.winner.is_some() || duel.mutual_elimination,
+        "the boss duel must reach a terminal state under rational play both sides"
     );
     // A fair duel may go either way (gate: 50% player win rate); what the
-    // slice requires is that it RESOLVES and that the boss escalates.
+    // slice requires is that it RESOLVES — a named winner OR the #262
+    // mutual-elimination draw — and that the boss escalates.
 
     // 4. The boss actually escalates mid-duel — at least one phase fired.
     let phases_fired = duel.boss_phases.values().map(|bp| bp.fired).sum::<u32>();
@@ -82,14 +83,19 @@ fn drive_to_completion(mut w: World) -> (World, usize) {
     const CAP: u64 = 400;
     let mut ticks: u64 = 0;
     let mut events_seen: usize = 0;
-    while w.winner.is_none() && ticks < CAP {
+    while w.winner.is_none() && !w.mutual_elimination && ticks < CAP {
         let active = w.active_entity;
         let cmd = decide(&w, active);
         let is_end = cmd == Command::EndTurn;
         let (next, evs) = step(w, cmd);
         events_seen += evs.len();
         w = next;
-        if is_end {
+        // #262: a REJECTED command leaves the turn open (ADR-002: state
+        // unchanged). The old harness only ended the turn on an explicit
+        // EndTurn, so a rejected Move/Cast looped the same actor forever —
+        // the turn order (and the #65 escalation clock) never advanced and
+        // the duel hit the cap with full HP. End the turn on rejection.
+        if is_end || evs.iter().any(|e| matches!(e, Event::Rejected)) {
             let (next, evs) = step_end_turn(w);
             events_seen += evs.len();
             w = next;
