@@ -50,7 +50,18 @@ impl CharacterSheet {
     }
 }
 
-/// XP for a resolved battle. `won` = the subject's side took the winner.
+/// How one resolved battle ended for one subject (#268).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    Win,
+    Loss,
+    /// #262 terminal draw (mutual elimination): both sides died to the
+    /// sudden-death escalation chip. #268 policy: a draw pays half a loss
+    /// so turtling to escalation is strictly worse than losing.
+    Draw,
+}
+
+/// XP for a resolved battle.
 /// `repeat` = how many times this subject already played this scenario
 /// (0 = first time).
 ///
@@ -59,28 +70,42 @@ impl CharacterSheet {
 /// never falls below half base — three straight losses at one scenario pay
 /// 165 XP >= 1.5x a single win. Wins keep the strict anti-farm geometric
 /// decay (100, 75, 56...) unchanged.
-pub fn grant_for(won: bool, repeat: u32) -> u64 {
-    if won {
-        let base: u64 = 100;
-        let repeats = repeat.min(6);
-        return base * 3u64.pow(repeats) / 4u64.pow(repeats);
+///
+/// #268: a draw pays `loss / 2` floored at 30 and clamped to at most
+/// `loss - 1`, so forcing a draw by turtling to escalation can never
+/// out-pay an honest loss at any repeat index.
+pub fn grant_for(outcome: Outcome, repeat: u32) -> u64 {
+    match outcome {
+        Outcome::Win => {
+            let base: u64 = 100;
+            let repeats = repeat.min(6);
+            base * 3u64.pow(repeats) / 4u64.pow(repeats)
+        }
+        Outcome::Loss => {
+            let base: u64 = 60;
+            if repeat <= 1 {
+                return base; // first two plays at full loss value (learning reps)
+            }
+            let repeats = (repeat - 1).min(6);
+            let decayed = base * 3u64.pow(repeats) / 4u64.pow(repeats);
+            let floored = decayed.max(base / 2); // losing never approaches zero
+            // Anti-inversion (Cycle-6 panel): a loss must never out-pay a win at
+            // the same repeat index — the 30 floor would exceed the capped win
+            // tail (23 at repeat 5), making losing the optimal farm route.
+            floored.min(grant_for(Outcome::Win, repeat).saturating_sub(1))
+        }
+        Outcome::Draw => {
+            // #268: draw = half a loss, never above floor 30, always strictly
+            // below the loss grant at the same repeat index.
+            let loss = grant_for(Outcome::Loss, repeat);
+            (loss / 2).max(30).min(loss.saturating_sub(1))
+        }
     }
-    let base: u64 = 60;
-    if repeat <= 1 {
-        return base; // first two plays at full loss value (learning reps)
-    }
-    let repeats = (repeat - 1).min(6);
-    let decayed = base * 3u64.pow(repeats) / 4u64.pow(repeats);
-    let floored = decayed.max(base / 2); // losing never approaches zero
-    // Anti-inversion (Cycle-6 panel): a loss must never out-pay a win at the
-    // same repeat index — the 30 floor would exceed the capped win tail
-    // (23 at repeat 5), making losing the optimal farm route.
-    floored.min(grant_for(true, repeat).saturating_sub(1))
 }
 
 /// Outcome of a resolved battle for one subject.
 pub struct BattleOutcome {
-    pub won: bool,
+    pub outcome: Outcome,
     pub scenario: String,
 }
 
@@ -90,7 +115,7 @@ pub fn record_battle(sheet: &mut CharacterSheet, outcome: &BattleOutcome) -> (u6
         .scenario_plays
         .entry(outcome.scenario.clone())
         .or_insert(0);
-    let grant = grant_for(outcome.won, *plays);
+    let grant = grant_for(outcome.outcome, *plays);
     *plays += 1;
     let levels = sheet.apply_xp(grant);
     (grant, levels)
@@ -136,7 +161,7 @@ mod tests {
         let (xp, levels) = record_battle(
             &mut s,
             &BattleOutcome {
-                won: true,
+                outcome: Outcome::Win,
                 scenario: "skirmish".into(),
             },
         );
@@ -149,7 +174,7 @@ mod tests {
     fn wins_accumulate_to_level_up() {
         let mut s = CharacterSheet::new("p");
         let o = BattleOutcome {
-            won: true,
+            outcome: Outcome::Win,
             scenario: "skirmish".into(),
         };
         // Diminishing: 100, 75, 56... cumulative crosses 300 at ~5 wins.
@@ -163,17 +188,17 @@ mod tests {
 
     #[test]
     fn diminishing_repeat_grant_shrinks() {
-        assert!(grant_for(true, 0) > grant_for(true, 1));
-        assert!(grant_for(true, 1) > grant_for(true, 2));
-        assert_eq!(grant_for(false, 0), 60);
+        assert!(grant_for(Outcome::Win, 0) > grant_for(Outcome::Win, 1));
+        assert!(grant_for(Outcome::Win, 1) > grant_for(Outcome::Win, 2));
+        assert_eq!(grant_for(Outcome::Loss, 0), 60);
     }
 
     /// #230 acceptance: three consecutive losses at one scenario yield at
     /// least 1.5x a single win's XP (learning reps stay valuable).
     #[test]
     fn three_losses_beat_one_point_five_wins() {
-        let three_losses = grant_for(false, 0) + grant_for(false, 1) + grant_for(false, 2);
-        let win = grant_for(true, 0);
+        let three_losses = grant_for(Outcome::Loss, 0) + grant_for(Outcome::Loss, 1) + grant_for(Outcome::Loss, 2);
+        let win = grant_for(Outcome::Win, 0);
         assert!(
             three_losses * 2 >= win * 3,
             "3 losses ({three_losses}) must be >= 1.5x a win ({win})"
@@ -183,8 +208,8 @@ mod tests {
     /// #230 acceptance: anti-farm preserved — repeated WINS still decay.
     #[test]
     fn win_farming_still_decays() {
-        let first = grant_for(true, 0);
-        let fifth = grant_for(true, 4);
+        let first = grant_for(Outcome::Win, 0);
+        let fifth = grant_for(Outcome::Win, 4);
         assert!(fifth < first, "win repeat 5 ({fifth}) must decay below first ({first})");
     }
 
@@ -199,8 +224,8 @@ mod tests {
     fn deep_loss_repeat_never_outpays_win() {
         const MIN_WIN_PREMIUM: u64 = 1;
         for repeat in 0..40 {
-            let loss = grant_for(false, repeat);
-            let win = grant_for(true, repeat);
+            let loss = grant_for(Outcome::Loss, repeat);
+            let win = grant_for(Outcome::Win, repeat);
             assert!(
                 win - loss >= MIN_WIN_PREMIUM,
                 "repeat {repeat}: win premium ({}) below floor {MIN_WIN_PREMIUM} (win {win}, loss {loss})",
@@ -209,16 +234,16 @@ mod tests {
         }
         // The floor binds once decay reaches it (repeat 4: decayed 30) and the
         // clamp dominates afterwards (repeat 5+: capped just under the win tail).
-        assert_eq!(grant_for(false, 4), 30, "floor applies once decay reaches it");
-        assert_eq!(grant_for(false, 5), 22, "clamped to win tail 23 minus 1");
-        assert_eq!(grant_for(false, 50), 16, "deep loss follows the capped win tail");
+        assert_eq!(grant_for(Outcome::Loss, 4), 30, "floor applies once decay reaches it");
+        assert_eq!(grant_for(Outcome::Loss, 5), 22, "clamped to win tail 23 minus 1");
+        assert_eq!(grant_for(Outcome::Loss, 50), 16, "deep loss follows the capped win tail");
     }
 
     #[test]
     fn store_records_per_subject() {
         let mut store = ProgressionStore::new();
         let o = BattleOutcome {
-            won: true,
+            outcome: Outcome::Win,
             scenario: "sdm".into(),
         };
         let (a, _) = store.record("x", &o);
@@ -226,5 +251,42 @@ mod tests {
         assert_eq!(a, b, "fresh subjects get identical grants");
         let (c, _) = store.record("x", &o);
         assert!(c < a, "repeat grant diminishes for x only");
+    }
+
+    /// #268 acceptance: the draw economy makes turtling-to-escalation
+    /// strictly worse than losing, at every repeat index. The draw floor is
+    /// 30 wherever the clamp permits it (loss >= 31); deeper, where the loss
+    /// grant itself decays under 31, the anti-inversion clamp wins and the
+    /// draw tracks just below the loss (a draw must NEVER out-pay a loss).
+    #[test]
+    fn draw_strictly_worse_than_loss_at_every_repeat() {
+        for repeat in 0..40 {
+            let loss = grant_for(Outcome::Loss, repeat);
+            let draw = grant_for(Outcome::Draw, repeat);
+            assert!(
+                draw < loss,
+                "repeat {repeat}: draw ({draw}) must be strictly below loss ({loss})"
+            );
+            if loss >= 31 {
+                assert_eq!(
+                    draw, 30,
+                    "repeat {repeat}: draw floor 30 while loss is {loss}"
+                );
+            }
+            // A draw also never out-pays a win at the same index (transitively
+            // implied by draw < loss < win, but asserted for direct evidence).
+            let win = grant_for(Outcome::Win, repeat);
+            assert!(
+                draw < win,
+                "repeat {repeat}: draw ({draw}) below win ({win})"
+            );
+        }
+    }
+
+    /// #268: first-time draw pays exactly half a first-time loss (30 of 60).
+    #[test]
+    fn first_draw_pays_half_of_first_loss() {
+        assert_eq!(grant_for(Outcome::Draw, 0), 30);
+        assert_eq!(grant_for(Outcome::Loss, 0), 60);
     }
 }
