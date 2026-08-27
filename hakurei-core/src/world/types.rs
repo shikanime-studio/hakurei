@@ -155,6 +155,14 @@ pub enum Command {
     EndTurn,
 }
 
+/// Why a battle ended in a draw (#267).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum DrawCause {
+    /// The sudden-death escalation chip killed the last members of every
+    /// faction in the same pass (#262's terminal mutual elimination).
+    MutualElimination,
+}
+
 /// A state delta produced by `step`. Mirrors the proto `Event` enum.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Event {
@@ -198,6 +206,12 @@ pub enum Event {
     TurnStarted { entity: EntityId, ap: u32, mp: u32 },
     /// One faction eliminated all others; the battle is decided.
     BattleEnded { winner: FactionId },
+    /// #267: the battle ended with no surviving faction — a draw. Emitted
+    /// instead of (alongside) the silent `World::mutual_elimination` flag so
+    /// clients, observers, and the HUD can announce WHY the battle ended
+    /// (accessibility: "mutual elimination — escalation chip wiped both
+    /// teams") rather than seeing a vanished winner.
+    Draw { cause: DrawCause },
     /// Sudden-death tick (issue #65): consecutive no-damage turns exceeded the
     /// threshold and every living entity took chip damage this turn.
     Escalation { damage: u32 },
