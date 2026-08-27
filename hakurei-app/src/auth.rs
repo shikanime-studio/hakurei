@@ -93,6 +93,11 @@ struct IdTokenPayload {
     preferred_username: Option<String>,
     #[serde(default)]
     email: Option<String>,
+    /// ID token nonce claim — must match the value sent in the auth request
+    /// (#212: the client requested a nonce but never validated it, leaving
+    /// the login transaction unbound to the displayed identity).
+    #[serde(default)]
+    nonce: Option<String>,
 }
 
 /// Run the full login flow, opening the system browser at the IdP.
@@ -175,6 +180,20 @@ pub async fn login_with_opener(cfg: &AuthConfig, opener: impl Fn(&str)) -> Resul
     // Display-only claims: the server verifies the signature (JWKS).
     let payload = decode_id_token_payload(&token.id_token)
         .ok_or_else(|| "id_token has no readable payload".to_string())?;
+
+    // #212: validate the nonce claim. The client requested a nonce at login
+    // (auth.rs:124) and the IdP is REQUIRED to echo it back in the ID token;
+    // a missing or mismatched nonce means the token is not bound to this
+    // login transaction (replay / wrong-issuer risk).
+    match &payload.nonce {
+        Some(returned) if returned == &nonce => {}
+        _ => {
+            return Err(format!(
+                "id_token nonce mismatch (expected {nonce}); login aborted"
+            ));
+        }
+    }
+
     let display_name = payload
         .preferred_username
         .or(payload.email)
@@ -481,6 +500,73 @@ mod tests {
         assert_eq!(session.subject, "player-42");
         assert_eq!(session.display_name, "reimu");
         assert!(!session.id_token.is_empty());
+    }
+
+    /// #212: a mismatched nonce in the returned ID token must abort login.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn login_flow_rejects_mismatched_nonce() {
+        let (url_tx, url_rx) = mpsc::channel::<String>();
+        let (nonce_tx, nonce_rx) = mpsc::channel::<String>();
+
+        let issuer_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let issuer_addr = issuer_listener.local_addr().unwrap();
+        let issuer = format!("http://{issuer_addr}");
+        tokio::spawn(mock_issuer(
+            issuer_listener,
+            issuer.clone(),
+            "hakurei-test".to_string(),
+            nonce_rx,
+        ));
+
+        // Free port for the loopback callback.
+        let probe = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let redirect_port = probe.local_addr().unwrap().port();
+        drop(probe);
+
+        let cfg = AuthConfig {
+            issuer,
+            client_id: "hakurei-test".into(),
+            redirect_port,
+            scopes: "openid profile email".into(),
+        };
+
+        let opener_tx = url_tx.clone();
+        let login_task = tokio::spawn(async move {
+            login_with_opener(&cfg, move |url| {
+                let _ = opener_tx.send(url.to_string());
+            })
+            .await
+        });
+
+        // Drive the authorize callback with a matching state but DO NOT send
+        // the real nonce — instead inject a mismatched one. The mock issuer
+        // will put it in the ID token, and login must reject it.
+        let auth_url = url_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        let parsed = url::Url::parse(&auth_url).unwrap();
+        let state: String = parsed
+            .query_pairs()
+            .find(|(k, _)| k == "state")
+            .map(|(_, v)| v.into_owned())
+            .unwrap();
+
+        // Send a WRONG nonce to the mock issuer.
+        let _ = nonce_tx.send("this-is-not-the-nonce".to_string());
+
+        reqwest::get(format!(
+            "http://127.0.0.1:{redirect_port}/callback?code=mock-code&state={state}"
+        ))
+        .await
+        .unwrap();
+
+        let result = login_task.await.unwrap();
+        assert!(result.is_err(), "mismatched nonce should abort login");
+        let err = result.unwrap_err();
+        assert!(
+            err.contains("nonce mismatch"),
+            "error should mention nonce mismatch: {err}"
+        );
     }
 
     #[tokio::test]
