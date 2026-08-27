@@ -7,7 +7,7 @@
 use crate::world::character::{SpellEffect, budget_for_class, spellcards_for_class};
 use crate::world::grid::{Coord, aoe_cells, chebyshev, in_bounds};
 use crate::world::types::{
-    Command, Entity, EntityId, Event, FactionId, KitSpec, StatusKind, World,
+    Command, DrawCause, Entity, EntityId, Event, FactionId, KitSpec, StatusKind, World,
 };
 
 /// Consecutive no-damage turns before sudden death arms (issue #65).
@@ -211,6 +211,12 @@ pub fn step_end_turn(mut world: World) -> (World, Vec<Event>) {
                 if world.entities.values().all(|e| !e.alive) {
                     world.mutual_elimination = true;
                     events.push(Event::TurnEnded { next_entity });
+                    // #267: explicit terminal-draw event so clients and the
+                    // HUD can announce the cause instead of inferring it
+                    // from a vanished winner.
+                    events.push(Event::Draw {
+                        cause: DrawCause::MutualElimination,
+                    });
                     return (world, events);
                 }
             }

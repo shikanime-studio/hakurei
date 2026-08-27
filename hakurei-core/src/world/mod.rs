@@ -33,5 +33,6 @@ pub use ownership::{Owner, OwnershipRegistry};
 pub use scenario::{all as all_scenarios, find as find_scenario};
 pub use sim::{step, step_end_turn};
 pub use types::{
-    Command, Entity, EntityId, Event, FactionId, KitSpec, SpellcardId, StatusKind, World,
+    Command, DrawCause, Entity, EntityId, Event, FactionId, KitSpec, SpellcardId, StatusKind,
+    World,
 };
