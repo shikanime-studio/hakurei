@@ -46,6 +46,7 @@ impl World {
             escalation: 0,
             boss_phases: std::collections::BTreeMap::new(),
             cast_streaks: std::collections::BTreeMap::new(),
+            mutual_elimination: false,
         }
     }
 
@@ -197,6 +198,19 @@ pub fn step_end_turn(mut world: World) -> (World, Vec<Event>) {
                     world.winner = Some(winner);
                     events.push(Event::TurnEnded { next_entity });
                     events.push(Event::BattleEnded { winner });
+                    return (world, events);
+                }
+                // #262: mutual elimination — the chip pass killed the last
+                // members of EVERY faction at once. `battle_winner` cannot
+                // name a winner (zero living factions), which used to leave
+                // the sim zombie-looping on a fully-dead board until the
+                // tick cap (the bamboo_forest Rusher/Turtle stalls). A
+                // mutual annihilation is a DRAW — awarding it to either
+                // side (HP share or damage tally both tested) falsifies the
+                // L1 win bound — so record the terminal draw and stop.
+                if world.entities.values().all(|e| !e.alive) {
+                    world.mutual_elimination = true;
+                    events.push(Event::TurnEnded { next_entity });
                     return (world, events);
                 }
             }
@@ -400,7 +414,7 @@ fn step_spellcard(
     // Freeze and Drain never hit the caster or the caster's faction allies
     // (issue #63): friendly fire on control/heal effects is opt-out only.
     let mut died: Vec<EntityId> = Vec::new();
-    let mut drained: u32 = 0;
+    let mut drained = 0u32;
     for cell in &affected {
         for (id, entity) in world.entities.iter_mut() {
             if entity.alive && entity.pos == *cell {

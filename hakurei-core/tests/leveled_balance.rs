@@ -155,6 +155,11 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
     let mut idle_frozen = 0u64;
     let mut last_leader: Option<bool> = None;
     let mut max_fired = 0u32;
+    // #262: tick of the last damage event anywhere (when did the fight stop
+    // resolving?) and the escalation counter at end — separates "passive
+    // standoff then mutual chip-death" from other stall shapes.
+    let mut last_damage_tick: u64 = 0;
+    let mut first_escalated_tick: Option<u64> = None;
     // #243 threat telemetry: boss distance-band occupancy (chebyshev to the
     // nearest living player entity per tick) and player damage taken. These
     // make the #234 "stance = menace" claim falsifiable from gate output.
@@ -190,7 +195,7 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
         if max == 0 { 0 } else { hp * 100 / max }
     }
 
-    while w.winner.is_none() && ticks < cap {
+    while w.winner.is_none() && !w.mutual_elimination && ticks < cap {
         let active = w.active_entity;
         let faction = w.entities.get(&active).map(|e| e.faction).unwrap_or(99);
         let cmd = if faction == FACTION_HAKUREI || faction == 1 {
@@ -318,6 +323,7 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
         }
         for e in &events {
             if let Event::Damage { target, .. } = e {
+                last_damage_tick = ticks;
                 if let Some(t) = next.entities.get(target) {
                     // #243: pressure ON the player — damage landing on player
                     // team entities, the threat-side counterpart of
@@ -349,8 +355,37 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
     // timeout is a DRAW: it is neither a win nor a resolution, and GATE 1 must
     // be able to see it.
     let winner = w.winner;
-    let timed_out = winner.is_none();
+    // #262: mutual elimination is a RESOLVED terminal draw — the sim ended
+    // the battle itself (sudden-death escalation annihilated both sides).
+    // It is not a win and not a stall; count it resolved.
+    let timed_out = winner.is_none() && !w.mutual_elimination;
     let final_margin = (team_hp_pct(&w, true) - team_hp_pct(&w, false)).abs();
+    // #262 stall diagnostics: on a tick-cap draw, dump the deadlock shape —
+    // final board state per entity (HP, banked AP/MP, position, posture).
+    // This makes the "who stopped resolving" question answerable straight
+    // from gate output instead of a bespoke replay harness.
+    if timed_out {
+        for (&id, e) in w.entities.iter() {
+            println!(
+                "  [stall262] {}/{} final: id={} {} hp={}/{} ap={} mp={} pos=({},{}) boss={} frozen={} last_dmg_tick={} escalation={}",
+                scenario,
+                style.name(),
+                e.id,
+                e.class,
+                e.hp,
+                e.max_hp,
+                e.ap,
+                e.mp,
+                e.pos.x,
+                e.pos.y,
+                w.boss_phases.contains_key(&id),
+                e.is_frozen(),
+                last_damage_tick,
+                w.escalation,
+            );
+        }
+    }
+
     MatchResult {
         scenario: scenario.to_string(),
         resolved: !timed_out,
