@@ -73,6 +73,12 @@ pub struct World {
     /// #227 AI-posture state: per-entity (tile, consecutive-casts-there).
     /// Decision support only — never part of snapshots or authoritative state.
     pub cast_streaks: BTreeMap<EntityId, (Coord, u32)>,
+    /// #262: set when the sudden-death escalation chip kills the last living
+    /// members of every faction in one pass (mutual annihilation). Terminal
+    /// draw — `winner` stays `None` but the battle is OVER, distinct from an
+    /// ongoing fight. Decision support only — never part of snapshots or
+    /// authoritative state.
+    pub mutual_elimination: bool,
 }
 
 /// Escalating spellcard phases for a boss-grade entity (#80/#94).
