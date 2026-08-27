@@ -150,7 +150,11 @@ impl WorldServiceImpl {
             {
                 let won = e.faction == winner;
                 let outcome = hakurei_core::progression::BattleOutcome {
-                    won,
+                    outcome: if won {
+                        hakurei_core::progression::Outcome::Win
+                    } else {
+                        hakurei_core::progression::Outcome::Loss
+                    },
                     scenario: self.scenario_name.clone(),
                 };
                 let (xp, levels) = prog.record(subject, &outcome);
@@ -179,14 +183,25 @@ impl WorldServiceImpl {
                 let Ok((_, event)) = rx.recv().await else {
                     break;
                 };
-                let hakurei_core::world::Event::BattleEnded { winner } = event else {
-                    continue;
+                // #268: classify the terminal event — BattleEnded awards
+                // Win/Loss per faction; Event::Draw (#267 mutual elimination)
+                // awards the draw grant to every participant.
+                let outcome_for_all = match event {
+                    hakurei_core::world::Event::Draw { .. } => {
+                        Some(hakurei_core::progression::Outcome::Draw)
+                    }
+                    _ => None,
+                };
+                let winner = match event {
+                    hakurei_core::world::Event::BattleEnded { winner } => Some(winner),
+                    _ if outcome_for_all.is_some() => None, // draw: no winner
+                    _ => continue,
                 };
                 let mut awarded = awarded.lock().await;
                 if awarded.is_some() {
                     continue;
                 }
-                *awarded = Some(winner);
+                *awarded = winner;
                 drop(awarded);
 
                 // Resolve ownership for every entity via the actor seam.
@@ -198,8 +213,19 @@ impl WorldServiceImpl {
                     if let Ok(hakurei_core::world::Owner::Subject(ref subject)) =
                         actor.ask(hakurei_core::world::actor::OwnerOf { entity: e.id }).await
                     {
+                        let result = match outcome_for_all {
+                            Some(o) => o,
+                            None => {
+                                let w = winner.unwrap();
+                                if e.faction == w {
+                                    hakurei_core::progression::Outcome::Win
+                                } else {
+                                    hakurei_core::progression::Outcome::Loss
+                                }
+                            }
+                        };
                         let outcome = hakurei_core::progression::BattleOutcome {
-                            won: e.faction == winner,
+                            outcome: result,
                             scenario: scenario.clone(),
                         };
                         let (xp, levels) = prog.record(subject, &outcome);
