@@ -37,7 +37,10 @@ spine (issues #84/#79/#227/#229/#233/#234, then #236/#230/#214/#244/#245,
    MUST re-run `cargo test -p hakurei-core --test leveled_balance
    --target x86_64-pc-windows-gnu -- --nocapture` → **48/48 decisive, no
    stalls, per-tier win rate ∈ [20%, 80%]**. This is the authoritative
-   balance check; in-process simulation beats intuition.
+   balance check; in-process simulation beats intuition. A mutual-
+   elimination (sudden-death chip kills everyone) is a RESOLVED terminal
+   draw, not a stall (#262). On a true tick-cap draw the gate prints a
+   `[stall262]` per-entity dump — read it before debugging.
 7. **Land.** `sks-land` (squash-merge via `gh pr merge --squash --admin`;
    the `--admin` bypass satisfies branch protection when the user has given a
    verbal `lgtm`). Never force-push. One squash-merge per PR, base `main`.
