@@ -56,6 +56,9 @@ pub struct WorldProjection {
     pub entities: HashMap<u32, EntityState>,
     pub frozen_entities: HashSet<u32>,
     pub flash_rejected: bool,
+    /// #204: human-readable rejection reason, set from the server's rejected
+    /// event payload so the HUD can show WHY a cast was refused.
+    pub rejection_reason: Option<String>,
     /// #229: account progression (level + XP) for the authenticated subject,
     /// carried on every GetState so the HUD can show the carry during play.
     pub progression: Option<ProgressionInfo>,
@@ -88,6 +91,7 @@ impl Default for WorldProjection {
             entities: HashMap::new(),
             frozen_entities: HashSet::new(),
             flash_rejected: false,
+            rejection_reason: None,
             progression: None,
         }
     }

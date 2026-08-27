@@ -65,6 +65,13 @@ pub enum AoeShape {
     Radius(u32),
 }
 
+impl AoeShape {
+    /// Every cell this AoE shape affects, bounded by `bounds`.
+    pub fn cells(self, target: Coord, bounds: (i32, i32)) -> Vec<Coord> {
+        aoe_cells(target, self, bounds)
+    }
+}
+
 /// Returns every cell affected by casting a spellcard at `target` with the
 /// given AoE shape, filtered to `bounds`.
 pub fn aoe_cells(target: Coord, shape: AoeShape, bounds: (i32, i32)) -> Vec<Coord> {
