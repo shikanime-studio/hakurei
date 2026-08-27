@@ -53,6 +53,12 @@ pub struct WorldProjection {
     pub entities: HashMap<u32, world::EntityState>,
     /// Set when the last applied command was rejected by the server.
     pub flash_rejected: bool,
+    /// Human-readable reason the last command was rejected (from the server's
+    /// Event::Rejected payload, if available). #204: surface near the cursor or
+    /// in the HUD so players understand why a cast was refused (adjacency-
+    /// blocked, out-of-range, insufficient AP, frozen, etc.) instead of a
+    /// silent flash.
+    pub rejection_reason: Option<String>,
 }
 
 impl WorldProjection {

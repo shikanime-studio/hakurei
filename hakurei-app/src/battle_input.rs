@@ -127,14 +127,11 @@ pub(crate) fn mouse_and_highlights(
                 if let Some(card) = cards.get(idx as usize) {
                     if entity.ap >= card.ap_cost {
                         let a = gcoord(&pos);
-                        for gx in 0..GRID_W as i32 {
-                            for gy in 0..GRID_H as i32 {
-                                let cell = core::Coord::new(gx, gy);
-                                if core::chebyshev(a, cell) <= card.range {
-                                    range_cells.push(cell);
-                                }
-                            }
-                        }
+                        // #204: use the card's actual AOE shape (Cross / Radius)
+                        // instead of a fixed circular range. This shows the player
+                        // exactly which cells will be affected BEFORE they confirm.
+                        let cells = card.aoe.cells(a, (GRID_W as i32, GRID_H as i32));
+                        range_cells.extend(cells);
                     }
                 }
             } else if entity.mp > 0 {
