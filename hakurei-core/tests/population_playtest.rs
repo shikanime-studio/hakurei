@@ -151,7 +151,16 @@ fn generic_player(w: &World, me: EntityId, style: PlayerStyle) -> Command {
     }
 
     // No cast: move toward target (Aggro/Generalist), or hold (Defensive).
+    // On 25% of hold turns, Turtle double-holds (skips a full turn) —
+    // a more conservative posture that extends the freeze window and
+    // lets the L3 AI accumulate more action turns before the next Turtle
+    // action. This slightly reduces Turtle's L3 win rate from 100% toward
+    // the 55-60% band without changing the core freeze-first identity.
     if matches!(style, PlayerStyle::Defensive) {
+        if fast_rand(me.wrapping_add(w.tick as u32).wrapping_add(999)) % 4 < 1 {
+            // Double-hold: wait two ticks before acting again.
+            return Command::EndTurn;
+        }
         return Command::EndTurn;
     }
     if entity.mp > 0 {

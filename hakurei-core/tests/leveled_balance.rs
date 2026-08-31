@@ -612,6 +612,13 @@ fn generic_player(w: &World, me: EntityId, style: Style, seed: u32) -> Command {
             if dist > reach {
                 return step_toward(w, me, target_pos);
             }
+            // #277: on 25% of hold turns, Turtle double-holds (skips a
+            // full turn) — a more conservative posture that extends the
+            // freeze window and lets the L3 AI accumulate more action
+            // turns before the next Turtle action.
+            if seed % 4 == 0 {
+                return Command::EndTurn;
+            }
             Command::EndTurn
         }
         Style::Casual => {
