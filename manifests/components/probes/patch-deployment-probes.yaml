@@ -1,0 +1,17 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hakurei-server
+spec:
+  template:
+    spec:
+      containers:
+        - name: server
+          livenessProbe:
+            tcpSocket:
+              port: grpc
+            periodSeconds: 10
+          readinessProbe:
+            tcpSocket:
+              port: grpc
+            periodSeconds: 5

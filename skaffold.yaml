@@ -15,3 +15,13 @@ build:
   tagPolicy:
     customTemplate:
       template: latest
+manifests:
+  kustomize:
+    paths:
+      - manifests/overlays/local
+profiles:
+  - name: nishir
+    manifests:
+      kustomize:
+        paths:
+          - manifests/overlays/nishir
