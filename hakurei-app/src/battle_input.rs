@@ -9,7 +9,7 @@ use hakurei_core::world as core;
 use crate::SelectedCard;
 use crate::camera::{GRID_H, GRID_W};
 use crate::grid::{GridHighlight, world_to_grid};
-use crate::net::{NetCommands, WorldProjection};
+use crate::net::{NetCommands, ResetCommands, WorldProjection};
 use crate::touch::TouchClicks;
 
 // ---------- Input ----------
@@ -64,6 +64,7 @@ pub(crate) fn send_cast(net: &NetCommands, caster: u32, card_index: u32, target:
 pub(crate) fn handle_keyboard(
     keys: Res<ButtonInput<KeyCode>>,
     net: Res<NetCommands>,
+    reset: Res<ResetCommands>,
     mut selected: ResMut<SelectedCard>,
     projection: Res<WorldProjection>,
 ) {
@@ -73,6 +74,11 @@ pub(crate) fn handle_keyboard(
 
     if keys.just_pressed(KeyCode::Escape) || keys.just_pressed(KeyCode::Digit0) {
         selected.0 = None;
+    }
+    if keys.just_pressed(KeyCode::KeyR) && projection.winner.is_some() {
+        // #287: R requests a rematch once the battle has a winner (the Play
+        // Again button is the touch path; this is the keyboard path).
+        reset.0.send(()).ok();
     }
     let card_index = if keys.just_pressed(KeyCode::Digit1) {
         Some(0u32)
