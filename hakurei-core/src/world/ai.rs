@@ -126,6 +126,11 @@ pub fn decide(world: &World, actor: EntityId) -> Command {
             }
             return Command::EndTurn; // bank AP; never walk closer while engaged
         }
+        // #249: when the boss has no affordable cast, approach the mid band
+        // (Chebyshev distance 2-3) rather than walking into melee. The band is
+        // the widest affordable card's range, floored at 2 so the boss never
+        // parks at adjacency — mid band gives casting range while avoiding the
+        // 46-55% adjacent stall (boss stands still at range 1).
         let band = entity
             .spellcard_set
             .iter()
@@ -133,14 +138,20 @@ pub fn decide(world: &World, actor: EntityId) -> Command {
             .map(|c| c.range)
             .max()
             .or_else(|| cheapest.map(|c| c.range))
-            // #249: floor the advance target at 3 — advancing toward a
-            // range-2 card parks the boss in the melee scrum.
-            .map(|r| r.max(3));
-        if let Some(advance) = boss_advance(world, actor, &enemies, band) {
+            .map(|r| r.max(2));
+        // Try the target band first; if no legal cell exists at that distance
+        // (all reachable cells are closer), fall back to band-1 (still mid
+        // band, one step closer) before surrendering to the generic approach_path.
+        let band = band.unwrap_or(3);
+        if let Some(advance) = boss_advance(world, actor, &enemies, Some(band)) {
             return advance;
         }
-        // boss_advance can be None (no MP / no legal cell) — fall through to
-        // the generic approach so pursuit pressure never dies.
+        if let Some(advance) = boss_advance(world, actor, &enemies, Some(band.saturating_sub(1))) {
+            return advance;
+        }
+        // Both band attempts exhausted — fall through to generic approach
+        // (pursuit pressure for non-boss entities; boss should never reach here
+        // given sufficient grid space, but the fallback preserves termination).
     }
     if let Some(path) = approach_path(world, actor, &enemies, entity.mp) {
         return Command::Move { actor, path };
