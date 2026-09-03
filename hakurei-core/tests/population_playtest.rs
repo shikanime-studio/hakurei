@@ -127,6 +127,21 @@ fn generic_player(w: &World, me: EntityId, style: PlayerStyle) -> Command {
         }
     }
     if !castable.is_empty() {
+        // #281: the double-hold must be REAL — on the roll, Turtle skips a
+        // castable opportunity entirely (EndTurn) when not in immediate
+        // danger. That wastes action economy the way a conservative turtle
+        // would, instead of the old no-op where both branches returned the
+        // same command.
+        if matches!(style, PlayerStyle::Defensive) {
+            let in_danger = (w.entities[&me].pos.x - target.x).abs()
+                .max((w.entities[&me].pos.y - target.y).abs())
+                <= 2;
+            let hold_roll =
+                fast_rand(me.wrapping_add(w.tick as u32).wrapping_add(999)) % 4 < 1;
+            if hold_roll && !in_danger {
+                return Command::EndTurn;
+            }
+        }
         if matches!(style, PlayerStyle::Random) {
             // Casual: pick a random castable card.
             let pick = castable
@@ -150,16 +165,34 @@ fn generic_player(w: &World, me: EntityId, style: PlayerStyle) -> Command {
         };
     }
 
-    // No cast: move toward target (Aggro/Generalist), or hold (Defensive).
-    // On 25% of hold turns, Turtle double-holds (skips a full turn) —
-    // a more conservative posture that extends the freeze window and
-    // lets the L3 AI accumulate more action turns before the next Turtle
-    // action. This slightly reduces Turtle's L3 win rate from 100% toward
-    // the 55-60% band without changing the core freeze-first identity.
+    // No cast: move toward target (Aggro/Generalist), kite away when crowded
+    // (Defensive), or hold (Defensive in the open).
+    // #281: the old "25% double-hold" here was a no-op — both branches
+    // returned `Command::EndTurn`. Turtle now distinguishes itself from
+    // Rusher by KITING: when an enemy is within Chebyshev 2 and nothing is
+    // castable, it steps away instead of standing in melee range.
     if matches!(style, PlayerStyle::Defensive) {
-        if fast_rand(me.wrapping_add(w.tick as u32).wrapping_add(999)) % 4 < 1 {
-            // Double-hold: wait two ticks before acting again.
-            return Command::EndTurn;
+        let dist = (w.entities[&me].pos.x - target.x).abs()
+            .max((w.entities[&me].pos.y - target.y).abs());
+        if dist <= 2 && entity.mp > 0 {
+            // Kite: one tile away from the nearest enemy (Manhattan step).
+            let dx = (entity.pos.x - target.x).signum();
+            let dy = (entity.pos.y - target.y).signum();
+            let step_c = if dx != 0 {
+                Coord::new(entity.pos.x + dx, entity.pos.y)
+            } else {
+                Coord::new(entity.pos.x, entity.pos.y + dy)
+            };
+            if step_c.x >= 0
+                && step_c.x < w.width
+                && step_c.y >= 0
+                && step_c.y < w.height
+            {
+                return Command::Move {
+                    actor: me,
+                    path: vec![step_c],
+                };
+            }
         }
         return Command::EndTurn;
     }

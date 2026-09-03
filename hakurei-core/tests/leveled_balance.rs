@@ -584,6 +584,36 @@ fn generic_player(w: &World, me: EntityId, style: Style, seed: u32) -> Command {
             // nothing is castable and an enemy is close. Casting takes
             // priority so the match always progresses toward resolution.
             if let Some((i, cast_pos)) = best {
+                // #281: the REAL double-hold. On 25% of turns with a castable
+                // card and no enemy within Chebyshev 2, Turtle deliberately
+                // skips the cast (EndTurn) — a conservative turtle wastes
+                // action economy rather than always trading. The old "#277"
+                // version put this AFTER the cast with both branches
+                // returning the identical EndTurn, i.e. a no-op.
+                // (#281 tuning: a 50% unconditional hold stalled
+                // bamboo_forest to the 200-tick cap at every tier — sudden
+                // death cannot rescue a full passivity loop — so the hold
+                // stays at 25% and is HP-gated: a Turtle BEHIND on team HP
+                // always trades instead of hiding.)
+                let dist_cast = (cast_pos.x - entity.pos.x)
+                    .abs()
+                    .max((cast_pos.y - entity.pos.y).abs());
+                let team_hp: i64 = w
+                    .entities
+                    .values()
+                    .filter(|e| e.alive && is_player_team(e.faction))
+                    .map(|e| e.hp as i64)
+                    .sum();
+                let foe_hp: i64 = w
+                    .entities
+                    .values()
+                    .filter(|e| e.alive && !is_player_team(e.faction))
+                    .map(|e| e.hp as i64)
+                    .sum();
+                let comfortable = team_hp >= foe_hp;
+                if seed % 4 == 0 && dist_cast > 2 && comfortable {
+                    return Command::EndTurn;
+                }
                 return Command::ApplySpellcard {
                     caster: me,
                     card_index: i as u32,
@@ -612,13 +642,20 @@ fn generic_player(w: &World, me: EntityId, style: Style, seed: u32) -> Command {
             if dist > reach {
                 return step_toward(w, me, target_pos);
             }
-            // #277: on 25% of hold turns, Turtle double-holds (skips a
-            // full turn) — a more conservative posture that extends the
-            // freeze window and lets the L3 AI accumulate more action
-            // turns before the next Turtle action.
-            if seed % 4 == 0 {
-                return Command::EndTurn;
+            // #281: the old "#277 double-hold" here was a NO-OP — both the
+            // `seed % 4 == 0` branch and the fallthrough returned
+            // `Command::EndTurn`. The real double-hold skips a CASTABLE
+            // opportunity on the roll (wasting action economy the way a
+            // conservative turtle would), which lives in the cast block
+            // above. In-hold: Turtle now KITES when crowded (same rule as
+            // the no-cast branch: enemy within Chebyshev 2 -> step away),
+            // keeping the "fight at range, back off when crowded" identity
+            // mechanically distinct from Rusher.
+            if dist <= 2 && entity.mp > 0 {
+                return step_away(w, me, target_pos);
             }
+            let hold_roll = seed % 4 == 0;
+            let _ = hold_roll; // real double-hold: see the cast block above
             Command::EndTurn
         }
         Style::Casual => {
@@ -1069,6 +1106,36 @@ fn leveled_population_balance_gate() {
         "DECISIVE OUTCOMES: {}/{} matches ended on a real battle end (0 tick-cap draws credited as wins)",
         decisive,
         results.len()
+    );
+
+    // GATE 5 (#281): archetype divergence — Rusher and Turtle must no longer
+    // produce byte-identical match sets. When two opposite philosophies
+    // (close-and-blast vs kite-and-hold) yield identical ticks AND outcomes
+    // across every scenario/tier, archetype input is provably non-causal and
+    // the archetype gate loses its meaning as a balance signal.
+    let rusher: Vec<(String, String, Option<FactionId>, u64)> = results
+        .iter()
+        .filter(|(_, s, _)| s == "Rusher")
+        .map(|(t, s, r)| (r.scenario.clone(), t.clone(), r.winner, r.ticks))
+        .collect();
+    let turtle: Vec<(String, String, Option<FactionId>, u64)> = results
+        .iter()
+        .filter(|(_, s, _)| s == "Turtle")
+        .map(|(t, s, r)| (r.scenario.clone(), t.clone(), r.winner, r.ticks))
+        .collect();
+    let identical = rusher == turtle;
+    let diverged = rusher
+        .iter()
+        .zip(turtle.iter())
+        .filter(|(a, b)| a != b)
+        .count();
+    eprintln!(
+        "ARCHETYPE DIVERGENCE (Rusher vs Turtle): {}/12 matches differ",
+        diverged
+    );
+    assert!(
+        !identical,
+        "#281 regression: Rusher and Turtle rows are byte-identical — archetype decisions are not causal"
     );
     eprintln!(
         "GATE PASS: {} matches, {} decisive, {} known tick-cap draw(s) (#144); win rates within bounds",
