@@ -602,7 +602,9 @@ pub(crate) fn update_ui(
                 .unwrap_or_default();
         } else if hint.is_some() {
             text.0 = if projection.winner.is_some() {
-                "Battle over — restart the server to play again".to_string()
+                // #287: progress persists (#216), so a rematch is one Reset —
+                // never "restart the server". Wins/losses already paid out.
+                "Battle over — Play Again for a rematch (progress saved)".to_string()
             } else if let Some(e) = active {
                 // #251: telegraph the PLAYER's own idle causes first — your
                 // unit silently not acting is the worst place for the "game
