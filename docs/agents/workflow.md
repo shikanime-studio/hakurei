@@ -17,7 +17,7 @@ living playbook — it supersedes any `ghstack`-era notes (the org removed
 Each unit of work is one issue → one branch → one PR → one squash-merge →
 one deliberate issue close. The loop used and proven in the v1.2 progression
 spine (issues #84/#79/#227/#229/#233/#234, then #236/#230/#214/#244/#245,
-#243/#250/#251/#249/#252) runs as:
+\#243/#250/#251/#249/#252) runs as:
 
 1. **Issue-first.** Every change starts as a GitHub issue with a `- [ ]` ledger
    of command-decidable acceptance criteria. Use `sks-issue-workflow`
