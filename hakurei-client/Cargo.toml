@@ -6,7 +6,8 @@ description = "Headless shared game client for hakurei (gRPC BattleService clien
 
 [dependencies]
 # gRPC wire client + transport (ADR-0007: one true wire = BattleService RPCs).
-tonic = "0.13"
+# #211: TLS-aware client dialing (matches the server's provider choice).
+tonic = { version = "0.13", features = ["tls-ring"] }
 prost = "0.13"
 # Async runtime for the headless connect/subscribe/apply loop.
 tokio = { version = "1", features = [

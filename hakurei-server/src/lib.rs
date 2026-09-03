@@ -19,6 +19,7 @@ pub mod obs;
 pub mod overworld;
 pub mod persistence;
 pub mod sheet;
+pub mod transport;
 pub mod world_impl;
 
 /// Generated protobuf types for the `world` package.

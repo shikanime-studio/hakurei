@@ -1,9 +1,32 @@
-# Production Transport Setup
+# Production Transport Setup (#211)
 
 The hakurei server binds `0.0.0.0:50051` in plaintext by default.
 Production deployments MUST use one of:
 
-## Option A: Network-Level Encryption
+## Option A: Built-in TLS (available now)
+
+Pass `--tls-cert` and `--tls-key` (PEM). The server speaks TLS 1.2+ via
+rustls (ring provider):
+
+```sh
+./hakurei-server --addr 0.0.0.0:50051 \
+  --tls-cert /etc/hakurei/tls.crt \
+  --tls-key /etc/hakurei/tls.key
+```
+
+Clients dial with `hakurei_client::connect_tls(addr, domain, ca_pem)`,
+trusting your CA (`ca_pem = Some(pem_bytes)`) or the system roots
+(`None` with `tls-native-roots` style setup):
+
+```rust
+let client = hakurei_client::connect_tls(
+    "https://hakurei.example.com:50051",
+    "hakurei.example.com",
+    Some(&ca_pem),
+).await?;
+```
+
+## Option B: Network-Level Encryption
 
 Bind to a loopback address and proxy externally:
 
@@ -13,30 +36,44 @@ export HAKUREI_ADDR=127.0.0.1:50051
 # and forwards to 127.0.0.1:50051.
 ```
 
-### Option B: Built-in TLS (future)
-
-Once `tonic` TLS support is enabled (requires resolving the shared-dependency
-conflict with `hakurei-client`), pass `--tls-cert` and `--tls-key`:
-
-```sh
-./hakurei-server --addr 0.0.0.0:50051 \
-  --tls-cert /etc/hakurei/tls.crt \
-  --tls-key /etc/hakurei/tls.key
-```
-
-### Option C: Network Boundary
+## Option C: Network Boundary
 
 Deploy the server in a private subnet with network-level encryption (mTLS,
 wireguard, cloud VPC). The server trusts internal traffic.
 
-## Development Mode
+## Rate / concurrency limits
 
-When `SSO_ISSUER_URL` is unset, the server emits a warning on non-loopback
-binds — dev mode has no authentication and should never be exposed publicly.
+All RPCs sit behind a transport guard ( shedding `ResourceExhausted`):
+
+- `HAKUREI_MAX_CONCURRENT` (default 1024) — in-flight RPC cap.
+- `HAKUREI_RATE_PER_SEC` (default 100000) — token-bucket refill rate.
+
+Defaults are deliberately generous (the game clients poll `GetState`
+continuously); tighten both for internet-facing deployments. A burst beyond
+either returns `Status::resource_exhausted` (verified in
+`tests/transport_security.rs`).
+
+## Message-size bounds
+
+Server and client channels use explicit 4 MiB decode/encode bounds
+(`hakurei_server::transport::MESSAGE_SIZE_BOUNDS` mirrors
+`hakurei_client::MESSAGE_SIZE_BOUNDS`). Oversized messages fail fast instead
+of inheriting defaults.
+
+## Dev-mode exposure guard
+
+Binding a non-loopback address with `SSO_ISSUER_URL` unset (unauthenticated
+dev mode) **fails startup**. Override deliberately with `--allow-insecure`:
 
 ```sh
-# Dev (loopback only, no warning)
-export HAKUREI_ADDR=127.0.0.1:50051
-# OR
-export SSO_ISSUER_URL=https://your-idp.example.com
+# Dev (loopback, no warning)
+./hakurei-server --addr 127.0.0.1:50051
+
+# Dev exposed to LAN (explicit opt-in, warns)
+./hakurei-server --addr 192.168.1.10:50051 --allow-insecure
+
+# Production: SSO configured + TLS
+SSO_ISSUER_URL=https://your-idp.example.com \
+./hakurei-server --addr 0.0.0.0:50051 \
+  --tls-cert /etc/hakurei/tls.crt --tls-key /etc/hakurei/tls.key
 ```
