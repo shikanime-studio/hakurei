@@ -1,0 +1,32 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/component: server
+    app.kubernetes.io/instance: hakurei
+    app.kubernetes.io/name: hakurei-server
+  name: hakurei-server
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: hakurei
+      app.kubernetes.io/name: hakurei-server
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: hakurei
+        app.kubernetes.io/name: hakurei-server
+    spec:
+      containers:
+        - image: ghcr.io/shikanime-studio/hakurei-server-oci
+          name: server
+          ports:
+            - containerPort: 50051
+              name: grpc
+          resources:
+            limits:
+              memory: 512Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
