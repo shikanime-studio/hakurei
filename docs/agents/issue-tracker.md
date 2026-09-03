@@ -32,6 +32,7 @@ later session) can pick up work by sorting on these without re-deriving
 context. Labels are a controlled vocabulary — do not invent free-form values.
 
 ### Axis 1 — Priority (`priority:`)
+
 | Label        | Meaning                                                            |
 | ------------ | ----------------------------------------------------------------- |
 | `priority:p0`| Immediate — unblocks the v1.2 playtest loop or fixes a regression |
@@ -40,6 +41,7 @@ context. Labels are a controlled vocabulary — do not invent free-form values.
 | `priority:p3`| Low — backlog / nice-to-have                                       |
 
 ### Axis 2 — Effort (`effort:`)
+
 | Label      | Meaning                                                       |
 | ---------- | ------------------------------------------------------------ |
 | `effort:S` | Small: single file, local, <1h                               |
@@ -48,6 +50,7 @@ context. Labels are a controlled vocabulary — do not invent free-form values.
 | `effort:XL`| Epic: multi-system, architecture decision, >3 days           |
 
 ### Axis 3 — Strategy (`strat:`)
+
 | Label             | Meaning                                  |
 | ----------------- | ---------------------------------------- |
 | `strat:core`      | Progression / combat core loop spine     |

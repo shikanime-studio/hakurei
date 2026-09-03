@@ -1,9 +1,9 @@
-## Production Transport Setup
+# Production Transport Setup
 
 The hakurei server binds `0.0.0.0:50051` in plaintext by default.
 Production deployments MUST use one of:
 
-### Option A: Network-Level Encryption
+## Option A: Network-Level Encryption
 
 Bind to a loopback address and proxy externally:
 

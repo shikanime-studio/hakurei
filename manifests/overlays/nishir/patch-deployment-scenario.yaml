@@ -1,0 +1,12 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hakurei-server
+spec:
+  template:
+    spec:
+      containers:
+        - name: server
+          env:
+            - name: HAKUREI_SCENARIO
+              value: misty_lake
