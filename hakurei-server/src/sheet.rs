@@ -15,6 +15,9 @@ pub struct CharacterSheet {
     pub xp: u64,
     /// Spellcard names unlocked beyond the class baseline (empty at L1).
     pub unlocks: Vec<String>,
+    /// #216: per-scenario play counts (the anti-farm decay state). Persisted
+    /// so a restart cannot reset diminishing grants and reopen farm routes.
+    pub plays: std::collections::HashMap<String, u32>,
 }
 
 impl Default for CharacterSheet {
@@ -23,6 +26,7 @@ impl Default for CharacterSheet {
             level: 1,
             xp: 0,
             unlocks: Vec::new(),
+            plays: std::collections::HashMap::new(),
         }
     }
 }
@@ -99,18 +103,20 @@ impl SheetStore {
     /// Load a sheet (defaults for unknown subjects).
     pub async fn load(&self, subject: &str) -> CharacterSheet {
         if let Some(pool) = &self.pool {
-            if let Ok(row) = sqlx::query_as::<_, (i64, i64, serde_json::Value)>(
-                "SELECT level, xp, unlocks FROM character_sheet WHERE subject = $1",
+            if let Ok(row) = sqlx::query_as::<_, (i64, i64, serde_json::Value, serde_json::Value)>(
+                "SELECT level, xp, unlocks, plays FROM character_sheet WHERE subject = $1",
             )
             .bind(subject)
             .fetch_one(pool)
             .await
             {
                 let unlocks = serde_json::from_value(row.2).unwrap_or_default();
+                let plays = serde_json::from_value(row.3).unwrap_or_default();
                 return CharacterSheet {
                     level: row.0.max(1) as u32,
                     xp: row.1.max(0) as u64,
                     unlocks,
+                    plays,
                 };
             }
             return CharacterSheet::default();
@@ -123,21 +129,66 @@ impl SheetStore {
             .unwrap_or_default()
     }
 
+    /// #216: every durable sheet, for boot-time rehydration of the live
+    /// progression store. Postgres-backed when configured; memory otherwise.
+    pub async fn all(&self) -> Vec<(String, u64, u32, std::collections::HashMap<String, u32>)> {
+        if let Some(pool) = &self.pool {
+            match sqlx::query_as::<
+                _,
+                (String, i64, i64, serde_json::Value, serde_json::Value),
+            >(
+                "SELECT subject, xp, level, unlocks, plays FROM character_sheet",
+            )
+            .fetch_all(pool)
+            .await
+            {
+                Ok(rows) => rows
+                    .into_iter()
+                    .map(|(subject, xp, level, _, plays)| {
+                        (
+                            subject,
+                            xp.max(0) as u64,
+                            level.max(1) as u32,
+                            serde_json::from_value(plays).unwrap_or_default(),
+                        )
+                    })
+                    .collect(),
+                Err(_) => Vec::new(),
+            }
+        } else {
+            self.mem
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(s, sheet)| {
+                    (
+                        s.clone(),
+                        sheet.xp,
+                        sheet.level,
+                        sheet.plays.clone(),
+                    )
+                })
+                .collect()
+        }
+    }
+
     /// Persist a sheet (upsert).
     pub async fn save(&self, subject: &str, sheet: &CharacterSheet) {
         if let Some(pool) = &self.pool {
             let unlocks = serde_json::to_value(&sheet.unlocks).unwrap_or_default();
+            let plays = serde_json::to_value(&sheet.plays).unwrap_or_default();
             let _ = sqlx::query(
-                "INSERT INTO character_sheet (subject, level, xp, unlocks, updated) \
-                 VALUES ($1, $2, $3, $4, now()) \
+                "INSERT INTO character_sheet (subject, level, xp, unlocks, plays, updated) \
+                 VALUES ($1, $2, $3, $4, $5, now()) \
                  ON CONFLICT (subject) DO UPDATE \
                  SET level = EXCLUDED.level, xp = EXCLUDED.xp, \
-                     unlocks = EXCLUDED.unlocks, updated = now()",
+                     unlocks = EXCLUDED.unlocks, plays = EXCLUDED.plays, updated = now()",
             )
             .bind(subject)
             .bind(sheet.level as i64)
             .bind(sheet.xp as i64)
             .bind(unlocks)
+            .bind(plays)
             .execute(pool)
             .await;
         } else {

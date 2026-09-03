@@ -106,14 +106,19 @@ impl WorldServiceImpl {
 
         let actor = WorldActor::spawn((world, checkpoint));
         let epoch = Arc::new(AtomicU64::new(0));
+        // #216: rehydrate the live progression store from the durable sheet
+        // store so XP/level/plays survive restarts. Without this, every boot
+        // reset the in-memory store to empty and the HUD's "restart the
+        // server to play again" was literally true — progress evaporated.
+        let sheets = crate::sheet::SheetStore::connect().await;
+        let mut prog = hakurei_core::progression::ProgressionStore::new();
+        prog.rehydrate(sheets.all().await);
         Self {
             actor,
             epoch,
             registry: None,
-            progression: std::sync::Arc::new(tokio::sync::Mutex::new(
-                hakurei_core::progression::ProgressionStore::new(),
-            )),
-            sheets: crate::sheet::SheetStore::connect().await,
+            progression: std::sync::Arc::new(tokio::sync::Mutex::new(prog)),
+            sheets,
             scenario_name: std::env::var("HAKUREI_SCENARIO").unwrap_or_else(|_| "skirmish".into()),
             awarded_winner: std::sync::Arc::new(tokio::sync::Mutex::new(None)),
             latest: Arc::new(tokio::sync::RwLock::new(None)),
@@ -230,12 +235,14 @@ impl WorldServiceImpl {
                         };
                         let (xp, levels) = prog.record(subject, &outcome);
                         tracing::info!(subject, xp, levels, "progression: battle recorded");
-                        // #79 slice 2: mirror into the durable sheet store so
-                        // the sheet survives restarts (pg when configured).
+                        // #79 slice 2 + #216: mirror into the durable sheet
+                        // store so XP, level, AND the per-scenario play
+                        // counters (anti-farm decay state) survive restarts.
                         if let Some(sheet) = prog.get(subject) {
                             let mut durable = sheets.load(subject).await;
                             durable.xp = sheet.xp;
                             durable.level = sheet.level;
+                            durable.plays = sheet.scenario_plays.clone();
                             sheets.save(subject, &durable).await;
                         }
                     }

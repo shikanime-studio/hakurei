@@ -148,6 +148,30 @@ impl ProgressionStore {
         let sheet = self.get_or_create(subject);
         record_battle(sheet, outcome)
     }
+
+    /// #216: rehydrate from durable storage at boot. Takes an iterator of
+    /// (subject, sheet snapshot) and seeds the live store so XP, level, and
+    /// per-scenario play counters survive a restart. Existing live sheets
+    /// win (rehydration runs before any battle activity, so this is just a
+    /// bulk insert with overwrite semantics).
+    pub fn rehydrate<I, S>(&mut self, sheets: I)
+    where
+        I: IntoIterator<Item = (S, u64, u32, HashMap<String, u32>)>,
+        S: Into<String>,
+    {
+        for (subject, xp, level, plays) in sheets {
+            let subject = subject.into();
+            self.sheets.insert(
+                subject.clone(),
+                CharacterSheet {
+                    subject,
+                    xp,
+                    level,
+                    scenario_plays: plays,
+                },
+            );
+        }
+    }
 }
 
 #[cfg(test)]
@@ -251,6 +275,58 @@ mod tests {
         assert_eq!(a, b, "fresh subjects get identical grants");
         let (c, _) = store.record("x", &o);
         assert!(c < a, "repeat grant diminishes for x only");
+    }
+
+    /// #216: rehydration restores XP, level, and play counters so a restart
+    /// cannot reset diminishing grants (anti-farm state must persist).
+    #[test]
+    fn rehydrate_restores_plays_and_xp() {
+        let mut store = ProgressionStore::new();
+        store.rehydrate([(
+            "reborn-player",
+            450u64,
+            3u32,
+            [("skirmish".to_string(), 4u32)].into_iter().collect(),
+        )]);
+
+        // The sheet is visible and carries the restored state.
+        let sheet = store.get("reborn-player").expect("rehydrated");
+        assert_eq!(sheet.xp, 450);
+        assert_eq!(sheet.level, 3);
+        assert_eq!(sheet.scenario_plays["skirmish"], 4);
+
+        // Anti-farm decay continues from the restored counter, NOT from zero:
+        // win grants for a 4-times-played scenario are the decayed tail.
+        let (xp, _) = store.record(
+            "reborn-player",
+            &BattleOutcome {
+                outcome: Outcome::Win,
+                scenario: "skirmish".into(),
+            },
+        );
+        assert_eq!(
+            xp,
+            grant_for(Outcome::Win, 4),
+            "restart must NOT reset the repeat counter (anti-farm decay continues)"
+        );
+    }
+
+    /// #216: rehydrating the same subject twice is a no-op (boot runs once,
+    /// but the bulk insert must not corrupt live state if it ever reruns).
+    #[test]
+    fn rehydrate_is_idempotent_per_subject() {
+        let mut store = ProgressionStore::new();
+        let rows = [(
+            "p",
+            200u64,
+            2u32,
+            [("sdm".to_string(), 1u32)].into_iter().collect(),
+        )];
+        store.rehydrate(rows.iter().cloned());
+        store.rehydrate(rows);
+        let sheet = store.get("p").expect("present");
+        assert_eq!(sheet.xp, 200);
+        assert_eq!(sheet.scenario_plays["sdm"], 1);
     }
 
     /// #268 acceptance: the draw economy makes turtling-to-escalation
