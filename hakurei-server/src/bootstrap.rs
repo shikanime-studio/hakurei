@@ -57,19 +57,43 @@ pub async fn build_pair(service: WorldServiceImpl) -> Result<ServePair, String> 
         tracing::error!(error = %e, "auth init failed (SSO_FAIL_CLOSED)");
         e
     })?;
+    // #211: transport guard (concurrency cap + token-bucket rate) shared by
+    // every service; sheds with ResourceExhausted when exceeded.
+    let guard = crate::transport::TransportGuard::from_env();
     let interceptor = AuthInterceptor {
-        inner: Arc::new(move |req| auth_mw.interceptor()(req)),
+        inner: Arc::new(move |req| {
+            let _slot = guard.acquire()?;
+            auth_mw.interceptor()(req)
+        }),
     };
     service.spawn_progression_watcher();
     let lobby_actor = service.actor.clone();
     let progression = service.progression.clone();
     let sheets = service.sheets.clone();
-    let world = BattleServiceServer::with_interceptor(service, interceptor.clone());
+    // #211: explicit message-size bounds on every generated server, applied
+    // BEFORE interceptor wrapping (InterceptedService does not re-expose them).
+    let (decode, encode) = crate::transport::MESSAGE_SIZE_BOUNDS;
+    let world = tonic::service::interceptor::InterceptedService::new(
+        BattleServiceServer::new(service)
+            .max_decoding_message_size(decode)
+            .max_encoding_message_size(encode),
+        interceptor.clone(),
+    );
     let mut lobby_svc = lobby::build(lobby_actor);
     lobby_svc.progression = Some(progression);
     lobby_svc.sheets = Some(sheets);
-    let lobby = LobbyServiceServer::with_interceptor(lobby_svc, interceptor.clone());
-    let overworld = overworld::build(overworld::OverworldServiceImpl::new(), interceptor);
+    let lobby = tonic::service::interceptor::InterceptedService::new(
+        LobbyServiceServer::new(lobby_svc)
+            .max_decoding_message_size(decode)
+            .max_encoding_message_size(encode),
+        interceptor.clone(),
+    );
+    let overworld = overworld::build_bounded(
+        overworld::OverworldServiceImpl::new(),
+        interceptor,
+        decode,
+        encode,
+    );
     Ok(ServePair {
         world,
         lobby,

@@ -178,6 +178,22 @@ pub fn build(
     )
 }
 
+/// #211: like [`build`], but with explicit message-size bounds set on the
+/// generated server before interceptor wrapping.
+pub fn build_bounded(
+    service: OverworldServiceImpl,
+    interceptor: crate::bootstrap::AuthInterceptor,
+    decode: usize,
+    encode: usize,
+) -> InterceptedService<OverworldServiceServerWrap, crate::bootstrap::AuthInterceptor> {
+    tonic::service::interceptor::InterceptedService::new(
+        crate::world::overworld_service_server::OverworldServiceServer::new(service)
+            .max_decoding_message_size(decode)
+            .max_encoding_message_size(encode),
+        interceptor,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
