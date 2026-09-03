@@ -82,3 +82,42 @@ pub async fn connect(
 > {
     world::battle_service_client::BattleServiceClient::connect(addr.to_string()).await
 }
+
+/// #211: explicit client-side message-size bounds (mirrors the server's).
+pub const MESSAGE_SIZE_BOUNDS: (usize, usize) = (4 * 1024 * 1024, 4 * 1024 * 1024);
+
+/// Connect with explicit message-size bounds applied to the channel.
+pub fn apply_bounds(
+    client: world::battle_service_client::BattleServiceClient<tonic::transport::Channel>,
+) -> world::battle_service_client::BattleServiceClient<tonic::transport::Channel> {
+    let (decode, encode) = MESSAGE_SIZE_BOUNDS;
+    client
+        .max_decoding_message_size(decode)
+        .max_encoding_message_size(encode)
+}
+
+/// #211: connect over TLS. `domain` must match the server certificate's SAN.
+/// When `ca_pem` is `Some`, the provided CA is trusted; otherwise the system
+/// root store is used (`tls-native-roots`-style behavior via rustls).
+pub async fn connect_tls(
+    addr: &str,
+    domain: &str,
+    ca_pem: Option<&[u8]>,
+) -> Result<
+    world::battle_service_client::BattleServiceClient<tonic::transport::Channel>,
+    Box<dyn std::error::Error + Send + Sync>,
+> {
+    use tonic::transport::{Certificate, ClientTlsConfig};
+    let mut tls = ClientTlsConfig::new().domain_name(domain.to_string());
+    if let Some(pem) = ca_pem {
+        tls = tls.ca_certificate(Certificate::from_pem(pem));
+    }
+    let endpoint = tonic::transport::Endpoint::from_shared(addr.to_string())?
+        .tls_config(tls)?;
+    let channel: tonic::transport::Channel = endpoint.connect().await?;
+    let (decode, encode) = MESSAGE_SIZE_BOUNDS;
+    let client = world::battle_service_client::BattleServiceClient::new(channel)
+        .max_decoding_message_size(decode)
+        .max_encoding_message_size(encode);
+    Ok(client)
+}

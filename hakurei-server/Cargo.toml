@@ -5,7 +5,9 @@ edition = "2024"
 
 [dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }
-tonic = "0.13"
+# #211: TLS transport (rustls + ring provider; ring is already in the tree and
+# builds cleanly on the windows-gnu cross target).
+tonic = { version = "0.13", features = ["tls-ring"] }
 prost = "0.13"
 axum = { version = "0.8", default-features = false, features = [
   "http1",
