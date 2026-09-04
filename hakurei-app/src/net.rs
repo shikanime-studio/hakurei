@@ -59,6 +59,11 @@ pub struct WorldProjection {
     /// #204: human-readable rejection reason, set from the server's rejected
     /// event payload so the HUD can show WHY a cast was refused.
     pub rejection_reason: Option<String>,
+    /// #208: server build version from snapshots (negotiation check).
+    pub server_version: Option<String>,
+    /// #208: set when the server build differs from this client — the HUD
+    /// surfaces a clear upgrade prompt instead of opaque failures.
+    pub version_mismatch: Option<String>,
     /// #229: account progression (level + XP) for the authenticated subject,
     /// carried on every GetState so the HUD can show the carry during play.
     pub progression: Option<ProgressionInfo>,
@@ -92,6 +97,8 @@ impl Default for WorldProjection {
             frozen_entities: HashSet::new(),
             flash_rejected: false,
             rejection_reason: None,
+            server_version: None,
+            version_mismatch: None,
             progression: None,
         }
     }
@@ -112,6 +119,8 @@ pub struct ProjectionWorld {
     pub entities: Vec<EntityState>,
     /// #229: account progression for the authenticated subject.
     pub progression: Option<ProgressionInfo>,
+    /// #208: server build version from the snapshot (negotiation check).
+    pub server_version: String,
 }
 
 /// Spawns the background tokio runtime + net task in a dedicated OS thread.
@@ -368,6 +377,7 @@ fn handle_snapshot(world: World, update_tx: &mpsc::UnboundedSender<ProjectionUpd
         height: world.height,
         winner: world.winner,
         entities: world.entities,
+        server_version: world.server_version,
         progression: world
             .progress
             .as_ref()

@@ -13,6 +13,10 @@ message World {
   uint32 height = 5;
   repeated EntityState entities = 6;
   optional uint32 winner = 7; // set (faction id) once the battle is decided; None = undecided
+  // #208: server build version (CARGO_PKG_VERSION). Clients compare against their own
+  // version on the first snapshot and surface a clear mismatch error instead of
+  // failing later with opaque decode/behavior skew.
+  string server_version = 9;
   // #229: account progression (level + XP) for the authenticated subject.
   ProgressionInfo progress = 8;
 }

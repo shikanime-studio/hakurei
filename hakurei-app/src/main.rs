@@ -186,6 +186,19 @@ fn drain_updates(
         projection.height = world.height;
         projection.winner = world.winner;
         projection.progression = world.progression.clone();
+        // #208: version negotiation — record the server build; flag skew on
+        // first contact so the HUD can show an upgrade prompt instead of
+        // letting decode/behavior skew fail opaquely later.
+        if projection.server_version.is_none() {
+            let mine = env!("CARGO_PKG_VERSION").to_string();
+            if world.server_version != mine {
+                projection.version_mismatch = Some(format!(
+                    "server v{} != client v{mine} — update one side",
+                    world.server_version
+                ));
+            }
+        }
+        projection.server_version = Some(world.server_version.clone());
         projection.entities.clear();
         projection.frozen_entities.clear();
         projection.flash_rejected = false;
