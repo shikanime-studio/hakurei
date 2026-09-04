@@ -107,7 +107,23 @@ pub fn decide(world: &World, actor: EntityId) -> Command {
                 .iter()
                 .any(|&e| chebyshev(entity.pos, world.entities[&e].pos) <= c.range)
         });
+        // #295: phase-modulated engagement. The opening phase banks on
+        // parity (classic duel). Escalated phases (fired >= 2) PRESS: on
+        // parity turns they advance toward band 1-2 instead of banking —
+        // the "living opponent" lunge the Cycle-11 purist asked for. MP is
+        // required for any reposition; without it the boss banks.
+        let phase = world
+            .boss_phases
+            .get(&actor)
+            .map(|bp| bp.fired)
+            .unwrap_or(0);
+        let pressing = phase >= 2 && entity.mp > 0;
         if engaged {
+            if pressing {
+                if let Some(advance) = boss_advance(world, actor, &enemies, Some(2)) {
+                    return advance;
+                }
+            }
             if (world.tick.wrapping_add(actor as u64)) % 2 == 1 {
                 if let Some(strafe) = boss_strafe(world, actor, &enemies) {
                     return strafe;
@@ -352,15 +368,36 @@ fn boss_strafe(world: &World, actor: EntityId, enemies: &[EntityId]) -> Option<C
             .min()
             .unwrap_or(u32::MAX);
         let moved = chebyshev(entity.pos, *cell) as i64;
-        // Tactical score: hold the ideal 2..=3 mid-range stance (dodge adjacency,
-        // avoid the out-of-range edge), with movement as a *tiebreaker only* so the
+        // Tactical score: hold the ideal firing stance (dodge adjacency, avoid
+        // the out-of-range edge), with movement as a *tiebreaker only* so the
         // boss settles into a stance instead of fleeing in a loop (#143 stall risk).
+        // #295: the preferred band is PHASE-MODULATED. A flat mid-band bonus
+        // concentrated 57% of endgame occupancy into one solved stance (the
+        // Cycle-11 purist finding). Escalated phases pull the boss closer —
+        // phase 0 keeps the classic 2..=3 duel range, later phases press in —
+        // so the boss's movement stays a readable pattern that CHANGES.
+        let phase = world
+            .boss_phases
+            .get(&actor)
+            .map(|bp| bp.fired)
+            .unwrap_or(0);
+        let (close_lo, close_hi, close_score) = match phase {
+            0 => (2, 3, 20),  // opening duel: classic mid range
+            1 => (2, 2, 20),  // phase 2: presses to 2
+            _ => (1, 2, 24),  // phase 3+: presses adjacent-ish, hunting
+        };
         let stance = match nearest {
-            0..=1 => -50,                 // adjacent: dodge
-            2..=3 => 20,                  // ideal firing stance
+            0..=1 => {
+                if nearest >= close_lo {
+                    close_score // phase 3+ deliberately trades adjacency for pressure
+                } else {
+                    -50 // adjacent: dodge (still true before the hunt phase)
+                }
+            }
+            d if (close_lo..=close_hi).contains(&d) => close_score, // preferred band
             d if d == range => 8,         // acceptable, at band edge
             d if d > range => -100,       // out of range: bad
-            _ => 4,                       // range-1: fine
+            _ => 4,                       // between preferred and range: fine
         };
         let score = stance * 10 - moved; // stance dominates; small anti-stall pull
         let candidate = (score, order as u32, *cell);
