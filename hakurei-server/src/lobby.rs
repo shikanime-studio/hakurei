@@ -135,12 +135,12 @@ impl LobbyService for LobbyServiceImpl {
             let mut world = crate::world_impl::seed_world();
             // #184 slice 2: load the level too so milestone budget bonuses
             // apply on top of the tier kit.
-            let (tier, level) = match &self.sheets {
+            let (tier, level, build) = match &self.sheets {
                 Some(store) => {
                     let sheet = store.load(subject_ref.as_str()).await;
-                    (sheet.kit_tier(), sheet.level)
+                    (sheet.kit_tier(), sheet.level, sheet.spell_points)
                 }
-                None => (3, 1),
+                None => (3, 1, Default::default()),
             };
             if let Some(pos) = world.entities.get(&entity).map(|e| e.pos) {
                 let class = world.entities.get(&entity).map(|e| e.class);
@@ -151,6 +151,10 @@ impl LobbyService for LobbyServiceImpl {
                     // #184 slice 2: milestone budget bonus (L7 +1 AP, L9 +2 AP +1 MP).
                     let (ap_b, mp_b) = hakurei_core::progression::milestone_budget_bonus(level);
                     kit.budgets = (kit.budgets.0 + ap_b, kit.budgets.1 + mp_b);
+                    // #183 slice 1: the player's spell-point build overlays
+                    // the kit — two same-class characters with different
+                    // builds now resolve differently.
+                    let kit = hakurei_core::progression::apply_spell_points(kit, &build);
                     world.spawn_entity_with_kit(entity, class, faction, pos, kit);
                 }
             }

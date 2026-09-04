@@ -428,12 +428,19 @@ fn drain_heal_caps_at_max_hp() {
 #[test]
 fn remilia_kit_is_registered() {
     let cards = hakurei_core::world::spellcards_for_class(hakurei_core::world::REMILIA);
-    assert_eq!(cards.len(), 3, "boss carries a three-card kit");
+    // #310 slice 2 added the Scarlet Mist glyph as the 4th card.
+    assert_eq!(cards.len(), 4, "boss carries a four-card kit");
     assert!(
         cards
             .iter()
             .any(|c| matches!(c.effect, hakurei_core::world::SpellEffect::Drain(_))),
         "kit includes a lifesteal card"
+    );
+    assert!(
+        cards
+            .iter()
+            .any(|c| matches!(c.effect, hakurei_core::world::SpellEffect::Glyph { .. })),
+        "kit includes the zone-denial glyph"
     );
     let budget = hakurei_core::world::budget_for_class(hakurei_core::world::REMILIA);
     assert_eq!(budget, (8, 4), "boss-grade AP budget (post budget-bind)");
