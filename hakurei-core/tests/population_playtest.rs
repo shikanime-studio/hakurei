@@ -126,6 +126,7 @@ fn generic_player(w: &World, me: EntityId, style: PlayerStyle) -> Command {
                 // archetype preference ordering.
                 hakurei_core::world::character::SpellEffect::Push(_) => 1u32,
                 hakurei_core::world::character::SpellEffect::Pull(_) => 1u32,
+                hakurei_core::world::character::SpellEffect::Glyph { .. } => 1u32,
             };
             castable.push((i as u32, c.ap_cost, eff));
         }

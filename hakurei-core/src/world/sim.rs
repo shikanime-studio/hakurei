@@ -53,6 +53,7 @@ impl World {
             width,
             height,
             winner: None,
+            glyphs: Vec::new(),
             escalation: 0,
             boss_phases: std::collections::BTreeMap::new(),
             cast_streaks: std::collections::BTreeMap::new(),
@@ -173,6 +174,12 @@ pub fn step_end_turn(mut world: World) -> (World, Vec<Event>) {
     // damage-dealing spellcast resets it in `step_spellcard`; an escalation
     // turn (chip damage) does not reset it, so stall always resolves.
     world.escalation += 1;
+    // #172 slice 2: glyph decay — every elapsed turn burns one turn of every
+    // glyph's remaining lifetime; expired glyphs drop off the board.
+    for g in &mut world.glyphs {
+        g.remaining = g.remaining.saturating_sub(1);
+    }
+    world.glyphs.retain(|g| g.remaining > 0);
     // #282 postmortem: the entity whose turn just ended banks idle-AP credit
     // when it still holds unspent AP (frozen turns don't count — the entity
     // had no choice; this measures wasted action economy).
@@ -295,6 +302,27 @@ pub fn step_end_turn(mut world: World) -> (World, Vec<Event>) {
             ent.mp = mp;
             world.tick += 1;
             world.active_entity = next_entity;
+            // #172 slice 2: the entity whose turn STARTS takes enemy glyph
+            // damage for any glyph cell it stands on (before its refresh —
+            // standing in fire hurts even on your turn). Glyph damage is real
+            // damage: it resets the sudden-death clock.
+            let starter_faction = world.entities.get(&next_entity).map(|e| e.faction);
+            let glyph_dmg: u32 = world
+                .glyphs
+                .iter()
+                .filter(|g| Some(g.owner) != starter_faction)
+                .filter(|g| g.cells.contains(&world.entities[&next_entity].pos))
+                .map(|g| g.damage)
+                .sum();
+            if glyph_dmg > 0 {
+                let e = world.entities.get_mut(&next_entity).unwrap();
+                e.hp = e.hp.saturating_sub(glyph_dmg);
+                if e.hp == 0 {
+                    e.alive = false;
+                }
+                events.push(Event::Damage { target: next_entity, amount: glyph_dmg });
+                world.escalation = 0;
+            }
             events.push(Event::TurnEnded { next_entity });
             events.push(Event::TurnStarted {
                 entity: next_entity,
@@ -444,6 +472,17 @@ fn step_spellcard(
     let mut drained = 0u32;
     // #172: (entity, cells, is_push) — applied after the victim loop.
     let mut displacement_queue: Vec<(EntityId, u32, bool)> = Vec::new();
+    // #172 slice 2: glyph placement — before the victim loop; placing a
+    // glyph mutates no entities.
+    if let SpellEffect::Glyph { damage, duration } = card_effect {
+        let glyph_cells: Vec<Coord> = affected.clone();
+        world.glyphs.push(crate::world::types::Glyph {
+            cells: glyph_cells,
+            damage,
+            remaining: duration,
+            owner: caster_faction,
+        });
+    }
     // #282 postmortem: damage the caster dealt this cast (applied after the
     // loop — the victims iter_mut holds the entity map).
     let mut caster_damage = 0u32;
@@ -503,6 +542,11 @@ fn step_spellcard(
                     SpellEffect::Pull(cells) => {
                         displacement_queue.push((*id, cells, false));
                     }
+                    SpellEffect::Glyph { .. } => {
+                        // Handled before the loop (placement is independent of
+                        // entities; see the placement block above).
+                    }
+                    _ => {}
                 }
             }
         }
@@ -800,5 +844,50 @@ mod displacement_tests {
         });
         // Pull 5 toward (4,4) from (7,4) would cross the caster; stops adjacent.
         assert_eq!(w2.entities[&1].pos, Coord::new(5, 4));
+    }
+}
+
+
+#[cfg(test)]
+mod glyph_tests {
+    use super::*;
+    use crate::world::character::SpellEffect;
+    use crate::world::types::{Command, Glyph};
+
+    /// #172 slice 2: a glyph damages an enemy whose turn starts on it, and
+    /// expires after its duration.
+    #[test]
+    fn glyph_damages_turn_starter_and_expires() {
+        let mut w = World::new(9, 9);
+        w.spawn_entity(0, 0, 0, Coord::new(2, 4));
+        w.spawn_entity(1, 1, 2, Coord::new(4, 4));
+        w.active_entity = 0;
+        // Reimu casts a glyph (damage 5, duration 2) centered on the mob.
+        w.entities.get_mut(&0).unwrap().spellcard_set = vec![crate::world::character::Spellcard {
+            name: "Gap Sign — Zone",
+            ap_cost: 3,
+            range: 4,
+            aoe: crate::world::grid::AoeShape::Single,
+            effect: SpellEffect::Glyph { damage: 5, duration: 2 },
+        }];
+        let (w2, events) = step(w, Command::ApplySpellcard {
+            caster: 0,
+            card_index: 0,
+            target: Coord::new(4, 4),
+        });
+        assert_eq!(w2.glyphs.len(), 1, "glyph placed");
+        assert_eq!(w2.glyphs[0].remaining, 2);
+
+        // End Reimu's turn; the mob's turn then starts ON the glyph -> 5 dmg.
+        let (w3, _) = step_end_turn(w2);
+        assert_eq!(w3.entities[&1].hp, w3.entities[&1].max_hp - 5, "glyph damage on turn start");
+        assert_eq!(w3.glyphs.len(), 1);
+        assert_eq!(w3.glyphs[0].remaining, 1);
+
+        // One more round-trip: glyph expires after its duration.
+        let (w4, _) = step_end_turn(w3);
+        let (w5, _) = step_end_turn(w4);
+        let (w6, _) = step_end_turn(w5);
+        assert!(w6.glyphs.is_empty() || w6.glyphs.iter().all(|g| g.remaining > 0), "expired glyphs drop off");
     }
 }

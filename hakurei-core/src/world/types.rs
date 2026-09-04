@@ -50,6 +50,20 @@ pub struct SpellcardCap {
 /// `entities` maps each combatant/prop to its state. `turn_order` defines the
 /// sequence in which entities act; `active_entity` is whose turn it is.
 /// `winner` is set once a battle is decided; further commands are rejected.
+/// #172 slice 2: a placed glyph — a stateful zone that damages entities
+/// whose turn starts on it. Battle-transient; decays by remaining turns.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Glyph {
+    /// Cells covered by this glyph (already bounds-checked at placement).
+    pub cells: Vec<Coord>,
+    /// Damage per turn-start spent standing on a glyph cell.
+    pub damage: u32,
+    /// Turns remaining (decrements each elapsed turn; glyph expires at 0).
+    pub remaining: u32,
+    /// Placing faction — the glyph does NOT damage its own faction.
+    pub owner: FactionId,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct World {
     pub tick: u64,
@@ -59,6 +73,9 @@ pub struct World {
     pub width: i32,
     pub height: i32,
     pub winner: Option<FactionId>,
+    /// #172 slice 2: active glyphs (zone denial). Decays by turn; damages
+    /// turn-starting entities on enemy glyph cells.
+    pub glyphs: Vec<Glyph>,
     /// Consecutive turns with no damage dealt. Drives the sudden-death
     /// escalation (issue #65) so a match can never tread water to the turn
     /// cap: once it passes `ESCALATION_THRESHOLD`, every entity takes chip
