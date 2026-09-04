@@ -122,6 +122,15 @@ pub struct Entity {
     /// budgets across turns. `None` = legacy behavior (derive from class),
     /// kept for snapshot-compat with pre-#91 checkpoints.
     pub budget: Option<(u32, u32)>,
+    /// #282 postmortem: damage this entity dealt over the battle. Decision
+    /// support for the defeat postmortem — part of snapshots so the HUD can
+    /// read it at battle end.
+    pub damage_dealt: u32,
+    /// #282: damage this entity took over the battle.
+    pub damage_taken: u32,
+    /// #282: turns this entity ended with unspent AP (wasted action economy
+    /// — the postmortem's "you left AP on the table" line).
+    pub idle_ap_turns: u32,
 }
 
 impl Entity {

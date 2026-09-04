@@ -358,6 +358,10 @@ pub(crate) fn rebuild_world_from_snapshot(snap: WorldSnapshot) -> core::World {
         entity.mp = e.mp;
         entity.alive = e.alive;
         entity.statuses = e.statuses.clone();
+        // #282: postmortem counters survive checkpoints too.
+        entity.damage_dealt = e.damage_dealt;
+        entity.damage_taken = e.damage_taken;
+        entity.idle_ap_turns = e.idle_ap_turns;
     }
     // Restore AFTER the spawn loop: `spawn_entity` seeds `active_entity` with
     // the first id it inserts, which would otherwise clobber the snapshot's
@@ -403,6 +407,9 @@ fn snapshot_to_proto_entities(snap: &WorldSnapshot) -> Vec<EntityState> {
             mp: e.mp,
             alive: e.alive,
             frozen: e.statuses.iter().any(|s| matches!(s, StatusKind::Frozen)),
+            damage_dealt: e.damage_dealt,
+            damage_taken: e.damage_taken,
+            idle_ap_turns: e.idle_ap_turns,
             spellcards: e
                 .spellcard_set
                 .iter()
