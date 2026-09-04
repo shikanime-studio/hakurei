@@ -645,8 +645,24 @@ pub(crate) fn update_ui(
                 .fold((0, 0, 0), |(a, b, c), e| {
                     (a + e.damage_dealt, b + e.damage_taken, c + e.idle_ap_turns)
                 });
+            // #294: localize the lesson — name the unit that wasted the most
+            // turns, so "7 idle turns" becomes "Reimu, fix YOUR pacing".
+            // Degrades gracefully: no offender line when nobody idled.
+            let worst = projection
+                .entities
+                .values()
+                .filter(|e| is_player(e.faction) && e.idle_ap_turns > 0)
+                .max_by_key(|e| e.idle_ap_turns);
+            let offender = match worst {
+                Some(e) => format!(
+                    " — worst: {} ({} turns)",
+                    class_name(e.class),
+                    e.idle_ap_turns
+                ),
+                None => String::new(),
+            };
             text.0 = format!(
-                "You dealt {dd} · took {dt} · {idle} turns ended with unspent AP"
+                "You dealt {dd} · took {dt} · {idle} turns ended with unspent AP{offender}"
             );
         } else if hint.is_some() {
             text.0 = if projection.winner.is_some() {
