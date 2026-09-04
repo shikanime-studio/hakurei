@@ -31,6 +31,12 @@ pub enum SpellEffect {
     Freeze,
     /// Deal `u32` damage; the caster heals for at least half of it (lifesteal).
     Drain(u32),
+    /// #172: push every entity in the AoE `u32` cells directly away from the
+    /// caster (stopped by bounds/occupancy). Pure positioning — no damage.
+    Push(u32),
+    /// #172: pull every entity in the AoE `u32` cells toward the caster
+    /// (stopped by bounds/occupancy/the caster's own cell). No damage.
+    Pull(u32),
 }
 
 /// An equippable ability — the Dofus "spell" reskin (`data-model.md` §6).
@@ -143,6 +149,15 @@ pub fn reimu_spellcards() -> Vec<Spellcard> {
             range: 1,
             aoe: AoeShape::Cross,
             effect: SpellEffect::Damage(12),
+        },
+        // #172: displacement card — pushes targets 2 cells away from Reimu.
+        // Pure positioning utility; gives the full kit a spatial control answer.
+        Spellcard {
+            name: "Fantasy Seal — Push",
+            ap_cost: 3,
+            range: 3,
+            aoe: AoeShape::Single,
+            effect: SpellEffect::Push(2),
         },
     ]
 }
