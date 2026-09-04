@@ -665,7 +665,10 @@ pub(crate) fn update_ui(
                 "You dealt {dd} · took {dt} · {idle} turns ended with unspent AP{offender}"
             );
         } else if hint.is_some() {
-            text.0 = if projection.winner.is_some() {
+            text.0 = if let Some(msg) = projection.version_mismatch.as_ref() {
+                // #208: version skew is a hard stop — explain it plainly.
+                format!("⚠ {msg}")
+            } else if projection.winner.is_some() {
                 // #287: progress persists (#216), so a rematch is one Reset —
                 // never "restart the server". Wins/losses already paid out.
                 "Battle over — Play Again for a rematch (progress saved)".to_string()

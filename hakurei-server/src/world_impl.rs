@@ -290,6 +290,9 @@ impl WorldServiceImpl {
             height: snap.height as u32,
             winner: snap.winner,
             progress: None,
+            // #208: version negotiation — every snapshot carries the server
+            // build so clients can detect skew on connect.
+            server_version: env!("CARGO_PKG_VERSION").to_string(),
             entities: snapshot_to_proto_entities(snap),
         }
     }
