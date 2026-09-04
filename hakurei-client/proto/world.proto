@@ -52,6 +52,10 @@ message EntityState {
   repeated SpellcardInfo spellcards = 10;
   // #169 situational decisions: is this entity currently locked (frozen)?
   bool frozen = 11;
+  // #282 defeat postmortem: battle-total counters (0 until relevant).
+  uint32 damage_dealt = 12;
+  uint32 damage_taken = 13;
+  uint32 idle_ap_turns = 14;
 }
 
 // Spellcard capability exposed to the agent so its policy can pick a castable

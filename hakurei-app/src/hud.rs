@@ -81,6 +81,10 @@ pub(crate) struct UiWinnerOverlay;
 #[derive(Component)]
 pub(crate) struct UiWinnerText;
 
+/// #282 defeat postmortem: battle-totals line shown in the winner overlay.
+#[derive(Component)]
+pub(crate) struct UiPostmortemText;
+
 pub(crate) fn setup_ui(mut commands: Commands, asset_server: Res<AssetServer>) {
     commands.insert_resource(load_sprite_sheets(&asset_server));
 
@@ -449,6 +453,22 @@ pub(crate) fn setup_ui(mut commands: Commands, asset_server: Res<AssetServer>) {
                     TextColor(Color::srgb(0.95, 0.95, 0.6)),
                     UiWinnerText,
                 ));
+                // #282: postmortem line — your battle in numbers (damage
+                // dealt/taken + wasted AP turns) so a loss teaches instead
+                // of just ending.
+                overlay.spawn((
+                    Node {
+                        margin: UiRect::top(Val::Px(10.0)),
+                        ..default()
+                    },
+                    Text::new(""),
+                    TextFont {
+                        font_size: 16.0,
+                        ..default()
+                    },
+                    TextColor(Color::srgb(0.85, 0.85, 0.9)),
+                    UiPostmortemText,
+                ));
                 overlay.spawn((
                     Node {
                         margin: UiRect::top(Val::Px(16.0)),
@@ -501,6 +521,7 @@ pub(crate) fn update_ui(
             Option<&UiUnitUnlockText>,
             Option<&UiHint>,
             Option<&UiWinnerText>,
+            Option<&UiPostmortemText>,
             Option<&TurnChip>,
         ),
         Without<CardButton>,
@@ -558,7 +579,20 @@ pub(crate) fn update_ui(
         Visibility::Hidden
     };
 
-    for (mut text, banner, name, hp_text, ap_text, mp_text, unlock, hint, winner, chip) in &mut texts {
+    for (
+        mut text,
+        banner,
+        name,
+        hp_text,
+        ap_text,
+        mp_text,
+        unlock,
+        hint,
+        winner,
+        postmortem,
+        chip,
+    ) in &mut texts
+    {
         if banner.is_some() {
             text.0 = if let Some(w) = projection.winner {
                 format!("{} wins!", faction_name(w))
@@ -600,6 +634,20 @@ pub(crate) fn update_ui(
                     )
                 })
                 .unwrap_or_default();
+        } else if postmortem.is_some() {
+            // #282: postmortem numbers — battle totals across player-team
+            // entities (damage dealt/taken + turns ended with unspent AP) so
+            // a loss teaches instead of just ending.
+            let (dd, dt, idle): (u32, u32, u32) = projection
+                .entities
+                .values()
+                .filter(|e| is_player(e.faction))
+                .fold((0, 0, 0), |(a, b, c), e| {
+                    (a + e.damage_dealt, b + e.damage_taken, c + e.idle_ap_turns)
+                });
+            text.0 = format!(
+                "You dealt {dd} · took {dt} · {idle} turns ended with unspent AP"
+            );
         } else if hint.is_some() {
             text.0 = if projection.winner.is_some() {
                 // #287: progress persists (#216), so a rematch is one Reset —
