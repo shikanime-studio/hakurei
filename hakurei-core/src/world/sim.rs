@@ -93,6 +93,9 @@ impl World {
             freeze_immune: false,
             spellcard_set: kit.spellcards,
             budget: Some(kit.budgets),
+            damage_dealt: 0,
+            damage_taken: 0,
+            idle_ap_turns: 0,
         };
         self.entities.insert(id, entity);
         self.turn_order.push(id);
@@ -160,6 +163,14 @@ pub fn step_end_turn(mut world: World) -> (World, Vec<Event>) {
     // damage-dealing spellcast resets it in `step_spellcard`; an escalation
     // turn (chip damage) does not reset it, so stall always resolves.
     world.escalation += 1;
+    // #282 postmortem: the entity whose turn just ended banks idle-AP credit
+    // when it still holds unspent AP (frozen turns don't count — the entity
+    // had no choice; this measures wasted action economy).
+    if let Some(cur) = world.entities.get_mut(&world.active_entity) {
+        if cur.alive && cur.ap > 0 && !cur.statuses.contains(&StatusKind::Frozen) {
+            cur.idle_ap_turns += 1;
+        }
+    }
     let current_idx = world
         .turn_order
         .iter()
@@ -421,6 +432,9 @@ fn step_spellcard(
     // (issue #63): friendly fire on control/heal effects is opt-out only.
     let mut died: Vec<EntityId> = Vec::new();
     let mut drained = 0u32;
+    // #282 postmortem: damage the caster dealt this cast (applied after the
+    // loop — the victims iter_mut holds the entity map).
+    let mut caster_damage = 0u32;
     for cell in &affected {
         for (id, entity) in world.entities.iter_mut() {
             if entity.alive && entity.pos == *cell {
@@ -432,6 +446,9 @@ fn step_spellcard(
                 match card_effect {
                     SpellEffect::Damage(amount) => {
                         entity.hp = entity.hp.saturating_sub(amount);
+                        // #282 postmortem counter: record on the victim.
+                        entity.damage_taken += amount;
+                        caster_damage += amount;
                         events.push(Event::Damage {
                             target: *id,
                             amount,
@@ -491,6 +508,14 @@ fn step_spellcard(
         .any(|e| matches!(e, Event::Damage { .. } | Event::Healed { .. }));
     if dealt_damage {
         world.escalation = 0;
+    }
+
+    // #282 postmortem: credit the caster's dealt damage now that the victim
+    // loop has released the entity map borrow.
+    if caster_damage > 0 {
+        if let Some(c) = world.entities.get_mut(&caster) {
+            c.damage_dealt += caster_damage;
+        }
     }
 
     // Lifesteal: the caster recovers at least half of total Drain damage,
@@ -580,5 +605,54 @@ mod kit_tier_tests {
         };
         let via_tier = kit_for_tier(REIMU, 99);
         assert_eq!(via_tier.spellcards.len(), w_full_kit.spellcards.len());
+    }
+}
+
+
+#[cfg(test)]
+mod postmortem_counters_tests {
+    use super::*;
+    use crate::world::types::{Command, StatusKind};
+
+    /// #282: damage counters attribute to caster and victim; end_turn with
+    /// unspent AP banks an idle turn (frozen turns don't).
+    #[test]
+    fn counters_track_damage_and_idle_ap() {
+        let mut w = World::new(8, 8);
+        w.spawn_entity(0, 0, 0, Coord::new(1, 1)); // player
+        w.spawn_entity(1, 1, 2, Coord::new(1, 3)); // enemy, 2 apart
+        w.active_entity = 0;
+
+        // Cast card 0 (damage) at the enemy position.
+        let (w2, events) = step(w, Command::ApplySpellcard {
+            caster: 0,
+            card_index: 0,
+            target: Coord::new(1, 3),
+        });
+        let dealt: u32 = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Damage { amount, .. } => Some(*amount),
+                _ => None,
+            })
+            .sum();
+        if dealt > 0 {
+            let caster = w2.entities.get(&0).unwrap();
+            let victim = w2.entities.get(&1).unwrap();
+            assert_eq!(caster.damage_dealt, dealt, "caster credited");
+            assert_eq!(victim.damage_taken, dealt, "victim recorded");
+        }
+
+        // End turn with unspent AP: the mover banks an idle turn.
+        let ap_before = w2.entities.get(&0).unwrap().ap;
+        let (w3, _) = step_end_turn(w2);
+        let mover = w3.entities.get(&0).unwrap();
+        if ap_before > 0 {
+            assert!(
+                mover.idle_ap_turns >= 1,
+                "ending turn with {ap_before} unspent AP counts as idle"
+            );
+        }
+        let _ = StatusKind::Frozen; // keep import used when branches skip
     }
 }

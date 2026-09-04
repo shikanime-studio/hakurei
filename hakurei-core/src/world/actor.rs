@@ -30,6 +30,11 @@ pub struct EntitySnapshot {
     /// Cast capability projection (issue #49): lets standalone AI clients pick
     /// a castable card without the full `character::Spellcard` type.
     pub spellcard_set: Vec<crate::world::types::SpellcardCap>,
+    /// #282 postmortem counters (ride snapshots so the HUD can read them at
+    /// battle end).
+    pub damage_dealt: u32,
+    pub damage_taken: u32,
+    pub idle_ap_turns: u32,
 }
 
 /// Snapshot of the world state for read-only RPCs.
@@ -140,6 +145,9 @@ impl WorldActor {
                 mp: e.mp,
                 alive: e.alive,
                 statuses: e.statuses.clone(),
+                damage_dealt: e.damage_dealt,
+                damage_taken: e.damage_taken,
+                idle_ap_turns: e.idle_ap_turns,
                 spellcard_set: e
                     .spellcard_set
                     .iter()

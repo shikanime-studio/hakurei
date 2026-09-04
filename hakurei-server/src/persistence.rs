@@ -170,6 +170,9 @@ mod tests {
                     alive: true,
                     statuses: vec![],
                     spellcard_set: vec![],
+                    damage_dealt: 0,
+                    damage_taken: 0,
+                    idle_ap_turns: 0,
                 },
                 hakurei_core::world::actor::EntitySnapshot {
                     id: 2,
@@ -184,6 +187,9 @@ mod tests {
                     alive: false,
                     statuses: vec![],
                     spellcard_set: vec![],
+                    damage_dealt: 0,
+                    damage_taken: 0,
+                    idle_ap_turns: 0,
                 },
             ],
         };
