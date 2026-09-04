@@ -158,10 +158,15 @@ impl WorldActor {
                             crate::world::character::SpellEffect::Damage(_) => 0,
                             crate::world::character::SpellEffect::Freeze => 1,
                             crate::world::character::SpellEffect::Drain(_) => 2,
+                            crate::world::character::SpellEffect::Push(_) => 3,
+                            crate::world::character::SpellEffect::Pull(_) => 4,
                         },
                         power: match c.effect {
                             crate::world::character::SpellEffect::Damage(n)
                             | crate::world::character::SpellEffect::Drain(n) => n,
+                            // #172: displacement strength rides the power field.
+                            crate::world::character::SpellEffect::Push(n)
+                            | crate::world::character::SpellEffect::Pull(n) => n,
                             crate::world::character::SpellEffect::Freeze => 0,
                         },
                         aoe: match c.aoe {

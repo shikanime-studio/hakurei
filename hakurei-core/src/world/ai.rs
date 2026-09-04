@@ -217,6 +217,9 @@ fn best_spellcast(world: &World, actor: EntityId, enemies: &[EntityId]) -> Optio
                 SpellEffect::Drain(amount) => {
                     (amount as f64 * phase_mult) as i64 + amount.div_ceil(2) as i64
                 }
+                // #172: displacement scores as light utility — worth casting
+                // to reposition a threatening target, but below any damage.
+                SpellEffect::Push(_) | SpellEffect::Pull(_) => 10,
             };
             let candidate = (score, u32::MAX - card.ap_cost, index as u32, target);
             if best.is_none_or(|b| candidate > b) {
