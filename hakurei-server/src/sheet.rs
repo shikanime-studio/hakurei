@@ -18,6 +18,9 @@ pub struct CharacterSheet {
     /// #216: per-scenario play counts (the anti-farm decay state). Persisted
     /// so a restart cannot reset diminishing grants and reopen farm routes.
     pub plays: std::collections::HashMap<String, u32>,
+    /// #183 slice 1: spell-point build (kit card index -> invested points,
+    /// cap 5). Persisted; empty map = uninvested default build.
+    pub spell_points: std::collections::HashMap<u32, u32>,
 }
 
 impl Default for CharacterSheet {
@@ -27,6 +30,7 @@ impl Default for CharacterSheet {
             xp: 0,
             unlocks: Vec::new(),
             plays: std::collections::HashMap::new(),
+            spell_points: std::collections::HashMap::new(),
         }
     }
 }
@@ -110,8 +114,8 @@ impl SheetStore {
     /// Load a sheet (defaults for unknown subjects).
     pub async fn load(&self, subject: &str) -> CharacterSheet {
         if let Some(pool) = &self.pool {
-            if let Ok(row) = sqlx::query_as::<_, (i64, i64, serde_json::Value, serde_json::Value)>(
-                "SELECT level, xp, unlocks, plays FROM character_sheet WHERE subject = $1",
+            if let Ok(row) = sqlx::query_as::<_, (i64, i64, serde_json::Value, serde_json::Value, serde_json::Value)>(
+                "SELECT level, xp, unlocks, plays, spell_points FROM character_sheet WHERE subject = $1",
             )
             .bind(subject)
             .fetch_one(pool)
@@ -119,11 +123,13 @@ impl SheetStore {
             {
                 let unlocks = serde_json::from_value(row.2).unwrap_or_default();
                 let plays = serde_json::from_value(row.3).unwrap_or_default();
+                let spell_points = serde_json::from_value(row.4).unwrap_or_default();
                 return CharacterSheet {
                     level: row.0.max(1) as u32,
                     xp: row.1.max(0) as u64,
                     unlocks,
                     plays,
+                    spell_points,
                 };
             }
             return CharacterSheet::default();
@@ -185,17 +191,19 @@ impl SheetStore {
             let unlocks = serde_json::to_value(&sheet.unlocks).unwrap_or_default();
             let plays = serde_json::to_value(&sheet.plays).unwrap_or_default();
             let _ = sqlx::query(
-                "INSERT INTO character_sheet (subject, level, xp, unlocks, plays, updated) \
-                 VALUES ($1, $2, $3, $4, $5, now()) \
+                "INSERT INTO character_sheet (subject, level, xp, unlocks, plays, spell_points, updated) \
+                 VALUES ($1, $2, $3, $4, $5, $6, now()) \
                  ON CONFLICT (subject) DO UPDATE \
                  SET level = EXCLUDED.level, xp = EXCLUDED.xp, \
-                     unlocks = EXCLUDED.unlocks, plays = EXCLUDED.plays, updated = now()",
+                     unlocks = EXCLUDED.unlocks, plays = EXCLUDED.plays, \
+                     spell_points = EXCLUDED.spell_points, updated = now()",
             )
             .bind(subject)
             .bind(sheet.level as i64)
             .bind(sheet.xp as i64)
             .bind(unlocks)
             .bind(plays)
+            .bind(serde_json::to_value(&sheet.spell_points).unwrap_or_default())
             .execute(pool)
             .await;
         } else {

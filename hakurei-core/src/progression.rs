@@ -46,6 +46,59 @@ pub fn milestone_label(level: u32) -> Option<&'static str> {
     }
 }
 
+/// #183 slice 1: spell-point build overlay. `points` maps a kit card index
+/// to invested points (cap 5). Effects:
+/// - Damage/Drain: +12% per point (linear, on the base value).
+/// - Push/Pull: +1 cell per 2 points.
+/// - Glyph: +20% damage per point.
+/// - AP cost: +1 once a card reaches 4+ points (investment tax — a maxed
+///   card must cost a real trade-off).
+/// Deterministic and pure: same kit + same build == same effective kit.
+pub fn apply_spell_points(
+    kit: crate::world::types::KitSpec,
+    points: &HashMap<u32, u32>,
+) -> crate::world::types::KitSpec {
+    let mut cards = kit.spellcards;
+    for (idx, pts) in points {
+        let pts = (*pts).min(5);
+        let Some(card) = cards.get_mut(*idx as usize) else {
+            continue;
+        };
+        match card.effect {
+            crate::world::character::SpellEffect::Damage(d) => {
+                card.effect = crate::world::character::SpellEffect::Damage(
+                    d + (d * 12 * pts) / 100,
+                );
+            }
+            crate::world::character::SpellEffect::Drain(d) => {
+                card.effect = crate::world::character::SpellEffect::Drain(
+                    d + (d * 12 * pts) / 100,
+                );
+            }
+            crate::world::character::SpellEffect::Push(c) => {
+                card.effect = crate::world::character::SpellEffect::Push(c + pts / 2);
+            }
+            crate::world::character::SpellEffect::Pull(c) => {
+                card.effect = crate::world::character::SpellEffect::Pull(c + pts / 2);
+            }
+            crate::world::character::SpellEffect::Glyph { damage, duration } => {
+                card.effect = crate::world::character::SpellEffect::Glyph {
+                    damage: damage + (damage * 20 * pts) / 100,
+                    duration,
+                };
+            }
+            crate::world::character::SpellEffect::Freeze => {}
+        }
+        if pts >= 4 {
+            card.ap_cost += 1;
+        }
+    }
+    crate::world::types::KitSpec {
+        spellcards: cards,
+        budgets: kit.budgets,
+    }
+}
+
 /// One subject's persistent sheet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CharacterSheet {
@@ -451,5 +504,58 @@ mod tests {
                 "repeat {repeat}: draw ({draw}) must trail loss ({loss}) by a meaningful margin"
             );
         }
+    }
+}
+
+
+#[cfg(test)]
+mod build_tests {
+    use super::*;
+    use crate::world::character::{REIMU, spellcards_for_class};
+    use crate::world::types::KitSpec;
+
+    /// #183 slice 1 acceptance: two same-class characters with different
+    /// builds resolve to DIFFERENT effective kits.
+    #[test]
+    fn builds_differentiate_same_class() {
+        let base = KitSpec {
+            spellcards: spellcards_for_class(REIMU),
+            budgets: (7, 5),
+        };
+        let mut damage_build = std::collections::HashMap::new();
+        damage_build.insert(0u32, 5u32); // max the nuke
+        let mut control_build = std::collections::HashMap::new();
+        control_build.insert(2u32, 2u32); // light investment in card 2
+
+        let k_base = apply_spell_points(base.clone(), &Default::default());
+        let k_dmg = apply_spell_points(base.clone(), &damage_build);
+        let k_ctl = apply_spell_points(base.clone(), &control_build);
+
+        // Damage build: card 0 hits harder and costs more (4+ point tax).
+        let (b0, d0, c0) = (
+            &base.spellcards[0],
+            &k_dmg.spellcards[0],
+            &k_ctl.spellcards[0],
+        );
+        assert_ne!(b0, d0, "investment changes the card");
+        assert_eq!(b0, c0, "uninvested index is untouched by another build");
+        if let crate::world::character::SpellEffect::Damage(bd) = b0.effect {
+            if let crate::world::character::SpellEffect::Damage(dd) = d0.effect {
+                assert_eq!(dd, bd + (bd * 60) / 100, "5 points = +60% damage");
+            } else {
+                panic!("effect kind changed");
+            }
+        }
+        assert_eq!(d0.ap_cost, b0.ap_cost + 1, "4+ points tax");
+
+        // All three effective kits are distinct objects of comparison.
+        assert_ne!(k_dmg, k_base);
+        assert_ne!(k_ctl, k_base);
+        assert_ne!(k_dmg, k_ctl);
+
+        // Points beyond the cap clamp (7 invested behaves like 5).
+        let mut over = std::collections::HashMap::new();
+        over.insert(0u32, 9u32);
+        assert_eq!(apply_spell_points(base.clone(), &over), k_dmg, "cap at 5");
     }
 }
