@@ -59,9 +59,16 @@ fn tier_kit(class: u32, tier: Tier) -> KitSpec {
         Tier::L3 => 1,
         Tier::L7 => 2,
     };
+    // #296: match kit_for_tier's AP budget growth — the gate must model the
+    // shipped pacing fix, or idle% telemetry diverges from the live game.
+    let ap_bonus = match tier {
+        Tier::L1 => 0,
+        Tier::L3 => 1,
+        Tier::L7 => 2,
+    };
     KitSpec {
         spellcards,
-        budgets: (budget.0, budget.1 + mp_bonus),
+        budgets: (budget.0 + ap_bonus, budget.1 + mp_bonus),
     }
 }
 
@@ -318,7 +325,7 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
                 }
             }
         }
-        let (next, events) = step(w, cmd);
+        let (next, events) = step(w, cmd.clone());
         if events.iter().any(|e| matches!(e, Event::Rejected)) {
             rejected += 1;
         }
@@ -353,6 +360,12 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
             }
         }
         w = next;
+        // One command per tick: the gate's deterministic per-tick telemetry
+        // (idle%, causes, bands, streaks) is keyed to this cadence. The live
+        // server lets clients chain casts before EndTurn — modeling that here
+        // would unmoor every metric the panel cites. The idle-AP fix ships
+        // via kit_for_tier budget growth (sim), measured through
+        // idle_ap_turns on Entity (#282), not via harness cadence.
         w = step_end_turn(w).0;
         ticks += 1;
     }
