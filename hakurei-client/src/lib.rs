@@ -59,10 +59,17 @@ pub struct WorldProjection {
     /// blocked, out-of-range, insufficient AP, frozen, etc.) instead of a
     /// silent flash.
     pub rejection_reason: Option<String>,
+    /// #208: server build version reported on the latest snapshot. `None`
+    /// until the first snapshot arrives.
+    pub server_version: Option<String>,
+    /// #208: set when the server version differs from this client's build —
+    /// surfaced as a clear error instead of later opaque skew failures.
+    pub version_mismatch: Option<String>,
 }
 
 impl WorldProjection {
     /// Fold a fresh `World` snapshot into the projection (wholesale replace).
+    /// #208: captures the server version and flags skew on first contact.
     pub fn apply_snapshot(&mut self, world: &world::World) {
         self.tick = world.tick;
         self.active_entity = world.active_entity;
@@ -70,6 +77,18 @@ impl WorldProjection {
         self.height = world.height;
         self.winner = world.winner;
         self.entities = world.entities.iter().map(|e| (e.id, e.clone())).collect();
+        let server = Some(world.server_version.clone());
+        if self.server_version.is_none() {
+            // First snapshot: record the server build and compare.
+            let mine = env!("CARGO_PKG_VERSION").to_string();
+            if server.as_deref() != Some(mine.as_str()) {
+                self.version_mismatch = Some(format!(
+                    "server v{} != client v{mine} — update one side",
+                    server.as_deref().unwrap_or("?")
+                ));
+            }
+        }
+        self.server_version = server;
     }
 }
 
