@@ -31,11 +31,12 @@ impl Default for CharacterSheet {
     }
 }
 
-/// XP required to reach `level` from level 1 (cumulative). Simple quadratic
-/// curve: L2 at 100, L3 at 300, L4 at 600... (each level costs 100*prev).
+/// XP required to reach `level` from level 1 (cumulative).
+/// #184 slice 1: this is now a DELEGATION to the single source of truth in
+/// hakurei-core — the duplicate definition here is what let the live store
+/// level at half the HUD's advertised pace (#292 root cause).
 pub fn xp_for_level(level: u32) -> u64 {
-    let n = level.saturating_sub(1) as u64;
-    100 * n * (n + 1) / 2
+    hakurei_core::progression::xp_to_reach(level)
 }
 
 impl CharacterSheet {
@@ -215,6 +216,19 @@ mod tests {
         assert_eq!(gained, 1, "first win (120 xp) crosses into L2");
         assert_eq!(s.level, 2);
         assert_eq!(s.xp, 120);
+    }
+
+    /// #184 slice 1: the durable sheet curve and the core progression curve
+    /// must be THE SAME FUNCTION — duplicate definitions caused #292.
+    #[test]
+    fn sheet_curve_matches_progression_curve() {
+        for level in 1..=60 {
+            assert_eq!(
+                xp_for_level(level),
+                hakurei_core::progression::xp_to_reach(level),
+                "curve divergence at level {level}"
+            );
+        }
     }
 
     #[test]

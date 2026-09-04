@@ -12,6 +12,17 @@
 
 use std::collections::HashMap;
 
+/// #184 slice 1: THE single source of truth for the level curve — cumulative
+/// XP required to attain `level` from the L1 baseline (L2@100, L3@300,
+/// L4@600). Every consumer — the live progression store, the durable sheet,
+/// HUD unlock callouts, future prestige/milestone systems — must derive from
+/// this function. Duplicate curve definitions are what let the live store
+/// level at half the HUD's advertised pace (#292 root cause).
+pub fn xp_to_reach(level: u32) -> u64 {
+    let n = u64::from(level.saturating_sub(1));
+    100 * n * (n + 1) / 2
+}
+
 /// One subject's persistent sheet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CharacterSheet {
@@ -40,8 +51,7 @@ impl CharacterSheet {
     /// live store leveled players at HALF the pace every other surface
     /// (HUD bar, unlock callouts, kit tiers, design docs) promised.
     fn threshold(level: u32) -> u64 {
-        let n = u64::from(level.saturating_sub(1));
-        100 * n * (n + 1) / 2
+        crate::progression::xp_to_reach(level)
     }
 
     /// Apply an XP grant, advancing the level while thresholds hold.
