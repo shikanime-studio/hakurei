@@ -419,6 +419,14 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
         }
     }
 
+    // #302: player-team idle_ap_turns from the #282 entity counters.
+    let idle_ap_player: u64 = w
+        .entities
+        .values()
+        .filter(|e| is_player_team(e.faction))
+        .map(|e| e.idle_ap_turns as u64)
+        .sum();
+
     MatchResult {
         scenario: scenario.to_string(),
         resolved: !timed_out,
@@ -428,6 +436,7 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
         damage_player,
         commands,
         rejected,
+        idle_ap_player,
         max_cast_streak,
         ai_move_ratio: if ai_turns > 0 {
             ai_moves as f64 / ai_turns as f64
@@ -472,6 +481,10 @@ struct MatchResult {
     /// |player HP% - enemy HP%| at the end; small = close match.
     margin_pct: i64,
     idle_turns: u64,
+    /// #302: player-team idle_ap_turns straight from the #282 entity
+    /// counters — the real-client metric replacing the harness-cadence
+    /// EndTurn count as the headline idle signal.
+    idle_ap_player: u64,
     /// Subset of `idle_turns` where the actor was frozen — CC, not kit
     /// poverty (#166 diagnostics).
     idle_frozen: u64,
@@ -952,8 +965,14 @@ fn leveled_population_balance_gate() {
             rs.iter().map(|r| r.cause_idle).sum::<u64>(),
         );
         let c_total = (c_app + c_st + c_pl + c_id).max(1);
+        // #302: the headline idle signal is now the #282 per-entity counter
+        // (idle AP turns banked by player-team entities per 100 played
+        // ticks) — real-client semantics. The old EndTurn-command idle%
+        // stays as a diagnostic (it measures the harness cadence).
+        let idle_ap_player = rs.iter().map(|r| r.idle_ap_player).sum::<u64>();
+        let idle_ap_per_100 = idle_ap_player as f64 / (total_ticks.max(1) as f64) * 100.0;
         eprintln!(
-            "{:>10} | {:>4.1} | ticks {:>5.1} | leads {:.1} | margin {:>4.1}% | idle {:>4.1}% (frozen {:>4.1}) | phase_reach {} | ai_move% {:.1} | max_streak {} | band adj/mid/far {:.0}/{:.0}/{:.0}% (n={}) | dmg_taken {} | causes app/stance/player/idle {:.0}/{:.0}/{:.0}/{:.0}%",
+            "{:>10} | {:>4.1} | ticks {:>5.1} | leads {:.1} | margin {:>4.1}% | idle {:>4.1}% (frozen {:>4.1}) | idleAP/100t {:.1} | phase_reach {} | ai_move% {:.1} | max_streak {} | band adj/mid/far {:.0}/{:.0}/{:.0}% (n={}) | dmg_taken {} | causes app/stance/player/idle {:.0}/{:.0}/{:.0}/{:.0}%",
             tname,
             pct,
             avg_ticks,
@@ -961,6 +980,7 @@ fn leveled_population_balance_gate() {
             avg_margin,
             idle_pct,
             frozen_pct,
+            idle_ap_per_100,
             max_phase,
             ai_move_pct,
             max_streak,
