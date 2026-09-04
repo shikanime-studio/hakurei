@@ -133,22 +133,25 @@ impl LobbyService for LobbyServiceImpl {
             // #79 slice 3: the private battle's player entity spawns with the
             // sheet's kit tier (L1-2 first card, L3-4 two, L5+ full kit).
             let mut world = crate::world_impl::seed_world();
-            let tier = match &self.sheets {
-                Some(store) => store.load(subject_ref.as_str()).await.kit_tier(),
-                None => 3,
+            // #184 slice 2: load the level too so milestone budget bonuses
+            // apply on top of the tier kit.
+            let (tier, level) = match &self.sheets {
+                Some(store) => {
+                    let sheet = store.load(subject_ref.as_str()).await;
+                    (sheet.kit_tier(), sheet.level)
+                }
+                None => (3, 1),
             };
             if let Some(pos) = world.entities.get(&entity).map(|e| e.pos) {
                 let class = world.entities.get(&entity).map(|e| e.class);
                 if let Some(class) = class {
                     let faction = hakurei_core::world::FACTION_HAKUREI;
                     world.entities.remove(&entity);
-                    world.spawn_entity_with_kit(
-                        entity,
-                        class,
-                        faction,
-                        pos,
-                        hakurei_core::world::sim::kit_for_tier(class, tier),
-                    );
+                    let mut kit = hakurei_core::world::sim::kit_for_tier(class, tier);
+                    // #184 slice 2: milestone budget bonus (L7 +1 AP, L9 +2 AP +1 MP).
+                    let (ap_b, mp_b) = hakurei_core::progression::milestone_budget_bonus(level);
+                    kit.budgets = (kit.budgets.0 + ap_b, kit.budgets.1 + mp_b);
+                    world.spawn_entity_with_kit(entity, class, faction, pos, kit);
                 }
             }
             Some(registry.spawn_battle(world, subject_ref).id)

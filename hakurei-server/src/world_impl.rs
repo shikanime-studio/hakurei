@@ -674,9 +674,13 @@ impl WorldServiceImpl {
         // #233: next kit-width unlock (L3 = 2nd card, L5 = 3rd card). The
         // cumulative-XP thresholds come from the same curve `xp_for_level` uses,
         // so the HUD can name the payoff the XP bar fills toward.
+        // #184 slice 2: post-max levels surface milestone callouts instead of a
+        // blank label — vertical progression stays legible past the full kit.
         let (unlock_level, unlock_label) = match level {
             0..=1 => (3, "2nd spellcard"),
             2..=3 => (5, "3rd spellcard"),
+            4..=6 => (7, "+1 AP milestone"),
+            7..=8 => (9, "+2 AP · +1 MP milestone"),
             _ => (0, ""),
         };
         let unlock_xp = if unlock_level == 0 {

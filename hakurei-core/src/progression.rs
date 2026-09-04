@@ -23,6 +23,29 @@ pub fn xp_to_reach(level: u32) -> u64 {
     100 * n * (n + 1) / 2
 }
 
+/// #184 slice 2: milestone budget bonuses — vertical depth beyond kit width.
+/// A player at L7+ spawns with +1 AP, at L9+ with +2 AP and +1 MP on top of
+/// `kit_for_tier`'s tier budget. Milestones give the post-L3 grind (grant
+/// tail 16-31 XP vs 600/1000/1500 thresholds) concrete payoffs instead of
+/// number-less level ups. Single source of truth, same rule as the curve.
+pub fn milestone_budget_bonus(level: u32) -> (u32, u32) {
+    match level {
+        0..=6 => (0, 0),
+        7..=8 => (1, 0),
+        _ => (2, 1),
+    }
+}
+
+/// #184 slice 2: the named milestone reached at `level`, if any — for HUD
+/// unlock callouts ("L7: +1 AP milestone").
+pub fn milestone_label(level: u32) -> Option<&'static str> {
+    match level {
+        7 => Some("+1 AP milestone"),
+        9 => Some("+2 AP · +1 MP milestone"),
+        _ => None,
+    }
+}
+
 /// One subject's persistent sheet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CharacterSheet {
@@ -290,6 +313,19 @@ mod tests {
         assert_eq!(grant_for(Outcome::Loss, 4), 30, "floor applies once decay reaches it");
         assert_eq!(grant_for(Outcome::Loss, 5), 22, "clamped to win tail 23 minus 1");
         assert_eq!(grant_for(Outcome::Loss, 50), 16, "deep loss follows the capped win tail");
+    }
+
+    /// #184 slice 2: milestone bonuses are monotone and gated at L7/L9.
+    #[test]
+    fn milestone_budgets_gate_at_l7_and_l9() {
+        assert_eq!(milestone_budget_bonus(1), (0, 0));
+        assert_eq!(milestone_budget_bonus(6), (0, 0));
+        assert_eq!(milestone_budget_bonus(7), (1, 0));
+        assert_eq!(milestone_budget_bonus(8), (1, 0));
+        assert_eq!(milestone_budget_bonus(9), (2, 1));
+        assert_eq!(milestone_label(7), Some("+1 AP milestone"));
+        assert_eq!(milestone_label(9), Some("+2 AP · +1 MP milestone"));
+        assert_eq!(milestone_label(6), None);
     }
 
     #[test]
