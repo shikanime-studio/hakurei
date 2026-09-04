@@ -587,6 +587,7 @@ fn generic_player(w: &World, me: EntityId, style: Style, seed: u32) -> Command {
                 SpellEffect::Drain(amount) => amount as i64 + amount.div_ceil(2) as i64,
                 // #172: light utility score for displacement cards.
                 SpellEffect::Push(_) | SpellEffect::Pull(_) => 10,
+                SpellEffect::Glyph { .. } => 15,
                 _ => continue,
             };
             // Prefer higher score; break ties toward the nearer enemy.

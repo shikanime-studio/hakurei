@@ -37,6 +37,9 @@ pub enum SpellEffect {
     /// #172: pull every entity in the AoE `u32` cells toward the caster
     /// (stopped by bounds/occupancy/the caster's own cell). No damage.
     Pull(u32),
+    /// #172 slice 2: place a glyph on the AoE cells dealing `damage` per
+    /// turn-start to enemies standing in it, lasting `duration` turns.
+    Glyph { damage: u32, duration: u32 },
 }
 
 /// An equippable ability — the Dofus "spell" reskin (`data-model.md` §6).
@@ -244,6 +247,15 @@ pub fn remilia_spellcards() -> Vec<Spellcard> {
             range: 1,
             aoe: AoeShape::Radius(1),
             effect: SpellEffect::Drain(6),
+        },
+        // #172 slice 2: zone denial — the vampire claims ground. Cheap, weak
+        // per tick, but it compounds every turn the enemy loiters.
+        Spellcard {
+            name: "Scarlet Mist",
+            ap_cost: 2,
+            range: 5,
+            aoe: AoeShape::Radius(1),
+            effect: SpellEffect::Glyph { damage: 3, duration: 3 },
         },
     ]
 }

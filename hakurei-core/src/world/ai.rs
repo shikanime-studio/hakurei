@@ -220,6 +220,9 @@ fn best_spellcast(world: &World, actor: EntityId, enemies: &[EntityId]) -> Optio
                 // #172: displacement scores as light utility — worth casting
                 // to reposition a threatening target, but below any damage.
                 SpellEffect::Push(_) | SpellEffect::Pull(_) => 10,
+                // #172 slice 2: glyph scores as zone denial — moderate value,
+                // strongest when the enemy has no clean answer yet.
+                SpellEffect::Glyph { .. } => 15,
             };
             let candidate = (score, u32::MAX - card.ap_cost, index as u32, target);
             if best.is_none_or(|b| candidate > b) {
