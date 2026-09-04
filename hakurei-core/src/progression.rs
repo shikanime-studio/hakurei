@@ -95,10 +95,21 @@ pub fn grant_for(outcome: Outcome, repeat: u32) -> u64 {
             floored.min(grant_for(Outcome::Win, repeat).saturating_sub(1))
         }
         Outcome::Draw => {
-            // #268: draw = half a loss, never above floor 30, always strictly
-            // below the loss grant at the same repeat index.
+            // #268: a draw pays `loss / 2`, clamped to at most `loss - 1`, so
+            // forcing a draw by turtling to escalation can never out-pay an
+            // honest loss at any repeat index.
+            // #289: the flat 30 floor made repeats 2-4 near-ties (draw paid
+            // 67-97% of a loss — a 3 XP gap at r3-r4). The floor now applies
+            // ONLY to repeats 0-1 (learning reps); deeper repeats pay the
+            // true half-loss so forcing mutual elimination decays alongside
+            // every other route.
             let loss = grant_for(Outcome::Loss, repeat);
-            (loss / 2).max(30).min(loss.saturating_sub(1))
+            let half = loss / 2;
+            if repeat <= 1 {
+                half.max(30).min(loss.saturating_sub(1))
+            } else {
+                half.min(loss.saturating_sub(1))
+            }
         }
     }
 }
@@ -343,10 +354,13 @@ mod tests {
                 draw < loss,
                 "repeat {repeat}: draw ({draw}) must be strictly below loss ({loss})"
             );
-            if loss >= 31 {
+            if repeat <= 1 {
+                assert_eq!(draw, 30, "repeat {repeat}: draw floor 30 (learning reps)");
+            } else {
                 assert_eq!(
-                    draw, 30,
-                    "repeat {repeat}: draw floor 30 while loss is {loss}"
+                    draw,
+                    loss / 2,
+                    "repeat {repeat}: deep draw pays true half-loss (#289)"
                 );
             }
             // A draw also never out-pays a win at the same index (transitively
@@ -364,5 +378,24 @@ mod tests {
     fn first_draw_pays_half_of_first_loss() {
         assert_eq!(grant_for(Outcome::Draw, 0), 30);
         assert_eq!(grant_for(Outcome::Loss, 0), 60);
+    }
+
+    /// #289: at repeats 2-4 the flat 30 floor made forced draws near-ties
+    /// with losses (67-97% of a loss). The floor now applies only to
+    /// repeats 0-1; deeper draws pay true half-loss so the draw/loss gap
+    /// stays meaningful where most learning reps happen.
+    #[test]
+    fn deep_repeat_draws_no_longer_near_tie_losses() {
+        assert_eq!(grant_for(Outcome::Draw, 2), 22, "r2: half of loss 45");
+        assert_eq!(grant_for(Outcome::Draw, 3), 16, "r3: half of loss 33");
+        assert_eq!(grant_for(Outcome::Draw, 4), 15, "r4: half of loss 30");
+        for repeat in 2..12 {
+            let loss = grant_for(Outcome::Loss, repeat);
+            let draw = grant_for(Outcome::Draw, repeat);
+            assert!(
+                loss - draw >= 8,
+                "repeat {repeat}: draw ({draw}) must trail loss ({loss}) by a meaningful margin"
+            );
+        }
     }
 }
