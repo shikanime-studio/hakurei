@@ -442,14 +442,18 @@ fn step_spellcard(
     // (issue #63): friendly fire on control/heal effects is opt-out only.
     let mut died: Vec<EntityId> = Vec::new();
     let mut drained = 0u32;
+    // #172: (entity, cells, is_push) — applied after the victim loop.
+    let mut displacement_queue: Vec<(EntityId, u32, bool)> = Vec::new();
     // #282 postmortem: damage the caster dealt this cast (applied after the
     // loop — the victims iter_mut holds the entity map).
     let mut caster_damage = 0u32;
     for cell in &affected {
         for (id, entity) in world.entities.iter_mut() {
             if entity.alive && entity.pos == *cell {
-                if matches!(card_effect, SpellEffect::Freeze | SpellEffect::Drain(_))
-                    && (*id == caster || entity.faction == caster_faction)
+                if matches!(
+                    card_effect,
+                    SpellEffect::Freeze | SpellEffect::Drain(_) | SpellEffect::Push(_) | SpellEffect::Pull(_)
+                ) && (*id == caster || entity.faction == caster_faction)
                 {
                     continue;
                 }
@@ -491,6 +495,14 @@ fn step_spellcard(
                             died.push(*id);
                         }
                     }
+                    SpellEffect::Push(cells) => {
+                        // #172: queued; applied after the loop so occupancy
+                        // checks see a settled board.
+                        displacement_queue.push((*id, cells, true));
+                    }
+                    SpellEffect::Pull(cells) => {
+                        displacement_queue.push((*id, cells, false));
+                    }
                 }
             }
         }
@@ -518,6 +530,55 @@ fn step_spellcard(
         .any(|e| matches!(e, Event::Damage { .. } | Event::Healed { .. }));
     if dealt_damage {
         world.escalation = 0;
+    }
+
+    // #172: apply queued displacements now that the victim loop has
+    // released the borrow. Push = away from caster, Pull = toward caster;
+    // movement stops at bounds, occupancy, or (for pull) the caster's cell.
+    // Displacement ignores MP — it's the card's effect. Each successful
+    // displacement cell emits Event::Moved so clients animate it.
+    for (id, cells, is_push) in &displacement_queue {
+        let Some(caster_pos) = world.entities.get(&caster).map(|e| e.pos) else {
+            continue;
+        };
+        let (mut dir_x, mut dir_y) = (0i32, 0i32);
+        {
+            let Some(victim) = world.entities.get(id) else {
+                continue;
+            };
+            if !victim.alive {
+                continue;
+            }
+            dir_x = (victim.pos.x - caster_pos.x).signum();
+            dir_y = (victim.pos.y - caster_pos.y).signum();
+        }
+        // #172: displacement moves one cell at a time, re-checking bounds and
+        // occupancy each step; pull never enters the caster's own cell.
+        for _ in 0..*cells {
+            let (cur, step_coord) = {
+                let victim = world.entities.get(id).unwrap();
+                let next = if *is_push {
+                    Coord::new(victim.pos.x + dir_x, victim.pos.y + dir_y)
+                } else {
+                    Coord::new(victim.pos.x - dir_x, victim.pos.y - dir_y)
+                };
+                (victim.pos, next)
+            };
+            if !in_bounds(step_coord, bounds) || world.occupied_by_other(step_coord, *id) {
+                break;
+            }
+            if !*is_push && step_coord == caster_pos {
+                break;
+            }
+            let victim = world.entities.get_mut(id).unwrap();
+            victim.pos = step_coord;
+            events.push(Event::Moved {
+                actor: *id,
+                from: cur,
+                to: step_coord,
+                mp_cost: 0,
+            });
+        }
     }
 
     // #282 postmortem: credit the caster's dealt damage now that the victim
@@ -672,5 +733,72 @@ mod postmortem_counters_tests {
             );
         }
         let _ = StatusKind::Frozen; // keep import used when branches skip
+    }
+}
+
+
+#[cfg(test)]
+mod displacement_tests {
+    use super::*;
+    use crate::world::character::SpellEffect;
+    use crate::world::types::{Command, StatusKind};
+
+    /// #172: Push moves the victim away from the caster, cell by cell,
+    /// stopping at bounds/occupancy. No damage is dealt.
+    #[test]
+    fn push_displaces_victim_away_from_caster() {
+        let mut w = World::new(9, 9);
+        // Reimu (0, player) and a Mountain mob, 3 cells apart on one row.
+        w.spawn_entity(0, 0, 0, Coord::new(2, 4));
+        w.spawn_entity(1, 1, 2, Coord::new(5, 4));
+        w.active_entity = 0;
+        // Give Reimu a push-2 card as her only card.
+        w.entities.get_mut(&0).unwrap().spellcard_set = vec![crate::world::character::Spellcard {
+            name: "Wind Blast",
+            ap_cost: 3,
+            range: 4,
+            aoe: crate::world::grid::AoeShape::Single,
+            effect: SpellEffect::Push(2),
+        }];
+
+        let before = w.entities[&1].pos;
+        let (w2, events) = step(w, Command::ApplySpellcard {
+            caster: 0,
+            card_index: 0,
+            target: Coord::new(5, 4),
+        });
+        let after = w2.entities[&1].pos;
+        assert_eq!(after, Coord::new(7, 4), "victim pushed 2 cells away, was at {before:?}");
+        assert!(events.iter().any(|e| matches!(e, Event::Moved { actor: 1, .. })));
+        assert!(
+            !events.iter().any(|e| matches!(e, Event::Damage { .. })),
+            "push deals no damage"
+        );
+        assert_eq!(w2.entities[&1].hp, w2.entities[&1].max_hp);
+    }
+
+    /// #172: pull drags the victim toward the caster and never enters the
+    /// caster's own cell.
+    #[test]
+    fn pull_never_enters_casters_cell() {
+        let mut w = World::new(9, 9);
+        w.spawn_entity(0, 0, 0, Coord::new(4, 4));
+        w.spawn_entity(1, 1, 2, Coord::new(7, 4));
+        w.active_entity = 0;
+        w.entities.get_mut(&0).unwrap().spellcard_set = vec![crate::world::character::Spellcard {
+            name: "Chain Yank",
+            ap_cost: 3,
+            range: 5,
+            aoe: crate::world::grid::AoeShape::Single,
+            effect: SpellEffect::Pull(5),
+        }];
+
+        let (w2, _) = step(w, Command::ApplySpellcard {
+            caster: 0,
+            card_index: 0,
+            target: Coord::new(7, 4),
+        });
+        // Pull 5 toward (4,4) from (7,4) would cross the caster; stops adjacent.
+        assert_eq!(w2.entities[&1].pos, Coord::new(5, 4));
     }
 }

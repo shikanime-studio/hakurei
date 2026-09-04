@@ -122,6 +122,10 @@ fn generic_player(w: &World, me: EntityId, style: PlayerStyle) -> Command {
                 hakurei_core::world::character::SpellEffect::Damage(_) => 0u32,
                 hakurei_core::world::character::SpellEffect::Freeze => 1u32,
                 hakurei_core::world::character::SpellEffect::Drain(_) => 2u32,
+                // #172: displacement counts as control (like freeze) for
+                // archetype preference ordering.
+                hakurei_core::world::character::SpellEffect::Push(_) => 1u32,
+                hakurei_core::world::character::SpellEffect::Pull(_) => 1u32,
             };
             castable.push((i as u32, c.ap_cost, eff));
         }
