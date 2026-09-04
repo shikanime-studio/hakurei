@@ -67,6 +67,8 @@ pub struct WorldServiceImpl {
     /// is set, in-memory otherwise. The watcher mirrors every award here so
     /// sheets survive restarts.
     pub sheets: crate::sheet::SheetStore,
+    /// #178 slice 1: identity rows behind subjects (data-model minimum).
+    pub accounts: crate::accounts::AccountStore,
     /// Scenario name for grant attribution (env-selected at boot).
     scenario_name: String,
     /// #79 idempotence: the winner already granted this actor lifetime.
@@ -118,6 +120,7 @@ impl WorldServiceImpl {
             epoch,
             registry: None,
             progression: std::sync::Arc::new(tokio::sync::Mutex::new(prog)),
+            accounts: crate::accounts::AccountStore::connect().await,
             sheets,
             scenario_name: std::env::var("HAKUREI_SCENARIO").unwrap_or_else(|_| "skirmish".into()),
             awarded_winner: std::sync::Arc::new(tokio::sync::Mutex::new(None)),
@@ -177,6 +180,7 @@ impl WorldServiceImpl {
         let awarded = self.awarded_winner.clone();
         let scenario = self.scenario_name.clone();
         let sheets = self.sheets.clone();
+        let accounts = self.accounts.clone_arc();
         tokio::spawn(async move {
             let Ok(mut rx) = actor.ask(Subscribe).into_future().await else {
                 tracing::error!("progression watcher: subscribe failed");
@@ -218,6 +222,9 @@ impl WorldServiceImpl {
                     if let Ok(hakurei_core::world::Owner::Subject(ref subject)) =
                         actor.ask(hakurei_core::world::actor::OwnerOf { entity: e.id }).await
                     {
+                        // #178 slice 1: ensure the identity row exists for any
+                        // subject that reaches the progression path.
+                        let _ = accounts.get_or_create(subject).await;
                         let result = match outcome_for_all {
                             Some(o) => o,
                             None => {

@@ -80,6 +80,12 @@ pub struct SheetStore {
 }
 
 impl SheetStore {
+    /// Shared handle: clones share the same backing map (the durable view
+    /// the reset path reads through).
+    pub fn clone_store(&self) -> Self {
+        self.clone()
+    }
+
     /// Open against `DATABASE_URL` if set (migrations run via sqlx), else
     /// in-memory.
     pub async fn connect() -> Self {
