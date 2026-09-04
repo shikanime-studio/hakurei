@@ -25,9 +25,19 @@ pub fn kit_for_tier(
 ) -> KitSpec {
     let full = spellcards_for_class(class);
     let n = full.len().min(tier.max(1));
+    // #296: wider kits need wider budgets, or endgame turns end with banked
+    // AP and no legal sink (the idle-AP pacing defect: 24-25% idle across
+    // tiers, 11.6% frozen-idle at L7). Higher tiers grow the AP budget so
+    // leftover AP is a choice, not a tax.
+    let (base_ap, base_mp) = budget_for_class(class);
+    let ap_bonus = match tier {
+        0..=2 => 0,
+        3..=4 => 1,
+        _ => 2,
+    };
     KitSpec {
         spellcards: full.into_iter().take(n).collect(),
-        budgets: budget_for_class(class),
+        budgets: (base_ap + ap_bonus, base_mp),
     }
 }
 
@@ -594,10 +604,18 @@ mod kit_tier_tests {
         assert_eq!(kit_for_tier(REIMU, 3).spellcards.len(), full.len().min(3));
         assert_eq!(kit_for_tier(REIMU, 1).spellcards.len(), 1);
         assert_eq!(kit_for_tier(REIMU, 2).spellcards.len(), 2.min(full.len()));
-        // Tier never exceeds the table; budgets unchanged.
-        for t in 1..=5 {
-            assert_eq!(kit_for_tier(REIMU, t).budgets, budget_for_class(REIMU));
-        }
+        // Tier never exceeds the table; AP budget grows with tier (#296):
+        // tiers 1-2 keep the base budget, tier 3-4 get +1, tier 5+ get +2.
+        assert_eq!(kit_for_tier(REIMU, 1).budgets, budget_for_class(REIMU));
+        assert_eq!(kit_for_tier(REIMU, 2).budgets, budget_for_class(REIMU));
+        assert_eq!(
+            kit_for_tier(REIMU, 3).budgets,
+            (budget_for_class(REIMU).0 + 1, budget_for_class(REIMU).1)
+        );
+        assert_eq!(
+            kit_for_tier(REIMU, 5).budgets,
+            (budget_for_class(REIMU).0 + 2, budget_for_class(REIMU).1)
+        );
         // Full-kit spawn equals the class default.
         let w_full_kit = KitSpec {
             spellcards: full.clone(),

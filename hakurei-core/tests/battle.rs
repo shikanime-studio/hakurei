@@ -207,7 +207,9 @@ fn freeze_applies_status_and_is_idempotent() {
 fn turn_started_carries_fresh_budgets() {
     let world = skirmish();
     let (world, events) = step(world, Command::EndTurn);
-    let (ap, mp) = hakurei_core::world::budget_for_class(CIRNO);
+    // #296: spawn_entity uses kit_for_tier(class, 3), whose AP budget now
+    // carries the tier-3 growth (+1) on top of the class base.
+    let (ap, mp) = hakurei_core::world::sim::kit_for_tier(CIRNO, 3).budgets;
     assert!(events.iter().any(|e| matches!(
         e,
         Event::TurnStarted {

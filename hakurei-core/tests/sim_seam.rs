@@ -126,9 +126,10 @@ fn end_turn_advances_active_entity_and_resets_budgets() {
             .iter()
             .any(|e| matches!(e, Event::TurnEnded { next_entity: 1 }))
     );
-    // Entity 1's budget should be reset to full.
+    // Entity 1's budget should be reset to full — kit_for_tier(3) AP,
+    // which carries the #296 tier-3 growth (+1) over the class base.
     let e1 = result.entities.get(&1).unwrap();
-    let (ap, mp) = hakurei_core::world::budget_for_class(CIRNO);
+    let (ap, mp) = hakurei_core::world::sim::kit_for_tier(CIRNO, 3).budgets;
     assert_eq!(e1.ap, ap);
     assert_eq!(e1.mp, mp);
 }
