@@ -32,9 +32,15 @@ impl CharacterSheet {
         }
     }
 
-    /// Total XP required to reach `level` (cumulative threshold).
+    /// Cumulative XP required to attain `level` from the L1 baseline.
+    /// #292: unified with `hakurei_server::sheet::xp_for_level` — one curve,
+    /// one truth. L2 at 100, L3 at 300, L4 at 600 (the "L3 = 300" contract
+    /// the HUD unlock callouts and kit-tier gates assume). The old formula
+    /// (`100 * n * (n+1) / 2`) needed 300 XP for L2 and 600 for L3, so the
+    /// live store leveled players at HALF the pace every other surface
+    /// (HUD bar, unlock callouts, kit tiers, design docs) promised.
     fn threshold(level: u32) -> u64 {
-        let n = u64::from(level);
+        let n = u64::from(level.saturating_sub(1));
         100 * n * (n + 1) / 2
     }
 
@@ -192,7 +198,8 @@ mod tests {
     #[test]
     fn first_win_grants_full_xp_and_first_level() {
         let mut s = CharacterSheet::new("p");
-        // Level 2 threshold is 300; a single 100-grant must not reach it.
+        // #292: level 2 threshold is 100 (one curve everywhere); a single
+        // 100-grant crosses exactly into it.
         let (xp, levels) = record_battle(
             &mut s,
             &BattleOutcome {
@@ -201,8 +208,8 @@ mod tests {
             },
         );
         assert_eq!(xp, 100);
-        assert_eq!(levels, 0);
-        assert_eq!(s.level, 1);
+        assert_eq!(levels, 1, "100 XP crosses the unified L2 threshold");
+        assert_eq!(s.level, 2);
     }
 
     #[test]
@@ -212,7 +219,8 @@ mod tests {
             outcome: Outcome::Win,
             scenario: "skirmish".into(),
         };
-        // Diminishing: 100, 75, 56... cumulative crosses 300 at ~5 wins.
+        // Diminishing: 100, 75, 56... cumulative crosses the L3 bar (300)
+        // at ~5 wins under the unified curve (#292).
         let mut total = 0;
         for _ in 0..10 {
             let (g, _) = record_battle(&mut s, &o);
