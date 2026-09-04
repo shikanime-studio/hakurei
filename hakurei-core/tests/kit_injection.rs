@@ -65,7 +65,8 @@ fn custom_kit_differs_from_class_table() {
 fn wrapper_default_still_matches_class_table() {
     let mut w = hakurei_core::world::types::World::new(10, 10);
     let e = w.spawn_entity(0, CIRNO, FACTION_MOUNTAIN, Coord::new(0, 0));
-    assert_eq!(e.ap, 7);
+    // #296: spawn_entity defaults to tier 3, whose AP budget carries +1.
+    assert_eq!(e.ap, 8);
     assert_eq!(e.mp, 6);
     assert!(e.spellcard_set.iter().any(|c| c.name == "Perfect Freeze"));
 }
