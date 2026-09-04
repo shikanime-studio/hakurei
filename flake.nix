@@ -123,6 +123,38 @@
             }
           );
 
+          # #209/#207: the Bevy client as a package + installable desktop
+          # artifact. wgpu/winit dlopen graphics libs at runtime, so the bin
+          # is wrapped with an LD_LIBRARY_PATH pointing at the same closure
+          # the devenv shell uses (see graphicsLibs above).
+          hakurei-app = pkgs.rustPlatform.buildRustPackage (
+            commonRustArgs
+            // {
+              pname = "hakurei-app";
+              version = "0.1.0";
+              buildAndTestSubdir = "hakurei-app";
+              doCheck = false;
+            }
+          );
+
+          hakurei-app-wrapped = pkgs.writeShellScriptBin "hakurei-app" ''
+            export LD_LIBRARY_PATH=${
+              pkgs.lib.makeLibraryPath (
+                with pkgs;
+                  [
+                    libx11
+                    libxcursor
+                    libxi
+                    libxkbcommon
+                    libxrandr
+                    vulkan-loader
+                    wayland
+                  ]
+              )
+            }:''${LD_LIBRARY_PATH:-}"
+            exec ${hakurei-app}/bin/hakurei-app "$@"
+          '';
+
           # Distroless-style OCI image derived from the server's Nix
           # closure: no Dockerfile, no dependency redeclaration. Runs
           # in-memory (no DATABASE_URL); persistence stays an env concern.
@@ -155,7 +187,7 @@
         in
         {
           packages = {
-            inherit hakurei-server hakurei-agent hakurei-server-oci;
+            inherit hakurei-server hakurei-agent hakurei-app hakurei-app-wrapped hakurei-server-oci;
           };
 
           devenv.shells.default = {
