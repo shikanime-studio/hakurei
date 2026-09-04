@@ -12,6 +12,7 @@
 
 pub mod ai;
 pub mod accounts;
+pub mod economy;
 pub mod auth;
 pub mod battle_registry;
 pub mod bootstrap;
