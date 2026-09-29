@@ -138,11 +138,11 @@ fn generic_player(w: &World, me: EntityId, style: PlayerStyle) -> Command {
         // would, instead of the old no-op where both branches returned the
         // same command.
         if matches!(style, PlayerStyle::Defensive) {
-            let in_danger = (w.entities[&me].pos.x - target.x).abs()
+            let in_danger = (w.entities[&me].pos.x - target.x)
+                .abs()
                 .max((w.entities[&me].pos.y - target.y).abs())
                 <= 2;
-            let hold_roll =
-                fast_rand(me.wrapping_add(w.tick as u32).wrapping_add(999)) % 4 < 1;
+            let hold_roll = fast_rand(me.wrapping_add(w.tick as u32).wrapping_add(999)) % 4 < 1;
             if hold_roll && !in_danger {
                 return Command::EndTurn;
             }
@@ -177,7 +177,8 @@ fn generic_player(w: &World, me: EntityId, style: PlayerStyle) -> Command {
     // Rusher by KITING: when an enemy is within Chebyshev 2 and nothing is
     // castable, it steps away instead of standing in melee range.
     if matches!(style, PlayerStyle::Defensive) {
-        let dist = (w.entities[&me].pos.x - target.x).abs()
+        let dist = (w.entities[&me].pos.x - target.x)
+            .abs()
             .max((w.entities[&me].pos.y - target.y).abs());
         if dist <= 2 && entity.mp > 0 {
             // Kite: one tile away from the nearest enemy (Manhattan step).
@@ -188,11 +189,7 @@ fn generic_player(w: &World, me: EntityId, style: PlayerStyle) -> Command {
             } else {
                 Coord::new(entity.pos.x, entity.pos.y + dy)
             };
-            if step_c.x >= 0
-                && step_c.x < w.width
-                && step_c.y >= 0
-                && step_c.y < w.height
-            {
+            if step_c.x >= 0 && step_c.x < w.width && step_c.y >= 0 && step_c.y < w.height {
                 return Command::Move {
                     actor: me,
                     path: vec![step_c],

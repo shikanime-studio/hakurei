@@ -1,0 +1,7 @@
+# Normalize all text files to LF on commit; prevents CRLF recurrence.
+* text=auto eol=lf
+# Binary assets
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary

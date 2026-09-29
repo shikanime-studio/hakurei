@@ -39,12 +39,7 @@ impl AccountStore {
                     .await
                 {
                     Ok(p) => {
-                        if let Err(e) = sqlx::migrate!(
-                            "./migrations"
-                        )
-                        .run(&p)
-                        .await
-                        {
+                        if let Err(e) = sqlx::migrate!("./migrations").run(&p).await {
                             tracing::warn!(error = %e, "account migrate failed; memory fallback");
                             return Self {
                                 mem: Default::default(),

@@ -10,12 +10,12 @@
 //! - `obs` — metrics/telemetry.
 //! - `persistence` — Postgres checkpoint backend (ADR-004).
 
-pub mod ai;
 pub mod accounts;
-pub mod economy;
+pub mod ai;
 pub mod auth;
 pub mod battle_registry;
 pub mod bootstrap;
+pub mod economy;
 pub mod lobby;
 pub mod obs;
 pub mod overworld;

@@ -213,9 +213,9 @@ async fn two_human_clients_resolve_one_battle() {
     // #79: both subjects earned XP from the resolved battle.
     let prog = svc.progression.lock().await;
     for subject in ["player-a", "player-b"] {
-        let sheet = prog
-            .get(subject)
-            .unwrap_or_else(|| panic!("{subject} has no progression sheet after a resolved battle"));
+        let sheet = prog.get(subject).unwrap_or_else(|| {
+            panic!("{subject} has no progression sheet after a resolved battle")
+        });
         assert!(sheet.xp > 0, "{subject} earned no XP");
     }
     drop(prog);

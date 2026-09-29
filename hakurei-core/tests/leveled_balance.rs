@@ -332,10 +332,7 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
         // #267: a terminal draw MUST emit Event::Draw alongside the
         // mutual_elimination flag — clients depend on the event to announce
         // the cause.
-        if events
-            .iter()
-            .any(|e| matches!(e, Event::Draw { .. }))
-        {
+        if events.iter().any(|e| matches!(e, Event::Draw { .. })) {
             draw_events += 1;
         }
         for e in &events {
@@ -695,9 +692,7 @@ fn generic_player(w: &World, me: EntityId, style: Style, seed: u32) -> Command {
             // Identity kept imperfect: still casts when a card is ready and
             // it is NOT in immediate danger, and the seed-gaited "stand and
             // hope" streak (seed % 3 != 0) is preserved as casual noise.
-            let cheb = |a: Coord, b: Coord| {
-                (a.x - b.x).abs().max((a.y - b.y).abs())
-            };
+            let cheb = |a: Coord, b: Coord| (a.x - b.x).abs().max((a.y - b.y).abs());
             let adjacent_threat = enemies
                 .iter()
                 .any(|&e| cheb(w.entities[&e].pos, entity.pos) <= 1);

@@ -1,50 +1,52 @@
 # Critic Review 2/3 — Genre-Veteran Tactician (AP/MP economy lens)
 
-Scope: `hakurei-dossier-it1.md` — spell math, budget design, positioning incentives, stall risk, progression economy.
+Scope: `hakurei-dossier-it1.md` — spell math, budget design, positioning
+incentives, stall risk, progression economy.
 
 ## Spell math: dmg-per-AP audit
 
-Every kit inverts Dofus pricing logic: **the shortest-range spell is the most efficient**.
+Every kit inverts Dofus pricing logic: **the shortest-range spell is the most
+efficient**.
 
-| Card | AP | Range | dmg | dmg/AP |
-|---|---|---|---|---|
-| Remilia Scarlet Needle | 3 | 1 | 13 | **4.33** |
-| Reimu Evil-Expelling | 3 | 1 | 12 | **4.00** |
-| Meiling Colorful Sign | 3 | 1 | 11 | 3.67 |
-| Reimu Dream Seal | 3 | 4 | 10 | 3.33 |
-| Marisa Spark / Love Sign | 5/3 | 6/3 | 15/9 | 3.00 |
-| Cirno Cold Sign | 2 | 2 | 6 | 3.00 |
-| Meiling Jade Tower | 5 | 1 | 14 | 2.80 |
-| Cirno Icicle Fall | 3 | 5 | 8 | 2.67 |
-| Marisa Stars | 3 | 4 | 7 | 2.33 |
-| Reimu Yin Orb | 4 | 2 | 8 | 2.00 |
-| Meiling Rain Dragon | 4 | 4 | 8 | 2.00 |
-| Remilia Fate Steal (drain) | 3 | 6 | 4 | 1.33 (2.67 swing/AP) |
+| Card                       | AP  | Range | dmg  | dmg/AP               |
+| -------------------------- | --- | ----- | ---- | -------------------- |
+| Remilia Scarlet Needle     | 3   | 1     | 13   | **4.33**             |
+| Reimu Evil-Expelling       | 3   | 1     | 12   | **4.00**             |
+| Meiling Colorful Sign      | 3   | 1     | 11   | 3.67                 |
+| Reimu Dream Seal           | 3   | 4     | 10   | 3.33                 |
+| Marisa Spark / Love Sign   | 5/3 | 6/3   | 15/9 | 3.00                 |
+| Cirno Cold Sign            | 2   | 2     | 6    | 3.00                 |
+| Meiling Jade Tower         | 5   | 1     | 14   | 2.80                 |
+| Cirno Icicle Fall          | 3   | 5     | 8    | 2.67                 |
+| Marisa Stars               | 3   | 4     | 7    | 2.33                 |
+| Reimu Yin Orb              | 4   | 2     | 8    | 2.00                 |
+| Meiling Rain Dragon        | 4   | 4     | 8    | 2.00                 |
+| Remilia Fate Steal (drain) | 3   | 6     | 4    | 1.33 (2.67 swing/AP) |
 
-Range-1 cards average ~3.9 dmg/AP; range-4+ cards average ~2.7. In Dofus, reach is
-paid for out of efficiency; here melee is strictly superior per AP, so every
+Range-1 cards average ~3.9 dmg/AP; range-4+ cards average ~2.7. In Dofus, reach
+is paid for out of efficiency; here melee is strictly superior per AP, so every
 matchup collapses into adjacent slugfests as soon as MP allows. The one ranged
-exception is Master Spark (3.0 at range 6, cross AoE) — the only correctly priced
-spell in the game.
+exception is Master Spark (3.0 at range 6, cross AoE) — the only correctly
+priced spell in the game.
 
 Full-dump burst ceilings: Reimu 30 dmg / 9AP, Marisa 33 / 11, Cirno 24 / 9,
 Remilia 39 / 9, Meiling 33 / 9. Against observed avg player damage of **14.8**
 (L1 aggregate), scripts are converting only **38–62% of their action economy** —
-and with budgets this loose there's no penalty for leaving AP on the table, which
-is exactly why scripts don't bother.
+and with budgets this loose there's no penalty for leaving AP on the table,
+which is exactly why scripts don't bother.
 
 ## Budget design: AP doesn't bind
 
 Budgets are Reimu 10/6, Marisa 11/5, Cirno 10/7, Remilia 11/4, Meiling 11/5.
-With top spells at 3–5 AP, every class dumps its full bar plus 0–2 leftover AP on
-autopilot (Marisa hits 11 exactly: Spark+Love+Love). There is no sequencing
-puzzle, no save-vs-spend tension — the dossier says it outright: tier grants of a
-second card + AP discount "change nothing while AP budgets are non-binding."
-When +1 card and cheaper casts move win% by literally zero, your core resource is
-inert. HP pools tell the same story: Remilia at 220 HP vs ~25–39 dmg/turn burst
-means ~6–9 turns of perfect focused fire minimum; with Fate Steal/Vampire Bite
-sustain, resolution can't be attrition-driven — so what actually decides games?
-The dossier never says. That's the scariest gap in it.
+With top spells at 3–5 AP, every class dumps its full bar plus 0–2 leftover AP
+on autopilot (Marisa hits 11 exactly: Spark+Love+Love). There is no sequencing
+puzzle, no save-vs-spend tension — the dossier says it outright: tier grants of
+a second card + AP discount "change nothing while AP budgets are non-binding."
+When +1 card and cheaper casts move win% by literally zero, your core resource
+is inert. HP pools tell the same story: Remilia at 220 HP vs ~25–39 dmg/turn
+burst means ~6–9 turns of perfect focused fire minimum; with Fate Steal/Vampire
+Bite sustain, resolution can't be attrition-driven — so what actually decides
+games? The dossier never says. That's the scariest gap in it.
 
 ## Positioning incentives
 
@@ -70,7 +72,7 @@ turtle pacing (~95 ticks = half the cap) is where you'll meet the cap again.
 ## Progression economy
 
 L1 → L3 is outcome-neutral (identical 83% / 71.3 ticks / 14.8 dmg): dead grant.
-L7 → 58%: raw card count is *negative* power under greedy retargeting — the
+L7 → 58%: raw card count is _negative_ power under greedy retargeting — the
 dossier honestly flags this, credit where due. Progression currently touches
 neither binding constraint (AP isn't binding, HP dwarfs output), so tiers can't
 matter until one does. TH06→TH15 campaign spine and 9 zones give content cadence
@@ -89,8 +91,8 @@ a home; the power curve to hang on it doesn't exist yet.
   would weaponize deliberately into a dominant strategy — what degrades AI win
   rates will flatten human kit identity.
 - And the headline 83% player win rate flatters the design because the Mountain
-  AI's passivity patterns (#110 live mob-passivity) punish themselves harder than
-  any human opponent would.
+  AI's passivity patterns (#110 live mob-passivity) punish themselves harder
+  than any human opponent would.
 
 SCORE: 5/10
 
