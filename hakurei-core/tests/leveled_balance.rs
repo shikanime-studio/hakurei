@@ -154,6 +154,10 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
     let mut ai_moves = 0u64;
     let mut cast_streaks: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
     let mut max_cast_streak = 0u32;
+    // #332: total boss spellcasts per match — the discriminative companion to
+    // max_cast_streak, which is pinned at the #227 same-tile cap (see gate
+    // output note) and therefore carries no per-match signal on its own.
+    let mut boss_casts = 0u64;
     let mut rejected = 0u64;
     let mut ticks = 0u64;
     let cap = 200u64;
@@ -224,6 +228,7 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
                     let streak = cast_streaks.entry(caster).or_insert(0);
                     *streak += 1;
                     max_cast_streak = max_cast_streak.max(*streak);
+                    boss_casts += 1;
                 }
             }
             _ => {
@@ -438,6 +443,7 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
         rejected,
         idle_ap_player,
         max_cast_streak,
+        boss_casts,
         ai_move_ratio: if ai_turns > 0 {
             ai_moves as f64 / ai_turns as f64
         } else {
@@ -474,7 +480,13 @@ struct MatchResult {
     /// #215: share of AI turns that reposition (forced-motion proxy).
     ai_move_ratio: f64,
     /// #227: longest run of consecutive casting turns by one entity.
+    /// Hard-capped at 3 by the #227 same-tile backstop (sim.rs zeroes boss AP
+    /// at a same-tile streak >= 3), NOT by this tracker — #332 documents this
+    /// constant-by-design behavior in the gate output.
     max_cast_streak: u32,
+    /// #332: total boss spellcasts in the match — the discriminative
+    /// companion metric (varies per match/tier where max_cast_streak cannot).
+    boss_casts: u64,
     // Drama telemetry (playtester-it2 request): lead changes, closeness,
     // idle pressure, and boss-phase reach.
     lead_changes: u64,
@@ -938,6 +950,10 @@ fn leveled_population_balance_gate() {
         let ai_move_pct = rs.iter().map(|r| r.ai_move_ratio).sum::<f64>() / rs.len() as f64 * 100.0;
         // #227: worst consecutive-cast run seen (turret-siege fingerprint).
         let max_streak = rs.iter().map(|r| r.max_cast_streak).max().unwrap_or(0);
+        // #332: discriminative companion — boss casts vary per match; the
+        // streak metric cannot (hard cap of 3 from the #227 same-tile backstop).
+        let avg_boss_casts =
+            rs.iter().map(|r| r.boss_casts).sum::<u64>() as f64 / rs.len() as f64;
         // #143: idle share must be measured against ticks actually PLAYED,
         // not the 200-tick cap — dividing by the cap understates dead turns
         // ~2.5x at these match lengths (avg 60-97 ticks).
@@ -975,7 +991,7 @@ fn leveled_population_balance_gate() {
         let idle_ap_player = rs.iter().map(|r| r.idle_ap_player).sum::<u64>();
         let idle_ap_per_100 = idle_ap_player as f64 / (total_ticks.max(1) as f64) * 100.0;
         eprintln!(
-            "{:>10} | {:>4.1} | ticks {:>5.1} | leads {:.1} | margin {:>4.1}% | idle {:>4.1}% (frozen {:>4.1}) | idleAP/100t {:.1} | phase_reach {} | ai_move% {:.1} | max_streak {} | band adj/mid/far {:.0}/{:.0}/{:.0}% (n={}) | dmg_taken {} | causes app/stance/player/idle {:.0}/{:.0}/{:.0}/{:.0}%",
+            "{:>10} | {:>4.1} | ticks {:>5.1} | leads {:.1} | margin {:>4.1}% | idle {:>4.1}% (frozen {:>4.1}) | idleAP/100t {:.1} | phase_reach {} | ai_move% {:.1} | max_streak {}/3 (cap) | boss_casts {:.1} | band adj/mid/far {:.0}/{:.0}/{:.0}% (n={}) | dmg_taken {} | causes app/stance/player/idle {:.0}/{:.0}/{:.0}/{:.0}%",
             tname,
             pct,
             avg_ticks,
@@ -987,6 +1003,7 @@ fn leveled_population_balance_gate() {
             max_phase,
             ai_move_pct,
             max_streak,
+            avg_boss_casts,
             b_adj as f64 / b_n as f64 * 100.0,
             b_mid as f64 / b_n as f64 * 100.0,
             b_far as f64 / b_n as f64 * 100.0,
@@ -1172,6 +1189,26 @@ fn leveled_population_balance_gate() {
     assert!(
         !identical,
         "#281 regression: Rusher and Turtle rows are byte-identical — archetype decisions are not causal"
+    );
+    // #332: max_cast_streak is CONSTANT BY DESIGN, not a dead metric. The
+    // #227 same-tile backstop (sim.rs: boss AP zeroed at a same-tile streak
+    // >= 3; ai.rs strafes at >= 3) hard-caps any consecutive boss cast run at
+    // 3, so the tracker saturating at exactly 3 in every match CONFIRMS the
+    // backstop engages rather than measuring momentum. Momentum signal moved
+    // to boss_casts (varies per match) + lead_changes.
+    let max_streak_all = results
+        .iter()
+        .map(|(_, _, r)| r.max_cast_streak)
+        .max()
+        .unwrap_or(0);
+    assert!(
+        max_streak_all <= 3,
+        "#332/#227 contract: a boss cast streak of {} exceeds the same-tile backstop cap of 3 — the backstop in sim.rs failed to starve the turret",
+        max_streak_all
+    );
+    eprintln!(
+        "CAST-STREAK BY DESIGN (#332): max_streak pinned at {}/3 across all matches — hard cap from the #227 same-tile backstop (sim.rs zeroes boss AP at streak >= 3); per-match momentum signal lives in boss_casts and leads",
+        max_streak_all
     );
     eprintln!(
         "GATE PASS: {} matches, {} decisive, {} known tick-cap draw(s) (#144); win rates within bounds",
