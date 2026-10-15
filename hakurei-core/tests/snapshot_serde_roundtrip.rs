@@ -29,6 +29,11 @@ fn snapshot_serde_roundtrip_preserves_all_fields() {
                 alive: true,
                 statuses: vec![],
                 spellcard_set: vec![],
+                // #282 postmortem counters — non-default values so the
+                // round-trip assertion proves they survive serde JSON.
+                damage_dealt: 120,
+                damage_taken: 45,
+                idle_ap_turns: 3,
             },
             EntitySnapshot {
                 id: 1,
@@ -43,6 +48,9 @@ fn snapshot_serde_roundtrip_preserves_all_fields() {
                 alive: false,
                 statuses: vec![StatusKind::Frozen],
                 spellcard_set: vec![],
+                damage_dealt: 0,
+                damage_taken: 100,
+                idle_ap_turns: 9,
             },
         ],
     };
