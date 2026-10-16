@@ -131,8 +131,7 @@ pub async fn connect_tls(
     if let Some(pem) = ca_pem {
         tls = tls.ca_certificate(Certificate::from_pem(pem));
     }
-    let endpoint = tonic::transport::Endpoint::from_shared(addr.to_string())?
-        .tls_config(tls)?;
+    let endpoint = tonic::transport::Endpoint::from_shared(addr.to_string())?.tls_config(tls)?;
     let channel: tonic::transport::Channel = endpoint.connect().await?;
     let (decode, encode) = MESSAGE_SIZE_BOUNDS;
     let client = world::battle_service_client::BattleServiceClient::new(channel)

@@ -35,10 +35,9 @@ pub fn decide(world: &World, actor: EntityId) -> Command {
     //     to cast — short fights deserve visible motion too. Deterministic:
     //     pure function of tracked state.
     let stale = world.boss_phases.contains_key(&actor)
-        && world
-            .cast_streaks
-            .get(&actor)
-            .is_some_and(|(tile, n)| *n >= 3 && Some(*tile) == world.entities.get(&actor).map(|e| e.pos));
+        && world.cast_streaks.get(&actor).is_some_and(|(tile, n)| {
+            *n >= 3 && Some(*tile) == world.entities.get(&actor).map(|e| e.pos)
+        });
     if stale {
         if let Some(strafe) = boss_strafe(world, actor, &enemies) {
             return strafe;
@@ -319,7 +318,8 @@ fn boss_advance(
         }
     }
     let (_, _, goal) = best?;
-    pathfind(entity.pos, goal, entity.mp, occupied, bounds).map(|path| Command::Move { actor, path })
+    pathfind(entity.pos, goal, entity.mp, occupied, bounds)
+        .map(|path| Command::Move { actor, path })
 }
 
 /// #234 board-aware boss reposition: pick a tactical strafe cell instead of a
@@ -352,10 +352,7 @@ fn boss_strafe(world: &World, actor: EntityId, enemies: &[EntityId]) -> Option<C
     let bounds = (world.width, world.height);
     let reachable = reachable_cells(entity.pos, entity.mp.min(3), occupied, bounds);
 
-    let enemy_positions: Vec<Coord> = enemies
-        .iter()
-        .map(|&e| world.entities[&e].pos)
-        .collect();
+    let enemy_positions: Vec<Coord> = enemies.iter().map(|&e| world.entities[&e].pos).collect();
 
     let mut best: Option<(i64, u32, Coord)> = None; // (score, order, cell)
     for (order, cell) in reachable.iter().enumerate() {
@@ -388,9 +385,9 @@ fn boss_strafe(world: &World, actor: EntityId, enemies: &[EntityId]) -> Option<C
             .map(|bp| bp.fired)
             .unwrap_or(0);
         let (close_lo, close_hi, close_score) = match phase {
-            0 => (2, 3, 20),  // opening duel: classic mid range
-            1 => (2, 2, 20),  // phase 2: presses to 2
-            _ => (1, 2, 24),  // phase 3+: presses adjacent-ish, hunting
+            0 => (2, 3, 20), // opening duel: classic mid range
+            1 => (2, 2, 20), // phase 2: presses to 2
+            _ => (1, 2, 24), // phase 3+: presses adjacent-ish, hunting
         };
         let stance = match nearest {
             0..=1 => {
@@ -401,9 +398,9 @@ fn boss_strafe(world: &World, actor: EntityId, enemies: &[EntityId]) -> Option<C
                 }
             }
             d if (close_lo..=close_hi).contains(&d) => close_score, // preferred band
-            d if d == range => 8,         // acceptable, at band edge
-            d if d > range => -100,       // out of range: bad
-            _ => 4,                       // between preferred and range: fine
+            d if d == range => 8,                                   // acceptable, at band edge
+            d if d > range => -100,                                 // out of range: bad
+            _ => 4, // between preferred and range: fine
         };
         let score = stance * 10 - moved; // stance dominates; small anti-stall pull
         let candidate = (score, order as u32, *cell);
@@ -473,7 +470,7 @@ mod strafe_live_tests {
         use crate::world::character::{FACTION_HAKUREI, FACTION_SDM, REIMU, REMILIA};
         use crate::world::grid::Coord;
         use crate::world::types::BossPhases;
-        use crate::world::{chebyshev, World};
+        use crate::world::{World, chebyshev};
         let mut w = World::new(16, 16);
         w.active_entity = 2;
         w.boss_phases.insert(

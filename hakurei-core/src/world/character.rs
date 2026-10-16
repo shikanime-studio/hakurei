@@ -39,7 +39,10 @@ pub enum SpellEffect {
     Pull(u32),
     /// #172 slice 2: place a glyph on the AoE cells dealing `damage` per
     /// turn-start to enemies standing in it, lasting `duration` turns.
-    Glyph { damage: u32, duration: u32 },
+    Glyph {
+        damage: u32,
+        duration: u32,
+    },
 }
 
 /// An equippable ability — the Dofus "spell" reskin (`data-model.md` §6).
@@ -255,7 +258,10 @@ pub fn remilia_spellcards() -> Vec<Spellcard> {
             ap_cost: 2,
             range: 5,
             aoe: AoeShape::Radius(1),
-            effect: SpellEffect::Glyph { damage: 3, duration: 3 },
+            effect: SpellEffect::Glyph {
+                damage: 3,
+                duration: 3,
+            },
         },
     ]
 }

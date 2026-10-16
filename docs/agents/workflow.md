@@ -14,38 +14,39 @@ living playbook — it supersedes any `ghstack`-era notes (the org removed
 
 ## The development loop (sks-dev-workflow)
 
-Each unit of work is one issue → one branch → one PR → one squash-merge →
-one deliberate issue close. The loop used and proven in the v1.2 progression
-spine (issues #84/#79/#227/#229/#233/#234, then #236/#230/#214/#244/#245,
+Each unit of work is one issue → one branch → one PR → one squash-merge → one
+deliberate issue close. The loop used and proven in the v1.2 progression spine
+(issues #84/#79/#227/#229/#233/#234, then #236/#230/#214/#244/#245,
 \#243/#250/#251/#249/#252) runs as:
 
 1. **Issue-first.** Every change starts as a GitHub issue with a `- [ ]` ledger
-   of command-decidable acceptance criteria. Use `sks-issue-workflow`
-   (create → refine → triage) to land a stable, labeled issue before code.
+   of command-decidable acceptance criteria. Use `sks-issue-workflow` (create →
+   refine → triage) to land a stable, labeled issue before code.
 2. **Branch off `main`.** Name `feat/<n>-<slug>` / `fix/<n>-<slug>` /
    `<owner>/<slug>`. No commits directly to `main`.
 3. **Implement.** Minimalism ladder (YAGNI → reuse → stdlib → platform → dep);
    Rust edition 2021; locally-GENERATED placeholder art only.
-4. **Adversarial self-review.** `gh pr diff` and read the branch as if
-   hostile. For sim/AI changes, re-run the gate (step 6) *before* opening.
-5. **Open PR.** Plain `gh pr create --repo shikanime-studio/hakurei
-   --head shikanime-studio:<branch> --base main`. Multi-line bodies use
-   `--body-file` (write the body to an absolute Windows path first — heredoc
-   to `$TEMP` fails under this shell). Trailers: `Related: <url>`,
-   `Co-authored-by: Automata <automata@shikanime.studio>`.
+4. **Adversarial self-review.** `gh pr diff` and read the branch as if hostile.
+   For sim/AI changes, re-run the gate (step 6) _before_ opening.
+5. **Open PR.** Plain
+   `gh pr create --repo shikanime-studio/hakurei --head shikanime-studio:<branch> --base main`.
+   Multi-line bodies use `--body-file` (write the body to an absolute Windows
+   path first — heredoc to `$TEMP` fails under this shell). Trailers:
+   `Related: <url>`, `Co-authored-by: Automata <automata@shikanime.studio>`.
 6. **Gate (sim/AI changes only).** Any edit under `hakurei-core/src/world/**`
-   MUST re-run `cargo test -p hakurei-core --test leveled_balance
-   --target x86_64-pc-windows-gnu -- --nocapture` → **48/48 decisive, no
-   stalls, per-tier win rate ∈ [20%, 80%]**. This is the authoritative
-   balance check; in-process simulation beats intuition. A mutual-
-   elimination (sudden-death chip kills everyone) is a RESOLVED terminal
-   draw, not a stall (#262). On a true tick-cap draw the gate prints a
-   `[stall262]` per-entity dump — read it before debugging.
-7. **Land.** `sks-land` (squash-merge via `gh pr merge --squash --admin`;
-   the `--admin` bypass satisfies branch protection when the user has given a
-   verbal `lgtm`). Never force-push. One squash-merge per PR, base `main`.
-8. **Deliberate close.** Close the issue with `gh issue close <N> -c "Discharged
-   by <PR URL>"` only after the ledger is N/N — never rely on `Closes #` auto-close.
+   MUST re-run
+   `cargo test -p hakurei-core --test leveled_balance --target x86_64-pc-windows-gnu -- --nocapture`
+   → **48/48 decisive, no stalls, per-tier win rate ∈ [20%, 80%]**. This is the
+   authoritative balance check; in-process simulation beats intuition. A mutual-
+   elimination (sudden-death chip kills everyone) is a RESOLVED terminal draw,
+   not a stall (#262). On a true tick-cap draw the gate prints a `[stall262]`
+   per-entity dump — read it before debugging.
+7. **Land.** `sks-land` (squash-merge via `gh pr merge --squash --admin`; the
+   `--admin` bypass satisfies branch protection when the user has given a verbal
+   `lgtm`). Never force-push. One squash-merge per PR, base `main`.
+8. **Deliberate close.** Close the issue with
+   `gh issue close <N> -c "Discharged by <PR URL>"` only after the ledger is N/N
+   — never rely on `Closes #` auto-close.
 9. **Teardown.** Remove the local branch and force-delete the remote ref
    (`gh api -X DELETE repos/.../git/refs/heads/<branch>`).
 
@@ -53,19 +54,19 @@ spine (issues #84/#79/#227/#229/#233/#234, then #236/#230/#214/#244/#245,
 
 Run a wide playtest panel (multiple critic lenses — Casual, MMO, Touhou,
 Accessibility, UI-UX, plus issue-driven ad-hoc lenses like Competitive /
-Spectator) **before** starting any new implementation cycle. The panel
-re-scores the current build, files new issues, and re-prioritizes the backlog.
-Panels are dispatched as parallel subagent fan-outs (`delegate_task`) and
-collected into a dossier under `C:/tmp/pt/dossier_<n>.md`. Findings become the
-next cycle's backlog; scores are tracked across cycles (Cycle-4 → Cycle-7
-history lives in issue comments and the `C:/tmp/pt/` dossiers).
+Spectator) **before** starting any new implementation cycle. The panel re-scores
+the current build, files new issues, and re-prioritizes the backlog. Panels are
+dispatched as parallel subagent fan-outs (`delegate_task`) and collected into a
+dossier under `C:/tmp/pt/dossier_<n>.md`. Findings become the next cycle's
+backlog; scores are tracked across cycles (Cycle-4 → Cycle-7 history lives in
+issue comments and the `C:/tmp/pt/` dossiers).
 
 ### Gate telemetry discipline (from #243/#250)
 
 The leveled-balance gate emits boss distance-band occupancy (adjacent / mid /
 far) and player damage-taken per tier. When a combat change claims to add
-"menace" or "threat," the band telemetry must actually move — a claim without
-a measurable band-share shift is unverified. #250 added cause attribution
+"menace" or "threat," the band telemetry must actually move — a claim without a
+measurable band-share shift is unverified. #250 added cause attribution
 (approach vs stance vs player-forced) so band transitions are falsifiable.
 
 ## CI / container pipeline (devlib-generated)
@@ -78,17 +79,16 @@ output, not hand-written. Current pin: `shikanime-labs/actions@v9` (rev
 
 - **Skaffold** (`skaffold.yaml` + repo-root `skaffold.yaml`): builds the OCI
   image `ghcr.io/shikanime-studio/hakurei-server-oci` via `nix-containers`
-  `skaffold build` (custom builder), pushes to GHCR on main merge and `v*`
-  tags.
-- **Release**: on `vX.Y.Z` tags, cuts a GitHub Release whose notes enumerate
-  the milestone's merged issues.
-- **Nix / Integration / Triage / Cleanup / Update / Commands**: standard
-  devlib jobs. `persistence.yaml` is the ONLY hand-maintained workflow (custom
-  hook) and is intentionally excluded from regeneration.
+  `skaffold build` (custom builder), pushes to GHCR on main merge and `v*` tags.
+- **Release**: on `vX.Y.Z` tags, cuts a GitHub Release whose notes enumerate the
+  milestone's merged issues.
+- **Nix / Integration / Triage / Cleanup / Update / Commands**: standard devlib
+  jobs. `persistence.yaml` is the ONLY hand-maintained workflow (custom hook)
+  and is intentionally excluded from regeneration.
 
 **Known external blocker (2026-08-26):** hakurei CI fails at job-start with
-*"recent account payments have failed or your spending limit needs to be
-increased."* This is a **GitHub billing** failure on the hakurei repo (devlib
+_"recent account payments have failed or your spending limit needs to be
+increased."_ This is a **GitHub billing** failure on the hakurei repo (devlib
 and machines run fine) — not a workflow defect. CI cannot execute until the
 account payment / spending limit is resolved in GitHub Billing & Plans.
 
@@ -97,15 +97,15 @@ account payment / spending limit is resolved in GitHub Billing & Plans.
 - Plain-text capitalized title, no conventional-commit prefix.
 - Wrap Markdown at 80 cols.
 - Signed commits (SSH key registered as GitHub signing key).
-- 1 logical change per PR; split follow-up fixes into their own PRs
-  (e.g. #240 grant fix + #242 inversion clamp were separate).
+- 1 logical change per PR; split follow-up fixes into their own PRs (e.g. #240
+  grant fix + #242 inversion clamp were separate).
 - Self-review + self-merge authorized on verbal `lgtm` (sks-land `--admin`).
 
 ## How a frontier AI picks up work
 
-1. `gh issue list --repo shikanime-studio/hakurei --label priority:p1
-   --label effort:S` (low-effort, high-priority = safest autonomous win).
+1. `gh issue list --repo shikanime-studio/hakurei --label priority:p1 --label effort:S`
+   (low-effort, high-priority = safest autonomous win).
 2. Sort by `priority:` (p0 → p3) then `effort:` (S → XL).
 3. Respect the gate (step 6) and the panel-before-cycle directive.
-4. Read the issue's dossier reference before implementing — panel scores are
-   the evidence base.
+4. Read the issue's dossier reference before implementing — panel scores are the
+   evidence base.

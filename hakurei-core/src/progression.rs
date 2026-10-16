@@ -66,14 +66,11 @@ pub fn apply_spell_points(
         };
         match card.effect {
             crate::world::character::SpellEffect::Damage(d) => {
-                card.effect = crate::world::character::SpellEffect::Damage(
-                    d + (d * 12 * pts) / 100,
-                );
+                card.effect =
+                    crate::world::character::SpellEffect::Damage(d + (d * 12 * pts) / 100);
             }
             crate::world::character::SpellEffect::Drain(d) => {
-                card.effect = crate::world::character::SpellEffect::Drain(
-                    d + (d * 12 * pts) / 100,
-                );
+                card.effect = crate::world::character::SpellEffect::Drain(d + (d * 12 * pts) / 100);
             }
             crate::world::character::SpellEffect::Push(c) => {
                 card.effect = crate::world::character::SpellEffect::Push(c + pts / 2);
@@ -326,7 +323,8 @@ mod tests {
     /// least 1.5x a single win's XP (learning reps stay valuable).
     #[test]
     fn three_losses_beat_one_point_five_wins() {
-        let three_losses = grant_for(Outcome::Loss, 0) + grant_for(Outcome::Loss, 1) + grant_for(Outcome::Loss, 2);
+        let three_losses =
+            grant_for(Outcome::Loss, 0) + grant_for(Outcome::Loss, 1) + grant_for(Outcome::Loss, 2);
         let win = grant_for(Outcome::Win, 0);
         assert!(
             three_losses * 2 >= win * 3,
@@ -339,7 +337,10 @@ mod tests {
     fn win_farming_still_decays() {
         let first = grant_for(Outcome::Win, 0);
         let fifth = grant_for(Outcome::Win, 4);
-        assert!(fifth < first, "win repeat 5 ({fifth}) must decay below first ({first})");
+        assert!(
+            fifth < first,
+            "win repeat 5 ({fifth}) must decay below first ({first})"
+        );
     }
 
     /// #230: the loss grant floors at half base while that stays under the
@@ -363,9 +364,21 @@ mod tests {
         }
         // The floor binds once decay reaches it (repeat 4: decayed 30) and the
         // clamp dominates afterwards (repeat 5+: capped just under the win tail).
-        assert_eq!(grant_for(Outcome::Loss, 4), 30, "floor applies once decay reaches it");
-        assert_eq!(grant_for(Outcome::Loss, 5), 22, "clamped to win tail 23 minus 1");
-        assert_eq!(grant_for(Outcome::Loss, 50), 16, "deep loss follows the capped win tail");
+        assert_eq!(
+            grant_for(Outcome::Loss, 4),
+            30,
+            "floor applies once decay reaches it"
+        );
+        assert_eq!(
+            grant_for(Outcome::Loss, 5),
+            22,
+            "clamped to win tail 23 minus 1"
+        );
+        assert_eq!(
+            grant_for(Outcome::Loss, 50),
+            16,
+            "deep loss follows the capped win tail"
+        );
     }
 
     /// #184 slice 2: milestone bonuses are monotone and gated at L7/L9.
@@ -506,7 +519,6 @@ mod tests {
         }
     }
 }
-
 
 #[cfg(test)]
 mod build_tests {

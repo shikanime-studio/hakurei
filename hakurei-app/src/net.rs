@@ -378,16 +378,13 @@ fn handle_snapshot(world: World, update_tx: &mpsc::UnboundedSender<ProjectionUpd
         winner: world.winner,
         entities: world.entities,
         server_version: world.server_version,
-        progression: world
-            .progress
-            .as_ref()
-            .map(|p| ProgressionInfo {
-                level: p.level,
-                xp: p.xp,
-                xp_for_next: p.xp_for_next,
-                next_unlock_level: p.next_unlock_level,
-                next_unlock_xp: p.next_unlock_xp,
-                next_unlock_label: p.next_unlock_label.clone(),
-            }),
+        progression: world.progress.as_ref().map(|p| ProgressionInfo {
+            level: p.level,
+            xp: p.xp,
+            xp_for_next: p.xp_for_next,
+            next_unlock_level: p.next_unlock_level,
+            next_unlock_xp: p.next_unlock_xp,
+            next_unlock_label: p.next_unlock_label.clone(),
+        }),
     }));
 }

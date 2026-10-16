@@ -32,11 +32,7 @@ fn boss_never_turret_sieges_sdm() {
         let faction = w.entities.get(&active).map(|e| e.faction).unwrap_or(99);
         let cmd = if active == 2 {
             // Read the authoritative streak the sim maintains.
-            let s = w
-                .cast_streaks
-                .get(&2u32)
-                .map(|(_, n)| *n)
-                .unwrap_or(0);
+            let s = w.cast_streaks.get(&2u32).map(|(_, n)| *n).unwrap_or(0);
             worst_streak = worst_streak.max(s);
             hakurei_core::world::ai::decide(&w, 2)
         } else if faction == 0 || faction == 1 {

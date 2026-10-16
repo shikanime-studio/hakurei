@@ -19,10 +19,7 @@ const ESCALATION_CHIP: u32 = 5;
 /// cards of the class table. Tier 3 == full class kit; tiers never exceed
 /// the table length. Efficiency gating for unlocks — balance stays
 /// population-playtest-gated (#80).
-pub fn kit_for_tier(
-    class: crate::world::character::ClassId,
-    tier: usize,
-) -> KitSpec {
+pub fn kit_for_tier(class: crate::world::character::ClassId, tier: usize) -> KitSpec {
     let full = spellcards_for_class(class);
     let n = full.len().min(tier.max(1));
     // #296: wider kits need wider budgets, or endgame turns end with banked
@@ -40,7 +37,6 @@ pub fn kit_for_tier(
         budgets: (base_ap + ap_bonus, base_mp),
     }
 }
-
 
 impl World {
     /// Create an empty world with the given grid dimensions.
@@ -320,7 +316,10 @@ pub fn step_end_turn(mut world: World) -> (World, Vec<Event>) {
                 if e.hp == 0 {
                     e.alive = false;
                 }
-                events.push(Event::Damage { target: next_entity, amount: glyph_dmg });
+                events.push(Event::Damage {
+                    target: next_entity,
+                    amount: glyph_dmg,
+                });
                 world.escalation = 0;
             }
             events.push(Event::TurnEnded { next_entity });
@@ -491,7 +490,10 @@ fn step_spellcard(
             if entity.alive && entity.pos == *cell {
                 if matches!(
                     card_effect,
-                    SpellEffect::Freeze | SpellEffect::Drain(_) | SpellEffect::Push(_) | SpellEffect::Pull(_)
+                    SpellEffect::Freeze
+                        | SpellEffect::Drain(_)
+                        | SpellEffect::Push(_)
+                        | SpellEffect::Pull(_)
                 ) && (*id == caster || entity.faction == caster_faction)
                 {
                     continue;
@@ -697,7 +699,6 @@ fn check_phase_transition(world: &mut World, entity: EntityId, events: &mut Vec<
     }
 }
 
-
 #[cfg(test)]
 mod kit_tier_tests {
     use super::*;
@@ -731,7 +732,6 @@ mod kit_tier_tests {
     }
 }
 
-
 #[cfg(test)]
 mod postmortem_counters_tests {
     use super::*;
@@ -747,11 +747,14 @@ mod postmortem_counters_tests {
         w.active_entity = 0;
 
         // Cast card 0 (damage) at the enemy position.
-        let (w2, events) = step(w, Command::ApplySpellcard {
-            caster: 0,
-            card_index: 0,
-            target: Coord::new(1, 3),
-        });
+        let (w2, events) = step(
+            w,
+            Command::ApplySpellcard {
+                caster: 0,
+                card_index: 0,
+                target: Coord::new(1, 3),
+            },
+        );
         let dealt: u32 = events
             .iter()
             .filter_map(|e| match e {
@@ -780,7 +783,6 @@ mod postmortem_counters_tests {
     }
 }
 
-
 #[cfg(test)]
 mod displacement_tests {
     use super::*;
@@ -806,14 +808,25 @@ mod displacement_tests {
         }];
 
         let before = w.entities[&1].pos;
-        let (w2, events) = step(w, Command::ApplySpellcard {
-            caster: 0,
-            card_index: 0,
-            target: Coord::new(5, 4),
-        });
+        let (w2, events) = step(
+            w,
+            Command::ApplySpellcard {
+                caster: 0,
+                card_index: 0,
+                target: Coord::new(5, 4),
+            },
+        );
         let after = w2.entities[&1].pos;
-        assert_eq!(after, Coord::new(7, 4), "victim pushed 2 cells away, was at {before:?}");
-        assert!(events.iter().any(|e| matches!(e, Event::Moved { actor: 1, .. })));
+        assert_eq!(
+            after,
+            Coord::new(7, 4),
+            "victim pushed 2 cells away, was at {before:?}"
+        );
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, Event::Moved { actor: 1, .. }))
+        );
         assert!(
             !events.iter().any(|e| matches!(e, Event::Damage { .. })),
             "push deals no damage"
@@ -837,16 +850,18 @@ mod displacement_tests {
             effect: SpellEffect::Pull(5),
         }];
 
-        let (w2, _) = step(w, Command::ApplySpellcard {
-            caster: 0,
-            card_index: 0,
-            target: Coord::new(7, 4),
-        });
+        let (w2, _) = step(
+            w,
+            Command::ApplySpellcard {
+                caster: 0,
+                card_index: 0,
+                target: Coord::new(7, 4),
+            },
+        );
         // Pull 5 toward (4,4) from (7,4) would cross the caster; stops adjacent.
         assert_eq!(w2.entities[&1].pos, Coord::new(5, 4));
     }
 }
-
 
 #[cfg(test)]
 mod glyph_tests {
@@ -868,19 +883,29 @@ mod glyph_tests {
             ap_cost: 3,
             range: 4,
             aoe: crate::world::grid::AoeShape::Single,
-            effect: SpellEffect::Glyph { damage: 5, duration: 2 },
+            effect: SpellEffect::Glyph {
+                damage: 5,
+                duration: 2,
+            },
         }];
-        let (w2, events) = step(w, Command::ApplySpellcard {
-            caster: 0,
-            card_index: 0,
-            target: Coord::new(4, 4),
-        });
+        let (w2, events) = step(
+            w,
+            Command::ApplySpellcard {
+                caster: 0,
+                card_index: 0,
+                target: Coord::new(4, 4),
+            },
+        );
         assert_eq!(w2.glyphs.len(), 1, "glyph placed");
         assert_eq!(w2.glyphs[0].remaining, 2);
 
         // End Reimu's turn; the mob's turn then starts ON the glyph -> 5 dmg.
         let (w3, _) = step_end_turn(w2);
-        assert_eq!(w3.entities[&1].hp, w3.entities[&1].max_hp - 5, "glyph damage on turn start");
+        assert_eq!(
+            w3.entities[&1].hp,
+            w3.entities[&1].max_hp - 5,
+            "glyph damage on turn start"
+        );
         assert_eq!(w3.glyphs.len(), 1);
         assert_eq!(w3.glyphs[0].remaining, 1);
 
@@ -888,6 +913,9 @@ mod glyph_tests {
         let (w4, _) = step_end_turn(w3);
         let (w5, _) = step_end_turn(w4);
         let (w6, _) = step_end_turn(w5);
-        assert!(w6.glyphs.is_empty() || w6.glyphs.iter().all(|g| g.remaining > 0), "expired glyphs drop off");
+        assert!(
+            w6.glyphs.is_empty() || w6.glyphs.iter().all(|g| g.remaining > 0),
+            "expired glyphs drop off"
+        );
     }
 }
