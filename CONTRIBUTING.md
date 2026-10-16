@@ -24,10 +24,10 @@ Commits are enforced by the pre-commit hook (`gitlint`):
 
 ### Stack workflow
 
-- 1 commit == 1 PR via `ghstack`.
-- Amend + `ghstack` to resubmit.
-- `ghstack land` on the head PR to land the entire stack.
-- Never `gh pr merge`, never force-push ghstack branches.
+- `gh stack` / `ghstack` were removed org-wide (2026): use plain
+  `gh pr create` and land sequential PRs in dependency order.
+- Amend and re-push your branch to resubmit.
+- Never force-push branches others review.
 - `main` is protected: 1 approving review, linear history, signed commits,
   squash+rebase merge only.
 

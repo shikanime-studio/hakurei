@@ -5,8 +5,7 @@ metadata:
 build:
   artifacts:
     - custom:
-        buildCommand:
-          nix run
+        buildCommand: nix run
           github:shikanime-studio/nix-containers/29ee036601b500007fb1c30f542a51876536676c
           -- skaffold build
       # The image ref's last segment resolves the nix package attr

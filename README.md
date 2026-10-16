@@ -73,7 +73,7 @@ nix flake check --impure                          # flake checks + pre-commit
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) — dev environment, commit style (DCO +
-`Signed-off-by:`), ghstack workflow, and the docs/agents pipeline.
+`Signed-off-by:`), PR workflow, and the docs/agents pipeline.
 
 ## License
 

@@ -337,10 +337,7 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
         // #267: a terminal draw MUST emit Event::Draw alongside the
         // mutual_elimination flag — clients depend on the event to announce
         // the cause.
-        if events
-            .iter()
-            .any(|e| matches!(e, Event::Draw { .. }))
-        {
+        if events.iter().any(|e| matches!(e, Event::Draw { .. })) {
             draw_events += 1;
         }
         for e in &events {
@@ -707,9 +704,7 @@ fn generic_player(w: &World, me: EntityId, style: Style, seed: u32) -> Command {
             // Identity kept imperfect: still casts when a card is ready and
             // it is NOT in immediate danger, and the seed-gaited "stand and
             // hope" streak (seed % 3 != 0) is preserved as casual noise.
-            let cheb = |a: Coord, b: Coord| {
-                (a.x - b.x).abs().max((a.y - b.y).abs())
-            };
+            let cheb = |a: Coord, b: Coord| (a.x - b.x).abs().max((a.y - b.y).abs());
             let adjacent_threat = enemies
                 .iter()
                 .any(|&e| cheb(w.entities[&e].pos, entity.pos) <= 1);
@@ -952,8 +947,7 @@ fn leveled_population_balance_gate() {
         let max_streak = rs.iter().map(|r| r.max_cast_streak).max().unwrap_or(0);
         // #332: discriminative companion — boss casts vary per match; the
         // streak metric cannot (hard cap of 3 from the #227 same-tile backstop).
-        let avg_boss_casts =
-            rs.iter().map(|r| r.boss_casts).sum::<u64>() as f64 / rs.len() as f64;
+        let avg_boss_casts = rs.iter().map(|r| r.boss_casts).sum::<u64>() as f64 / rs.len() as f64;
         // #143: idle share must be measured against ticks actually PLAYED,
         // not the 200-tick cap — dividing by the cap understates dead turns
         // ~2.5x at these match lengths (avg 60-97 ticks).
