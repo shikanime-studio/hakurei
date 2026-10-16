@@ -1,7 +1,7 @@
 # Project
 
 This project is bootstrapped from
-[shikanime-studio/devlib](https://github.com/shikanime-studio/devlib) using the
+[shikanime-labs/devlib](https://github.com/shikanime-labs/devlib) using the
 `default` template. It uses Nix flakes with devenv for a reproducible developer
 environment.
 
