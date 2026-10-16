@@ -1,12 +1,12 @@
 # Production Transport Setup (#211)
 
-The hakurei server binds `0.0.0.0:50051` in plaintext by default.
-Production deployments MUST use one of:
+The hakurei server binds `0.0.0.0:50051` in plaintext by default. Production
+deployments MUST use one of:
 
 ## Option A: Built-in TLS (available now)
 
-Pass `--tls-cert` and `--tls-key` (PEM). The server speaks TLS 1.2+ via
-rustls (ring provider):
+Pass `--tls-cert` and `--tls-key` (PEM). The server speaks TLS 1.2+ via rustls
+(ring provider):
 
 ```sh
 ./hakurei-server --addr 0.0.0.0:50051 \
@@ -14,9 +14,9 @@ rustls (ring provider):
   --tls-key /etc/hakurei/tls.key
 ```
 
-Clients dial with `hakurei_client::connect_tls(addr, domain, ca_pem)`,
-trusting your CA (`ca_pem = Some(pem_bytes)`) or the system roots
-(`None` with `tls-native-roots` style setup):
+Clients dial with `hakurei_client::connect_tls(addr, domain, ca_pem)`, trusting
+your CA (`ca_pem = Some(pem_bytes)`) or the system roots (`None` with
+`tls-native-roots` style setup):
 
 ```rust
 let client = hakurei_client::connect_tls(
@@ -57,13 +57,13 @@ either returns `Status::resource_exhausted` (verified in
 
 Server and client channels use explicit 4 MiB decode/encode bounds
 (`hakurei_server::transport::MESSAGE_SIZE_BOUNDS` mirrors
-`hakurei_client::MESSAGE_SIZE_BOUNDS`). Oversized messages fail fast instead
-of inheriting defaults.
+`hakurei_client::MESSAGE_SIZE_BOUNDS`). Oversized messages fail fast instead of
+inheriting defaults.
 
 ## Dev-mode exposure guard
 
-Binding a non-loopback address with `SSO_ISSUER_URL` unset (unauthenticated
-dev mode) **fails startup**. Override deliberately with `--allow-insecure`:
+Binding a non-loopback address with `SSO_ISSUER_URL` unset (unauthenticated dev
+mode) **fails startup**. Override deliberately with `--allow-insecure`:
 
 ```sh
 # Dev (loopback, no warning)

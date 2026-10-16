@@ -695,10 +695,7 @@ pub(crate) fn update_ui(
                         class_name(e.class)
                     )
                 } else if e.ap == 0 && e.mp == 0 {
-                    format!(
-                        "{} has no AP — end turn to recover",
-                        class_name(e.class)
-                    )
+                    format!("{} has no AP — end turn to recover", class_name(e.class))
                 } else if let Some(idx) = selected.0 {
                     let cards = core::spellcards_for_class(e.class);
                     match cards.get(idx as usize) {

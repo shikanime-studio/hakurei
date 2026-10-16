@@ -49,15 +49,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // #211: TLS is functional — both flags are required together.
     let tls = match (&args.tls_cert, &args.tls_key) {
-        (Some(cert), Some(key)) => {
-            Some(hakurei_server::transport::load_server_tls(cert, key)?)
-        }
+        (Some(cert), Some(key)) => Some(hakurei_server::transport::load_server_tls(cert, key)?),
         (None, None) => None,
-        _ => {
-            return Err(
-                "--tls-cert and --tls-key must be supplied together (or neither)".into(),
-            )
-        }
+        _ => return Err("--tls-cert and --tls-key must be supplied together (or neither)".into()),
     };
     if tls.is_none() && !is_loopback(&addr) {
         eprintln!(

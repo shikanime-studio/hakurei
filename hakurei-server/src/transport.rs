@@ -11,8 +11,8 @@
 //! - `MESSAGE_SIZE_BOUNDS` is the single source of truth for explicit
 //!   server/client channel bounds (no inherited defaults).
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use tonic::Status;
@@ -82,9 +82,11 @@ impl TransportGuard {
         if elapsed > 0 {
             let add = elapsed * self.rate_per_sec as u64;
             let cap = self.rate_per_sec as u64;
-            self.tokens.fetch_update(Ordering::AcqRel, Ordering::Acquire, |t| {
-                Some((t + add).min(cap))
-            }).ok();
+            self.tokens
+                .fetch_update(Ordering::AcqRel, Ordering::Acquire, |t| {
+                    Some((t + add).min(cap))
+                })
+                .ok();
             *last = Instant::now();
         }
         drop(last);

@@ -7,3 +7,15 @@
 # 80 columns by convention; enforcement just cannot be automated here.
 [rules.MD013]
 enabled = false
+
+# MD041 (first line must be a heading) is disabled repo-wide: docs/issue-*,
+# docs/lore-research and the playtest corpora are machine-generated dumps that
+# legitimately open on prose or frontmatter. Adding an H1 to each would be
+# churn the generator reverts on the next run.
+[rules.MD041]
+enabled = false
+
+# MD036 (emphasis used as heading) for the same reason: the playtest corpora
+# use bold score lines as section markers.
+[rules.MD036]
+enabled = false

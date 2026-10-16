@@ -154,7 +154,9 @@ pub fn spawn_ai_driver(actor: ActorRef<WorldActor>, epoch: Arc<AtomicU64>) {
                 Event::Draw { .. } => {
                     // #267: terminal draw (mutual elimination) — the battle
                     // is over with no winner; stop driving without awarding.
-                    metrics.battles_ended.add(1, &[obs::kv("winner_faction", -1)]);
+                    metrics
+                        .battles_ended
+                        .add(1, &[obs::kv("winner_faction", -1)]);
                     break;
                 }
                 _ => {}

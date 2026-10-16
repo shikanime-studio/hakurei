@@ -10,8 +10,8 @@ All acceptance criteria satisfied; closing.
       A2A peers poll GET /events?since=<tick> (#62, slice 2), both fed by the
       same actor broadcast channel.
 - [x] Critic adversarial playtest + live playtest harness retained as core e2e
-      infra (graceful-skip) — unchanged and exercised throughout this arc
-      (3/3 scenarios resolved under scripted + random brains).
+      infra (graceful-skip) — unchanged and exercised throughout this arc (3/3
+      scenarios resolved under scripted + random brains).
 
-Implementation slices: #59 -> PR #61, #60 -> PR #62. Workspace suite 96
-passed / 0 failed at each landing.
+Implementation slices: #59 -> PR #61, #60 -> PR #62. Workspace suite 96 passed /
+0 failed at each landing.
