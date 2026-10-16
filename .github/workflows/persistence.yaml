@@ -17,8 +17,7 @@ jobs:
           POSTGRES_PASSWORD: hakurei
           POSTGRES_USER: hakurei
         image: postgres:16
-        options:
-          --health-cmd "pg_isready -U hakurei" --health-interval 5s
+        options: --health-cmd "pg_isready -U hakurei" --health-interval 5s
           --health-timeout 3s --health-retries 10
         ports:
           - 5432:5432
@@ -29,6 +28,5 @@ jobs:
         run: |
           pg_isready -h localhost -U hakurei -d hakurei_test
       - name: Checkpoint round-trip tests
-        run:
-          cargo test -p hakurei-server --target x86_64-unknown-linux-gnu
+        run: cargo test -p hakurei-server --target x86_64-unknown-linux-gnu
           persistence -- --nocapture
