@@ -19,8 +19,8 @@ use crate::persistence::Persistence;
 use crate::world::battle_service_server::BattleService;
 use crate::world::{
     CastRequest, CastResult, Coord as ProtoCoord, EndTurnRequest, EndTurnResult, EntityState,
-    GetStateRequest, MoveRequest, MoveResult, ProgressionInfo, ResetRequest, ResetResponse, SpellcardInfo,
-    SubscribeRequest, World as ProtoWorld,
+    GetStateRequest, MoveRequest, MoveResult, ProgressionInfo, ResetRequest, ResetResponse,
+    SpellcardInfo, SubscribeRequest, World as ProtoWorld,
 };
 use hakurei_core::world::actor::{
     Apply, NoCheckpoint, OwnerOf, Reset, Snapshot, Subscribe, WorldActor, WorldSnapshot,
@@ -62,7 +62,8 @@ pub struct WorldServiceImpl {
     /// legacy service, e.g. the plain boot path).
     pub registry: Option<crate::battle_registry::BattleRegistry>,
     /// Account-level progression (#79): XP/level sheets keyed by subject.
-    pub progression: std::sync::Arc<tokio::sync::Mutex<hakurei_core::progression::ProgressionStore>>,
+    pub progression:
+        std::sync::Arc<tokio::sync::Mutex<hakurei_core::progression::ProgressionStore>>,
     /// Durable sheet persistence (#79 slice 2): Postgres when `DATABASE_URL`
     /// is set, in-memory otherwise. The watcher mirrors every award here so
     /// sheets survive restarts.
@@ -72,7 +73,8 @@ pub struct WorldServiceImpl {
     /// Scenario name for grant attribution (env-selected at boot).
     scenario_name: String,
     /// #79 idempotence: the winner already granted this actor lifetime.
-    awarded_winner: std::sync::Arc<tokio::sync::Mutex<Option<hakurei_core::world::types::FactionId>>>,
+    awarded_winner:
+        std::sync::Arc<tokio::sync::Mutex<Option<hakurei_core::world::types::FactionId>>>,
     /// Latest authoritative snapshot kept warm for subscribers. Written on
     /// every mutation; each Subscribe stream reads it.
     latest: Arc<tokio::sync::RwLock<Option<ProtoWorld>>>,
@@ -153,8 +155,9 @@ impl WorldServiceImpl {
 
         let mut prog = self.progression.lock().await;
         for e in &snap.entities {
-            if let Ok(hakurei_core::world::Owner::Subject(ref subject)) =
-                battle_actor.ask(hakurei_core::world::actor::OwnerOf { entity: e.id }).await
+            if let Ok(hakurei_core::world::Owner::Subject(ref subject)) = battle_actor
+                .ask(hakurei_core::world::actor::OwnerOf { entity: e.id })
+                .await
             {
                 let won = e.faction == winner;
                 let outcome = hakurei_core::progression::BattleOutcome {
@@ -219,8 +222,9 @@ impl WorldServiceImpl {
                 };
                 let mut prog = progression.lock().await;
                 for e in &snap.entities {
-                    if let Ok(hakurei_core::world::Owner::Subject(ref subject)) =
-                        actor.ask(hakurei_core::world::actor::OwnerOf { entity: e.id }).await
+                    if let Ok(hakurei_core::world::Owner::Subject(ref subject)) = actor
+                        .ask(hakurei_core::world::actor::OwnerOf { entity: e.id })
+                        .await
                     {
                         // #178 slice 1: ensure the identity row exists for any
                         // subject that reaches the progression path.
@@ -654,7 +658,6 @@ impl BattleService for WorldServiceImpl {
         Ok(Response::new(ResetResponse {}))
     }
 }
-
 
 /// #229 progression resolution for the HUD (inherent helper, not a trait method).
 impl WorldServiceImpl {

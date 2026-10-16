@@ -146,10 +146,7 @@ impl SheetStore {
     /// progression store. Postgres-backed when configured; memory otherwise.
     pub async fn all(&self) -> Vec<(String, u64, u32, std::collections::HashMap<String, u32>)> {
         if let Some(pool) = &self.pool {
-            match sqlx::query_as::<
-                _,
-                (String, i64, i64, serde_json::Value, serde_json::Value),
-            >(
+            match sqlx::query_as::<_, (String, i64, i64, serde_json::Value, serde_json::Value)>(
                 "SELECT subject, xp, level, unlocks, plays FROM character_sheet",
             )
             .fetch_all(pool)
@@ -173,14 +170,7 @@ impl SheetStore {
                 .lock()
                 .unwrap()
                 .iter()
-                .map(|(s, sheet)| {
-                    (
-                        s.clone(),
-                        sheet.xp,
-                        sheet.level,
-                        sheet.plays.clone(),
-                    )
-                })
+                .map(|(s, sheet)| (s.clone(), sheet.xp, sheet.level, sheet.plays.clone()))
                 .collect()
         }
     }

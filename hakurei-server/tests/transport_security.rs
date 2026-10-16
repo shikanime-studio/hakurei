@@ -7,7 +7,7 @@
 //!
 //! Run: cargo test -p hakurei-server --test transport_security --target x86_64-pc-windows-gnu
 
-use hakurei_server::transport::{TransportGuard, MESSAGE_SIZE_BOUNDS};
+use hakurei_server::transport::{MESSAGE_SIZE_BOUNDS, TransportGuard};
 
 #[test]
 fn message_size_bounds_are_explicit() {
@@ -45,7 +45,9 @@ async fn tls_roundtrip_when_enabled() {
     };
     let tls = hakurei_server::transport::load_server_tls(&cert, &key).expect("tls config");
     let pair = hakurei_server::serve().await.expect("serve pair");
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
     let addr = listener.local_addr().unwrap();
     let handle = tokio::spawn(async move {
         let _ = tonic::transport::Server::builder()
@@ -58,13 +60,10 @@ async fn tls_roundtrip_when_enabled() {
             .await;
     });
 
-    let client = hakurei_client::connect_tls(
-        &format!("https://{addr}"),
-        "localhost",
-        Some(ca.as_bytes()),
-    )
-    .await
-    .expect("tls client connect");
+    let client =
+        hakurei_client::connect_tls(&format!("https://{addr}"), "localhost", Some(ca.as_bytes()))
+            .await
+            .expect("tls client connect");
     let mut client = client;
     let state = client
         .get_state(hakurei_client::world::GetStateRequest { battle_id: None })

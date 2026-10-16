@@ -176,15 +176,12 @@ impl LobbyService for LobbyServiceImpl {
             Some(store) => Some(store.load(&subject).await),
             None => None,
         };
-        let live = self
-            .progression
-            .as_ref()
-            .and_then(|store| {
-                store
-                    .try_lock()
-                    .ok()
-                    .and_then(|s| s.get(subject.as_str()).cloned())
-            });
+        let live = self.progression.as_ref().and_then(|store| {
+            store
+                .try_lock()
+                .ok()
+                .and_then(|s| s.get(subject.as_str()).cloned())
+        });
         let (xp, level) = match (live, durable) {
             // Live wins when fresher (same battle, pre-mirror).
             (Some(l), _) if l.xp > 0 => (l.xp, l.level),

@@ -134,22 +134,32 @@
               version = "0.1.0";
               buildAndTestSubdir = "hakurei-app";
               doCheck = false;
+              # alsa-sys (cpal <- bevy_audio) and libudev-sys (bevy_gilrs)
+              # shell out to pkg-config from build.rs; the devenv shell has
+              # them on PATH but a package build needs them declared.
+              nativeBuildInputs = commonRustArgs.nativeBuildInputs ++ [
+                pkgs.pkg-config
+              ];
+              buildInputs = lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+                pkgs.alsa-lib
+                pkgs.udev
+              ];
             }
           );
 
           hakurei-app-wrapped = pkgs.writeShellScriptBin "hakurei-app" ''
-            export LD_LIBRARY_PATH=${
+            export LD_LIBRARY_PATH="${
               pkgs.lib.makeLibraryPath (
                 with pkgs;
-                  [
-                    libx11
-                    libxcursor
-                    libxi
-                    libxkbcommon
-                    libxrandr
-                    vulkan-loader
-                    wayland
-                  ]
+                [
+                  libx11
+                  libxcursor
+                  libxi
+                  libxkbcommon
+                  libxrandr
+                  vulkan-loader
+                  wayland
+                ]
               )
             }:''${LD_LIBRARY_PATH:-}"
             exec ${hakurei-app}/bin/hakurei-app "$@"
@@ -187,7 +197,13 @@
         in
         {
           packages = {
-            inherit hakurei-server hakurei-agent hakurei-app hakurei-app-wrapped hakurei-server-oci;
+            inherit
+              hakurei-server
+              hakurei-agent
+              hakurei-app
+              hakurei-app-wrapped
+              hakurei-server-oci
+              ;
           };
 
           devenv.shells.default = {
@@ -223,6 +239,48 @@
               ({ lib, ... }: {
                 git-hooks.hooks.clippy.enable = lib.mkForce false;
               })
+              # zizmor's self-repository audit suggests GitHub's `$/` uses:
+              # syntax, but actionlint (running in the same treefmt gate) does
+              # not parse it yet (rhysd/actionlint#711), so adopting it trades
+              # one finding for another. Regenerate devlib's zizmor config
+              # plus the rule disable and override the formatter options.
+              (
+                { lib, pkgs, ... }:
+                let
+                  zizmorConfig = (pkgs.formats.yaml { }).generate "zizmor.yml" {
+                    rules = {
+                      artipacked.disable = true;
+                      secrets-outside-env.disable = true;
+                      unpinned-uses.disable = true;
+                      self-repository.disable = true;
+                    };
+                  };
+                in
+                {
+                  treefmt.config.settings.formatter.zizmor.options = lib.mkForce [
+                    "--config"
+                    "${zizmorConfig}"
+                  ];
+                }
+              )
+              # The nixpkgs bump adds treefmt-nix's dyff formatter for YAML:
+              # `--restructure` re-sorts mapping keys and drops comments
+              # (skaffold.yaml loses the nix-attr resolution note). Comments
+              # are load-bearing here, so drop dyff; oxfmt still normalizes
+              # YAML style.
+              (
+                _:
+                let
+                  dyffExcludes = [
+                    "*.yaml"
+                    "*.yml"
+                  ];
+                in
+                {
+                  treefmt.config.settings.formatter.dyff-json.excludes = dyffExcludes;
+                  treefmt.config.settings.formatter.dyff-yaml.excludes = dyffExcludes;
+                }
+              )
             ];
             # protoc on PATH so tonic-build (hakurei-server build.rs) works
             # without a machine-local PROTOC env var.

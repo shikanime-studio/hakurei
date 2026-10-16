@@ -126,14 +126,13 @@ impl InventoryStore {
     /// Current quantity of one item for one subject.
     pub async fn qty(&self, subject: &str, item: &str) -> u32 {
         if let Some(p) = &self.pool {
-            if let Ok((q,)) =
-                sqlx::query_as::<_, (i64,)>(
-                    "SELECT qty FROM inventory WHERE subject = $1 AND item_id = $2",
-                )
-                .bind(subject)
-                .bind(item)
-                .fetch_one(p)
-                .await
+            if let Ok((q,)) = sqlx::query_as::<_, (i64,)>(
+                "SELECT qty FROM inventory WHERE subject = $1 AND item_id = $2",
+            )
+            .bind(subject)
+            .bind(item)
+            .fetch_one(p)
+            .await
             {
                 return q.max(0) as u32;
             }
@@ -179,7 +178,10 @@ impl InventoryStore {
         for (item, need) in &recipe.inputs {
             let have = self.qty(subject, item).await;
             if have < need.saturating_mul(times) {
-                return Err(format!("insufficient {item}: need {}, have {need}", need * times));
+                return Err(format!(
+                    "insufficient {item}: need {}, have {need}",
+                    need * times
+                ));
             }
         }
         for (item, need) in &recipe.inputs {
