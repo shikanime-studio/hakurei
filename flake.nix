@@ -103,7 +103,7 @@
               buildAndTestSubdir = "hakurei-server";
               meta = {
                 description = "Hakurei world-sim gRPC server (BattleService wire)";
-                license = lib.licenses.asl20;
+                license = lib.licenses.bsl11;
                 mainProgram = "hakurei-server";
               };
             }
@@ -117,7 +117,7 @@
               buildAndTestSubdir = "hakurei-agent";
               meta = {
                 description = "Pluggable-brain battle agent runner for hakurei";
-                license = lib.licenses.asl20;
+                license = lib.licenses.bsl11;
                 mainProgram = "hakurei-agent";
               };
             }

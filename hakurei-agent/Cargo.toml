@@ -2,7 +2,7 @@
 name = "hakurei-agent"
 version = "0.1.0"
 edition = "2021"
-license = "Apache-2.0"
+license = "LicenseRef-BSL-1.1"
 
 # hakurei-agent is a STANDALONE autonomous entity-driver package. It connects to
 # hakurei-server over gRPC as a real client and infuses life into the world. It

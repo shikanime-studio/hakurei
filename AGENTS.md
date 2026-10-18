@@ -32,8 +32,9 @@ environment.
 - Require signed commits
 - Squash+rebase merge only
 
-_Licensed under Apache-2.0. Run `nix flake check` before submitting. Keep
-backward compatibility with existing consumer flakes._
+_Licensed under the Business Source License 1.1 (see LICENSE); Change License
+Apache-2.0, Change Date 2030-10-18. Run `nix flake check` before submitting.
+Keep backward compatibility with existing consumer flakes._
 
 ## Agent skills
 

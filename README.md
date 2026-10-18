@@ -77,5 +77,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) — dev environment, commit style (DCO +
 
 ## License
 
-[Apache-2.0](LICENSE) © Shikanime Deva. Touhou Project is © ZUN / Team Shanghai
-Alice; this project is an unofficial fan work.
+[Business Source License 1.1](LICENSE) © Shikanime Deva — production use
+requires a commercial license until the Change Date (2030-10-18), then
+Apache-2.0 (or GPL-2.0-or-later) applies. Touhou Project is © ZUN / Team
+Shanghai Alice; this project is an unofficial fan work.

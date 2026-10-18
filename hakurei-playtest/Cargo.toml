@@ -2,7 +2,7 @@
 name = "hakurei-playtest"
 version = "0.1.0"
 edition = "2021"
-license = "Apache-2.0"
+license = "LicenseRef-BSL-1.1"
 
 # hakurei-playtest is the TESTING/COMMENT consumer of hakurei-agent. It depends
 # on hakurei-agent (the autonomous entity-driver package) and observes/drives it
