@@ -164,6 +164,7 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
     let mut lead_changes = 0u64;
     let mut idle_turns = 0u64;
     let mut idle_frozen = 0u64;
+    let (mut diag_boss_idle, mut diag_player_idle, mut diag_ai_idle) = (0u64, 0u64, 0u64);
     let mut last_leader: Option<bool> = None;
     let mut max_fired = 0u32;
     // #262: tick of the last damage event anywhere (when did the fight stop
@@ -253,6 +254,18 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
         let acted_damage_free = matches!(cmd, Command::EndTurn);
         if acted_damage_free {
             idle_turns += 1;
+            let is_boss_actor = w.boss_phases.contains_key(&active);
+            let is_player_actor = w
+                .entities
+                .get(&active)
+                .is_some_and(|e| is_player_team(e.faction));
+            if is_boss_actor {
+                diag_boss_idle += 1;
+            } else if is_player_actor {
+                diag_player_idle += 1;
+            } else {
+                diag_ai_idle += 1;
+            }
             // #166 diagnostics: WHY was this turn dead? A freshly-thawed
             // victim has its status CLEARED by step_end_turn before it acts,
             // leaving ap=0/mp=0 + freeze_immune as the only fingerprint —
@@ -462,7 +475,6 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
         margin_pct: final_margin,
         idle_turns,
         idle_frozen,
-        phase_reach: max_fired,
         // #243 threat telemetry
         band_adjacent,
         band_mid,
@@ -474,6 +486,10 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
         cause_stance,
         cause_player,
         cause_idle,
+        phase_reach: max_fired,
+        diag_boss_idle,
+        diag_player_idle,
+        diag_ai_idle,
     }
 }
 
@@ -524,6 +540,9 @@ struct MatchResult {
     cause_player: u64,
     cause_idle: u64,
     phase_reach: u32,
+    diag_boss_idle: u64,
+    diag_player_idle: u64,
+    diag_ai_idle: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -1014,6 +1033,20 @@ fn leveled_population_balance_gate() {
         // stays as a diagnostic (it measures the harness cadence).
         let idle_ap_player = rs.iter().map(|r| r.idle_ap_player).sum::<u64>();
         let idle_ap_per_100 = idle_ap_player as f64 / (total_ticks.max(1) as f64) * 100.0;
+        let (d_boss, d_pl, d_ai) = (
+            rs.iter().map(|r| r.diag_boss_idle).sum::<u64>(),
+            rs.iter().map(|r| r.diag_player_idle).sum::<u64>(),
+            rs.iter().map(|r| r.diag_ai_idle).sum::<u64>(),
+        );
+        let d_tot = (d_boss + d_pl + d_ai).max(1);
+        eprintln!(
+            "  DIAG idle split boss/player/ai: {:.0}/{:.0}/{:.0}% of idle ({} idle turns / {} ticks)",
+            d_boss as f64 / d_tot as f64 * 100.0,
+            d_pl as f64 / d_tot as f64 * 100.0,
+            d_ai as f64 / d_tot as f64 * 100.0,
+            d_boss + d_pl + d_ai,
+            total_ticks
+        );
         eprintln!(
             "{:>10} | {:>4.1} | ticks {:>5.1} | leads {:.1} | margin {:>4.1}% | idle {:>4.1}% (frozen {:>4.1}) | idleAP/100t {:.1} | phase_reach {} | ai_move% {:.1} | max_streak {}/3 (cap) | boss_casts {:.1} | band adj/mid/far {:.0}/{:.0}/{:.0}% (n={}) | dmg_taken {} | causes app/stance/player/idle {:.0}/{:.0}/{:.0}/{:.0}%",
             tname,
