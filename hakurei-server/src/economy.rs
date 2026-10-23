@@ -81,6 +81,9 @@ pub fn recipe_book() -> Vec<Recipe> {
 #[derive(Clone)]
 pub struct InventoryStore {
     mem: Arc<Mutex<HashMap<(String, String), u32>>>,
+    /// Serializes multi-step crafts per process so two overlapping crafts
+    /// cannot both pass the quantity check (#315).
+    craft_lock: Arc<Mutex<()>>,
     pool: Option<PgPool>,
 }
 
@@ -99,11 +102,14 @@ impl InventoryStore {
                             tracing::warn!(error = %e, "economy migrate failed; memory fallback");
                             return Self {
                                 mem: Default::default(),
+                                craft_lock: Default::default(),
+                                craft_lock: Default::default(),
                                 pool: None,
                             };
                         }
                         Self {
                             mem: Default::default(),
+                            craft_lock: Default::default(),
                             pool: Some(p),
                         }
                     }
@@ -111,6 +117,7 @@ impl InventoryStore {
                         tracing::warn!(error = %e, "economy connect failed; memory fallback");
                         Self {
                             mem: Default::default(),
+                            craft_lock: Default::default(),
                             pool: None,
                         }
                     }
@@ -118,6 +125,7 @@ impl InventoryStore {
             }
             _ => Self {
                 mem: Default::default(),
+                craft_lock: Default::default(),
                 pool: None,
             },
         }
@@ -184,12 +192,60 @@ impl InventoryStore {
                 ));
             }
         }
-        for (item, need) in &recipe.inputs {
-            self.consume_exact(subject, item, need.saturating_mul(times))
+        // Serialize concurrent crafts on the same subject: two overlapping
+        // crafts could otherwise both pass the quantity check and the second
+        // consume silently no-op, duping the output (#315).
+        let _guard = self.craft_lock.lock().unwrap();
+        if let Some(p) = &self.pool {
+            let mut tx = match p.begin().await {
+                Ok(tx) => tx,
+                Err(e) => return Err(format!("craft transaction: {e}")),
+            };
+            for (item, need) in &recipe.inputs {
+                let res = sqlx::query(
+                    "UPDATE inventory SET qty = qty - $3 \
+                     WHERE subject = $1 AND item_id = $2 AND qty >= $3",
+                )
+                .bind(subject)
+                .bind(item)
+                .bind((need.saturating_mul(times)) as i64)
+                .execute(&mut *tx)
                 .await;
+                match res {
+                    Ok(r) if r.rows_affected() == 1 => {}
+                    Ok(_) => {
+                        return Err(format!("insufficient {item} at consume time"));
+                    }
+                    Err(e) => return Err(format!("craft consume {item}: {e}")),
+                }
+            }
+            if let Err(e) = sqlx::query(
+                "INSERT INTO inventory (subject, item_id, qty) VALUES ($1, $2, $3) \
+                 ON CONFLICT (subject, item_id) DO UPDATE SET qty = inventory.qty + $3",
+            )
+            .bind(subject)
+            .bind(&recipe.output_item)
+            .bind((recipe.output_qty * times) as i64)
+            .execute(&mut *tx)
+            .await
+            {
+                return Err(format!("craft produce: {e}"));
+            }
+            if let Err(e) = tx.commit().await {
+                return Err(format!("craft commit: {e}"));
+            }
         }
-        self.add(subject, recipe.output_item, recipe.output_qty * times)
-            .await;
+        {
+            let mut mem = self.mem.lock().unwrap();
+            for (item, need) in &recipe.inputs {
+                let key = (subject.to_string(), item.to_string());
+                if let Some(q) = mem.get_mut(&key) {
+                    *q = q.saturating_sub(need.saturating_mul(times));
+                }
+            }
+            let key = (subject.to_string(), recipe.output_item.to_string());
+            *mem.entry(key).or_insert(0) += recipe.output_qty * times;
+        }
         Ok(())
     }
 
@@ -247,6 +303,7 @@ impl MarketStore {
         };
         Self {
             mem: Default::default(),
+            craft_lock: Default::default(),
             pool,
         }
     }
