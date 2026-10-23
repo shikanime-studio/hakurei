@@ -26,6 +26,11 @@ fn is_loopback(addr: &std::net::SocketAddr) -> bool {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // jsonwebtoken 10 resolves its process-level CryptoProvider lazily; on
+    // windows-gnu that resolution fails with no provider installed. Install
+    // the pure-Rust one explicitly before the first JWT use (#344).
+    let _ = jsonwebtoken::crypto::rust_crypto::DEFAULT_PROVIDER.install_default();
+
     let args = Args::parse();
     let _otel = hakurei_server::obs::init("hakurei-server");
 
