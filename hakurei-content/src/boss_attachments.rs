@@ -64,11 +64,16 @@ pub fn remilia_sdm_phases(max_hp: u32, phase_count: u32) -> BossPhases {
                 SpellEffect::Drain(3),
             ),
         ],
-        // P2 storm (tier 3+): ranged pressure escalates too — Scarlet Rave
+        // P2 pressure (tier 3+): ranged pressure escalates too — Scarlet Rave
         // reaches r5; melee Needle remains the payoff if players close.
+        // #365: the melee single-target slot carries a melee-flavoured name —
+        // canon TH10.5 "Scarlet Meister" (melee slash) — so name and shape
+        // agree. A true storm shape (Radius/Cross Damage) is blocked until the
+        // caster gains a self-damage opt-out (sim.rs Damage has none) and the
+        // cast AI learns AoE cells; see the issue for the evidence.
         vec![
             card(
-                "Scarlet Storm",
+                "Scarlet Meister",
                 4,
                 1,
                 AoeShape::Single,
@@ -106,7 +111,7 @@ pub fn remilia_sdm_phases(max_hp: u32, phase_count: u32) -> BossPhases {
                 SpellEffect::Damage(17),
             ),
             card(
-                "Scarlet Storm",
+                "Scarlet Meister",
                 4,
                 1,
                 AoeShape::Single,
@@ -224,5 +229,34 @@ mod tests {
             w.boss_phases.contains_key(&2),
             "boss phases must attach regardless of faction tag"
         );
+    }
+
+    // #365: card names must agree with their AoE shape. The melee
+    // single-target slot is canon "Scarlet Meister" (TH10.5 melee slash); no
+    // area-attack name ("storm") may ship on an AoeShape::Single card until a
+    // true storm shape is safe (Damage has no caster opt-out in sim.rs).
+    #[test]
+    fn meister_replaces_storm_in_melee_single_target_slot() {
+        let mut w = find_scenario("scarlet_devil_mansion").build().unwrap();
+        attach_boss_phases(&mut w, 4);
+        let phases = w.boss_phases.get(&2).expect("Remilia has phases");
+        for kit in &phases.cards {
+            for c in kit {
+                assert!(
+                    !c.name.to_lowercase().contains("storm")
+                        || c.aoe != AoeShape::Single,
+                    "area-flavoured name on a single-target card: {}",
+                    c.name
+                );
+            }
+        }
+        let meister = phases.cards[2]
+            .iter()
+            .find(|c| c.name == "Scarlet Meister")
+            .expect("P2 melee slot keeps a card");
+        assert_eq!(meister.ap_cost, 4);
+        assert_eq!(meister.range, 1);
+        assert_eq!(meister.aoe, AoeShape::Single);
+        assert_eq!(meister.effect, SpellEffect::Damage(15));
     }
 }
