@@ -165,6 +165,10 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
     let mut idle_turns = 0u64;
     let mut idle_frozen = 0u64;
     let (mut diag_boss_idle, mut diag_player_idle, mut diag_ai_idle) = (0u64, 0u64, 0u64);
+    // #359 it4: player-team EndTurn causes — hold = #281 deliberate Turtle
+    // double-hold, kit = no legal action available, move = reposition attempt
+    // failed, ai = ai::decide (Generalist) passed.
+    let (mut end_hold, mut end_kit, mut end_move, mut end_ai) = (0u64, 0u64, 0u64, 0u64);
     let mut last_leader: Option<bool> = None;
     let mut max_fired = 0u32;
     // #262: tick of the last damage event anywhere (when did the fight stop
@@ -211,10 +215,16 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
     while w.winner.is_none() && !w.mutual_elimination && ticks < cap {
         let active = w.active_entity;
         let faction = w.entities.get(&active).map(|e| e.faction).unwrap_or(99);
-        let cmd = if faction == FACTION_HAKUREI || faction == 1 {
+        // #359 it4: player brains tag WHY they end a turn (hold/kit/move/ai);
+        // the tag is empty when the turn is not an EndTurn. Attribution lives
+        // in the harness because every EndTurn source so far is a harness
+        // policy decision, not sim behavior.
+        let (cmd, end_cause) = if faction == FACTION_HAKUREI || faction == 1 {
             player_decide(&w, active, style, seed.wrapping_add(ticks as u32))
         } else {
-            ai::decide(&w, active)
+            let c = ai::decide(&w, active);
+            let cause = if matches!(c, Command::EndTurn) { "ai" } else { "" };
+            (c, cause)
         };
         commands += 1;
         // #227 telemetry: per-entity consecutive casting turns. A streak >=3
@@ -263,6 +273,13 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
                 diag_boss_idle += 1;
             } else if is_player_actor {
                 diag_player_idle += 1;
+                match end_cause {
+                    "hold" => end_hold += 1,
+                    "kit" => end_kit += 1,
+                    "move" => end_move += 1,
+                    "ai" => end_ai += 1,
+                    _ => {}
+                }
             } else {
                 diag_ai_idle += 1;
             }
@@ -490,6 +507,10 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
         diag_boss_idle,
         diag_player_idle,
         diag_ai_idle,
+        idle_end_hold: end_hold,
+        idle_end_kit: end_kit,
+        idle_end_move: end_move,
+        idle_end_ai: end_ai,
     }
 }
 
@@ -543,6 +564,14 @@ struct MatchResult {
     diag_boss_idle: u64,
     diag_player_idle: u64,
     diag_ai_idle: u64,
+    /// #359 it4: player-team EndTurns by cause — "hold" is the #281
+    /// deliberate Turtle double-hold, "kit" is no-legal-action poverty,
+    /// "move" is a blocked/immobile reposition attempt, "ai" is ai::decide
+    /// (Generalist) passing.
+    idle_end_hold: u64,
+    idle_end_kit: u64,
+    idle_end_move: u64,
+    idle_end_ai: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -565,9 +594,16 @@ impl Style {
 }
 
 /// Player brain (same shape as population_playtest's generic_player).
-fn player_decide(w: &World, me: EntityId, style: Style, seed: u32) -> Command {
+/// #359 it4: returns (command, idle_cause) — the cause tag is non-empty only
+/// when the command is EndTurn, so the gate can attribute dead air to a
+/// harness-policy decision (hold/kit/move/ai) instead of guessing.
+fn player_decide(w: &World, me: EntityId, style: Style, seed: u32) -> (Command, &'static str) {
     match style {
-        Style::Generalist => ai::decide(w, me),
+        Style::Generalist => {
+            let c = ai::decide(w, me);
+            let cause = if matches!(c, Command::EndTurn) { "ai" } else { "" };
+            (c, cause)
+        }
         _ => generic_player(w, me, style, seed),
     }
 }
@@ -576,12 +612,12 @@ fn is_player_team(f: FactionId) -> bool {
     f == 0 || f == 1
 }
 
-fn generic_player(w: &World, me: EntityId, style: Style, seed: u32) -> Command {
+fn generic_player(w: &World, me: EntityId, style: Style, seed: u32) -> (Command, &'static str) {
     let Some(entity) = w.entities.get(&me) else {
-        return Command::EndTurn;
+        return (Command::EndTurn, "kit");
     };
     if !entity.alive || me != w.active_entity {
-        return Command::EndTurn;
+        return (Command::EndTurn, "kit");
     }
     let enemies: Vec<EntityId> = w
         .entities
@@ -597,7 +633,7 @@ fn generic_player(w: &World, me: EntityId, style: Style, seed: u32) -> Command {
         })
         .copied()
     else {
-        return Command::EndTurn;
+        return (Command::EndTurn, "kit");
     };
     let target_pos = w.entities[&target].pos;
 
@@ -681,13 +717,16 @@ fn generic_player(w: &World, me: EntityId, style: Style, seed: u32) -> Command {
                     .sum();
                 let comfortable = team_hp >= foe_hp;
                 if seed % 4 == 0 && dist_cast > 2 && comfortable {
-                    return Command::EndTurn;
+                    return (Command::EndTurn, "hold");
                 }
-                return Command::ApplySpellcard {
-                    caster: me,
-                    card_index: i as u32,
-                    target: cast_pos,
-                };
+                return (
+                    Command::ApplySpellcard {
+                        caster: me,
+                        card_index: i as u32,
+                        target: cast_pos,
+                    },
+                    "",
+                );
             }
             let dist = (target_pos.x - entity.pos.x)
                 .abs()
@@ -725,7 +764,7 @@ fn generic_player(w: &World, me: EntityId, style: Style, seed: u32) -> Command {
             }
             let hold_roll = seed % 4 == 0;
             let _ = hold_roll; // real double-hold: see the cast block above
-            Command::EndTurn
+            (Command::EndTurn, "kit")
         }
         Style::Casual => {
             // #203: survival instinct. The Casual archetype walks into
@@ -756,11 +795,14 @@ fn generic_player(w: &World, me: EntityId, style: Style, seed: u32) -> Command {
                 // mildest gait that clears every acceptance bound.)
                 if let Some((i, cast_pos)) = best {
                     if seed % 3 == 0 {
-                        return Command::ApplySpellcard {
-                            caster: me,
-                            card_index: i as u32,
-                            target: cast_pos,
-                        };
+                        return (
+                            Command::ApplySpellcard {
+                                caster: me,
+                                card_index: i as u32,
+                                target: cast_pos,
+                            },
+                            "",
+                        );
                     }
                 }
                 return step_away(w, me, target_pos);
@@ -770,11 +812,14 @@ fn generic_player(w: &World, me: EntityId, style: Style, seed: u32) -> Command {
                 // cast is available — it casts. Standing idle with full AP/MP
                 // was the Casual archetype's private idle streak.
                 if let Some((i, cast_pos)) = best {
-                    return Command::ApplySpellcard {
-                        caster: me,
-                        card_index: i as u32,
-                        target: cast_pos,
-                    };
+                    return (
+                        Command::ApplySpellcard {
+                            caster: me,
+                            card_index: i as u32,
+                            target: cast_pos,
+                        },
+                        "",
+                    );
                 }
                 step_toward(w, me, target_pos)
             } else {
@@ -784,29 +829,32 @@ fn generic_player(w: &World, me: EntityId, style: Style, seed: u32) -> Command {
         _ => {
             // Aggro: cast now or close hard.
             if let Some((i, cast_pos)) = best {
-                return Command::ApplySpellcard {
-                    caster: me,
-                    card_index: i as u32,
-                    target: cast_pos,
-                };
+                return (
+                    Command::ApplySpellcard {
+                        caster: me,
+                        card_index: i as u32,
+                        target: cast_pos,
+                    },
+                    "",
+                );
             }
             step_toward(w, me, target_pos)
         }
     }
 }
 
-fn step_toward(w: &World, me: EntityId, to: Coord) -> Command {
+fn step_toward(w: &World, me: EntityId, to: Coord) -> (Command, &'static str) {
     move_one(w, me, to, true)
 }
-fn step_away(w: &World, me: EntityId, from: Coord) -> Command {
+fn step_away(w: &World, me: EntityId, from: Coord) -> (Command, &'static str) {
     move_one(w, me, from, false)
 }
-fn move_one(w: &World, me: EntityId, anchor: Coord, toward: bool) -> Command {
+fn move_one(w: &World, me: EntityId, anchor: Coord, toward: bool) -> (Command, &'static str) {
     let Some(e) = w.entities.get(&me) else {
-        return Command::EndTurn;
+        return (Command::EndTurn, "move");
     };
     if e.mp == 0 {
-        return Command::EndTurn;
+        return (Command::EndTurn, "move");
     }
     let dx = (anchor.x - e.pos.x).signum() * if toward { 1 } else { -1 };
     let dy = (anchor.y - e.pos.y).signum() * if toward { 1 } else { -1 };
@@ -815,7 +863,7 @@ fn move_one(w: &World, me: EntityId, anchor: Coord, toward: bool) -> Command {
     } else if dy != 0 {
         (e.pos.x, e.pos.y + dy)
     } else {
-        return Command::EndTurn;
+        return (Command::EndTurn, "move");
     };
     let cell = Coord::new(nx, ny);
     let in_bounds = hakurei_core::world::in_bounds(cell, (w.width, w.height));
@@ -862,25 +910,38 @@ fn move_one(w: &World, me: EntityId, anchor: Coord, toward: bool) -> Command {
             })
             .collect()
         };
-        for alt in candidates {
+        for alt in candidates.iter().copied() {
             let improves = if toward {
                 chebyshev(alt, anchor) < chebyshev(e.pos, anchor)
             } else {
                 chebyshev(alt, anchor) > chebyshev(e.pos, anchor)
             };
             if improves {
-                return Command::Move {
-                    actor: me,
-                    path: vec![alt],
-                };
+                return (
+                    Command::Move {
+                        actor: me,
+                        path: vec![alt],
+                    },
+                    "",
+                );
             }
         }
-        return Command::EndTurn;
+        // #359 it4: both sidestep variants tested here (pursuit, then
+        // kite-only) were REVERTED: an equal-distance sidestep at wall/edge
+        // pockets — even kite-only — shifts scenario identity (SDM boss-duel
+        // win rate 83.3% -> 100%, outside its [25,85] band; L7 81.2% ->
+        // 75.0%). Player lateral mobility is a first-order balance lever,
+        // not a dead-air cleanup: pursuit/kite mobility retunes belong to
+        // the #342/#249 scenario-identity work, gated on their own panels.
+        return (Command::EndTurn, "move");
     }
-    Command::Move {
-        actor: me,
-        path: vec![cell],
-    }
+    (
+        Command::Move {
+            actor: me,
+            path: vec![cell],
+        },
+        "",
+    )
 }
 
 #[test]
@@ -1039,6 +1100,22 @@ fn leveled_population_balance_gate() {
             rs.iter().map(|r| r.diag_ai_idle).sum::<u64>(),
         );
         let d_tot = (d_boss + d_pl + d_ai).max(1);
+        // #359 it4: decompose player-team EndTurns by harness-policy cause.
+        let (e_hold, e_kit, e_move, e_ai) = (
+            rs.iter().map(|r| r.idle_end_hold).sum::<u64>(),
+            rs.iter().map(|r| r.idle_end_kit).sum::<u64>(),
+            rs.iter().map(|r| r.idle_end_move).sum::<u64>(),
+            rs.iter().map(|r| r.idle_end_ai).sum::<u64>(),
+        );
+        let e_tot = (e_hold + e_kit + e_move + e_ai).max(1);
+        eprintln!(
+            "  DIAG player EndTurn causes hold/kit/move/ai: {:.0}/{:.0}/{:.0}/{:.0}% (n={})",
+            e_hold as f64 / e_tot as f64 * 100.0,
+            e_kit as f64 / e_tot as f64 * 100.0,
+            e_move as f64 / e_tot as f64 * 100.0,
+            e_ai as f64 / e_tot as f64 * 100.0,
+            e_hold + e_kit + e_move + e_ai
+        );
         eprintln!(
             "  DIAG idle split boss/player/ai: {:.0}/{:.0}/{:.0}% of idle ({} idle turns / {} ticks)",
             d_boss as f64 / d_tot as f64 * 100.0,
