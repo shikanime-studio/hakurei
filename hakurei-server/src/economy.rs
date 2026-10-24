@@ -103,7 +103,6 @@ impl InventoryStore {
                             return Self {
                                 mem: Default::default(),
                                 craft_lock: Default::default(),
-                                craft_lock: Default::default(),
                                 pool: None,
                             };
                         }
@@ -303,7 +302,6 @@ impl MarketStore {
         };
         Self {
             mem: Default::default(),
-            craft_lock: Default::default(),
             pool,
         }
     }
