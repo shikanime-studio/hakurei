@@ -190,6 +190,10 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
     // who moved? Boss closing = approach, boss opening = stance, no boss move
     // = player-forced, nobody = idle/frozen drift. Without this, a post-#249
     // mid-band rise could be player kiting masquerading as boss agency.
+    // #360: these count band TRANSITIONS, not deaths. The gate line prints
+    // the first bucket spelled out ("approach") because the old "app"
+    // abbreviation was twice misread by critic panels as "application
+    // fault" and filed as a sim-artifact bug.
     let mut prev_band: Option<u32> = None;
     let mut boss_moved_since_sample = false;
     let mut player_moved_since_sample = false;
@@ -1140,7 +1144,10 @@ fn leveled_population_balance_gate() {
             rs.iter().map(|r| r.band_samples).sum::<u64>().max(1),
         );
         let dmg_taken = rs.iter().map(|r| r.damage_taken_player).sum::<u64>();
-        // #250: band-transition causes, aggregated per tier.
+        // #250: band-transition causes, aggregated per tier. The first bucket
+        // is `cause_approach` (boss closed the distance band) — printed
+        // spelled-out in the gate line since #360 to avoid the "app" =
+        // application-fault misreading.
         let (c_app, c_st, c_pl, c_death, c_disp, c_id) = (
             rs.iter().map(|r| r.cause_approach).sum::<u64>(),
             rs.iter().map(|r| r.cause_stance).sum::<u64>(),
@@ -1187,7 +1194,7 @@ fn leveled_population_balance_gate() {
             total_ticks
         );
         eprintln!(
-            "{:>10} | {:>4.1} | ticks {:>5.1} | leads {:.1} | margin {:>4.1}% | idle {:>4.1}% (frozen {:>4.1}) | idleAP/100t {:.1} | phase_reach {} | ai_move% {:.1} | max_streak {}/3 | cap_hits {}/{} (#343) | boss_casts {:.1} | band adj/mid/far {:.0}/{:.0}/{:.0}% (n={}) | dmg_taken {} | causes app/stance/player/death/disp/idle {:.0}/{:.0}/{:.0}/{:.0}/{:.0}/{:.0}%",
+            "{:>10} | {:>4.1} | ticks {:>5.1} | leads {:.1} | margin {:>4.1}% | idle {:>4.1}% (frozen {:>4.1}) | idleAP/100t {:.1} | phase_reach {} | ai_move% {:.1} | max_streak {}/3 | cap_hits {}/{} (#343) | boss_casts {:.1} | band adj/mid/far {:.0}/{:.0}/{:.0}% (n={}) | dmg_taken {} | causes approach/stance/player/death/disp/idle {:.0}/{:.0}/{:.0}/{:.0}/{:.0}/{:.0}% (#360: band-transition causes #250 — `approach` = boss closed the band, i.e. boss agency; NOT death causes and NOT application faults)",
             tname,
             pct,
             avg_ticks,
