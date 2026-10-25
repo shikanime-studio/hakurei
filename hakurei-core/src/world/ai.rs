@@ -30,13 +30,19 @@ pub fn decide(world: &World, actor: EntityId) -> Command {
         return Command::EndTurn;
     }
 
-    // 1a. #227 positional staleness: a boss that has cast from THIS tile on
-    //     3+ consecutive own-turns repositions even while it can still afford
-    //     to cast — short fights deserve visible motion too. Deterministic:
-    //     pure function of tracked state.
+    // 1a. #227 positional staleness / #343 de-saturation: a boss that has
+    //     cast from THIS tile on 2+ consecutive own-turns repositions
+    //     PRE-EMPTIVELY, before the sim's same-tile backstop (sim.rs zeroes
+    //     income at streak >= 3) can engage. At the old `>= 3` threshold the
+    //     backstop WAS the operating point — max_streak pinned 3/3 (cap) in
+    //     100% of gate matches (#343): every boss ran the same
+    //     cast-cast-cast-forced-move metronome. Strafing one cast early keeps
+    //     the streak below the cap in normal play, so the backstop fires only
+    //     when the boss is truly stuck (no MP / no in-band cell).
+    //     Deterministic: pure function of tracked state.
     let stale = world.boss_phases.contains_key(&actor)
         && world.cast_streaks.get(&actor).is_some_and(|(tile, n)| {
-            *n >= 3 && Some(*tile) == world.entities.get(&actor).map(|e| e.pos)
+            *n >= 2 && Some(*tile) == world.entities.get(&actor).map(|e| e.pos)
         });
     if stale {
         if let Some(strafe) = boss_strafe(world, actor, &enemies) {

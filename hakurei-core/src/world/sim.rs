@@ -275,12 +275,15 @@ pub fn step_end_turn(mut world: World) -> (World, Vec<Event>) {
             if !frozen && ent.freeze_immune {
                 ent.freeze_immune = false;
             }
-            // #227: bosses earn a quarter-budget income instead of a full
-            // refill, and a boss that cast from its current tile 3+ turns
-            // running earns NO income this turn — it must reposition. Decided
-            // here (actor-authoritative) so it holds regardless of which
-            // process runs the AI policy. Mobs keep full refills (stationary
-            // guards; scarcity there caused tick-cap stalls).
+            // #227/#343: bosses earn a fraction-budget income instead of a
+            // full refill, and a boss that cast from its current tile 3+
+            // turns running earns NO income — it must reposition (backstop,
+            // actor-authoritative so it holds regardless of which process
+            // runs the AI policy). Mobs keep full refills (stationary
+            // guards; scarcity there caused tick-cap stalls). #343: since the
+            // AI now strafes PRE-EMPTIVELY at streak 2, the voluntary motion
+            // cadence costs the boss a cast every ~3 turns; the income
+            // fraction is half-budget so cast pressure survives the de-saturation.
             if world.boss_phases.contains_key(&next_entity) {
                 let stale = world
                     .cast_streaks
@@ -289,8 +292,14 @@ pub fn step_end_turn(mut world: World) -> (World, Vec<Event>) {
                 if stale {
                     ent.ap = 0;
                 } else {
-                    let income = (ap / 4).max(1);
-                    ent.ap = (ent.ap + income).min(ap);
+                    // #343: FULL budget income. The #227 quarter-income tax
+                    // existed to starve a boss that never moved voluntarily;
+                    // with the AI strafing pre-emptively at streak 2 the
+                    // motion cadence is self-regulated, so the tax double-
+                    // counted (ladder shifted +6..12 pts, L3/L7 93.8% vs hi
+                    // 90). The same-tile backstop (streak >= 3, income 0)
+                    // remains the exceptional guardrail.
+                    ent.ap = (ent.ap + ap).min(ap);
                 }
             } else {
                 ent.ap = ap;

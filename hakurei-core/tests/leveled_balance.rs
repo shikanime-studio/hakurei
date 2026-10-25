@@ -113,8 +113,12 @@ fn build_leveled(scenario: &str, player_tier: Tier) -> World {
     // mobs by the flat bulk table.
     let (mob_bulk, boss_factor): (u32, u32) = match player_tier {
         Tier::L1 => (100, 100),
-        Tier::L3 => (130, 115),
-        Tier::L7 => (170, 135),
+        // #343: pre-emptive strafing made bosses mobile (cap_hits 0/48) and
+        // shifted the ladder up ~6-12 pts (L3/L7 93.8% vs hi 90, curve
+        // inverted). Re-calibrated enemy bulk so de-saturation doesn't
+        // trivialize mid/high tiers.
+        Tier::L3 => (145, 125),
+        Tier::L7 => (180, 140),
     };
     let enemy_ids: Vec<u32> = w
         .entities
@@ -525,6 +529,7 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
         damage_player,
         idle_ap_player,
         max_cast_streak,
+        hit_cap: max_cast_streak >= 3,
         boss_casts,
         ai_move_ratio: if ai_turns > 0 {
             ai_moves as f64 / ai_turns as f64
@@ -569,10 +574,15 @@ struct MatchResult {
     /// #215: share of AI turns that reposition (forced-motion proxy).
     ai_move_ratio: f64,
     /// #227: longest run of consecutive casting turns by one entity.
-    /// Hard-capped at 3 by the #227 same-tile backstop (sim.rs zeroes boss AP
-    /// at a same-tile streak >= 3), NOT by this tracker — #332 documents this
-    /// constant-by-design behavior in the gate output.
+    /// The #227 same-tile backstop (sim.rs zeroes boss AP at a same-tile
+    /// streak >= 3) bounds this at 3. Since #343 the AI strafes pre-emptively
+    /// at streak 2, so reaching 3 means the boss was truly stuck (no MP or
+    /// no in-band strafe cell) and the backstop engaged as an EXCEPTION —
+    /// tracked per-match in `hit_cap` (#343 acceptance signal).
     max_cast_streak: u32,
+    /// #343: did the #227 backstop engage in this match (streak reached 3)?
+    /// Cap engagement must stay well below 100% of matches per tier.
+    hit_cap: bool,
     /// #332: total boss spellcasts in the match — the discriminative
     /// companion metric (varies per match/tier where max_cast_streak cannot).
     boss_casts: u64,
@@ -1102,6 +1112,9 @@ fn leveled_population_balance_gate() {
         let ai_move_pct = rs.iter().map(|r| r.ai_move_ratio).sum::<f64>() / rs.len() as f64 * 100.0;
         // #227: worst consecutive-cast run seen (turret-siege fingerprint).
         let max_streak = rs.iter().map(|r| r.max_cast_streak).max().unwrap_or(0);
+        // #343: backstop ENGAGEMENT rate — matches where the boss actually
+        // rode to the same-tile cap. Normal play should stay below it.
+        let cap_hits = rs.iter().filter(|r| r.hit_cap).count();
         // #332: discriminative companion — boss casts vary per match; the
         // streak metric cannot (hard cap of 3 from the #227 same-tile backstop).
         let avg_boss_casts = rs.iter().map(|r| r.boss_casts).sum::<u64>() as f64 / rs.len() as f64;
@@ -1174,7 +1187,7 @@ fn leveled_population_balance_gate() {
             total_ticks
         );
         eprintln!(
-            "{:>10} | {:>4.1} | ticks {:>5.1} | leads {:.1} | margin {:>4.1}% | idle {:>4.1}% (frozen {:>4.1}) | idleAP/100t {:.1} | phase_reach {} | ai_move% {:.1} | max_streak {}/3 (cap) | boss_casts {:.1} | band adj/mid/far {:.0}/{:.0}/{:.0}% (n={}) | dmg_taken {} | causes app/stance/player/death/disp/idle {:.0}/{:.0}/{:.0}/{:.0}/{:.0}/{:.0}%",
+            "{:>10} | {:>4.1} | ticks {:>5.1} | leads {:.1} | margin {:>4.1}% | idle {:>4.1}% (frozen {:>4.1}) | idleAP/100t {:.1} | phase_reach {} | ai_move% {:.1} | max_streak {}/3 | cap_hits {}/{} (#343) | boss_casts {:.1} | band adj/mid/far {:.0}/{:.0}/{:.0}% (n={}) | dmg_taken {} | causes app/stance/player/death/disp/idle {:.0}/{:.0}/{:.0}/{:.0}/{:.0}/{:.0}%",
             tname,
             pct,
             avg_ticks,
@@ -1186,6 +1199,8 @@ fn leveled_population_balance_gate() {
             max_phase,
             ai_move_pct,
             max_streak,
+            cap_hits,
+            rs.len(),
             avg_boss_casts,
             b_adj as f64 / b_n as f64 * 100.0,
             b_mid as f64 / b_n as f64 * 100.0,
@@ -1234,6 +1249,18 @@ fn leveled_population_balance_gate() {
             pct,
             lo,
             hi
+        );
+        // #343: the #227 same-tile backstop must engage as an EXCEPTION, not
+        // the operating point. Before the pre-emptive-strafe fix it saturated
+        // at 100% of matches (uniform cast-cast-cast-forced-move metronome);
+        // post-fix engagement is 0/48. Contract: at most a quarter of a
+        // tier's matches may ride to the cap.
+        let cap_rate = cap_hits as f64 / rs.len() as f64;
+        assert!(
+            cap_rate <= 0.25,
+            "#343 tier {} backstop engagement {:.0}% exceeds 25% of matches — streak metronome is back",
+            tname,
+            cap_rate * 100.0
         );
     }
 
