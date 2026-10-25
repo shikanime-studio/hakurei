@@ -859,6 +859,93 @@ mod displacement_tests {
         // Pull 5 toward (4,4) from (7,4) would cross the caster; stops adjacent.
         assert_eq!(w2.entities[&1].pos, Coord::new(5, 4));
     }
+
+    /// #371 attribution contract: displacement `Event::Moved` carries
+    /// `mp_cost: 0` — the fingerprint that separates #172 push/pull from a
+    /// command Move (which always spends MP) in the leveled_balance gate's
+    /// cause taxonomy.
+    #[test]
+    fn displacement_moved_event_has_zero_mp_cost() {
+        let mut w = World::new(9, 9);
+        w.spawn_entity(0, 0, 0, Coord::new(2, 4));
+        w.spawn_entity(1, 1, 2, Coord::new(5, 4));
+        w.active_entity = 0;
+        w.entities.get_mut(&0).unwrap().spellcard_set = vec![crate::world::character::Spellcard {
+            name: "Wind Blast",
+            ap_cost: 3,
+            range: 4,
+            aoe: crate::world::grid::AoeShape::Single,
+            effect: SpellEffect::Push(2),
+        }];
+        let (_, events) = step(
+            w,
+            Command::ApplySpellcard {
+                caster: 0,
+                card_index: 0,
+                target: Coord::new(5, 4),
+            },
+        );
+        let displaced = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Moved { actor, mp_cost, .. } => Some((*actor, *mp_cost)),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert!(
+            !displaced.is_empty(),
+            "push must displace the victim (at least one Moved event)"
+        );
+        assert!(
+            displaced
+                .iter()
+                .all(|&(actor, mp_cost)| actor == 1 && mp_cost == 0),
+            "every displacement Moved must be mp_cost 0 on the victim \
+             (the #371 non-command fingerprint); got {displaced:?}"
+        );
+    }
+
+    /// #371 attribution contract: a killing blow emits `Event::Damage` and NO
+    /// `Event::Moved` — a death re-keys the gate's argmin-nearest anchor
+    /// silently, so a post-death band change is attributable to death, never
+    /// to movement.
+    #[test]
+    fn lethal_damage_emits_no_moved_event() {
+        let mut w = World::new(9, 9);
+        w.spawn_entity(0, 0, 0, Coord::new(2, 4));
+        w.spawn_entity(1, 1, 2, Coord::new(5, 4));
+        w.active_entity = 0;
+        let victim_hp = w.entities[&1].hp;
+        w.entities.get_mut(&0).unwrap().spellcard_set = vec![crate::world::character::Spellcard {
+            name: "Binding Laser",
+            ap_cost: 3,
+            range: 4,
+            aoe: crate::world::grid::AoeShape::Single,
+            effect: SpellEffect::Damage(victim_hp),
+        }];
+        let (w2, events) = step(
+            w,
+            Command::ApplySpellcard {
+                caster: 0,
+                card_index: 0,
+                target: Coord::new(5, 4),
+            },
+        );
+        assert!(
+            !w2.entities[&1].alive,
+            "lethal damage must kill the victim for this contract"
+        );
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, Event::Damage { target: 1, .. })),
+            "lethal blow is reported as Damage on the victim"
+        );
+        assert!(
+            !events.iter().any(|e| matches!(e, Event::Moved { .. })),
+            "death must not emit Moved — the #371 death-vs-idle discriminator"
+        );
+    }
 }
 
 #[cfg(test)]

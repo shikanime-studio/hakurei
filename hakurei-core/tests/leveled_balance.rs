@@ -189,9 +189,20 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
     let mut prev_band: Option<u32> = None;
     let mut boss_moved_since_sample = false;
     let mut player_moved_since_sample = false;
+    // #371: the "idle" cause was a catch-all absorbing two misattributed
+    // mechanisms — a DEATH re-anchors the argmin-nearest player (band changes
+    // with zero movement intent), and #172 push/pull displacement moves a
+    // combatant without a Move command (Event::Moved with mp_cost 0). Both
+    // scale with tier (longer matches, more casts, more deaths), which is why
+    // idle-attributed transitions climbed 0% -> 3% -> 12%. Split both out so
+    // the remaining idle count is true unexplained drift.
+    let mut prev_nearest: Option<EntityId> = None;
+    let mut displaced_since_sample: std::collections::HashSet<EntityId> = Default::default();
     let mut cause_approach = 0u64;
     let mut cause_stance = 0u64;
     let mut cause_player = 0u64;
+    let mut cause_death = 0u64;
+    let mut cause_displacement = 0u64;
     let mut cause_idle = 0u64;
     let mut draw_events = 0u64;
 
@@ -301,13 +312,13 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
         // #250: on band CHANGE, attribute the cause from the deferred move
         // flags accumulated since the previous sample.
         if let Some((&boss, _)) = w.boss_phases.iter().next() {
-            if let (Some(b), Some(nearest)) = (
+            if let (Some(b), Some((nearest_id, nearest))) = (
                 w.entities.get(&boss).filter(|e| e.alive).map(|e| e.pos),
                 w.entities
-                    .values()
-                    .filter(|e| e.alive && is_player_team(e.faction))
-                    .map(|e| e.pos)
-                    .min_by_key(|pos| chebyshev(*pos, w.entities[&boss].pos)),
+                    .iter()
+                    .filter(|(_, e)| e.alive && is_player_team(e.faction))
+                    .map(|(&id, e)| (id, e.pos))
+                    .min_by_key(|&(_, pos)| chebyshev(pos, w.entities[&boss].pos)),
             ) {
                 let band = match chebyshev(b, nearest) {
                     0..=1 => {
@@ -333,14 +344,26 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
                             }
                         } else if player_moved_since_sample {
                             cause_player += 1;
+                        } else if prev_nearest != Some(nearest_id) {
+                            // #371: the anchor player changed without any Move
+                            // intent — a death re-keyed the argmin. Not idle.
+                            cause_death += 1;
+                        } else if displaced_since_sample.contains(&boss)
+                            || displaced_since_sample.contains(&nearest_id)
+                        {
+                            // #371: #172 push/pull moved a combatant without a
+                            // Move command. Not idle.
+                            cause_displacement += 1;
                         } else {
                             cause_idle += 1;
                         }
                     }
                 }
                 prev_band = Some(band);
+                prev_nearest = Some(nearest_id);
                 boss_moved_since_sample = false;
                 player_moved_since_sample = false;
+                displaced_since_sample.clear();
                 band_samples += 1;
             }
         }
@@ -363,6 +386,21 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
         // the cause.
         if events.iter().any(|e| matches!(e, Event::Draw { .. })) {
             draw_events += 1;
+        }
+        // #371: record non-command displacement (Event::Moved from a #172
+        // push/pull — mp_cost 0, actor differs from this tick's command
+        // actor). One command per tick means any Moved by a DIFFERENT actor
+        // is displacement by construction.
+        for e in &events {
+            if let Event::Moved { actor, .. } = e {
+                let cmd_actor = match &cmd {
+                    Command::Move { actor, .. } => Some(*actor),
+                    _ => None,
+                };
+                if cmd_actor != Some(*actor) {
+                    displaced_since_sample.insert(*actor);
+                }
+            }
         }
         for e in &events {
             if let Event::Damage { target, .. } = e {
@@ -403,6 +441,19 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
             .any(|e| matches!(e, Event::Draw { .. }))
         {
             draw_events += 1;
+        }
+        // #371: end-of-turn stream can carry displacement too (sudden-death
+        // escalation resolves here); same actor-vs-command rule applies.
+        for e in &end_events {
+            if let Event::Moved { actor, .. } = e {
+                let cmd_actor = match &cmd {
+                    Command::Move { actor, .. } => Some(*actor),
+                    _ => None,
+                };
+                if cmd_actor != Some(*actor) {
+                    displaced_since_sample.insert(*actor);
+                }
+            }
         }
         w = next_end;
         ticks += 1;
@@ -494,6 +545,8 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
         cause_approach,
         cause_stance,
         cause_player,
+        cause_death,
+        cause_displacement,
         cause_idle,
         phase_reach: max_fired,
         diag_boss_idle,
@@ -545,10 +598,14 @@ struct MatchResult {
     damage_taken_player: u64,
     // #250: band transitions attributed by mover — approach (boss closed),
     // stance (boss opened), player (nearest player moved, boss didn't),
-    // idle (drift with no move intent recorded).
+    // death (nearest anchor re-keyed by a death, #371), displacement
+    // (#172 push/pull with no Move command, #371), idle (drift with no
+    // move intent recorded — must be rare).
     cause_approach: u64,
     cause_stance: u64,
     cause_player: u64,
+    cause_death: u64,
+    cause_displacement: u64,
     cause_idle: u64,
     phase_reach: u32,
     diag_boss_idle: u64,
@@ -1071,13 +1128,15 @@ fn leveled_population_balance_gate() {
         );
         let dmg_taken = rs.iter().map(|r| r.damage_taken_player).sum::<u64>();
         // #250: band-transition causes, aggregated per tier.
-        let (c_app, c_st, c_pl, c_id) = (
+        let (c_app, c_st, c_pl, c_death, c_disp, c_id) = (
             rs.iter().map(|r| r.cause_approach).sum::<u64>(),
             rs.iter().map(|r| r.cause_stance).sum::<u64>(),
             rs.iter().map(|r| r.cause_player).sum::<u64>(),
+            rs.iter().map(|r| r.cause_death).sum::<u64>(),
+            rs.iter().map(|r| r.cause_displacement).sum::<u64>(),
             rs.iter().map(|r| r.cause_idle).sum::<u64>(),
         );
-        let c_total = (c_app + c_st + c_pl + c_id).max(1);
+        let c_total = (c_app + c_st + c_pl + c_death + c_disp + c_id).max(1);
         // #302: the headline idle signal is now the #282 per-entity counter
         // (idle AP turns banked by player-team entities per 100 played
         // ticks) — real-client semantics. The old EndTurn-command idle%
@@ -1115,7 +1174,7 @@ fn leveled_population_balance_gate() {
             total_ticks
         );
         eprintln!(
-            "{:>10} | {:>4.1} | ticks {:>5.1} | leads {:.1} | margin {:>4.1}% | idle {:>4.1}% (frozen {:>4.1}) | idleAP/100t {:.1} | phase_reach {} | ai_move% {:.1} | max_streak {}/3 (cap) | boss_casts {:.1} | band adj/mid/far {:.0}/{:.0}/{:.0}% (n={}) | dmg_taken {} | causes app/stance/player/idle {:.0}/{:.0}/{:.0}/{:.0}%",
+            "{:>10} | {:>4.1} | ticks {:>5.1} | leads {:.1} | margin {:>4.1}% | idle {:>4.1}% (frozen {:>4.1}) | idleAP/100t {:.1} | phase_reach {} | ai_move% {:.1} | max_streak {}/3 (cap) | boss_casts {:.1} | band adj/mid/far {:.0}/{:.0}/{:.0}% (n={}) | dmg_taken {} | causes app/stance/player/death/disp/idle {:.0}/{:.0}/{:.0}/{:.0}/{:.0}/{:.0}%",
             tname,
             pct,
             avg_ticks,
@@ -1136,6 +1195,20 @@ fn leveled_population_balance_gate() {
             c_app as f64 / c_total as f64 * 100.0,
             c_st as f64 / c_total as f64 * 100.0,
             c_pl as f64 / c_total as f64 * 100.0,
+            c_death as f64 / c_total as f64 * 100.0,
+            c_disp as f64 / c_total as f64 * 100.0,
+            c_id as f64 / c_total as f64 * 100.0
+        );
+        // #371: true-idle attribution (band drift with NO mover, NO death,
+        // NO displacement) must stay rare at every tier. Before the taxonomy
+        // split this bucket absorbed death re-anchoring and #172 push/pull
+        // and read 0% -> 3% -> 12% with tier; the sane bound for genuinely
+        // unexplained drift is 5% of transitions.
+        assert!(
+            c_id as f64 / c_total as f64 * 100.0 <= 5.0,
+            "#371 tier {} true-idle band-drift {:.1}% exceeds 5% of transitions — \
+             unexplained positional drift is back in the idle bucket",
+            tname,
             c_id as f64 / c_total as f64 * 100.0
         );
         // Bounds: no archetype shut out (<20%). Upper bound 85% catches
