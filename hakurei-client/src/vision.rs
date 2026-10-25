@@ -8,8 +8,6 @@
 //! implements it via wgpu screenshot. An env-gated test harness provides a
 //! stub for CI without GPU.
 
-use std::future::Future;
-
 /// One captured frame from the renderer. Pixel data is a 1D RGBA buffer
 /// (row-major, width×height×4 bytes).
 #[derive(Debug, Clone)]

@@ -5,9 +5,7 @@
 //! map (`lore.md` §2): adjacency + role per region, consumed by open-world
 //! travel.
 
-use hakurei_core::world::character::ClassId;
 use hakurei_core::world::scenario::{Scenario, Spawn};
-use hakurei_core::world::types::FactionId;
 use hakurei_core::world::{
     CIRNO, FACTION_FOREST, FACTION_HAKUREI, FACTION_MOUNTAIN, FACTION_SDM, MARISA, REIMU, REMILIA,
 };

@@ -11,7 +11,6 @@
 
 use hakurei_core::world::character::{SpellEffect, Spellcard};
 use hakurei_core::world::grid::{AoeShape, Coord};
-use hakurei_core::world::scenario::Spawn;
 use hakurei_core::world::types::{BossPhases, Command, Event};
 use hakurei_core::world::{CIRNO, FACTION_HAKUREI, FACTION_MOUNTAIN, REIMU, REMILIA};
 
@@ -40,23 +39,6 @@ fn phased_world() -> hakurei_core::world::types::World {
         },
     );
     w
-}
-
-fn cast_at(
-    w: hakurei_core::world::types::World,
-    idx: u32,
-) -> (hakurei_core::world::types::World, Vec<Event>) {
-    // Reimu's Dream Seal: range 4 from (0,0); boss at Chebyshev distance 9 —
-    // walk her into range first via a legal path along row 0 then down col 9?
-    // Simpler: cast from adjacent after one move. Use direct adjacency setup:
-    // move Reimu to (5,9) costs MP 5+4=9 > budget 6. So instead place casts at
-    // range: use card index with range>=9? Base kit range is fixed. We just
-    // assert on events of an illegal-range cast being rejected... no. The
-    // pragmatic seam: apply damage directly through a legal in-range duel by
-    // moving first. To keep tests focused on phases, we cheat legitimately:
-    // spawn both entities within range instead.
-    let _ = idx;
-    hakurei_core::world::sim::step(w, Command::EndTurn)
 }
 
 #[test]

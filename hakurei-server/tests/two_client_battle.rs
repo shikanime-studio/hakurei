@@ -11,7 +11,7 @@
 //! single-player or AI-driven paths.
 
 use hakurei_agent::{BattleClient, Command};
-use hakurei_core::world::actor::{OwnerOf, SetOwner};
+use hakurei_core::world::actor::SetOwner;
 use hakurei_core::world::ownership::Owner;
 use hakurei_core::world::{MARISA, REIMU};
 use hakurei_server::lobby::LobbyServiceImpl;
@@ -132,7 +132,7 @@ async fn two_human_clients_resolve_one_battle() {
         let mut denied = 0u32;
         let mut last_tick = 0u64;
         let mut winner = None;
-        for i in 0..2000 {
+        for _i in 0..2000 {
             let w = match client_a.get_state().await {
                 Ok(w) => w,
                 Err(e) => {
@@ -162,8 +162,8 @@ async fn two_human_clients_resolve_one_battle() {
     });
 
     let drive_b = tokio::spawn(async move {
-        let mut accepted = 0u32;
-        let mut denied = 0u32;
+        let accepted = 0u32;
+        let denied = 0u32;
         let mut last_tick = 0u64;
         let mut winner = None;
         for _ in 0..2000 {

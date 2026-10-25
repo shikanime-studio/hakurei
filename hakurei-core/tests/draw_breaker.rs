@@ -1,7 +1,7 @@
 //! Regression tests for issue #65: sudden-death escalation must guarantee a
 //! stalled battle resolves instead of treading water to the turn cap.
 
-use hakurei_core::world::{CIRNO, Coord, Event, FACTION_MOUNTAIN, World, step, step_end_turn};
+use hakurei_core::world::{CIRNO, Coord, Event, FACTION_MOUNTAIN, World, step_end_turn};
 
 #[test]
 fn stalemate_resolves_via_escalation() {
