@@ -548,7 +548,6 @@ fn step_spellcard(
                         // Handled before the loop (placement is independent of
                         // entities; see the placement block above).
                     }
-                    _ => {}
                 }
             }
         }
@@ -587,17 +586,16 @@ fn step_spellcard(
         let Some(caster_pos) = world.entities.get(&caster).map(|e| e.pos) else {
             continue;
         };
-        let (mut dir_x, mut dir_y) = (0i32, 0i32);
-        {
-            let Some(victim) = world.entities.get(id) else {
-                continue;
-            };
-            if !victim.alive {
-                continue;
-            }
-            dir_x = (victim.pos.x - caster_pos.x).signum();
-            dir_y = (victim.pos.y - caster_pos.y).signum();
+        let Some(victim) = world.entities.get(id) else {
+            continue;
+        };
+        if !victim.alive {
+            continue;
         }
+        let (dir_x, dir_y) = (
+            (victim.pos.x - caster_pos.x).signum(),
+            (victim.pos.y - caster_pos.y).signum(),
+        );
         // #172: displacement moves one cell at a time, re-checking bounds and
         // occupancy each step; pull never enters the caster's own cell.
         for _ in 0..*cells {
@@ -787,7 +785,7 @@ mod postmortem_counters_tests {
 mod displacement_tests {
     use super::*;
     use crate::world::character::SpellEffect;
-    use crate::world::types::{Command, StatusKind};
+    use crate::world::types::Command;
 
     /// #172: Push moves the victim away from the caster, cell by cell,
     /// stopping at bounds/occupancy. No damage is dealt.
@@ -867,7 +865,7 @@ mod displacement_tests {
 mod glyph_tests {
     use super::*;
     use crate::world::character::SpellEffect;
-    use crate::world::types::{Command, Glyph};
+    use crate::world::types::Command;
 
     /// #172 slice 2: a glyph damages an enemy whose turn starts on it, and
     /// expires after its duration.
@@ -888,7 +886,7 @@ mod glyph_tests {
                 duration: 2,
             },
         }];
-        let (w2, events) = step(
+        let (w2, _events) = step(
             w,
             Command::ApplySpellcard {
                 caster: 0,

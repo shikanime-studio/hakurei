@@ -2,13 +2,13 @@
 //! Reproduces the playtest's "skirmish resolves fast, real 2v2 fighting" check.
 
 use hakurei_core::world::{
-    Command, Coord, Event, FACTION_FOREST, FACTION_HAKUREI, FACTION_MOUNTAIN, World, ai, step,
+    Event, FACTION_FOREST, FACTION_HAKUREI, FACTION_MOUNTAIN, World, ai, step,
     step_end_turn,
 };
 
 fn build_skirmish() -> World {
     // skirmish: 0=REIMU(Hakurei)@0,0 ; 1=MARISA(Forest)@1,0 ; 2=CIRNO(Mountain)@9,0 ; 3=CIRNO(Mountain)@8,0
-    let mut w = World::new(10, 10);
+    let _w = World::new(10, 10);
     // Re-use the scenario builder to match production exactly.
     let s = hakurei_core::world::find_scenario("skirmish");
     s.build().expect("skirmish is valid")

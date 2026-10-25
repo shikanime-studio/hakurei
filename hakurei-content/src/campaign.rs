@@ -4,7 +4,6 @@
 //! each binds to a zone path and an optional boss encounter; completion
 //! unlocks the successor. Boss phase definitions (#94) attach here.
 
-use crate::scenarios::find_scenario;
 use hakurei_core::world::types::BossPhases;
 
 /// One campaign chapter — a single *incident* from canon.
@@ -103,6 +102,7 @@ fn leak_id(id: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scenarios::find_scenario;
 
     #[test]
     fn first_chapter_always_available() {

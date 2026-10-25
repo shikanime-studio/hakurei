@@ -7,9 +7,7 @@
 //! reuse the same adjacency rules OverworldService enforces; battles run on
 //! the same step/step_end_turn seam as the server.
 
-use hakurei_content::{
-    Progress, attach_boss_phases, available_chapters, complete, find_scenario, find_zone,
-};
+use hakurei_content::{attach_boss_phases, available_chapters, complete, find_scenario, find_zone};
 use hakurei_core::world::ai::decide;
 use hakurei_core::world::{Command, Event, World, step, step_end_turn};
 

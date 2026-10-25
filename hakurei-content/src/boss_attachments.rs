@@ -8,7 +8,7 @@
 use hakurei_core::world::character::{SpellEffect, Spellcard};
 use hakurei_core::world::grid::AoeShape;
 use hakurei_core::world::types::{BossPhases, World};
-use hakurei_core::world::{FACTION_SDM, REMILIA};
+use hakurei_core::world::REMILIA;
 
 fn card(name: &'static str, ap: u32, range: u32, aoe: AoeShape, effect: SpellEffect) -> Spellcard {
     Spellcard {
@@ -180,8 +180,6 @@ pub fn attach_boss_phases(w: &mut World, phase_count: u32) {
 mod tests {
     use super::*;
     use crate::scenarios::find_scenario;
-    use hakurei_core::world::grid::Coord;
-    use hakurei_core::world::types::Command;
 
     #[test]
     fn sdm_boss_carries_three_phase_kits() {

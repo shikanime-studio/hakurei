@@ -4,7 +4,6 @@
 //! frames or generates synthetic test patterns.
 
 use crate::vision::{FrameSource, VisionFrame};
-use std::future::ready;
 
 /// A frame source that yields frames from an internal queue.
 pub struct QueueFrameSource {

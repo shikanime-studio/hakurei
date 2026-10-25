@@ -4,7 +4,7 @@
 //! All in-process against the pure `step` seam — no server required.
 
 use hakurei_core::world::{
-    CIRNO, Command, Coord, Event, FACTION_HAKUREI, FACTION_MOUNTAIN, MARISA, REIMU, StatusKind,
+    CIRNO, Command, Coord, Event, FACTION_HAKUREI, FACTION_MOUNTAIN, REIMU, StatusKind,
     World, ai, step,
 };
 

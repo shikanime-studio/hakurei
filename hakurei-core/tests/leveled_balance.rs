@@ -15,7 +15,7 @@ use hakurei_core::world::character::{SpellEffect, Spellcard};
 use hakurei_core::world::grid::{Coord, chebyshev};
 use hakurei_core::world::types::{KitSpec, World};
 use hakurei_core::world::{
-    Command, EntityId, Event, FACTION_FOREST, FACTION_HAKUREI, FACTION_MOUNTAIN, FactionId, ai,
+    Command, EntityId, Event, FACTION_FOREST, FACTION_HAKUREI, FactionId, ai,
     step, step_end_turn,
 };
 
@@ -149,7 +149,6 @@ fn build_leveled(scenario: &str, player_tier: Tier) -> World {
 fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult {
     let mut w = build_leveled(scenario, tier);
     let mut damage_player = 0u64;
-    let mut commands = 0u64;
     let mut ai_turns = 0u64;
     let mut ai_moves = 0u64;
     let mut cast_streaks: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
@@ -158,7 +157,6 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
     // max_cast_streak, which is pinned at the #227 same-tile cap (see gate
     // output note) and therefore carries no per-match signal on its own.
     let mut boss_casts = 0u64;
-    let mut rejected = 0u64;
     let mut ticks = 0u64;
     let cap = 200u64;
     let mut lead_changes = 0u64;
@@ -175,7 +173,7 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
     // resolving?) and the escalation counter at end — separates "passive
     // standoff then mutual chip-death" from other stall shapes.
     let mut last_damage_tick: u64 = 0;
-    let mut first_escalated_tick: Option<u64> = None;
+    let _first_escalated_tick: Option<u64> = None;
     // #243 threat telemetry: boss distance-band occupancy (chebyshev to the
     // nearest living player entity per tick) and player damage taken. These
     // make the #234 "stance = menace" claim falsifiable from gate output.
@@ -226,7 +224,6 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
             let cause = if matches!(c, Command::EndTurn) { "ai" } else { "" };
             (c, cause)
         };
-        commands += 1;
         // #227 telemetry: per-entity consecutive casting turns. A streak >=3
         // from one tile is the turret-siege fingerprint; the fix direction
         // chosen for #227 must drive this to <=2 in normal play.
@@ -361,9 +358,6 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
             }
         }
         let (next, events) = step(w, cmd.clone());
-        if events.iter().any(|e| matches!(e, Event::Rejected)) {
-            rejected += 1;
-        }
         // #267: a terminal draw MUST emit Event::Draw alongside the
         // mutual_elimination flag — clients depend on the event to announce
         // the cause.
@@ -478,8 +472,6 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
         winner,
         ticks,
         damage_player,
-        commands,
-        rejected,
         idle_ap_player,
         max_cast_streak,
         boss_casts,
@@ -521,8 +513,6 @@ struct MatchResult {
     winner: Option<FactionId>,
     ticks: u64,
     damage_player: u64,
-    commands: u64,
-    rejected: u64,
     /// #215: share of AI turns that reposition (forced-motion proxy).
     ai_move_ratio: f64,
     /// #227: longest run of consecutive casting turns by one entity.
@@ -1303,12 +1293,12 @@ fn leveled_population_balance_gate() {
     let rusher: Vec<(String, String, Option<FactionId>, u64)> = results
         .iter()
         .filter(|(_, s, _)| s == "Rusher")
-        .map(|(t, s, r)| (r.scenario.clone(), t.clone(), r.winner, r.ticks))
+        .map(|(t, _s, r)| (r.scenario.clone(), t.clone(), r.winner, r.ticks))
         .collect();
     let turtle: Vec<(String, String, Option<FactionId>, u64)> = results
         .iter()
         .filter(|(_, s, _)| s == "Turtle")
-        .map(|(t, s, r)| (r.scenario.clone(), t.clone(), r.winner, r.ticks))
+        .map(|(t, _s, r)| (r.scenario.clone(), t.clone(), r.winner, r.ticks))
         .collect();
     let identical = rusher == turtle;
     let diverged = rusher

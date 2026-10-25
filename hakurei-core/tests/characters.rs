@@ -13,7 +13,7 @@ fn reimu_spellcard_set_non_empty_and_within_budget() {
     let cards = reimu_spellcards();
     assert!(!cards.is_empty(), "Reimu must have spellcards");
     let (ap_budget, _) = budget_for_class(REIMU);
-    let total_ap: u32 = cards.iter().map(|c| c.ap_cost).sum();
+    let _total_ap: u32 = cards.iter().map(|c| c.ap_cost).sum();
     // Budget-bind invariant: the single most expensive card fits a turn's
     // budget; the kit total MAY exceed it (forces per-turn choices).
     let max_card = cards.iter().map(|c| c.ap_cost).max().unwrap_or(0);
@@ -30,7 +30,7 @@ fn marisa_spellcard_set_non_empty_and_within_budget() {
     let cards = marisa_spellcards();
     assert!(!cards.is_empty(), "Marisa must have spellcards");
     let (ap_budget, _) = budget_for_class(MARISA);
-    let total_ap: u32 = cards.iter().map(|c| c.ap_cost).sum();
+    let _total_ap: u32 = cards.iter().map(|c| c.ap_cost).sum();
     let max_card = cards.iter().map(|c| c.ap_cost).max().unwrap_or(0);
     assert!(
         max_card <= ap_budget,
@@ -45,7 +45,7 @@ fn cirno_spellcard_set_non_empty_and_within_budget() {
     let cards = cirno_spellcards();
     assert!(!cards.is_empty(), "Cirno must have spellcards");
     let (ap_budget, _) = budget_for_class(CIRNO);
-    let total_ap: u32 = cards.iter().map(|c| c.ap_cost).sum();
+    let _total_ap: u32 = cards.iter().map(|c| c.ap_cost).sum();
     let max_card = cards.iter().map(|c| c.ap_cost).max().unwrap_or(0);
     assert!(
         max_card <= ap_budget,

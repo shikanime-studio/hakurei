@@ -8,7 +8,6 @@ use hakurei_core::world::{Event, World, ai, find_scenario, step, step_end_turn};
 
 fn drive(mut w: World, cap: u64) -> (Option<u32>, u64, u64, u32) {
     let mut damage = 0u64;
-    let mut freeze = 0u64;
     let mut ticks = 0u64;
     let mut stalls = 0u32;
     let mut last_active = w.active_entity;
@@ -20,12 +19,6 @@ fn drive(mut w: World, cap: u64) -> (Option<u32>, u64, u64, u32) {
         for e in &events {
             match e {
                 Event::Damage { .. } => damage += 1,
-                Event::StatusApplied {
-                    status: hakurei_core::world::StatusKind::Frozen,
-                    ..
-                } => {
-                    freeze += 1;
-                }
                 _ => {}
             }
         }

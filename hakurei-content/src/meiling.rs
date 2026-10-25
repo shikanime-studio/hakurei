@@ -6,9 +6,9 @@
 //! core's class table; encounters field her via kit injection (#88).
 
 use hakurei_core::world::character::{ClassId, SpellEffect, Spellcard};
-use hakurei_core::world::grid::{AoeShape, Coord};
+use hakurei_core::world::grid::AoeShape;
 use hakurei_core::world::scenario::{Scenario, Spawn};
-use hakurei_core::world::types::{FactionId, KitSpec};
+use hakurei_core::world::types::KitSpec;
 use hakurei_core::world::{
     CIRNO, FACTION_FOREST, FACTION_HAKUREI, FACTION_MOUNTAIN, MARISA, REIMU,
 };
@@ -116,6 +116,7 @@ pub fn spawn_overrides() -> std::collections::BTreeMap<u32, KitSpec> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hakurei_core::world::grid::Coord;
     use hakurei_core::world::types::{Command, Event};
 
     #[test]
@@ -152,9 +153,10 @@ mod tests {
         );
         // (spawn_entity_with_kit would duplicate; instead verify the seeded
         // entity and re-kit it in place.)
-        let meiling = w.entities.get_mut(&2).unwrap();
-        assert_eq!(meiling.class, MEILING);
-        drop(meiling);
+        {
+            let meiling = w.entities.get_mut(&2).unwrap();
+            assert_eq!(meiling.class, MEILING);
+        }
 
         let kit = meiling_kit();
         let m = w.entities.get_mut(&2).unwrap();
