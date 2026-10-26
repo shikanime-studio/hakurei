@@ -127,6 +127,20 @@ fn build_leveled(scenario: &str, player_tier: Tier) -> World {
         .map(|(id, _)| *id)
         .collect();
     for id in enemy_ids {
+        // #370/#364: HP bulk alone saturates — the ladder stretched duration
+        // (65.7 -> 99.2 ticks) without ever moving the win split (87.5% flat).
+        // Couple tier to enemy KIT power: at L7, mobs earn the same tier-kit
+        // slice players do (wider cards, cheaper AP, more MP) and the boss
+        // gains tier budgets while keeping its authored cards (#144 identity).
+        // L1 stays fully authored; L3 stays bulk-only as the mid control cell.
+        // Calibration history: scaling BOTH L3 and L7 dropped archetype
+        // divergence 12/12 -> 8/12 (Rusher/Turtle rows byte-identical in four
+        // cells); efficiency-only mob scaling (no card width) broke the
+        // skirmish tutorial identity (50% < 70 floor) and re-engaged the #227
+        // streak backstop (cap_hits 1/16, max_streak 4/3). L7-only full-slice
+        // is the only variant that held every gate.
+        let scale_enemy_kits = matches!(player_tier, Tier::L7);
+        let is_boss_entity = w.entities[&id].max_hp != 100;
         let e = w.entities.get_mut(&id).unwrap();
         if e.max_hp != 100 {
             // Authored override (boss): scale relative to the class baseline.
@@ -136,6 +150,22 @@ fn build_leveled(scenario: &str, player_tier: Tier) -> World {
         } else {
             e.max_hp = mob_bulk;
             e.hp = mob_bulk;
+        }
+        if scale_enemy_kits {
+            if is_boss_entity {
+                // Authored cards kept (#144); budgets alone scale. Phase
+                // thresholds attached below still track post-scaling max HP.
+                // A +3 ap/mp bump was tried and changed NOTHING (byte-identical
+                // gate output vs +2) — the boss is not AP-bound at L7, income
+                // levers saturate (same lesson as #343's income rework).
+                if let Some((ap, mp)) = e.budget {
+                    e.budget = Some((ap + 2, mp + 2));
+                }
+            } else {
+                let kit = tier_kit(e.class, player_tier);
+                e.spellcard_set = kit.spellcards;
+                e.budget = Some(kit.budgets);
+            }
         }
     }
     // #141: boss escalation depth scales with player tier — higher tiers meet a
@@ -161,6 +191,13 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
     // max_cast_streak, which is pinned at the #227 same-tile cap (see gate
     // output note) and therefore carries no per-match signal on its own.
     let mut boss_casts = 0u64;
+    // #370: boss-side threat composition — own-turns taken and reposition
+    // commands issued by the boss entity itself (mobs excluded), so a
+    // cast-vs-move share is decidable from gate output. The pre-existing
+    // EndTurn-cause line is PLAYER-side harness attribution and must never
+    // be read as boss composition (the misread that produced #370's table).
+    let mut boss_turns = 0u64;
+    let mut boss_moves = 0u64;
     let mut ticks = 0u64;
     let cap = 200u64;
     let mut lead_changes = 0u64;
@@ -267,6 +304,13 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
             ai_turns += 1;
             if matches!(cmd, Command::Move { .. }) {
                 ai_moves += 1;
+            }
+        }
+        // #370: boss own-turn + reposition tracking (see counter decl above).
+        if w.boss_phases.contains_key(&active) {
+            boss_turns += 1;
+            if matches!(cmd, Command::Move { .. }) {
+                boss_moves += 1;
             }
         }
         // Drama probe: who leads on team HP right now?
@@ -565,6 +609,8 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
         idle_end_kit: end_kit,
         idle_end_move: end_move,
         idle_end_ai: end_ai,
+        boss_threat_turns: boss_turns,
+        boss_threat_moves: boss_moves,
     }
 }
 
@@ -633,6 +679,10 @@ struct MatchResult {
     idle_end_kit: u64,
     idle_end_move: u64,
     idle_end_ai: u64,
+    /// #370: boss own-turns and boss Move commands — the boss-side cast/move
+    /// composition denominators (player EndTurn causes are NOT this).
+    boss_threat_turns: u64,
+    boss_threat_moves: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -1102,6 +1152,7 @@ fn leveled_population_balance_gate() {
     // help but never trivialize, and low tiers must stay winnable.
     eprintln!("tier/style | win% | avg_ticks | avg_dmg | rej%");
     let mut by_tier: BTreeMap<String, Vec<&MatchResult>> = BTreeMap::new();
+    let mut tier_cast_share: BTreeMap<String, f64> = BTreeMap::new();
     for (t, _, r) in &results {
         by_tier.entry(t.clone()).or_default().push(r);
     }
@@ -1178,13 +1229,29 @@ fn leveled_population_balance_gate() {
         );
         let e_tot = (e_hold + e_kit + e_move + e_ai).max(1);
         eprintln!(
-            "  DIAG player EndTurn causes hold/kit/move/ai: {:.0}/{:.0}/{:.0}/{:.0}% (n={})",
+            "  DIAG player EndTurn causes hold/kit/move/ai: {:.0}/{:.0}/{:.0}/{:.0}% (n={}) (#370: PLAYER-side harness policy attribution — does NOT describe boss composition; see boss threat line below)",
             e_hold as f64 / e_tot as f64 * 100.0,
             e_kit as f64 / e_tot as f64 * 100.0,
             e_move as f64 / e_tot as f64 * 100.0,
             e_ai as f64 / e_tot as f64 * 100.0,
             e_hold + e_kit + e_move + e_ai
         );
+        // #370: boss-side cast/move composition over the boss's own turns —
+        // the decidable form of the "bosses trade casts for movement" claim.
+        let (b_turns, b_moves, b_casts) = (
+            rs.iter().map(|r| r.boss_threat_turns).sum::<u64>().max(1),
+            rs.iter().map(|r| r.boss_threat_moves).sum::<u64>(),
+            rs.iter().map(|r| r.boss_casts).sum::<u64>(),
+        );
+        eprintln!(
+            "  DIAG boss threat own-turns cast/move: {:.1}/{:.1}% ({} boss turns, {} casts, {} moves)",
+            b_casts as f64 / b_turns as f64 * 100.0,
+            b_moves as f64 / b_turns as f64 * 100.0,
+            b_turns,
+            b_casts,
+            b_moves
+        );
+        tier_cast_share.insert(tname.clone(), b_casts as f64 / b_turns as f64 * 100.0);
         eprintln!(
             "  DIAG idle split boss/player/ai: {:.0}/{:.0}/{:.0}% of idle ({} idle turns / {} ticks)",
             d_boss as f64 / d_tot as f64 * 100.0,
@@ -1292,6 +1359,30 @@ fn leveled_population_balance_gate() {
         "higher tier is easier than lower (L7 {:.1}% > L1 {:.1}%) — enemy scaling regressed",
         l7,
         l1
+    );
+    // #370 acceptance (iteration 11): the boss-side cast share — the decidable
+    // form of "bosses trade casts for movement" — must NOT collapse
+    // monotonically with tier. Post-coupling it RISES (47.1 -> 49.6 -> 52.2%);
+    // the issue's original table was the PLAYER-side EndTurn attribution,
+    // which is a different quantity (annotated on the DIAG line).
+    let cast_share = |t: &str| *tier_cast_share.get(t).unwrap_or(&0.0);
+    assert!(
+        cast_share("L7") >= cast_share("L1"),
+        "#370 boss kit-cast share still collapses with tier (L1 {:.1}% -> L7 {:.1}%)",
+        cast_share("L1"),
+        cast_share("L7")
+    );
+    // #364/#370 acceptance: the ladder must produce a MEASURABLE spread, not
+    // a flatline. At 16 matches/tier one flipped cell is worth 6.25 points,
+    // so any positive spread is a real outcome change.
+    let l3 = tier_rate("L3");
+    let spread = l1.max(l3).max(l7) - l1.min(l3).min(l7);
+    assert!(
+        spread > 0.0,
+        "#364/#370 win rate still pinned flat across tiers (L1 {:.1} / L3 {:.1} / L7 {:.1})",
+        l1,
+        l3,
+        l7
     );
 
     // GATE 3: rational play (Generalist) must win every INTRO scenario at L1
