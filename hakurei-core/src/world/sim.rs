@@ -4,7 +4,9 @@
 //! the world, validates the command, and returns `(world, events)`. Illegal
 //! commands return unchanged state + `Event::Rejected` (ADR-002 invariant).
 
-use crate::world::character::{SpellEffect, budget_for_class, spellcards_for_class};
+use crate::world::character::{
+    SpellEffect, budget_for_class, is_player_faction, spellcards_for_class, FACTION_HAKUREI,
+};
 use crate::world::grid::{Coord, aoe_cells, chebyshev, in_bounds};
 use crate::world::types::{
     Command, DrawCause, Entity, EntityId, Event, FactionId, KitSpec, StatusKind, World,
@@ -125,6 +127,21 @@ impl World {
     }
 
     /// The faction that eliminated all others, if the battle is decided.
+    ///
+    /// #359: the player side is an ALLIANCE of two factions
+    /// (`PLAYER_FACTIONS` — Hakurei + Forest). Every scenario spawns both,
+    /// no mechanic targets allies, and `ai::decide`/harness brains only
+    /// engage non-allied factions — so when the last enemy dies, the two
+    /// allied factions remain alive and the old single-faction check
+    /// returned `None`. The battle kept running: every subsequent turn was
+    /// an allied EndTurn until the sudden-death chip killed one ally
+    /// faction and "unlocked" the single-faction winner. That limbo was
+    /// ~20-40 dead-air ticks per match (L1 idle 27.1%, the #359 headline)
+    /// and the mechanism behind #355's outcomeless winner=None draws.
+    /// Victory is now declared for the alliance as soon as only allied
+    /// factions remain, with the senior faction (Hakurei) named as the
+    /// winner — matching the winner the old post-sudden-death path
+    /// eventually reported.
     fn battle_winner(&self) -> Option<FactionId> {
         let mut factions = self
             .entities
@@ -132,9 +149,14 @@ impl World {
             .filter(|e| e.alive)
             .map(|e| e.faction)
             .collect::<Vec<_>>();
+        factions.sort_unstable();
         factions.dedup();
         match factions.as_slice() {
             [winner] => Some(*winner),
+            // Only the allied pair (or a subset of it) remains: the alliance
+            // has won. Single alive factions are handled above.
+            [] => None,
+            _ if factions.iter().all(|f| is_player_faction(*f)) => Some(FACTION_HAKUREI),
             _ => None,
         }
     }
@@ -332,6 +354,15 @@ pub fn step_end_turn(mut world: World) -> (World, Vec<Event>) {
                 world.escalation = 0;
             }
             events.push(Event::TurnEnded { next_entity });
+            // #359: a death outside a command handler (turn-start glyph chip)
+            // may have decided the battle — check victory on every turn
+            // advance so a post-victory limbo of allied EndTurns can never
+            // form regardless of what caused the last death.
+            if let Some(winner) = world.battle_winner() {
+                world.winner = Some(winner);
+                events.push(Event::BattleEnded { winner });
+                return (world, events);
+            }
             events.push(Event::TurnStarted {
                 entity: next_entity,
                 ap,
@@ -1010,6 +1041,78 @@ mod glyph_tests {
         assert!(
             w6.glyphs.is_empty() || w6.glyphs.iter().all(|g| g.remaining > 0),
             "expired glyphs drop off"
+        );
+    }
+}
+
+#[cfg(test)]
+mod allied_victory_tests {
+    use super::*;
+    use crate::world::character::{FACTION_FOREST, FACTION_MOUNTAIN, FACTION_SDM};
+
+    /// #359: when the last non-allied faction is eliminated, victory is
+    /// declared for the player alliance (named as the senior faction,
+    /// Hakurei) on that same turn advance — the battle must NOT keep
+    /// running while two allied factions idly wait for sudden death to
+    /// cull one of them (the ~20-40 dead-air tick limbo behind the L1
+    /// 27.1% idle headline and #355's outcomeless draws).
+    #[test]
+    fn allied_pair_declares_victory_when_enemies_eliminated() {
+        let mut w = World::new(8, 8);
+        w.spawn_entity(0, 0, FACTION_HAKUREI, Coord::new(1, 1));
+        w.spawn_entity(1, 1, FACTION_FOREST, Coord::new(2, 1));
+        w.spawn_entity(2, 0, FACTION_MOUNTAIN, Coord::new(6, 1));
+        // The last enemy dies (cause irrelevant to the victory contract).
+        w.entities.get_mut(&2).unwrap().alive = false;
+        w.active_entity = 0;
+        let (w2, events) = step(w, Command::EndTurn);
+        assert_eq!(
+            w2.winner,
+            Some(FACTION_HAKUREI),
+            "allied victory must be declared, not left to sudden death"
+        );
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, Event::BattleEnded { .. })),
+            "BattleEnded must be emitted so clients announce the result"
+        );
+        assert!(!w2.mutual_elimination);
+    }
+
+    /// The fix must not fire early: while a hostile faction still stands,
+    /// an allied pair is NOT a victory.
+    #[test]
+    fn battle_continues_while_hostile_faction_remains() {
+        let mut w = World::new(8, 8);
+        w.spawn_entity(0, 0, FACTION_HAKUREI, Coord::new(1, 1));
+        w.spawn_entity(1, 1, FACTION_FOREST, Coord::new(2, 1));
+        w.spawn_entity(2, 0, FACTION_MOUNTAIN, Coord::new(6, 1));
+        w.active_entity = 0;
+        let (w2, events) = step(w, Command::EndTurn);
+        assert!(
+            w2.winner.is_none(),
+            "allied pair + living enemy is not a victory"
+        );
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, Event::BattleEnded { .. }))
+        );
+    }
+
+    /// The alliance is exactly PLAYER_FACTIONS: two mutually hostile
+    /// non-allied factions must still fight to a single survivor.
+    #[test]
+    fn two_hostile_factions_get_no_free_victory() {
+        let mut w = World::new(8, 8);
+        w.spawn_entity(0, 0, FACTION_MOUNTAIN, Coord::new(1, 1));
+        w.spawn_entity(1, 0, FACTION_SDM, Coord::new(2, 1));
+        w.active_entity = 0;
+        let (w2, _) = step(w, Command::EndTurn);
+        assert!(
+            w2.winner.is_none(),
+            "Mountain vs SDM is not an allied victory — they must fight on"
         );
     }
 }
