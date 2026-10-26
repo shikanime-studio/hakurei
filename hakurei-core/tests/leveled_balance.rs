@@ -98,6 +98,17 @@ fn build_leveled(scenario: &str, player_tier: Tier) -> World {
         let e = w.entities.get_mut(&id).unwrap();
         e.spellcard_set = kit.spellcards;
         e.budget = Some(kit.budgets);
+        // #356 it13 PROBE (negative result, kept as documentation): an
+        // L7-only player HP bulk mirroring the mob ladder was tested here —
+        // 140% flipped 3/4 Casual attrition rows to player wins (bamboo 149t
+        // margin 0 -> 125t margin 91) but STRETCHED the losing grinds
+        // (skirmish 153t -> 186t = 2.36x tier avg, a new session outlier;
+        // misty stayed a third-faction loss at 166t with dmg=7); 160% was
+        // strictly worse (misty 187t). Session length is a Casual
+        // damage-participation problem (dmg 5-9 over 150+ ticks while
+        // kiting), not a survivability one — the gait/kite retune is a
+        // first-order lever gated on its own panel (see the move_one
+        // sidestep note below). Player HP stays class-fixed.
         let _ = pos;
     }
     // Enemy-side scaling (#135 it4): higher player tiers meet tougher foes via
@@ -1156,6 +1167,77 @@ fn leveled_population_balance_gate() {
     for (t, _, r) in &results {
         by_tier.entry(t.clone()).or_default().push(r);
     }
+    // #356 it13: per-row session-length bounds (issue direction 1) — outliers
+    // visible PER-RUN instead of only in --nocapture dumps. Warn at 1.5x the
+    // tier's avg ticks; hard-fail beyond 2.25x. Calibration note: today's
+    // known outlier (L7 Casual bamboo, 149 ticks vs tier avg 74.4) sits at
+    // 2.00x — inside the fail bound, flagged as a warn. The 2.25x fail bound
+    // is set above that known #356 evidence so the gate ships green while the
+    // attrition lever is tuned; any NEW outlier worse than the known one (or
+    // the fix regressing) trips it. When #356 closes, tighten this to 2.0x.
+    let mut session_warns: Vec<String> = Vec::new();
+    let mut session_fails: Vec<String> = Vec::new();
+    let tier_avg_ticks: BTreeMap<&str, f64> = by_tier
+        .iter()
+        .map(|(tname, rs)| {
+            let avg = rs.iter().map(|r| r.ticks).sum::<u64>() as f64 / rs.len() as f64;
+            (tname.as_str(), avg)
+        })
+        .collect();
+    for (tname, style, r) in &results {
+        let avg = tier_avg_ticks[tname.as_str()];
+        let ratio = r.ticks as f64 / avg.max(1.0);
+        if ratio > 2.25 {
+            session_fails.push(format!(
+                "{}/{}/{} ticks={} ({:.2}x tier avg {:.1})",
+                tname, style, r.scenario, r.ticks, ratio, avg
+            ));
+        } else if ratio > 1.5 {
+            session_warns.push(format!(
+                "{}/{}/{} ticks={} ({:.2}x tier avg {:.1})",
+                tname, style, r.scenario, r.ticks, ratio, avg
+            ));
+        }
+    }
+    eprintln!(
+        "SESSION OUTLIERS (#356): {} warn, {} fail — warn: {:?}",
+        session_warns.len(),
+        session_fails.len(),
+        session_warns
+    );
+    assert!(
+        session_fails.is_empty(),
+        "#356 session-length outlier(s) beyond 2.25x tier avg: {:?}",
+        session_fails
+    );
+    // #356 it13 (panel consensus — all 3 critics flagged the shape): count
+    // matches resolved by a NON-player faction. A fair enemy win (player
+    // lost a fight that was still live) is legitimate; the pathological
+    // shape is the Casual attrition win — player alliance eliminated early,
+    // factions 2/3 grind an unreachable verdict for 120+ more ticks. This
+    // line makes that count visible per-run so the still-open #356 attrition
+    // lever must show it FALLING, not just the tick totals. Warn-level only:
+    // no assert, because the count conflates fair losses (e.g. L3 Generalist
+    // misty_lake) with attrition wins. Casual concentration is the signal:
+    // 5 of 6 non-player wins are Casual; 4 of those are ALSO session-length
+    // outliers and the other 2 (SDM, margins 3/14) are near-draw attrition
+    // verdicts — the exact spectate-after-death shape the critics flagged.
+    let non_player_wins: Vec<String> = results
+        .iter()
+        .filter(|(_t, _s, r)| r.winner.is_some() && !r.player_won)
+        .map(|(t, s, r)| {
+            format!(
+                "{}/{}/{} winner={:?} ticks={} margin={}",
+                t, s, r.scenario, r.winner, r.ticks, r.margin_pct
+            )
+        })
+        .collect();
+    eprintln!(
+        "NON-PLAYER-FACTION WINS (#356 spectate risk): {} of {} — {:?}",
+        non_player_wins.len(),
+        results.len(),
+        non_player_wins
+    );
     for (tname, rs) in &by_tier {
         let wins = rs.iter().filter(|r| r.player_won).count();
         let pct = wins as f64 / rs.len() as f64 * 100.0;
