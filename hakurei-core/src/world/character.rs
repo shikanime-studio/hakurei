@@ -24,6 +24,20 @@ pub const FACTION_MOUNTAIN: FactionId = 2;
 /// Youkai Mountain so chapter antagonists match canon geography.
 pub const FACTION_SDM: FactionId = 3;
 
+/// The two player-side factions fight as ONE alliance (#359): scenarios
+/// spawn Hakurei and Forest units side by side and no mechanic targets
+/// allies, so victory must be declared when every non-allied faction is
+/// eliminated — not delayed until sudden death kills the surviving ally
+/// faction too (the post-victory limbo that produced ~27% idle dead-air
+/// at L1 and the #355 outcomeless draws). Authoritative statement of the
+/// alliance; the leveled_balance gate's `is_player_team` (0 || 1) mirrors it.
+pub const PLAYER_FACTIONS: [FactionId; 2] = [FACTION_HAKUREI, FACTION_FOREST];
+
+/// True for the allied player-side factions (`PLAYER_FACTIONS`).
+pub fn is_player_faction(f: FactionId) -> bool {
+    PLAYER_FACTIONS.contains(&f)
+}
+
 /// Effect a spellcard inflicts on its targets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpellEffect {
