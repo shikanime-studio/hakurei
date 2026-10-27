@@ -1299,6 +1299,35 @@ fn leveled_population_balance_gate() {
         results.len(),
         non_player_wins
     );
+    // #342 (re-scoped it16): per-scenario player win% across all tiers, so the
+    // difficulty ordering is documented in gate output as the acceptance
+    // criterion demands. Content intent: scarlet_devil_mansion (the marquee
+    // raid on the vampire's home) should be the HARDEST named scenario. Live
+    // numbers show the opposite — SDM is the easiest (100% player wins) and
+    // misty_lake the hardest. The original #342 premise (bamboo_forest at a
+    // coin-flip 50%) died with the #378 allied-victory fix: bamboo now sits
+    // mid-pack. Warn-level documentation only — no assert, the ordering is a
+    // balance target tracked in #342, not a regression guard.
+    let mut scenario_names: Vec<&str> =
+        results.iter().map(|(_t, _s, r)| r.scenario.as_str()).collect();
+    scenario_names.sort_unstable();
+    scenario_names.dedup();
+    let scenario_lines: Vec<String> = scenario_names
+        .iter()
+        .map(|sc| {
+            let rows: Vec<_> = results
+                .iter()
+                .filter(|(_t, _s, r)| r.scenario.as_str() == *sc)
+                .collect();
+            let wins = rows.iter().filter(|(_t, _s, r)| r.player_won).count();
+            let pct = wins as f64 / rows.len().max(1) as f64 * 100.0;
+            format!("{} {:.1}% ({}/{})", sc, pct, wins, rows.len())
+        })
+        .collect();
+    eprintln!(
+        "PER-SCENARIO WIN% (#342 ordering, content intent: SDM hardest): {}",
+        scenario_lines.join(" | ")
+    );
     for (tname, rs) in &by_tier {
         let wins = rs.iter().filter(|r| r.player_won).count();
         let pct = wins as f64 / rs.len() as f64 * 100.0;
