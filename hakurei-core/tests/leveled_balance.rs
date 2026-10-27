@@ -254,6 +254,15 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
     // the remaining idle count is true unexplained drift.
     let mut prev_nearest: Option<EntityId> = None;
     let mut displaced_since_sample: std::collections::HashSet<EntityId> = Default::default();
+    // #356 it14: player-team death ticks. The session-outlier and
+    // non-player-faction gates say WHEN a Casual match ran long, but not WHO
+    // was alive when it did — the attrition-lever question ("is the player
+    // dead and spectating, or alive and not participating?") was previously
+    // answerable only from ad-hoc probes. Death ticks + the MATCHEND marker
+    // (both eprintln, which is unbuffered while test stdout is block-buffered
+    // — positional correlation with the stdout table is impossible; bucket by
+    // the MATCHEND line instead) make it a per-run fact.
+    let mut player_dead: std::collections::HashSet<EntityId> = Default::default();
     let mut cause_approach = 0u64;
     let mut cause_stance = 0u64;
     let mut cause_player = 0u64;
@@ -519,6 +528,12 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
             }
         }
         w = next_end;
+        // #356 it14: record player-team death ticks (see counter decl above).
+        for (&id, e) in w.entities.iter() {
+            if is_player_team(e.faction) && !e.alive && player_dead.insert(id) {
+                eprintln!("DEATH {scenario}/{} t={ticks} id={id}", style.name());
+            }
+        }
         ticks += 1;
     }
 
@@ -530,6 +545,14 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
     // timeout is a DRAW: it is neither a win nor a resolution, and GATE 1 must
     // be able to see it.
     let winner = w.winner;
+    // #356 it14: per-match end marker on stderr (unbuffered — see the
+    // death-tick note above). Carries the numbers the #356 attrition-lever
+    // triage needs next to the DEATH lines: ticks, winner faction, player
+    // damage-event count, player damage-taken count.
+    eprintln!(
+        "MATCHEND {scenario}/{} ticks={ticks} winner={winner:?} dmg={damage_player} taken={damage_taken_player}",
+        style.name()
+    );
     // #262: mutual elimination is a RESOLVED terminal draw — the sim ended
     // the battle itself (sudden-death escalation annihilated both sides).
     // It is not a win and not a stall; count it resolved.
@@ -914,7 +937,12 @@ fn generic_player(w: &World, me: EntityId, style: Style, seed: u32) -> (Command,
                 // (Gait tuning: 2-in-3 overshot SDM 91.7% vs its [25,85]
                 // boss-duel band; 1-in-2 overshot the L3 tier band at 93.8%
                 // — outcomes are chaos-sensitive to the gait, so this is the
-                // mildest gait that clears every acceptance bound.)
+                // mildest gait that clears every acceptance bound.
+                // #356 it14 probe ledger: every stronger gait (1-in-2 danger
+                // split, fighting retreat, team-behind always-trade,
+                // solo-survivor trade) re-tripped one of those bands or the
+                // 2.25x session fail bound — ledger lives on #356; read it
+                // before re-tuning.)
                 if let Some((i, cast_pos)) = best {
                     if seed % 3 == 0 {
                         return (
