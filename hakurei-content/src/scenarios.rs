@@ -136,11 +136,15 @@ pub fn bamboo_forest() -> Scenario {
 }
 
 /// Scarlet Devil Mansion gate (TH06; lore.md §2 "first real dungeon"):
-/// Remilia holds the hall. Post-#70 balance: boss HP 220.
+/// Remilia holds the hall with an ice-fairy gate guard. #342 balance: the
+/// lone 220-HP boss was a 2v1 walkthrough (100% player wins, the EASIEST
+/// named scenario against intent) — the gate pair restores even action
+/// economy, matching the content intent that the marquee raid is the
+/// hardest named encounter.
 pub fn scarlet_devil_mansion() -> Scenario {
     Scenario {
         name: "scarlet_devil_mansion",
-        description: "Dungeon gate: Hakurei + Forest of Magic vs the boosted gatekeeper",
+        description: "Dungeon gate: Hakurei + Forest of Magic vs the boosted gatekeeper and her fairy guard",
         width: 10,
         height: 12,
         spawns: vec![
@@ -164,6 +168,15 @@ pub fn scarlet_devil_mansion() -> Scenario {
                 faction: FACTION_SDM,
                 pos: (4, 1),
                 hp_override: Some(220),
+            },
+            // #342 gate guard: fairy screen in front of the boss hall —
+            // freezes the approach so Remilia can no longer be kited 1v2.
+            Spawn {
+                id: 3,
+                class: CIRNO,
+                faction: FACTION_MOUNTAIN,
+                pos: (5, 3),
+                hp_override: None,
             },
         ],
     }

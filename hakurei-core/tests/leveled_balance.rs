@@ -1299,15 +1299,19 @@ fn leveled_population_balance_gate() {
         results.len(),
         non_player_wins
     );
-    // #342 (re-scoped it16): per-scenario player win% across all tiers, so the
-    // difficulty ordering is documented in gate output as the acceptance
-    // criterion demands. Content intent: scarlet_devil_mansion (the marquee
-    // raid on the vampire's home) should be the HARDEST named scenario. Live
-    // numbers show the opposite — SDM is the easiest (100% player wins) and
-    // misty_lake the hardest. The original #342 premise (bamboo_forest at a
-    // coin-flip 50%) died with the #378 allied-victory fix: bamboo now sits
-    // mid-pack. Warn-level documentation only — no assert, the ordering is a
-    // balance target tracked in #342, not a regression guard.
+    // #342 (re-scoped it16, gate pair landed it17): per-scenario player win%
+    // across all tiers, so the difficulty ordering is documented in gate
+    // output as the acceptance criterion demands. Content intent:
+    // scarlet_devil_mansion (the marquee raid on the vampire's home) should
+    // be the HARDEST named scenario. it16 numbers showed the opposite — SDM
+    // was the easiest (100% player wins over a 2v1 boss) and misty_lake the
+    // hardest. The it17 spawn-composition fix (#342 balance half) paired the
+    // 220-HP gatekeeper with an ice-fairy guard, restoring even action
+    // economy: SDM now sits at the top of the pack instead of sweeping it
+    // (91.7%, one genuinely losable cell). Ordering is not yet fully
+    // monotone — misty_lake still runs hardest (83.3%) and skirmish rides
+    // high (91.7%) — tracked in #342. Warn-level documentation only — no
+    // assert, the ordering is a balance target, not a regression guard.
     let mut scenario_names: Vec<&str> =
         results.iter().map(|(_t, _s, r)| r.scenario.as_str()).collect();
     scenario_names.sort_unstable();
@@ -1622,21 +1626,19 @@ fn leveled_population_balance_gate() {
             "skirmish" => (70.0, 100.0),
             // intro check: must stay winnable but genuinely losable cells exist
             "misty_lake" => (40.0, 95.0),
-            // boss duel: coin-flip by design -> #381 it15 RE-SCOPED. The
-            // panel split on the widening (lore 6 + advocate 5 voted widen,
-            // tactician 7 voted re-scope); the landed P4 gait then flipped
-            // BOTH Casual SDM cells (L3 margin-3 NPC near-draw -> decisive
-            // player win, L7 -> 65t player win), putting the aggregate at
-            // 100.0% — past even the widened 95. The re-scope is the
-            // panel-sanctioned durable fix: at 12 matches a scenario win%
-            // moves in 8.3pt cells (one-match noise), so the duel's identity
-            // is no longer asserted on win% at all. It is enforced by the
-            // boss-duel telemetry instead: phase_reach must strictly
+            // boss duel: losable marquee since the it17 #342 gate pair. The
+            // it15 RE-SCOPED band (25,100) retired win% as the duel's
+            // identity when the 2v1 layout swept 12/12; the it17
+            // spawn-composition fix (ice-fairy gate guard in front of the
+            // 220-HP gatekeeper) restored even action economy and a live
+            // rate at 91.7% (L3/Casual is genuinely losable again). The
+            // identity telemetry guards stay: phase_reach must strictly
             // increase with tier (GATE 4 below) and SDM boss cast volume
-            // must not fall with tier (identity guard below). The losable
-            // hard-cell role stays with bamboo_forest (L7/Casual remains an
-            // NPC win). hi = 100 documents the retirement; lo 25 keeps the
-            // floor meaningful.
+            // must not fall with tier (identity guard below) — with the
+            // guard pair in the fight, L1 mean casts moved 6.2 -> 8.8 and
+            // L7 10.0 -> 12.8, both rising. hi stays 100 (no ceiling — the
+            // raid may yet tighten further in #342); lo 25 keeps the floor
+            // meaningful.
             "scarlet_devil_mansion" => (25.0, 100.0),
             // hard encounter: contestable, losable. #359 it12 re-baseline:
             // the (20,90) ceiling was calibrated on draw-deflated numbers —
