@@ -27,6 +27,7 @@ mod battle_fx;
 mod battle_input;
 mod camera;
 mod char_select;
+mod config;
 mod grid;
 mod hud;
 mod net;
@@ -48,8 +49,10 @@ use touch::TouchClicks;
 pub(crate) const FULL_BAR: f32 = 150.0;
 
 fn main() {
-    let addr =
-        std::env::var("HAKUREI_SERVER").unwrap_or_else(|_| "http://127.0.0.1:50051".to_string());
+    // #207 box 5: `HAKUREI_SERVER` still overrides, but an env-free launch
+    // now reuses the address persisted by the previous launch and writes the
+    // resolved value back (see config::startup_server_address).
+    let addr = config::startup_server_address();
     let sso = AuthConfig::from_env();
     let dev_mode = sso.is_none();
 
@@ -154,7 +157,8 @@ struct NetUpdates(mpsc::UnboundedReceiver<ProjectionUpdate>);
 
 // ---------- Login / lobby ----------
 
-/// The server gRPC address (from `HAKUREI_SERVER`).
+/// The server gRPC address (from `HAKUREI_SERVER`, else the persisted
+/// config file, else the loopback default — see `config`).
 /// Player-controlled faction check (shared by input, HUD, and FX).
 pub(crate) fn is_player(faction: u32) -> bool {
     // Player alliance = Hakurei (0) + Forest (1). The SDM boss faction (3)
