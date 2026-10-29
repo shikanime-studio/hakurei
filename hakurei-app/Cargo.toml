@@ -2,9 +2,12 @@
 name = "hakurei-app"
 version = "0.1.0"
 edition = "2024"
+build = "build.rs"
 
 [dependencies]
 bevy = "0.16"
+image = "0.25"
+winit = "0.30"
 # ponytail: disable naga_oil's `glsl` feature. On Metal, wgpu consumes MSL, so the
 # GLSL header naga_oil generates for every composed module is dead — but on this
 # toolchain (Bevy 0.16.1 + naga 24.0.0) that header hits naga's GLSL backend
@@ -36,6 +39,8 @@ sha2 = "0.10"
 rand = "0.8"
 open = "5"
 accesskit = "0.18"
+winresource = "0.1"
+
 # Domain types for rendering (grid math, factions, entity budgets).
 hakurei-core = { path = "../hakurei-core" }
 # Shared headless gRPC client: generated BattleService client + world
