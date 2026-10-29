@@ -28,6 +28,7 @@ mod battle_input;
 mod camera;
 mod char_select;
 mod config;
+mod embedded_assets;
 mod grid;
 mod hud;
 mod net;
@@ -134,6 +135,11 @@ fn main() {
         BattleInputPlugin,
     ))
     .add_systems(Update, drain_updates.run_if(in_state(AppState::Battle)));
+
+    // Sprites compile into the binary (#207 box 4): the installed layout
+    // needs no adjacent assets/ directory. Requires DefaultPlugins (the
+    // registry + `embedded://` source come from AssetPlugin).
+    embedded_assets::embed_sprites(&mut app);
 
     if dev_mode {
         app.insert_state(AppState::CharacterSelect);
