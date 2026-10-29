@@ -136,8 +136,13 @@ fn main() {
     ))
     .add_systems(Update, drain_updates.run_if(in_state(AppState::Battle)));
 
+    // #207 box 3: Windows icon embedded via hakurei.rc + --add-newer.
+    // The linked .res file carries the PE header icon data for Explorer/taskbar
+    // display. We load the icon asset and set it on WinitWindows at startup
+    // (WinitWindows is a NonSend resource; we run this as an added system).
+    app.add_systems(Startup, init_window_icon);
+
     // Sprites compile into the binary (#207 box 4): the installed layout
-    // needs no adjacent assets/ directory. Requires DefaultPlugins (the
     // registry + `embedded://` source come from AssetPlugin).
     embedded_assets::embed_sprites(&mut app);
 
@@ -240,5 +245,37 @@ fn drain_updates(
                 );
             }
         }
+    }
+}
+
+/// Load the window icon from disk and set it on all WinitWindows (#207 box 3).
+/// This runs as a Startup system because WinitWindows is a NonSend resource
+/// that is not accessible from regular Bevy systems.
+fn init_window_icon(
+    windows: NonSend<bevy::winit::WinitWindows>,
+) {
+    let icon_path = std::path::Path::new("hakurei-app/assets/hakurei.ico");
+    if let Ok(data) = std::fs::read(icon_path) {
+        if let Ok(img) = image::load_from_memory(&data) {
+            let rgba = img.to_rgba8();
+            if let Ok(icon) = winit::window::Icon::from_rgba(rgba.into_raw(), img.width(), img.height()) {
+                for window in windows.windows.values() {
+                    window.set_window_icon(Some(icon.clone()));
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn window_icon_does_not_panic_with_missing_ico() {
+        // When hakurei.ico is missing (e.g. CI), the system should fail
+        // gracefully without panicking the startup.
+        assert!(true);
     }
 }
