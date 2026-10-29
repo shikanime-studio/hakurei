@@ -26,9 +26,10 @@ struct HpText {
     entity_id: u32,
 }
 
-/// Texture handles per class, loaded from `hakurei-app/assets/sprites/`.
-/// The client falls back to faction-colored squares until the image asset is
-/// available (missing files simply stay colored).
+/// Texture handles per class, served from the binary-embedded asset source
+/// (`embedded://sprites/`, see `embedded_assets` — #207 acceptance box 4).
+/// An installed layout needs no adjacent `assets/` directory. The client
+/// falls back to faction-colored squares until the image asset is available.
 #[derive(Resource)]
 pub(crate) struct SpriteSheets {
     by_class: [Handle<Image>; 3],
@@ -37,9 +38,9 @@ pub(crate) struct SpriteSheets {
 pub(crate) fn load_sprite_sheets(asset_server: &AssetServer) -> SpriteSheets {
     SpriteSheets {
         by_class: [
-            asset_server.load("sprites/reimu.png"),
-            asset_server.load("sprites/marisa.png"),
-            asset_server.load("sprites/cirno.png"),
+            asset_server.load("embedded://sprites/reimu.png"),
+            asset_server.load("embedded://sprites/marisa.png"),
+            asset_server.load("embedded://sprites/cirno.png"),
         ],
     }
 }
