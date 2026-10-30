@@ -407,6 +407,60 @@ pub(crate) fn seed_world() -> core::World {
     }
 }
 
+/// #364: Apply enemy tier scaling to match the gate test's `build_leveled`
+/// behavior. The private-battle spawn path (`lobby.rs select_character`)
+/// seeded a fresh scenario via `seed_world` but never scaled enemy HP, kits,
+/// or boss phases to the player's kit tier — so the live game always fought
+/// L3-equivalent enemies regardless of the character sheet. This brings the
+/// spawn path into parity with the gate.
+pub(crate) fn scale_enemies_to_tier(world: &mut core::World, tier: usize) {
+    use hakurei_core::world::character::is_player_faction;
+
+    let (mob_bulk, boss_factor, phase_count): (u32, u32, u32) = match tier {
+        t if t <= 2 => (100, 100, 2),
+        t if t <= 4 => (145, 125, 3),
+        _ => (180, 140, 4),
+    };
+    let scale_kits = tier >= 5;
+
+    // Boss detection is max_hp != 100 (the class default). Collect IDs
+    // BEFORE any HP mutation so mob_bulk (145/180) isn't misclassified.
+    let boss_ids: Vec<_> = world
+        .entities
+        .iter()
+        .filter(|(_, e)| !is_player_faction(e.faction) && e.max_hp != 100)
+        .map(|(id, _)| *id)
+        .collect();
+
+    for (id, e) in world.entities.iter_mut() {
+        if is_player_faction(e.faction) {
+            continue;
+        }
+        if boss_ids.contains(id) {
+            let scaled = ((e.max_hp as u64) * (boss_factor as u64) / 100) as u32;
+            e.max_hp = scaled;
+            e.hp = scaled;
+            if scale_kits {
+                if let Some((ap, mp)) = e.budget {
+                    e.budget = Some((ap + 2, mp + 2));
+                }
+            }
+        } else {
+            e.max_hp = mob_bulk;
+            e.hp = mob_bulk;
+            if scale_kits {
+                let kit = core::sim::kit_for_tier(e.class, tier);
+                e.spellcard_set = kit.spellcards;
+                e.budget = Some(kit.budgets);
+            }
+        }
+    }
+
+    // Re-attach boss phases with the correct count; thresholds are
+    // computed against the post-scaling boss max_hp (#341 gate contract).
+    hakurei_content::boss_attachments::attach_boss_phases(world, phase_count);
+}
+
 fn snapshot_to_proto_entities(snap: &WorldSnapshot) -> Vec<EntityState> {
     snap.entities
         .iter()
@@ -709,5 +763,86 @@ impl WorldServiceImpl {
             next_unlock_xp: unlock_xp,
             next_unlock_label: unlock_label.to_string(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hakurei_core::world::character::is_player_faction as is_player;
+
+    /// Mobs get mob_bulk HP by tier: L1=100, L3=145, L7=180 (gate parity).
+    #[test]
+    fn enemy_scaling_mob_hp_by_tier() {
+        let scenario = core::find_scenario("skirmish");
+        for (tier, mob_bulk) in [(1, 100u32), (3, 145u32), (5, 180u32)] {
+            let mut w = scenario.build().expect("build");
+            scale_enemies_to_tier(&mut w, tier);
+            for e in w.entities.values() {
+                if is_player(e.faction) {
+                    continue;
+                }
+                assert_eq!(
+                    e.max_hp, mob_bulk,
+                    "tier {} mob HP = {} (expected {})",
+                    tier, e.max_hp, mob_bulk
+                );
+            }
+        }
+    }
+
+    /// Boss HP scales by boss_factor (100/125/140%) and phase count tracks tier.
+    #[test]
+    fn enemy_scaling_boss_hp_and_phases() {
+        let scenario = core::find_scenario("scarlet_devil_mansion");
+        for (tier, (boss_hp, phases)) in [
+            (1, (220u32, 2usize)),
+            (3, (275u32, 3usize)),
+            (5, (308u32, 4usize)),
+        ] {
+            let mut w = scenario.build().expect("build");
+            scale_enemies_to_tier(&mut w, tier);
+            let remilia = w.entities.get(&2).expect("Remilia at id 2");
+            assert_eq!(remilia.max_hp, boss_hp, "tier {} boss HP", tier);
+            let bp = w.boss_phases.get(&2).expect("SDM phases attached");
+            assert_eq!(
+                bp.cards.len(),
+                phases,
+                "tier {} phase count = {} (expected {})",
+                tier,
+                bp.cards.len(),
+                phases
+            );
+        }
+    }
+
+    /// Player-side factions must never be touched by enemy scaling.
+    #[test]
+    fn enemy_scaling_leaves_players_untouched() {
+        let scenario = core::find_scenario("skirmish");
+        let mut w = scenario.build().expect("build");
+        let pre: Vec<(u32, u32)> = w
+            .entities
+            .iter()
+            .filter(|(_, e)| is_player(e.faction))
+            .map(|(id, e)| (*id, e.max_hp))
+            .collect();
+        scale_enemies_to_tier(&mut w, 5);
+        for (id, hp) in &pre {
+            let e = w.entities.get(id).expect("player still present");
+            assert_eq!(e.max_hp, *hp, "player entity {} HP unchanged", id);
+        }
+    }
+
+    /// Non-SDM scenarios (no Remilia boss) must not gain boss phases.
+    #[test]
+    fn enemy_scaling_no_phases_for_non_sdm() {
+        let scenario = core::find_scenario("skirmish");
+        let mut w = scenario.build().expect("build");
+        scale_enemies_to_tier(&mut w, 3);
+        assert!(
+            w.boss_phases.is_empty(),
+            "skirmish (no Remilia boss) should have no boss phases"
+        );
     }
 }

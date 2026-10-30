@@ -158,6 +158,10 @@ impl LobbyService for LobbyServiceImpl {
                     world.spawn_entity_with_kit(entity, class, faction, pos, kit);
                 }
             }
+            // #364: enemy tier scaling parity — the live spawn path must scale
+            // enemy HP/kits/phases to the player's kit tier (gate models it,
+            // production didn't).
+            crate::world_impl::scale_enemies_to_tier(&mut world, tier);
             Some(registry.spawn_battle(world, subject_ref).id)
         } else {
             None
