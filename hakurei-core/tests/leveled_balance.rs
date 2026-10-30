@@ -990,6 +990,21 @@ fn generic_player(w: &World, me: EntityId, style: Style, seed: u32) -> (Command,
                 }
                 return step_away(w, me, target_pos);
             }
+            // #356 it20: when team_behind (ally dead), shift the movement
+            // target from the NEAREST enemy to the WEAKEST — focus-fire that
+            // secures a kill and breaks 2v1 attrition into a winnable 1v1.
+            // Unlike a cast-rate bump (which stalled misty_lake to a 200-tick
+            // mutual-elimination draw), targeting redirects existing casts
+            // without raising throughput.
+            let target_pos = if team_behind {
+                enemies
+                    .iter()
+                    .min_by_key(|&&t| w.entities[&t].hp)
+                    .map(|&t| w.entities[&t].pos)
+                    .unwrap_or(w.entities[&target].pos)
+            } else {
+                w.entities[&target].pos
+            };
             if seed % 3 == 0 {
                 // #166: the "passive" branch no longer stands still when a
                 // cast is available — it casts. Standing idle with full AP/MP
@@ -1008,7 +1023,7 @@ fn generic_player(w: &World, me: EntityId, style: Style, seed: u32) -> (Command,
             } else {
                 step_toward(w, me, target_pos)
             }
-        }
+            }
         _ => {
             // Aggro: cast now or close hard.
             if let Some((i, cast_pos)) = best {
