@@ -1,9 +1,11 @@
 //! Build script for #207 box 3: Windows icon + version metadata.
 //!
-//! Runs `windres.exe` (mingw-winlibs) to compile hakurei.rc into hakurei.res,
-//! then invokes `cargo rustc -- -C link-arg=-Wl,--add-newer=hakurei.res` to
-//! embed the icon and PE header metadata (version, company, etc.) into the
-//! final EXE. The toolchain already provides:
+//! Runs `windres.exe` (mingw-winlibs) to compile hakurei.rc into a COFF
+//! resource object, linked into the final EXE via `cargo:rustc-link-arg`
+//! (#392: the previous `.res` + `--add-newer` link-arg pair never worked —
+//! GNU ld has no `--add-newer`, and raw `.res` files cannot be linked;
+//! `-O coff` + a plain object link-arg is the portable GNU path). The
+//! toolchain already provides:
 //!   - /c/Users/shika/scoop/apps/mingw-winlibs/current/bin/windres.exe
 //!   - PROTOC at /c/tools/protoc/bin/protoc.exe (for the hakurei-client build)
 
@@ -17,25 +19,34 @@ fn main() {
         return;
     }
 
-    // Generate hakurei.res from hakurei.rc
-    let res_path = PathBuf::from("hakurei-app/build/hakurei.res");
-    res_path.parent().unwrap().create_dir_all().ok();
+    // Generate the resource OBJECT from hakurei.rc (#392: windres -O coff
+    // produces a COFF object ld can link directly; the old `-O <file>` /
+    // `--add-newer` combination never worked).
+    let obj_path = PathBuf::from("build/hakurei_resource.o");
+    std::fs::create_dir_all(obj_path.parent().unwrap()).ok();
 
-    let rc_path = PathBuf::from("hakurei-app/build/hakurei.rc");
-    rc_path.parent().unwrap().create_dir_all().ok();
+    // Build-script cwd IS the package root (CARGO_MANIFEST_DIR), so
+    // package-relative "build/..." paths land in hakurei-app/build/.
+    let rc_path = PathBuf::from("build/hakurei.rc");
+    std::fs::create_dir_all(rc_path.parent().unwrap()).ok();
 
-    // Write the .rc file referencing the .ico
+    // Write the .rc file referencing the .ico. #392 rc notes (kept out of
+    // the .rc string: GNU windres's parser is fragile — no `//` line
+    // comments and `*/`-lookalikes break /* */ blocks): FILEFLAGSMASK /
+    // FILEOS / FILETYPE use numeric literals because windres does not
+    // resolve VS_FFI_*, VOS_* or VFT_* symbols (0x3fL, 0x40004L =
+    // VOS_NT_WINDOWS32, 0x1L = VFT_APP).
     std::fs::write(
         &rc_path,
         r##"1 VERSIONINFO
  FILEVERSION 0,1,0,0
  PRODUCTVERSION 0,1,0,0
- FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
- FILEFLAGS 0
- FILEOS VOS_WINDOWS32
- FILETYPE VFT_APP
- FILESUBTYPE 0
-BEGIN
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0x0L
+ FILEOS 0x40004L
+ FILETYPE 0x1L
+ FILESUBTYPE 0x0L
+ BEGIN
     BLOCK "StringFileInfo"
     BEGIN
         BLOCK "040904E4"
@@ -62,10 +73,15 @@ END
 
     let windres = Command::new("windres")
         .arg("-I")
-        .arg("hakurei-app/build")
-        .arg(&rc_path)
+        .arg("build")
+        // #392: `-O` selects the output FORMAT (rc/res/coff); the output
+        // FILE is `-o`. Passing the .res path to `-O` made windres reject
+        // it as an unknown format type.
         .arg("-O")
-        .arg(&res_path)
+        .arg("coff")
+        .arg("-o")
+        .arg(&obj_path)
+        .arg(&rc_path)
         .output()
         .expect("windres not found — install mingw-winlibs: scoop install mingw-winlibs");
 
@@ -74,6 +90,13 @@ END
         panic!("windres failed: {stderr}");
     }
 
-    // Embed the .res into the final link
-    println!("cargo:rustc-link-arg=-Wl,--add-newer={}", res_path.display());
+    // Embed the resources into the final link. #392: GNU ld has no
+    // `--add-newer` option (the previous link-arg was rejected outright) —
+    // the portable GNU-toolchain way to link compiled resources is to pass
+    // the windres COFF OBJECT as a plain link argument. Absolute path: the
+    // rustc link step runs from the workspace root, not the package root,
+    // so a relative path would not resolve.
+    let obj_abs = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR not set"))
+        .join(obj_path);
+    println!("cargo:rustc-link-arg={}", obj_abs.display());
 }

@@ -295,3 +295,7 @@ $RECYCLE.BIN/
 ###-------------------###
 
 .pre-commit-config.yaml
+
+# #392/#207 box 3: windres-generated resource artifacts (build script
+# writes them next to the sources; they are reproducible outputs).
+hakurei-app/build/
