@@ -131,6 +131,43 @@ fn build_leveled(scenario: &str, player_tier: Tier) -> World {
         Tier::L3 => (145, 125),
         Tier::L7 => (180, 140),
     };
+    // #389 (it22): SDM gatekeeper threat coupling. After #390's Casual
+    // focus-fire removed the mansion's one losable cell, SDM swept 12/12 —
+    // the marquee raid on the vampires' home became the SAFEST named
+    // scenario (misty_lake runs hardest at 83.3%), inverting the content
+    // intent and the EoSD final-stage identity the it17 #342 gate pair
+    // restored. Tier-couple the authored boss (only): at L3/L7 Remilia's
+    // hp_override scales above the generic boss factor, restoring a
+    // genuinely losable mansion (SDM player win% 10/12 = 83.3, inside the
+    // issue's [80, 90] acceptance) without touching L1 — the intro must
+    // stay winnable by skilled play (GATE 3) — or the other scenarios. Mob
+    // bulk, kit scaling and phase counts are untouched: the lever is the
+    // authored gatekeeper's own bulk, and the #144 identity rule (bosses
+    // scale by factor, mobs by the bulk table) still holds — this factor
+    // REPLACES the generic one on SDM, it is not additive.
+    //
+    // Probe ledger (it22, all GATE PASS, non-SDM rows byte-identical
+    // throughout): (a) HP-only 165/185 stretched the duels (boss_casts L7
+    // 11.0 -> 14.5) but the sweep held 12/12 — bulk alone extends, it does
+    // not flip; (b) +185/205 with an aggression budget (L3 +3ap/+2mp, L7
+    // +4ap/+3mp, authored cards kept) flipped L3/Casual (91.7% — still
+    // above the [80,90] window); (c) L7 factor 215 shrank margins without
+    // flipping; (d) L7 budget (5,4) moved NOTHING byte-identical — the L7
+    // boss is not AP-bound (same saturation the it11 calibration saw
+    // arena-wide), so at L7 the threat lever is bulk, not income; (e) L7
+    // factor 230 flipped the second Casual cell. Landed: 185/230 with the
+    // (3,2)/(4,3) aggression budgets.
+    let is_sdm = scenario == "scarlet_devil_mansion";
+    let sdm_boss_factor: u32 = match player_tier {
+        Tier::L1 => 100,
+        Tier::L3 => 185,
+        Tier::L7 => 230,
+    };
+    let sdm_boss_budget: Option<(u32, u32)> = match player_tier {
+        Tier::L1 => None,
+        Tier::L3 => Some((3, 2)),
+        Tier::L7 => Some((4, 3)),
+    };
     let enemy_ids: Vec<u32> = w
         .entities
         .iter()
@@ -155,9 +192,20 @@ fn build_leveled(scenario: &str, player_tier: Tier) -> World {
         let e = w.entities.get_mut(&id).unwrap();
         if e.max_hp != 100 {
             // Authored override (boss): scale relative to the class baseline.
-            let scaled = ((e.max_hp as u64) * (boss_factor as u64) / 100) as u32;
+            // #389: SDM's authored gatekeeper uses the tier-coupled factor
+            // above; every other authored boss keeps the generic bulk.
+            let factor = if is_sdm { sdm_boss_factor } else { boss_factor };
+            let scaled = ((e.max_hp as u64) * (factor as u64) / 100) as u32;
             e.max_hp = scaled;
             e.hp = scaled;
+            // #389 probe 2: SDM gatekeeper aggression budget (authored
+            // cards kept). Applied here so phase thresholds below still
+            // track the final max HP.
+            if is_sdm {
+                if let (Some((ap, mp)), Some((dap, dmp))) = (e.budget, sdm_boss_budget) {
+                    e.budget = Some((ap + dap, mp + dmp));
+                }
+            }
         } else {
             e.max_hp = mob_bulk;
             e.hp = mob_bulk;
@@ -1644,17 +1692,20 @@ fn leveled_population_balance_gate() {
             // boss duel: losable marquee since the it17 #342 gate pair. The
             // it15 RE-SCOPED band (25,100) retired win% as the duel's
             // identity when the 2v1 layout swept 12/12; the it17
-            // spawn-composition fix (ice-fairy gate guard in front of the
-            // 220-HP gatekeeper) restored even action economy and a live
-            // rate at 91.7% (L3/Casual is genuinely losable again). The
-            // identity telemetry guards stay: phase_reach must strictly
-            // increase with tier (GATE 4 below) and SDM boss cast volume
-            // must not fall with tier (identity guard below) — with the
-            // guard pair in the fight, L1 mean casts moved 6.2 -> 8.8 and
-            // L7 10.0 -> 12.8, both rising. hi stays 100 (no ceiling — the
-            // raid may yet tighten further in #342); lo 25 keeps the floor
-            // meaningful.
-            "scarlet_devil_mansion" => (25.0, 100.0),
+            // spawn-composition fix (#342 balance half) paired the
+            // 220-HP gatekeeper with an ice-fairy guard, restoring even
+            // action economy and a live rate at 91.7% (L3/Casual is
+            // genuinely losable again). #389 (it22) tier-coupled the
+            // gatekeeper's own bulk + aggression budget, restoring a
+            // SECOND losable cell (both Casual rows now fall to Remilia):
+            // 83.3% (10/12), inside the issue's [80,90] acceptance — the
+            // hi bound tightens from 100 to 90 so the mansion can never
+            // re-sweep. The identity telemetry guards stay: phase_reach
+            // must strictly increase with tier (GATE 4 below) and SDM boss
+            // cast volume must not fall with tier (identity guard below) —
+            // post-#389 means are L1 8.0 -> L7 17.0, rising. lo 25 keeps
+            // the floor meaningful.
+            "scarlet_devil_mansion" => (25.0, 90.0),
             // hard encounter: contestable, losable. #359 it12 re-baseline:
             // the (20,90) ceiling was calibrated on draw-deflated numbers —
             // the two L1 bamboo cells counted as winner=None "draws" were
