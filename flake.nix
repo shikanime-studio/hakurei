@@ -66,7 +66,12 @@
         treefmt-nix.flakeModule
       ];
       perSystem =
-        { lib, pkgs, ... }:
+        {
+          lib,
+          pkgs,
+          system,
+          ...
+        }:
         let
           # Libraries wgpu/winit dlopen at runtime — needed both on PATH and in
           # LD_LIBRARY_PATH, so bind once.
@@ -80,6 +85,19 @@
             wayland
           ];
 
+          # nixpkgs classifies BSL-1.1 as unfree; the workspace's own member
+          # builds evaluate under a predicate scoped to those three names so
+          # the strict unfree refusal keeps covering everything else (#396).
+          workspaceMembers = [
+            "hakurei-agent"
+            "hakurei-app"
+            "hakurei-server"
+          ];
+          workspacePkgs = import pkgs.path {
+            inherit system;
+            config.allowUnfreePredicate = pkg: builtins.elem (lib.getName pkg) workspaceMembers;
+          };
+
           # Shared arguments for workspace-member builds. protoc feeds
           # tonic-build's codegen (same reason it sits on the devenv PATH);
           # the lockfile pins every workspace member to identical dep
@@ -90,12 +108,12 @@
           commonRustArgs = {
             src = lib.cleanSource ./.;
             cargoLock.lockFile = ./Cargo.lock;
-            nativeBuildInputs = [ pkgs.protobuf ];
-            env.PROTOC = "${pkgs.protobuf}/bin/protoc";
+            nativeBuildInputs = [ workspacePkgs.protobuf ];
+            env.PROTOC = "${workspacePkgs.protobuf}/bin/protoc";
             doCheck = false;
           };
 
-          hakurei-server = pkgs.rustPlatform.buildRustPackage (
+          hakurei-server = workspacePkgs.rustPlatform.buildRustPackage (
             commonRustArgs
             // {
               pname = "hakurei-server";
@@ -109,7 +127,7 @@
             }
           );
 
-          hakurei-agent = pkgs.rustPlatform.buildRustPackage (
+          hakurei-agent = workspacePkgs.rustPlatform.buildRustPackage (
             commonRustArgs
             // {
               pname = "hakurei-agent";
@@ -127,7 +145,7 @@
           # artifact. wgpu/winit dlopen graphics libs at runtime, so the bin
           # is wrapped with an LD_LIBRARY_PATH pointing at the same closure
           # the devenv shell uses (see graphicsLibs above).
-          hakurei-app = pkgs.rustPlatform.buildRustPackage (
+          hakurei-app = workspacePkgs.rustPlatform.buildRustPackage (
             commonRustArgs
             // {
               pname = "hakurei-app";
@@ -137,12 +155,10 @@
               # alsa-sys (cpal <- bevy_audio) and libudev-sys (bevy_gilrs)
               # shell out to pkg-config from build.rs; the devenv shell has
               # them on PATH but a package build needs them declared.
-              nativeBuildInputs = commonRustArgs.nativeBuildInputs ++ [
-                pkgs.pkg-config
-              ];
-              buildInputs = lib.optionals pkgs.stdenv.hostPlatform.isLinux [
-                pkgs.alsa-lib
-                pkgs.udev
+              nativeBuildInputs = commonRustArgs.nativeBuildInputs ++ [ workspacePkgs.pkg-config ];
+              buildInputs = lib.optionals workspacePkgs.stdenv.hostPlatform.isLinux [
+                workspacePkgs.alsa-lib
+                workspacePkgs.udev
               ];
             }
           );
@@ -236,9 +252,7 @@
               # `cargoDeps` can't vendor virtual-workspace member deps, so drop
               # clippy from the CI check only. Local clippy still runs via the
               # devShell `git-hooks` hook on every `git commit`/check-in.
-              ({ lib, ... }: {
-                git-hooks.hooks.clippy.enable = lib.mkForce false;
-              })
+              ({ lib, ... }: { git-hooks.hooks.clippy.enable = lib.mkForce false; })
               # zizmor's self-repository audit suggests GitHub's `$/` uses:
               # syntax, but actionlint (running in the same treefmt gate) does
               # not parse it yet (rhysd/actionlint#711), so adopting it trades

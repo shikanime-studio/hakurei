@@ -1,8 +1,9 @@
 # Technical Architecture
 
 > Authoritative world simulation for a single-universe Touhou MMO with
-> Dofus-like tactical combat. Derived from spec issue #1, build-out issues
-> #2–#5, and ADRs #001–#006. Diagrams are Mermaid (render on GitHub).
+> Dofus-like tactical combat. Derived from spec issue \#1, build-out
+> issues \#2–\#5, and ADRs \#001–\#006. Diagrams are Mermaid (render on
+> GitHub).
 
 ## 1. Overview
 

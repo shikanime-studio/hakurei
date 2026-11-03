@@ -4,8 +4,8 @@
 
 use hakurei_core::world::character::is_hostile;
 use hakurei_core::world::{
-    CIRNO, Coord, Event, FACTION_FOREST, FACTION_HAKUREI, FACTION_MOUNTAIN, MARISA, REIMU,
-    World, step, step_end_turn,
+    CIRNO, Coord, Event, FACTION_FOREST, FACTION_HAKUREI, FACTION_MOUNTAIN, MARISA, REIMU, World,
+    step, step_end_turn,
 };
 
 #[test]

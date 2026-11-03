@@ -251,14 +251,14 @@ fn drain_updates(
 /// Load the window icon from disk and set it on all WinitWindows (#207 box 3).
 /// This runs as a Startup system because WinitWindows is a NonSend resource
 /// that is not accessible from regular Bevy systems.
-fn init_window_icon(
-    windows: NonSend<bevy::winit::WinitWindows>,
-) {
+fn init_window_icon(windows: NonSend<bevy::winit::WinitWindows>) {
     let icon_path = std::path::Path::new("hakurei-app/assets/hakurei.ico");
     if let Ok(data) = std::fs::read(icon_path) {
         if let Ok(img) = image::load_from_memory(&data) {
             let rgba = img.to_rgba8();
-            if let Ok(icon) = winit::window::Icon::from_rgba(rgba.into_raw(), img.width(), img.height()) {
+            if let Ok(icon) =
+                winit::window::Icon::from_rgba(rgba.into_raw(), img.width(), img.height())
+            {
                 for window in windows.windows.values() {
                     window.set_window_icon(Some(icon.clone()));
                 }

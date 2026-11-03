@@ -5,10 +5,10 @@
 //! to the built world right after `Scenario::build` — the sim already
 //! consumes them via `ai::decide` + the #94 threshold machinery.
 
+use hakurei_core::world::REMILIA;
 use hakurei_core::world::character::{SpellEffect, Spellcard};
 use hakurei_core::world::grid::AoeShape;
 use hakurei_core::world::types::{BossPhases, World};
-use hakurei_core::world::REMILIA;
 
 fn card(name: &'static str, ap: u32, range: u32, aoe: AoeShape, effect: SpellEffect) -> Spellcard {
     Spellcard {
@@ -241,8 +241,7 @@ mod tests {
         for kit in &phases.cards {
             for c in kit {
                 assert!(
-                    !c.name.to_lowercase().contains("storm")
-                        || c.aoe != AoeShape::Single,
+                    !c.name.to_lowercase().contains("storm") || c.aoe != AoeShape::Single,
                     "area-flavoured name on a single-target card: {}",
                     c.name
                 );

@@ -2,8 +2,7 @@
 //! Reproduces the playtest's "skirmish resolves fast, real 2v2 fighting" check.
 
 use hakurei_core::world::{
-    Event, FACTION_FOREST, FACTION_HAKUREI, FACTION_MOUNTAIN, World, ai, step,
-    step_end_turn,
+    Event, FACTION_FOREST, FACTION_HAKUREI, FACTION_MOUNTAIN, World, ai, step, step_end_turn,
 };
 
 fn build_skirmish() -> World {
