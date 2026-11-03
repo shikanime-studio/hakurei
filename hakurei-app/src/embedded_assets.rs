@@ -70,9 +70,13 @@ mod tests {
         let mut app = headless_asset_app();
         let handles: Vec<Handle<Image>> = {
             let server = app.world().resource::<AssetServer>();
-            ["sprites/reimu.png", "sprites/marisa.png", "sprites/cirno.png"]
-                .map(|p| server.load(format!("embedded://{p}")))
-                .to_vec()
+            [
+                "sprites/reimu.png",
+                "sprites/marisa.png",
+                "sprites/cirno.png",
+            ]
+            .map(|p| server.load(format!("embedded://{p}")))
+            .to_vec()
         };
         // Memory-source reads resolve synchronously; give the load pipeline a
         // few frames to move handles through dependency queues.

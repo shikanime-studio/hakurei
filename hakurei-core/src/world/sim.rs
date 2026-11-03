@@ -5,7 +5,7 @@
 //! commands return unchanged state + `Event::Rejected` (ADR-002 invariant).
 
 use crate::world::character::{
-    SpellEffect, budget_for_class, is_player_faction, spellcards_for_class, FACTION_HAKUREI,
+    FACTION_HAKUREI, SpellEffect, budget_for_class, is_player_faction, spellcards_for_class,
 };
 use crate::world::grid::{Coord, aoe_cells, chebyshev, in_bounds};
 use crate::world::types::{

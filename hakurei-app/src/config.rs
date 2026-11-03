@@ -54,16 +54,14 @@ fn load_dir(dir: &std::path::Path) -> AppConfig {
 
 fn save_dir(dir: &std::path::Path, cfg: &AppConfig) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
-    std::fs::write(
-        dir.join("config.json"),
-        serde_json::to_string_pretty(cfg)?,
-    )
+    std::fs::write(dir.join("config.json"), serde_json::to_string_pretty(cfg)?)
 }
 
 /// Pure precedence rule: env > file > default. Split out from the I/O so the
 /// contract is unit-testable without touching the real app-data directory.
 fn resolve_address(env: Option<String>, file: Option<String>) -> String {
-    env.or(file).unwrap_or_else(|| DEFAULT_SERVER_ADDRESS.to_string())
+    env.or(file)
+        .unwrap_or_else(|| DEFAULT_SERVER_ADDRESS.to_string())
 }
 
 /// Startup helper: resolve the server address per the precedence order and

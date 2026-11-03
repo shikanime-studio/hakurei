@@ -15,8 +15,7 @@ use hakurei_core::world::character::{SpellEffect, Spellcard};
 use hakurei_core::world::grid::{Coord, chebyshev};
 use hakurei_core::world::types::{KitSpec, World};
 use hakurei_core::world::{
-    Command, EntityId, Event, FACTION_FOREST, FACTION_HAKUREI, FactionId, ai,
-    step, step_end_turn,
+    Command, EntityId, Event, FACTION_FOREST, FACTION_HAKUREI, FactionId, ai, step, step_end_turn,
 };
 
 use std::collections::BTreeMap;
@@ -345,7 +344,11 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
             player_decide(&w, active, style, seed.wrapping_add(ticks as u32))
         } else {
             let c = ai::decide(&w, active);
-            let cause = if matches!(c, Command::EndTurn) { "ai" } else { "" };
+            let cause = if matches!(c, Command::EndTurn) {
+                "ai"
+            } else {
+                ""
+            };
             (c, cause)
         };
         // #227 telemetry: per-entity consecutive casting turns. A streak >=3
@@ -556,10 +559,7 @@ fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult
         // (the old `.0`) made the #267 invariant fire on a sim that had
         // actually emitted the event.
         let (next_end, end_events) = step_end_turn(w);
-        if end_events
-            .iter()
-            .any(|e| matches!(e, Event::Draw { .. }))
-        {
+        if end_events.iter().any(|e| matches!(e, Event::Draw { .. })) {
             draw_events += 1;
         }
         // #371: end-of-turn stream can carry displacement too (sudden-death
@@ -794,7 +794,11 @@ fn player_decide(w: &World, me: EntityId, style: Style, seed: u32) -> (Command, 
     match style {
         Style::Generalist => {
             let c = ai::decide(w, me);
-            let cause = if matches!(c, Command::EndTurn) { "ai" } else { "" };
+            let cause = if matches!(c, Command::EndTurn) {
+                "ai"
+            } else {
+                ""
+            };
             (c, cause)
         }
         _ => generic_player(w, me, style, seed),
@@ -1071,7 +1075,7 @@ fn generic_player(w: &World, me: EntityId, style: Style, seed: u32) -> (Command,
             } else {
                 step_toward(w, me, target_pos)
             }
-            }
+        }
         _ => {
             // Aggro: cast now or close hard.
             if let Some((i, cast_pos)) = best {
@@ -1375,8 +1379,10 @@ fn leveled_population_balance_gate() {
     // monotone — misty_lake still runs hardest (83.3%) and skirmish rides
     // high (91.7%) — tracked in #342. Warn-level documentation only — no
     // assert, the ordering is a balance target, not a regression guard.
-    let mut scenario_names: Vec<&str> =
-        results.iter().map(|(_t, _s, r)| r.scenario.as_str()).collect();
+    let mut scenario_names: Vec<&str> = results
+        .iter()
+        .map(|(_t, _s, r)| r.scenario.as_str())
+        .collect();
     scenario_names.sort_unstable();
     scenario_names.dedup();
     let scenario_lines: Vec<String> = scenario_names
@@ -1768,10 +1774,7 @@ fn leveled_population_balance_gate() {
     };
     let c1 = sdm_casts("L1");
     let c7 = sdm_casts("L7");
-    eprintln!(
-        "SDM BOSS_CASTS BY TIER: L1 {:.1} -> L7 {:.1}",
-        c1, c7
-    );
+    eprintln!("SDM BOSS_CASTS BY TIER: L1 {:.1} -> L7 {:.1}", c1, c7);
     assert!(
         c7 >= c1,
         "#381 SDM boss-duel identity regressed: boss cast volume fell with tier (L1 {:.1} -> L7 {:.1}) — the widened win% band must not come from a passive boss",

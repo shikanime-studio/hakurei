@@ -93,8 +93,8 @@ async fn resolve_actor_routes_by_id() {
 #[tokio::test]
 async fn lobby_joins_route_to_distinct_instances() {
     use hakurei_server::lobby::LobbyServiceImpl;
+    use hakurei_server::world::SelectCharacterRequest;
     use hakurei_server::world::lobby_service_server::LobbyService;
-    use hakurei_server::world::{SelectCharacterRequest};
 
     unsafe {
         std::env::remove_var("DATABASE_URL");

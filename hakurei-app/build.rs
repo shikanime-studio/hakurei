@@ -96,7 +96,8 @@ END
     // the windres COFF OBJECT as a plain link argument. Absolute path: the
     // rustc link step runs from the workspace root, not the package root,
     // so a relative path would not resolve.
-    let obj_abs = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR not set"))
-        .join(obj_path);
+    let obj_abs =
+        PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR not set"))
+            .join(obj_path);
     println!("cargo:rustc-link-arg={}", obj_abs.display());
 }
