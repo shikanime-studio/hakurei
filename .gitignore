@@ -299,3 +299,8 @@ $RECYCLE.BIN/
 # #392/#207 box 3: windres-generated resource artifacts (build script
 # writes them next to the sources; they are reproducible outputs).
 hakurei-app/build/
+
+# #207 box 2: NSIS build input/output (release exe copied in for packing,
+# and the produced installer; both reproducible from the build commands
+# in hakurei-app/installer/README.md).
+hakurei-app/installer/*.exe
