@@ -18,8 +18,20 @@ use bevy::prelude::Resource;
 use hakurei_client::world::{
     CastRequest, EndTurnRequest, EntityState, GetStateRequest, MoveRequest, ResetRequest,
     SubscribeRequest, World, battle_service_client::BattleServiceClient,
+    lobby_service_client::LobbyServiceClient,
 };
 use tokio::sync::mpsc;
+
+/// #401 (UI half): the declared-deck join request. When present, the net task
+/// performs the `SelectCharacter` handshake BEFORE subscribing, so the server
+/// spawns the player entity with the player's declared kit in their private
+/// battle (when the registry is attached) instead of the client silently
+/// riding the legacy boot actor.
+#[derive(Debug, Clone)]
+pub struct JoinRequest {
+    pub class: u32,
+    pub declared_cards: Vec<String>,
+}
 
 /// Bevy → net task: outgoing commands to apply.
 #[derive(Resource)]
@@ -107,6 +119,14 @@ impl Default for WorldProjection {
 /// net task → Bevy: a fresh authoritative snapshot replaces the projection.
 pub enum ProjectionUpdate {
     Snapshot(ProjectionWorld),
+    /// #401: the SelectCharacter join handshake succeeded; `Some(battle_id)`
+    /// routes every subsequent request to the private battle instance
+    /// (registry-backed server), `None` means the legacy shared field.
+    Joined(Option<u64>),
+    /// #401: the join handshake was rejected (bad declaration, subject
+    /// missing, character claimed). The player stays on the world hub and
+    /// may fix the deck and retry.
+    JoinFailed(String),
 }
 
 /// Simplified snapshot — carries full entity list.
@@ -128,11 +148,16 @@ pub struct ProjectionWorld {
 /// seeds the shared token slot (None = dev mode); `auth_cfg` drives proactive
 /// token refresh inside the net loop (issue #28); `store` persists any
 /// rotated refresh token so the next launch can resume (#207 box 6).
+/// `join` (#401) performs the SelectCharacter deck-declaration handshake
+/// before the first Subscribe; `join_retry_rx` carries later deck choices so
+/// a rejected declaration can be fixed and retried without respawning the task.
 pub fn spawn_net_task(
     addr: String,
     session: Option<crate::auth::Session>,
     auth_cfg: Option<crate::auth::AuthConfig>,
     store: std::sync::Arc<dyn crate::session_store::SessionStore>,
+    join: Option<JoinRequest>,
+    mut join_retry_rx: mpsc::UnboundedReceiver<JoinRequest>,
     mut cmd_rx: mpsc::UnboundedReceiver<Command>,
     mut reset_rx: mpsc::UnboundedReceiver<()>,
     update_tx: mpsc::UnboundedSender<ProjectionUpdate>,
@@ -153,6 +178,10 @@ pub fn spawn_net_task(
         };
         rt.block_on(async move {
             let mut current = session.clone();
+            // #401: once a join handshake succeeds, later reconnects (Play
+            // Again) re-subscribe to the SAME private battle instead of
+            // spawning a fresh instance per reset.
+            let mut joined_battle_id: Option<u64> = None;
             loop {
                 // Proactive refresh (#28): rotate the bearer when expiry is
                 // near, before dialing.
@@ -166,6 +195,9 @@ pub fn spawn_net_task(
                 }
                 if !net_main(
                     addr.clone(),
+                    join.clone(),
+                    &mut joined_battle_id,
+                    &mut join_retry_rx,
                     &mut cmd_rx,
                     &mut reset_rx,
                     &update_tx,
@@ -184,7 +216,7 @@ pub fn spawn_net_task(
 
 /// Shared bearer-token slot. The interceptor reads it per request so a
 /// background refresh takes effect without rebuilding clients.
-type TokenSlot = Arc<std::sync::RwLock<Option<String>>>;
+pub(crate) type TokenSlot = Arc<std::sync::RwLock<Option<String>>>;
 
 /// Rotate the shared token slot when the session is within `skew` of expiry
 /// (issue #28). Returns the new session when rotated. Dev mode is a no-op.
@@ -217,7 +249,7 @@ async fn refresh_if_due(
 
 /// Attach `authorization: Bearer <token>` to every outgoing request; no-op in
 /// dev mode. Reads the shared slot per request so a refresh applies instantly.
-fn auth_interceptor(
+pub(crate) fn auth_interceptor(
     token_slot: TokenSlot,
 ) -> impl FnMut(tonic::Request<()>) -> Result<tonic::Request<()>, tonic::Status> {
     move |mut req: tonic::Request<()>| {
@@ -238,6 +270,9 @@ fn auth_interceptor(
 /// (post-reset), false on shutdown.
 async fn net_main(
     addr: String,
+    join: Option<JoinRequest>,
+    joined_battle_id: &mut Option<u64>,
+    join_retry_rx: &mut mpsc::UnboundedReceiver<JoinRequest>,
     cmd_rx: &mut mpsc::UnboundedReceiver<Command>,
     reset_rx: &mut mpsc::UnboundedReceiver<()>,
     update_tx: &mpsc::UnboundedSender<ProjectionUpdate>,
@@ -257,14 +292,59 @@ async fn net_main(
             return false;
         }
     };
-    // Interceptor closures are not Clone, so each client gets its own from
-    // the (cheaply clonable) channel.
+
+    // #401: the deck-declaration join handshake. The declared kit only
+    // materializes in a registry-backed server's private battle; a rejection
+    // (InvalidArgument naming the full class kit, unauthenticated subject,
+    // claimed character) goes to the world-hub status line and the player
+    // may fix the deck and retry. The battle_id the server returns routes
+    // EVERY subsequent request to the player's own instance. Reconnects
+    // after a reset skip the handshake and reuse the established battle.
+    let mut battle_id: Option<u64> = None;
+    if let Some(mut join_req) = join {
+        if joined_battle_id.is_none() {
+            loop {
+                let mut lobby = LobbyServiceClient::with_interceptor(
+                    channel.clone(),
+                    auth_interceptor(token_slot.clone()),
+                );
+                match lobby
+                    .select_character(hakurei_client::world::SelectCharacterRequest {
+                        class: join_req.class,
+                        declared_cards: join_req.declared_cards.clone(),
+                    })
+                    .await
+                {
+                    Ok(resp) => {
+                        battle_id = resp.into_inner().battle_id;
+                        *joined_battle_id = battle_id;
+                        let _ = update_tx.send(ProjectionUpdate::Joined(battle_id));
+                        break;
+                    }
+                    Err(status) => {
+                        let msg = format!("join failed: {status}");
+                        eprintln!("net: {msg}");
+                        let _ = update_tx.send(ProjectionUpdate::JoinFailed(msg));
+                        // Wait for the player to fix the deck and re-enter;
+                        // a closed retry channel ends the task.
+                        match join_retry_rx.recv().await {
+                            Some(next) => join_req = next,
+                            None => return false,
+                        }
+                    }
+                }
+            }
+        } else {
+            battle_id = *joined_battle_id;
+        }
+    }
+
     let mut subscribe_client = BattleServiceClient::with_interceptor(
         channel.clone(),
         auth_interceptor(token_slot.clone()),
     );
     let mut stream = match subscribe_client
-        .subscribe(SubscribeRequest { battle_id: None })
+        .subscribe(SubscribeRequest { battle_id })
         .await
     {
         Ok(s) => s.into_inner(),
@@ -320,7 +400,7 @@ async fn net_main(
             cmd = cmd_rx.recv() => {
                 match cmd {
                     Some(Command::Move { actor, path }) => {
-                        if let Err(e) = move_client.r#move(MoveRequest { battle_id: None,
+                        if let Err(e) = move_client.r#move(MoveRequest { battle_id,
                             actor,
                             path,
                         }).await {
@@ -328,7 +408,7 @@ async fn net_main(
                         }
                     }
                     Some(Command::Cast { caster, card_index, target }) => {
-                        if let Err(e) = cast_client.cast_spellcard(CastRequest { battle_id: None,
+                        if let Err(e) = cast_client.cast_spellcard(CastRequest { battle_id,
                             caster,
                             card_index,
                             target: Some(target),
@@ -337,7 +417,7 @@ async fn net_main(
                         }
                     }
                     Some(Command::EndTurn) => {
-                        if let Err(e) = turn_client.end_turn(EndTurnRequest { battle_id: None,}).await {
+                        if let Err(e) = turn_client.end_turn(EndTurnRequest { battle_id,}).await {
                             eprintln!("net: end_turn failed: {e}");
                         }
                     }
@@ -351,7 +431,7 @@ async fn net_main(
             reset = reset_rx.recv() => {
                 match reset {
                     Some(()) => {
-                        if let Err(e) = reset_client.reset(ResetRequest { battle_id: None,}).await {
+                        if let Err(e) = reset_client.reset(ResetRequest { battle_id,}).await {
                             eprintln!("net: reset failed: {e}");
                         }
                         return true; // reconnect for a fresh Subscribe stream
@@ -365,7 +445,7 @@ async fn net_main(
             // Liveness: cheap unary GetState keeps intermediaries happy and
             // detects a dead connection even when no snapshots are flowing.
             _ = keepalive.tick() => {
-                if let Err(e) = state_client.get_state(GetStateRequest { battle_id: None,}).await {
+                if let Err(e) = state_client.get_state(GetStateRequest { battle_id,}).await {
                     eprintln!("net: liveness get_state failed: {e}");
                     return true; // reconnect
                 }

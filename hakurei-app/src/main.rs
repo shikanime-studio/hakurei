@@ -28,6 +28,7 @@ mod battle_input;
 mod camera;
 mod char_select;
 mod config;
+mod deck;
 mod embedded_assets;
 mod grid;
 mod hud;
@@ -43,7 +44,9 @@ use camera::CameraPlugin;
 use char_select::CharSelectPlugin;
 use grid::{GridPlugin, grid_to_world};
 use hud::HudPlugin;
-use net::{Command, NetCommands, ProjectionUpdate, ResetCommands, WorldProjection};
+use net::{
+    Command, NetCommands, ProjectionUpdate, ProjectionWorld, ResetCommands, WorldProjection,
+};
 pub(crate) use resources::*;
 use touch::TouchClicks;
 
@@ -67,6 +70,10 @@ fn main() {
     let (update_tx, update_rx) = mpsc::unbounded_channel::<ProjectionUpdate>();
     let (reset_tx, reset_rx) = mpsc::unbounded_channel::<()>();
     let (login_tx, login_rx) = mpsc::unbounded_channel::<Result<Session, String>>();
+    // #401 (UI half): deck (re)declarations for the SelectCharacter join.
+    let (join_tx, join_rx) = mpsc::unbounded_channel::<net::JoinRequest>();
+    // #401: GetProgress level fetch for the deck picker's mastery cap.
+    let (progress_tx, progress_rx) = mpsc::unbounded_channel::<Result<u32, String>>();
     // Handles for the #207 box 6 restore thread — captured BEFORE the
     // builder below moves `sso` and `login_tx` into their resources.
     let restore_sso = sso.clone();
@@ -137,6 +144,17 @@ fn main() {
     .insert_resource(PendingNet(Some((cmd_rx, reset_rx, update_tx))))
     .insert_resource(SelectedCard::default())
     .insert_resource(ActiveClass::default())
+    // #401 (UI half): declared-deck join flow.
+    .insert_resource(JoinTx(join_tx))
+    .insert_resource(JoinRx(Some(join_rx)))
+    .insert_resource(DeclaredDeck::default())
+    .insert_resource(JoinInFlight::default())
+    .insert_resource(JoinError::default())
+    .insert_resource(JoinEstablished::default())
+    .insert_resource(PlayerLevel::default())
+    .insert_resource(ProgressFetchInFlight::default())
+    .insert_resource(ProgressTx(progress_tx))
+    .insert_resource(ProgressRx(progress_rx))
     .insert_resource(TouchClicks::default())
     .add_plugins((
         CameraPlugin,
@@ -184,6 +202,11 @@ enum AppState {
 #[derive(Resource)]
 struct NetUpdates(mpsc::UnboundedReceiver<ProjectionUpdate>);
 
+/// #401: net task → Bevy join-retry receiver, held until the first
+/// Enter Battle spawns the net task.
+#[derive(Resource)]
+struct JoinRx(pub(crate) Option<mpsc::UnboundedReceiver<net::JoinRequest>>);
+
 // ---------- Login / lobby ----------
 
 /// The server gRPC address (from `HAKUREI_SERVER`, else the persisted
@@ -204,64 +227,82 @@ fn drain_updates(
     mut updates: ResMut<NetUpdates>,
 ) {
     while let Ok(update) = updates.0.try_recv() {
-        let ProjectionUpdate::Snapshot(world) = update;
-        // Presentation effects derive from diffing the previous snapshot
-        // against the new one (ADR-0007: no event stream to react to).
-        let prev: HashMap<u32, (u32, u32)> = projection
-            .entities
-            .iter()
-            .map(|(id, e)| (*id, (e.hp, e.ap)))
-            .collect();
-
-        projection.tick = world.tick;
-        projection.active_entity = world.active_entity;
-        projection.width = world.width;
-        projection.height = world.height;
-        projection.winner = world.winner;
-        projection.progression = world.progression.clone();
-        // #208: version negotiation — record the server build; flag skew on
-        // first contact so the HUD can show an upgrade prompt instead of
-        // letting decode/behavior skew fail opaquely later.
-        if projection.server_version.is_none() {
-            let mine = env!("CARGO_PKG_VERSION").to_string();
-            if world.server_version != mine {
-                projection.version_mismatch = Some(format!(
-                    "server v{} != client v{mine} — update one side",
-                    world.server_version
-                ));
+        // #401: join outcomes can still be in flight when the battle screen
+        // opens (legacy instant-enter path races a late reply) — route them
+        // to the join resources instead of treating them as snapshots.
+        match update {
+            ProjectionUpdate::Snapshot(world) => {
+                apply_snapshot(&mut commands, &mut projection, world)
+            }
+            ProjectionUpdate::Joined(_) => {}
+            ProjectionUpdate::JoinFailed(msg) => {
+                error!("net: {msg}");
             }
         }
-        projection.server_version = Some(world.server_version.clone());
-        projection.entities.clear();
-        projection.frozen_entities.clear();
-        projection.flash_rejected = false;
-        for e in world.entities {
-            if let Some((prev_hp, prev_ap)) = prev.get(&e.id) {
-                if e.hp < *prev_hp {
-                    if let Some(pos) = &e.pos {
-                        spawn_floating_text(
-                            &mut commands,
-                            grid_to_world(pos.x, pos.y),
-                            format!("-{}", prev_hp - e.hp),
-                            Color::srgb(1.0, 0.4, 0.4),
-                        );
-                    }
-                }
-                if e.ap < *prev_ap && e.pos.is_some() {
-                    let pos = e.pos.as_ref().unwrap();
-                    spawn_spellcast_vfx(&mut commands, grid_to_world(pos.x, pos.y));
+    }
+}
+
+fn apply_snapshot(
+    commands: &mut Commands,
+    projection: &mut ResMut<WorldProjection>,
+    world: ProjectionWorld,
+) {
+    // Presentation effects derive from diffing the previous snapshot
+    // against the new one (ADR-0007: no event stream to react to).
+    let prev: HashMap<u32, (u32, u32)> = projection
+        .entities
+        .iter()
+        .map(|(id, e)| (*id, (e.hp, e.ap)))
+        .collect();
+
+    projection.tick = world.tick;
+    projection.active_entity = world.active_entity;
+    projection.width = world.width;
+    projection.height = world.height;
+    projection.winner = world.winner;
+    projection.progression = world.progression.clone();
+    // #208: version negotiation — record the server build; flag skew on
+    // first contact so the HUD can show an upgrade prompt instead of
+    // letting decode/behavior skew fail opaquely later.
+    if projection.server_version.is_none() {
+        let mine = env!("CARGO_PKG_VERSION").to_string();
+        if world.server_version != mine {
+            projection.version_mismatch = Some(format!(
+                "server v{} != client v{mine} — update one side",
+                world.server_version
+            ));
+        }
+    }
+    projection.server_version = Some(world.server_version.clone());
+    projection.entities.clear();
+    projection.frozen_entities.clear();
+    projection.flash_rejected = false;
+    for e in world.entities {
+        if let Some((prev_hp, prev_ap)) = prev.get(&e.id) {
+            if e.hp < *prev_hp {
+                if let Some(pos) = &e.pos {
+                    spawn_floating_text(
+                        commands,
+                        grid_to_world(pos.x, pos.y),
+                        format!("-{}", prev_hp - e.hp),
+                        Color::srgb(1.0, 0.4, 0.4),
+                    );
                 }
             }
-            if e.alive {
-                projection.entities.insert(e.id, e);
-            } else if let Some(pos) = &e.pos {
-                spawn_floating_text(
-                    &mut commands,
-                    grid_to_world(pos.x, pos.y),
-                    "KO".to_string(),
-                    Color::srgb(0.95, 0.95, 0.95),
-                );
+            if e.ap < *prev_ap && e.pos.is_some() {
+                let pos = e.pos.as_ref().unwrap();
+                spawn_spellcast_vfx(commands, grid_to_world(pos.x, pos.y));
             }
+        }
+        if e.alive {
+            projection.entities.insert(e.id, e);
+        } else if let Some(pos) = &e.pos {
+            spawn_floating_text(
+                commands,
+                grid_to_world(pos.x, pos.y),
+                "KO".to_string(),
+                Color::srgb(0.95, 0.95, 0.95),
+            );
         }
     }
 }

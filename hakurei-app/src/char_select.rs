@@ -2,20 +2,39 @@
 //! enter world ⇄ instances). Picking a character stores its class in
 //! `PlayerCharacter`; the client camera follows the chosen character once
 //! the instance snapshot arrives.
+//!
+//! #401 (UI half): for authenticated players, choosing a character opens the
+//! deck picker — "spellcard rules": declare your deck before the duel. The
+//! full class kit is visible, the mastery cap is named, and the declared set
+//! rides the SelectCharacter join handshake (validated server-side by PR
+//! #402). Dev-mode guests skip the picker: SelectCharacter requires an
+//! authenticated subject, so their join stays the legacy table-order fill.
 
 use bevy::prelude::*;
+use hakurei_core::progression::kit_tier_for_level;
 use hakurei_core::world as core;
 
-use crate::{AppState, PlayerCharacter};
+use crate::{
+    AppState, AuthSession, DeclaredDeck, PlayerCharacter, PlayerLevel, ProgressFetchInFlight,
+    ServerAddr,
+};
+use crate::deck::{cap_for_level, default_declaration, validate_declaration};
 
 pub struct CharSelectPlugin;
 
 impl Plugin for CharSelectPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnEnter(AppState::CharacterSelect), spawn_char_select)
+        app.init_resource::<DeckPicker>()
+            .add_systems(OnEnter(AppState::CharacterSelect), spawn_char_select)
             .add_systems(
                 Update,
-                char_select_ui.run_if(in_state(AppState::CharacterSelect)),
+                (
+                    char_select_ui,
+                    deck_picker_ui,
+                    progress_fetch_driver,
+                    progress_fetch_drain,
+                )
+                    .run_if(in_state(AppState::CharacterSelect)),
             );
     }
 }
@@ -33,10 +52,36 @@ pub fn character_name(class: u32) -> &'static str {
         .unwrap_or("Unknown")
 }
 
+/// Which character's deck is being declared and which cards are chosen.
+/// `class: None` = still on the plain roster buttons (or a guest, who never
+/// sees the picker).
+#[derive(Resource, Default)]
+struct DeckPicker {
+    class: Option<u32>,
+    chosen: Vec<String>,
+    panel: Option<Entity>,
+}
+
 #[derive(Component)]
 struct CharOption(u32);
 
-fn spawn_char_select(mut commands: Commands) {
+#[derive(Component)]
+struct DeckCard(&'static str);
+
+#[derive(Component)]
+struct DeckConfirm;
+
+#[derive(Component)]
+struct DeckBack;
+
+#[derive(Component)]
+struct DeckStatus;
+
+fn spawn_char_select(mut commands: Commands, mut pick: ResMut<DeckPicker>) {
+    // A re-entered screen must not reference a StateScoped-despawned panel.
+    pick.panel = None;
+    pick.class = None;
+    pick.chosen.clear();
     commands
         .spawn((
             Node {
@@ -82,15 +127,320 @@ fn spawn_char_select(mut commands: Commands) {
         });
 }
 
+/// Roster click: guests jump straight to the world (legacy join); players
+/// open the deck picker for the chosen class ("spellcard rules").
 fn char_select_ui(
     pressed: Query<(&Interaction, &CharOption), Changed<Interaction>>,
-    mut chosen: ResMut<PlayerCharacter>,
+    session: Res<AuthSession>,
+    level: Res<PlayerLevel>,
+    mut pick: ResMut<DeckPicker>,
     mut next: ResMut<NextState<AppState>>,
 ) {
     for (interaction, option) in &pressed {
-        if *interaction == Interaction::Pressed {
-            chosen.0 = Some(option.0);
+        if *interaction != Interaction::Pressed {
+            continue;
+        }
+        let class = option.0;
+        if session.0.is_some() {
+            pick.class = Some(class);
+            // Default = legacy table-order fill, so "just confirm" is always
+            // a valid declaration the server accepts.
+            pick.chosen = level
+                .0
+                .map(|lv| default_declaration(class, lv))
+                .unwrap_or_default();
+        } else {
+            pick.class = None;
             next.set(AppState::World);
         }
+    }
+}
+
+/// The deck picker panel: full class kit, mastery cap named, toggle cards,
+/// confirm only when the declaration satisfies "spellcard rules".
+fn deck_picker_ui(
+    mut commands: Commands,
+    mut pick: ResMut<DeckPicker>,
+    level: Res<PlayerLevel>,
+    card_press: Query<(&Interaction, &DeckCard), Changed<Interaction>>,
+    confirm_press: Query<
+        &Interaction,
+        (With<DeckConfirm>, Changed<Interaction>),
+    >,
+    back_press: Query<&Interaction, (With<DeckBack>, Changed<Interaction>)>,
+    mut cards: Query<(&DeckCard, &mut BackgroundColor)>,
+    mut status: Query<&mut Text, (With<DeckStatus>, Without<CharOption>)>,
+    mut deck: ResMut<DeclaredDeck>,
+    mut player: ResMut<PlayerCharacter>,
+    mut next: ResMut<NextState<AppState>>,
+) {
+    // Spawn/despawn the panel as the picker opens/closes.
+    match (pick.class, pick.panel) {
+        (Some(class), None) => {
+            let panel = spawn_deck_panel(&mut commands, class);
+            pick.panel = Some(panel);
+        }
+        (None, Some(panel)) => {
+            commands.entity(panel).despawn();
+            pick.panel = None;
+        }
+        _ => {}
+    }
+    let Some(class) = pick.class else {
+        return;
+    };
+
+    // Card toggles: click a card to add/remove it from the declaration.
+    let Some(lv) = level.0 else {
+        // Cap unknown yet — ignore toggles until GetProgress resolves.
+        if let Ok(mut text) = status.single_mut() {
+            text.0 = "Consulting the shrine records for your mastery tier…".to_string();
+        }
+        return;
+    };
+    let cap = cap_for_level(class, lv);
+    for (interaction, card) in &card_press {
+        if *interaction != Interaction::Pressed {
+            continue;
+        }
+        let name = card.0;
+        if let Some(i) = pick.chosen.iter().position(|c| c == name) {
+            pick.chosen.remove(i);
+        } else if pick.chosen.len() < cap {
+            pick.chosen.push(name.to_string());
+        }
+    }
+
+    // Highlight the chosen cards.
+    for (card, mut bg) in &mut cards {
+        *bg = if pick.chosen.iter().any(|c| c == card.0) {
+            BackgroundColor(Color::srgba(0.25, 0.5, 0.3, 0.95))
+        } else {
+            BackgroundColor(Color::srgba(0.22, 0.22, 0.3, 0.95))
+        };
+    }
+
+    // Status line: cap + declaration validity.
+    let table = hakurei_core::world::character::spellcards_for_class(class);
+    let tier = kit_tier_for_level(lv);
+    let verdict = match validate_declaration(class, lv, &pick.chosen) {
+        Ok(_) => "Deck ready — declare it to enter.".to_string(),
+        Err(e) => e,
+    };
+    if let Ok(mut text) = status.single_mut() {
+        text.0 = format!(
+            "Spellcard rules: declare {cap} of {} cards (mastery tier {tier}) — {verdict}",
+            table.len()
+        );
+    }
+
+    // Back to roster.
+    for interaction in &back_press {
+        if *interaction == Interaction::Pressed {
+            pick.class = None;
+            pick.chosen.clear();
+        }
+    }
+
+    // Confirm: validate client-side (the server re-validates on the wire),
+    // store the declaration, and enter the world hub.
+    for interaction in &confirm_press {
+        if *interaction != Interaction::Pressed {
+            continue;
+        }
+        if let Ok(choice) = validate_declaration(class, lv, &pick.chosen) {
+            deck.0 = Some(choice);
+            player.0 = Some(class);
+            pick.class = None;
+            pick.chosen.clear();
+            next.set(AppState::World);
+        }
+    }
+}
+
+fn spawn_deck_panel(commands: &mut Commands, class: u32) -> Entity {
+    let table = hakurei_core::world::character::spellcards_for_class(class);
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                row_gap: Val::Px(10.0),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.03, 0.04, 0.06, 0.97)),
+            StateScoped(AppState::CharacterSelect),
+        ))
+        .with_children(|root| {
+            root.spawn((
+                Node::default(),
+                Text::new(format!(
+                    "{} — declare your deck",
+                    character_name(class)
+                )),
+                TextFont {
+                    font_size: 34.0,
+                    ..default()
+                },
+                TextColor(Color::srgb(0.95, 0.9, 0.7)),
+            ));
+            root.spawn((
+                Node::default(),
+                Text::new("Consulting the shrine records for your mastery tier…"),
+                TextFont {
+                    font_size: 18.0,
+                    ..default()
+                },
+                TextColor(Color::srgb(0.8, 0.85, 0.9)),
+                DeckStatus,
+            ));
+            for card in &table {
+                root.spawn((
+                    Button,
+                    Node {
+                        padding: UiRect::axes(Val::Px(20.0), Val::Px(10.0)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.22, 0.22, 0.3, 0.95)),
+                    Text::new(format!(
+                        "{}  ({} AP, range {})",
+                        card.name, card.ap_cost, card.range
+                    )),
+                    TextFont {
+                        font_size: 18.0,
+                        ..default()
+                    },
+                    TextColor(Color::srgb(0.95, 0.95, 0.95)),
+                    DeckCard(card.name),
+                ));
+            }
+            root.spawn((
+                Button,
+                Node {
+                    padding: UiRect::axes(Val::Px(24.0), Val::Px(10.0)),
+                    ..default()
+                },
+                BackgroundColor(Color::srgba(0.2, 0.4, 0.25, 0.95)),
+                Text::new("Declare deck & continue"),
+                TextFont {
+                    font_size: 18.0,
+                    ..default()
+                },
+                TextColor(Color::srgb(0.95, 0.95, 0.95)),
+                DeckConfirm,
+            ));
+            root.spawn((
+                Button,
+                Node {
+                    padding: UiRect::axes(Val::Px(24.0), Val::Px(10.0)),
+                    ..default()
+                },
+                BackgroundColor(Color::srgba(0.4, 0.25, 0.2, 0.95)),
+                Text::new("Back"),
+                TextFont {
+                    font_size: 16.0,
+                    ..default()
+                },
+                TextColor(Color::srgb(0.95, 0.95, 0.95)),
+                DeckBack,
+            ));
+        })
+        .id()
+}
+
+/// #401: fetch the account level (GetProgress) once per authenticated
+/// character-select visit so the picker names the player's real mastery cap.
+fn progress_fetch_driver(
+    session: Res<AuthSession>,
+    level: Res<PlayerLevel>,
+    mut fetch: ResMut<ProgressFetchInFlight>,
+    addr: Res<ServerAddr>,
+    tx: Res<crate::ProgressTx>,
+) {
+    if session.0.is_none() || level.0.is_some() || fetch.0 {
+        return;
+    }
+    let Some(sess) = session.0.clone() else {
+        return;
+    };
+    // One fetch per screen entry; a failure leaves level None and the player
+    // can leave and re-enter the screen to retry.
+    fetch.0 = true;
+    crate::char_select::fetch_account_level(addr.0.clone(), sess, tx.0.clone());
+}
+
+fn progress_fetch_drain(
+    mut rx: ResMut<crate::ProgressRx>,
+    mut level: ResMut<PlayerLevel>,
+    mut fetch: ResMut<ProgressFetchInFlight>,
+) {
+    while let Ok(result) = rx.0.try_recv() {
+        fetch.0 = false;
+        match result {
+            Ok(l) => level.0 = Some(l),
+            Err(e) => eprintln!("char_select: get_progress failed: {e}"),
+        }
+    }
+}
+
+/// #401: one-shot GetProgress on a background thread (own tokio runtime, like
+/// the login flow). Returns the account level that gates the deck cap.
+pub(crate) fn fetch_account_level(
+    addr: String,
+    session: crate::auth::Session,
+    tx: tokio::sync::mpsc::UnboundedSender<Result<u32, String>>,
+) {
+    std::thread::spawn(move || {
+        let rt = match tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+        {
+            Ok(rt) => rt,
+            Err(e) => {
+                let _ = tx.send(Err(format!("failed to start runtime: {e}")));
+                return;
+            }
+        };
+        rt.block_on(async move {
+            let result = async {
+                let channel = tonic::transport::Channel::from_shared(addr.clone())
+                    .map_err(|e| e.to_string())?
+                    .connect()
+                    .await
+                    .map_err(|e| e.to_string())?;
+                let slot = crate::net::TokenSlot::new(std::sync::RwLock::new(Some(
+                    session.id_token.clone(),
+                )));
+                let mut lobby =
+                    hakurei_client::world::lobby_service_client::LobbyServiceClient::with_interceptor(
+                        channel,
+                        crate::net::auth_interceptor(slot),
+                    );
+                let resp = lobby
+                    .get_progress(hakurei_client::world::GetProgressRequest {})
+                    .await
+                    .map_err(|e| e.to_string())?;
+                Ok::<u32, String>(resp.into_inner().level)
+            }
+            .await;
+            let _ = tx.send(result);
+        });
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hakurei_core::world::{MARISA, REIMU};
+
+    #[test]
+    fn roster_names_resolve() {
+        assert_eq!(character_name(REIMU), "Reimu");
+        assert_eq!(character_name(MARISA), "Marisa");
+        assert_eq!(character_name(999), "Unknown");
     }
 }
