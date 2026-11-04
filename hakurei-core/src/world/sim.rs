@@ -505,8 +505,11 @@ fn step_spellcard(
     }];
 
     // Resolve effects on every living entity occupying an affected cell.
-    // Freeze and Drain never hit the caster or the caster's faction allies
-    // (issue #63): friendly fire on control/heal effects is opt-out only.
+    // Control and displacement effects never hit the caster or the caster's
+    // faction allies (#63). Damage opts out the CASTER only (#368): a
+    // storm-shape card (Radius/Cross) must not shell its own caster, but
+    // cross-fire into other units remains real so wide cards still carry
+    // positioning cost.
     let mut died: Vec<EntityId> = Vec::new();
     let mut drained = 0u32;
     // #172: (entity, cells, is_push) — applied after the victim loop.
@@ -528,14 +531,17 @@ fn step_spellcard(
     for cell in &affected {
         for (id, entity) in world.entities.iter_mut() {
             if entity.alive && entity.pos == *cell {
-                if matches!(
-                    card_effect,
+                // #368: Damage skips ONLY the caster — allies stay in the
+                // blast (cross-fire cost), unlike the #63 full opt-out.
+                let skip = match card_effect {
+                    SpellEffect::Damage(_) => *id == caster,
                     SpellEffect::Freeze
-                        | SpellEffect::Drain(_)
-                        | SpellEffect::Push(_)
-                        | SpellEffect::Pull(_)
-                ) && (*id == caster || entity.faction == caster_faction)
-                {
+                    | SpellEffect::Drain(_)
+                    | SpellEffect::Push(_)
+                    | SpellEffect::Pull(_) => *id == caster || entity.faction == caster_faction,
+                    _ => false,
+                };
+                if skip {
                     continue;
                 }
                 match card_effect {
@@ -734,6 +740,55 @@ fn check_phase_transition(world: &mut World, entity: EntityId, events: &mut Vec<
             phase: idx as u32,
             hp_threshold: threshold,
         });
+    }
+}
+
+#[cfg(test)]
+mod aoe_optout_tests {
+    use super::*;
+    use crate::world::character::{FACTION_HAKUREI, FACTION_SDM, REIMU, REMILIA};
+
+    /// #368: a Radius(1) damage card cast beside an enemy must NOT shell the
+    /// caster; caster-faction allies in the cells still take cross-fire.
+    #[test]
+    fn damage_aoe_never_shells_caster_but_allies_take_crossfire() {
+        let mut w = World::new(8, 8);
+        w.spawn_entity(0, REIMU, FACTION_HAKUREI, Coord::new(5, 5)); // caster
+        w.spawn_entity(1, REIMU, FACTION_HAKUREI, Coord::new(4, 5)); // ally, in cells
+        w.spawn_entity(2, REMILIA, FACTION_SDM, Coord::new(5, 6)); // enemy, in cells
+        w.active_entity = 0;
+        // Reimu tier-3 kit: card 1 = Yin Orb, Radius(1), Damage(8), range 2.
+        let caster_hp = w.entities.get(&0u32).unwrap().hp;
+        let ally_hp = w.entities.get(&1u32).unwrap().hp;
+        let enemy_hp = w.entities.get(&2u32).unwrap().hp;
+        let (w2, events) = step(
+            w,
+            Command::ApplySpellcard {
+                caster: 0,
+                card_index: 1,
+                target: Coord::new(5, 6),
+            },
+        );
+        assert_eq!(
+            w2.entities.get(&0u32).unwrap().hp,
+            caster_hp,
+            "caster must be untouched"
+        );
+        assert!(
+            w2.entities.get(&2u32).unwrap().hp < enemy_hp,
+            "enemy must still take the damage"
+        );
+        assert!(
+            w2.entities.get(&1u32).unwrap().hp < ally_hp,
+            "ally in the blast must take cross-fire (#368 caster-only opt-out)"
+        );
+        assert!(
+            events.iter().all(|e| match e {
+                Event::Damage { target, .. } => *target != 0,
+                _ => true,
+            }),
+            "no Damage event may target the caster: {events:?}"
+        );
     }
 }
 
