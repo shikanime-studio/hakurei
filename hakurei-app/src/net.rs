@@ -126,11 +126,13 @@ pub struct ProjectionWorld {
 /// Spawns the background tokio runtime + net task in a dedicated OS thread.
 /// Returns immediately; the thread runs for the app's lifetime. `session`
 /// seeds the shared token slot (None = dev mode); `auth_cfg` drives proactive
-/// token refresh inside the net loop (issue #28).
+/// token refresh inside the net loop (issue #28); `store` persists any
+/// rotated refresh token so the next launch can resume (#207 box 6).
 pub fn spawn_net_task(
     addr: String,
     session: Option<crate::auth::Session>,
     auth_cfg: Option<crate::auth::AuthConfig>,
+    store: std::sync::Arc<dyn crate::session_store::SessionStore>,
     mut cmd_rx: mpsc::UnboundedReceiver<Command>,
     mut reset_rx: mpsc::UnboundedReceiver<()>,
     update_tx: mpsc::UnboundedSender<ProjectionUpdate>,
@@ -157,6 +159,9 @@ pub fn spawn_net_task(
                 if let Some(new) =
                     refresh_if_due(auth_cfg.as_ref(), current.as_ref(), &token_slot).await
                 {
+                    // #207 box 6: the IdP may rotate the refresh token on
+                    // use; persist the latest so a restart can resume.
+                    crate::session_store::persist(&*store, &new);
                     current = Some(new);
                 }
                 if !net_main(
