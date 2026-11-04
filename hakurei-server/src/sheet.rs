@@ -67,12 +67,10 @@ impl CharacterSheet {
     /// The effective kit tier for spawning: level gates which class cards are
     /// available (L1: first card only, L3: first two, L5+: all). Efficiency
     /// upgrades, never raw damage inflation (#80 balance rule).
+    /// #401: the mapping lives in core (`kit_tier_for_level`) so the desktop
+    /// deck picker derives the same cap from `GetProgress` the server spawns with.
     pub fn kit_tier(&self) -> usize {
-        match self.level {
-            0..=2 => 1,
-            3..=4 => 2,
-            _ => 3,
-        }
+        hakurei_core::progression::kit_tier_for_level(self.level)
     }
 }
 

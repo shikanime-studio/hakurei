@@ -148,6 +148,18 @@ pub fn tier_card_cap(class: crate::world::character::ClassId, tier: usize) -> us
         .min(tier.max(1))
 }
 
+/// #401 (UI half): the mastery tier a level gates — one truth shared by the
+/// server's sheet (`kit_tier`) and the desktop client's deck picker, so both
+/// sides always agree on how many cards a declaration must name.
+/// L1-2: first card only, L3-4: first two, L5+: the full table (width-capped).
+pub fn kit_tier_for_level(level: u32) -> usize {
+    match level {
+        0..=2 => 1,
+        3..=4 => 2,
+        _ => 3,
+    }
+}
+
 /// Why a declared deck (#401) was rejected. Rendered into the join
 /// handshake's `InvalidArgument` detail alongside the class's full kit.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -690,6 +702,19 @@ mod build_tests {
             crate::world::sim::kit_for_tier(crate::world::REIMU, 3).budgets,
             "declaration never changes the tier budget"
         );
+    }
+
+    #[test]
+    fn kit_tier_for_level_matches_sheet_gates() {
+        // #401: the client picker derives the cap from GetProgress's level
+        // with the SAME mapping the server's sheet.kit_tier uses.
+        assert_eq!(kit_tier_for_level(0), 1);
+        assert_eq!(kit_tier_for_level(1), 1);
+        assert_eq!(kit_tier_for_level(2), 1);
+        assert_eq!(kit_tier_for_level(3), 2);
+        assert_eq!(kit_tier_for_level(4), 2);
+        assert_eq!(kit_tier_for_level(5), 3);
+        assert_eq!(kit_tier_for_level(60), 3);
     }
 
     #[test]

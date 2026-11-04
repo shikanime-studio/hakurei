@@ -12,11 +12,12 @@ use bevy::prelude::*;
 use tokio::sync::mpsc;
 
 use crate::auth::{AuthConfig, Session};
-use crate::net::spawn_net_task;
+use crate::net::{JoinRequest, spawn_net_task};
 use crate::session_store;
 use crate::{
-    AppState, AuthSession, LoginError, LoginInFlight, LoginRx, LoginTx, PendingNet,
-    PlayerCharacter, ServerAddr, SessionStoreRes, SsoConfig,
+    AppState, AuthSession, DeclaredDeck, JoinError, JoinEstablished, JoinInFlight, JoinRx, JoinTx,
+    LoginError, LoginInFlight, LoginRx, LoginTx, NetUpdates, PendingNet, PlayerCharacter,
+    PlayerLevel, ProgressFetchInFlight, ServerAddr, SessionStoreRes, SsoConfig,
 };
 
 pub struct AuthScreenPlugin;
@@ -30,7 +31,13 @@ impl Plugin for AuthScreenPlugin {
             .add_systems(OnEnter(AppState::World), spawn_world_screen)
             .add_systems(Update, drain_login.run_if(auth_screens.clone()))
             .add_systems(Update, auth_ui.run_if(auth_screens.clone()))
-            .add_systems(Update, auth_focus_navigation.run_if(auth_screens));
+            .add_systems(Update, auth_focus_navigation.run_if(auth_screens.clone()))
+            // #401 (UI half): route the SelectCharacter join outcome while the
+            // player waits on the world hub.
+            .add_systems(
+                Update,
+                (watch_join, join_status_ui, enter_battle).run_if(in_state(AppState::World)),
+            );
     }
 }
 
@@ -45,6 +52,10 @@ struct SignInButton;
 
 #[derive(Component)]
 struct EnterBattleButton;
+
+/// #401: join-outcome status line on the world hub.
+#[derive(Component)]
+struct UiJoinStatus;
 
 /// Keyboard-focusable auth button (a11y); `base` restores the idle color.
 #[derive(Component)]
@@ -162,6 +173,17 @@ fn spawn_world_screen(mut commands: Commands) {
                 a11y_text_node("Player name"),
             ));
             overlay.spawn((
+                Node::default(),
+                Text::new(""),
+                TextFont {
+                    font_size: 16.0,
+                    ..default()
+                },
+                TextColor(Color::srgb(0.95, 0.75, 0.6)),
+                UiJoinStatus,
+                a11y_text_node("Join status"),
+            ));
+            overlay.spawn((
                 Button,
                 Node {
                     padding: UiRect::axes(Val::Px(28.0), Val::Px(12.0)),
@@ -190,6 +212,8 @@ fn drain_login(
     mut error: ResMut<LoginError>,
     mut in_flight: ResMut<LoginInFlight>,
     store: Res<SessionStoreRes>,
+    mut level: ResMut<PlayerLevel>,
+    mut fetch: ResMut<ProgressFetchInFlight>,
     mut next: ResMut<NextState<AppState>>,
 ) {
     while let Ok(result) = rx.0.try_recv() {
@@ -201,6 +225,10 @@ fn drain_login(
                 session_store::persist(&*store.0, &s);
                 session.0 = Some(s);
                 error.0 = None;
+                // #401: a new subject means a new mastery cap — drop any
+                // level cached from a previous session's picker.
+                level.0 = None;
+                fetch.0 = false;
                 next.set(AppState::CharacterSelect);
             }
             Err(e) => error.0 = Some(e),
@@ -236,10 +264,6 @@ fn auth_ui(
     sso: Res<SsoConfig>,
     mut in_flight: ResMut<LoginInFlight>,
     login_tx: Res<LoginTx>,
-    // Bundled tuple to stay within Bevy's 16 system-parameter limit.
-    net_inputs: (Res<ServerAddr>, Res<SessionStoreRes>),
-    mut pending: ResMut<PendingNet>,
-    mut next: ResMut<NextState<AppState>>,
     mut status_texts: Query<
         (&mut Text, &mut AccessibilityNode),
         (With<UiAuthStatus>, Without<UiWorldName>),
@@ -253,11 +277,9 @@ fn auth_ui(
         Or<(With<SignInButton>, With<EnterBattleButton>)>,
     >,
     sign_in_press: Query<&Interaction, (With<SignInButton>, Changed<Interaction>)>,
-    enter_press: Query<&Interaction, (With<EnterBattleButton>, Changed<Interaction>)>,
     mut activated: EventReader<ActivateButton>,
 ) {
     let in_login = *state.get() == AppState::Login;
-    let in_world = *state.get() == AppState::World;
 
     // Status line (a11y label follows the live text).
     for (mut text, mut node) in &mut status_texts {
@@ -302,28 +324,176 @@ fn auth_ui(
         }
     }
 
-    if in_world {
-        let pressed = enter_press.iter().any(|i| *i == Interaction::Pressed)
-            || buttons
-                .iter()
-                .any(|(e, _, is_enter)| is_enter.is_some() && activated.contains(&e));
-        if pressed {
-            // First entry spawns the net task from the pending channels;
-            // re-entry (after Return to World) reuses the running task.
-            if let (Some(session), Some((cmd_rx, reset_rx, update_tx))) =
-                (&session.0, pending.0.take())
-            {
+    // Enter Battle (World state) is handled by `enter_battle` below (#401):
+    // the deck-declaration join flow needs its own parameter budget, and the
+    // world-hub keyboard activation also lands there via its own reader.
+}
+
+/// #401 (UI half): the Enter Battle press. Authenticated players go through
+/// the SelectCharacter deck-declaration handshake — the character choice and
+/// declared kit are no longer ignored on the wire. Dev-mode guests keep the
+/// legacy direct-subscribe join (SelectCharacter requires a subject).
+fn enter_battle(
+    state: Res<State<AppState>>,
+    session: Res<AuthSession>,
+    player: Res<PlayerCharacter>,
+    deck: Res<DeclaredDeck>,
+    sso: Res<SsoConfig>,
+    // Bundled tuple to stay within Bevy's 16 system-parameter limit.
+    // Slots: 0 addr, 1 session store, 2 join-retry rx (consumed once),
+    // 3 join tx, 4 established, 5 in-flight.
+    mut net_inputs: (
+        Res<ServerAddr>,
+        Res<SessionStoreRes>,
+        ResMut<JoinRx>,
+        Res<JoinTx>,
+        Res<JoinEstablished>,
+        ResMut<JoinInFlight>,
+    ),
+    mut pending: ResMut<PendingNet>,
+    mut next: ResMut<NextState<AppState>>,
+    enter_press: Query<&Interaction, (With<EnterBattleButton>, Changed<Interaction>)>,
+    mut activated: EventReader<ActivateButton>,
+    buttons: Query<(Entity, Option<&EnterBattleButton>)>,
+) {
+    if *state.get() != AppState::World {
+        return;
+    }
+    let pressed = enter_press.iter().any(|i| *i == Interaction::Pressed)
+        || buttons
+            .iter()
+            .any(|(e, is_enter)| is_enter.is_some() && activated.read().any(|a| a.0 == e));
+    if !pressed || net_inputs.5.0 {
+        return;
+    }
+    let authenticated = session.0.is_some() && player.0.is_some();
+    if authenticated {
+        if let Some((cmd_rx, reset_rx, update_tx)) = pending.0.take() {
+            let retry_rx = net_inputs
+                .2
+                .0
+                .take()
+                .expect("join retry receiver held until the first spawn");
+            let join = deck_choice(&player, &deck);
+            spawn_net_task(
+                net_inputs.0.0.clone(),
+                Some(session.0.clone().expect("checked above")),
+                sso.0.clone(),
+                net_inputs.1.0.clone(),
+                Some(join),
+                retry_rx,
+                cmd_rx,
+                reset_rx,
+                update_tx,
+            );
+            net_inputs.5.0 = true;
+        } else if net_inputs.4.0.is_some() {
+            // Already joined: re-attach to the same private battle.
+            next.set(AppState::Battle);
+        } else {
+            // A previous declaration was rejected; the net task is waiting
+            // on the retry channel — resend the (possibly fixed) deck.
+            let join = deck_choice(&player, &deck);
+            let _ = net_inputs.3.0.send(join);
+            net_inputs.5.0 = true;
+        }
+    } else {
+        // Dev mode (guest): SelectCharacter requires an authenticated
+        // subject, so the legacy direct-subscribe join applies and the deck
+        // picker never rendered.
+        if let Some(session) = &session.0 {
+            if let Some((cmd_rx, reset_rx, update_tx)) = pending.0.take() {
                 spawn_net_task(
                     net_inputs.0.0.clone(),
                     Some(session.clone()),
                     sso.0.clone(),
                     net_inputs.1.0.clone(),
+                    None,
+                    net_inputs
+                        .2
+                        .0
+                        .take()
+                        .expect("join retry receiver held until the first spawn"),
                     cmd_rx,
                     reset_rx,
                     update_tx,
                 );
             }
-            next.set(AppState::Battle);
+        }
+        next.set(AppState::Battle);
+    }
+}
+
+/// #401: assemble the join request from the picked class and declared deck.
+/// An undeclared deck (picker skipped) sends an empty declaration, which the
+/// server resolves with the legacy table-order fill.
+fn deck_choice(
+    player: &PlayerCharacter,
+    deck: &DeclaredDeck,
+) -> JoinRequest {
+    let class = player.0.unwrap_or(0);
+    JoinRequest {
+        class,
+        declared_cards: deck
+            .0
+            .as_ref()
+            .filter(|d| d.class == class)
+            .map(|d| d.declared_cards.clone())
+            .unwrap_or_default(),
+    }
+}
+
+/// #401: route the SelectCharacter outcome. `Joined` opens the battle;
+/// `JoinFailed` keeps the player on the world hub with the rejection shown
+/// (the server names the full class kit on a bad declaration) so the deck
+/// can be fixed and re-declared.
+fn watch_join(
+    mut updates: ResMut<NetUpdates>,
+    mut in_flight: ResMut<JoinInFlight>,
+    mut error: ResMut<JoinError>,
+    mut established: ResMut<JoinEstablished>,
+    mut next: ResMut<NextState<AppState>>,
+) {
+    while let Ok(update) = updates.0.try_recv() {
+        match update {
+            crate::net::ProjectionUpdate::Joined(battle_id) => {
+                in_flight.0 = false;
+                error.0 = None;
+                established.0 = battle_id;
+                next.set(AppState::Battle);
+            }
+            crate::net::ProjectionUpdate::JoinFailed(msg) => {
+                in_flight.0 = false;
+                error.0 = Some(msg);
+            }
+            crate::net::ProjectionUpdate::Snapshot(_) => {
+                // Snapshots only flow after a successful join; leave them
+                // for the battle screen's drain_updates. This can only
+                // happen in the legacy (instant-enter) path.
+            }
+        }
+    }
+}
+
+/// #401: the world-hub join status line.
+fn join_status_ui(
+    in_flight: Res<JoinInFlight>,
+    error: Res<JoinError>,
+    established: Res<JoinEstablished>,
+    mut texts: Query<&mut Text, With<UiJoinStatus>>,
+) {
+    let msg = if in_flight.0 {
+        "Declaring your deck…".to_string()
+    } else if let Some(e) = &error.0 {
+        e.clone()
+    } else if let Some(bid) = established.0 {
+        format!("Joined private battle #{bid}")
+    } else {
+        String::new()
+    };
+    for mut text in &mut texts {
+        if text.0 != msg {
+            text.0 = msg.clone();
         }
     }
 }
