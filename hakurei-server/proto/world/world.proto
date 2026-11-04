@@ -176,6 +176,12 @@ message ListCharactersResponse {
 
 message SelectCharacterRequest {
   uint32 class = 1;
+  // #401: mastery-tier deck declaration ("spellcard rules": declare your
+  // deck before the duel). Empty = server default (tier cap fills from the
+  // class table, first cards first). Non-empty must name exactly the tier's
+  // card cap, every name from the class's table — validated server-side,
+  // InvalidArgument (with the class kit listed) otherwise.
+  repeated string declared_cards = 2;
 }
 
 message SelectCharacterResponse {

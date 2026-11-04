@@ -125,7 +125,7 @@ async fn lobby_joins_route_to_distinct_instances() {
             .expect("release");
     }
 
-    let mut req = Request::new(SelectCharacterRequest { class: 0 });
+    let mut req = Request::new(SelectCharacterRequest { class: 0, declared_cards: Vec::new() });
     req.extensions_mut().insert("player-x".to_string());
     let resp = lobby
         .select_character(req)
@@ -137,7 +137,7 @@ async fn lobby_joins_route_to_distinct_instances() {
         "registry lobby must return a battle id"
     );
 
-    let mut req = Request::new(SelectCharacterRequest { class: 1 });
+    let mut req = Request::new(SelectCharacterRequest { class: 1, declared_cards: Vec::new() });
     req.extensions_mut().insert("player-y".to_string());
     let resp2 = lobby
         .select_character(req)
@@ -156,4 +156,75 @@ async fn lobby_joins_route_to_distinct_instances() {
         assert!(reg.get(a).is_some() && reg.get(b).is_some());
         assert_eq!(reg.len(), 2);
     }
+}
+
+#[tokio::test]
+async fn declared_deck_is_validated_at_join() {
+    // #401: the mastery cap is a declared choice — a valid declaration joins
+    // with exactly that kit; an invalid one is InvalidArgument naming the
+    // full class kit, never a silently truncated deck.
+    use hakurei_server::lobby::LobbyServiceImpl;
+    use hakurei_server::world::SelectCharacterRequest;
+    use hakurei_server::world::lobby_service_server::LobbyService;
+
+    unsafe {
+        std::env::remove_var("DATABASE_URL");
+        std::env::set_var("HAKUREI_AI_PACE_MS", "0");
+    }
+    let svc = hakurei_server::world_impl::WorldServiceImpl::new().await;
+    let lobby = LobbyServiceImpl {
+        actor: svc.actor.clone(),
+        registry: Some(hakurei_server::battle_registry::BattleRegistry::new()),
+        progression: None,
+        sheets: None,
+    };
+    // Release the seeded dev ownership so the Reimu join finds a free entity.
+    let snap = svc
+        .actor
+        .ask(hakurei_core::world::actor::Snapshot)
+        .await
+        .expect("snapshot");
+    for e in &snap.entities {
+        svc.actor
+            .ask(hakurei_core::world::actor::SetOwner {
+                entity: e.id,
+                owner: hakurei_core::world::Owner::Ai,
+            })
+            .await
+            .expect("release");
+    }
+
+    // Sheets are absent -> tier 3, so the cap is 3 of Reimu's 4 cards.
+    let table = hakurei_core::world::character::spellcards_for_class(0);
+    assert_eq!(table.len(), 4, "Reimu carries 4 cards (cap 3 at tier 3)");
+    let deck: Vec<String> = table[1..].iter().map(|c| c.name.to_string()).collect();
+
+    // Invalid first (unknown card): must be rejected, not coerced.
+    let mut bad = Request::new(SelectCharacterRequest {
+        class: 0,
+        declared_cards: vec!["Master Spark".to_string(), deck[1].clone(), deck[2].clone()],
+    });
+    bad.extensions_mut().insert("player-deck".to_string());
+    let err = lobby
+        .select_character(bad)
+        .await
+        .expect_err("foreign card must be rejected");
+    assert_eq!(err.code(), tonic::Code::InvalidArgument);
+    assert!(
+        err.message().contains("Dream Seal"),
+        "rejection must name the class kit for the player, got: {}",
+        err.message()
+    );
+
+    // Valid declaration joins and spawns the battle.
+    let mut good = Request::new(SelectCharacterRequest {
+        class: 0,
+        declared_cards: deck,
+    });
+    good.extensions_mut().insert("player-deck".to_string());
+    let resp = lobby
+        .select_character(good)
+        .await
+        .expect("valid declared deck joins");
+    assert!(resp.into_inner().battle_id.is_some());
 }

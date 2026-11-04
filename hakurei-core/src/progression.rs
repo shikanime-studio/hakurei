@@ -139,6 +139,97 @@ impl CharacterSheet {
     }
 }
 
+/// #401: the card cap a mastery tier allows — `kit_for_tier`'s width rule
+/// (`min(table_len, tier)`) exposed so the join handshake can validate a
+/// declared deck against the same number the gate models.
+pub fn tier_card_cap(class: crate::world::character::ClassId, tier: usize) -> usize {
+    crate::world::character::spellcards_for_class(class)
+        .len()
+        .min(tier.max(1))
+}
+
+/// Why a declared deck (#401) was rejected. Rendered into the join
+/// handshake's `InvalidArgument` detail alongside the class's full kit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeclaredKitError {
+    UnknownCard { name: String },
+    Duplicate { name: String },
+    TooMany { got: usize, cap: usize },
+    TooFew { got: usize, cap: usize },
+}
+
+impl std::fmt::Display for DeclaredKitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnknownCard { name } => {
+                write!(f, "unknown card {name:?} for this class")
+            }
+            Self::Duplicate { name } => write!(f, "card {name:?} declared twice"),
+            Self::TooMany { got, cap } => {
+                write!(f, "declared {got} cards, mastery cap is {cap}")
+            }
+            Self::TooFew { got, cap } => {
+                write!(f, "declared {got} cards, mastery cap requires {cap}")
+            }
+        }
+    }
+}
+
+/// #401: resolve a player-declared deck into the kit that spawns.
+///
+/// The mastery cap ("spellcard rules": declare your deck before the duel) is
+/// a VISIBLE choice — the player names exactly `tier_card_cap` cards from
+/// their class table; nothing is silently dropped. An EMPTY declaration
+/// falls back to the legacy table-order fill (`kit_for_tier`), so existing
+/// clients and the A2A agent keep joining unchanged.
+///
+/// Table-order invariant: `apply_spell_points` keys builds by kit card
+/// INDEX, so a declared subset must occupy the same slots the full table
+/// would — declaration order never re-maps a saved build.
+pub fn resolve_declared_kit(
+    class: crate::world::character::ClassId,
+    tier: usize,
+    declared: &[String],
+) -> Result<crate::world::types::KitSpec, DeclaredKitError> {
+    if declared.is_empty() {
+        return Ok(crate::world::sim::kit_for_tier(class, tier));
+    }
+    let table = crate::world::character::spellcards_for_class(class);
+    let cap = tier_card_cap(class, tier);
+    if declared.len() > cap {
+        return Err(DeclaredKitError::TooMany {
+            got: declared.len(),
+            cap,
+        });
+    }
+    let mut seen: Vec<&str> = Vec::with_capacity(declared.len());
+    for name in declared {
+        if !table.iter().any(|c| c.name == name.as_str()) {
+            return Err(DeclaredKitError::UnknownCard { name: name.clone() });
+        }
+        if seen.contains(&name.as_str()) {
+            return Err(DeclaredKitError::Duplicate { name: name.clone() });
+        }
+        seen.push(name.as_str());
+    }
+    if declared.len() < cap {
+        return Err(DeclaredKitError::TooFew {
+            got: declared.len(),
+            cap,
+        });
+    }
+    // Budgets stay `kit_for_tier`'s rule — declaration changes WHICH cards,
+    // never the tier's AP/MP envelope.
+    let budgets = crate::world::sim::kit_for_tier(class, tier).budgets;
+    Ok(crate::world::types::KitSpec {
+        spellcards: table
+            .into_iter()
+            .filter(|c| seen.contains(&c.name))
+            .collect(),
+        budgets,
+    })
+}
+
 /// How one resolved battle ended for one subject (#268).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
@@ -569,5 +660,86 @@ mod build_tests {
         let mut over = std::collections::HashMap::new();
         over.insert(0u32, 9u32);
         assert_eq!(apply_spell_points(base.clone(), &over), k_dmg, "cap at 5");
+    }
+
+    // ---- #401 declared-kit resolution ----
+
+    #[test]
+    fn declared_kit_empty_falls_back_to_tier_default() {
+        let dflt = crate::world::sim::kit_for_tier(crate::world::REIMU, 3);
+        let resolved = resolve_declared_kit(crate::world::REIMU, 3, &[]).expect("empty = default");
+        assert_eq!(resolved, dflt);
+    }
+
+    #[test]
+    fn declared_kit_subset_keeps_table_order_and_budget() {
+        use crate::world::character::spellcards_for_class;
+        let table = spellcards_for_class(crate::world::REIMU);
+        assert!(table.len() >= 4, "Reimu carries 4 cards; cap 3 leaves a choice");
+        // Declare the LAST three — order in the wire list must not matter.
+        let mut names: Vec<String> = table[1..].iter().map(|c| c.name.to_string()).collect();
+        names.reverse();
+        let kit = resolve_declared_kit(crate::world::REIMU, 3, &names).expect("valid subset");
+        let expected: Vec<_> = table[1..].to_vec();
+        assert_eq!(
+            kit.spellcards, expected,
+            "declared subset must land in class-table order (index-keyed builds)"
+        );
+        assert_eq!(
+            kit.budgets,
+            crate::world::sim::kit_for_tier(crate::world::REIMU, 3).budgets,
+            "declaration never changes the tier budget"
+        );
+    }
+
+    #[test]
+    fn declared_kit_rejects_unknown_duplicate_and_wrong_count() {
+        let table = crate::world::character::spellcards_for_class(crate::world::REIMU);
+        let cap = tier_card_cap(crate::world::REIMU, 3);
+        assert_eq!(cap, 3);
+
+        let unknown = resolve_declared_kit(
+            crate::world::REIMU,
+            3,
+            &["Master Spark".into(), "x".into(), "y".into()],
+        );
+        assert_eq!(
+            unknown,
+            Err(DeclaredKitError::UnknownCard {
+                name: "Master Spark".into()
+            }),
+            "Marisa's card is not Reimu's"
+        );
+
+        let dup = vec![table[0].name.to_string(); 3];
+        assert_eq!(
+            resolve_declared_kit(crate::world::REIMU, 3, &dup),
+            Err(DeclaredKitError::Duplicate {
+                name: table[0].name.to_string()
+            })
+        );
+
+        let short = vec![table[0].name.to_string(), table[1].name.to_string()];
+        assert_eq!(
+            resolve_declared_kit(crate::world::REIMU, 3, &short),
+            Err(DeclaredKitError::TooFew { got: 2, cap: 3 })
+        );
+
+        let long: Vec<String> = table.iter().map(|c| c.name.to_string()).collect();
+        assert_eq!(
+            resolve_declared_kit(crate::world::REIMU, 3, &long),
+            Err(DeclaredKitError::TooMany { got: 4, cap: 3 })
+        );
+    }
+
+    #[test]
+    fn declared_kit_full_table_class_has_no_choice_at_cap() {
+        // Marisa's table is exactly 3 cards — the cap leaves nothing to
+        // choose; declaring all three resolves to the default kit.
+        let table = crate::world::character::spellcards_for_class(crate::world::MARISA);
+        assert_eq!(table.len(), 3);
+        let names: Vec<String> = table.iter().map(|c| c.name.to_string()).collect();
+        let kit = resolve_declared_kit(crate::world::MARISA, 3, &names).expect("full table");
+        assert_eq!(kit, crate::world::sim::kit_for_tier(crate::world::MARISA, 3));
     }
 }
