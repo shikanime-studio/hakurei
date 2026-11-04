@@ -33,6 +33,7 @@ mod grid;
 mod hud;
 mod net;
 mod resources;
+mod session_store;
 mod touch;
 use auth::{AuthConfig, Session};
 use auth_screen::AuthScreenPlugin;
@@ -57,10 +58,19 @@ fn main() {
     let sso = AuthConfig::from_env();
     let dev_mode = sso.is_none();
 
+    // #207 box 6: the OIDC refresh token persists in the OS keyring so a
+    // restart resumes the previous session instead of forcing a re-login.
+    let session_store: std::sync::Arc<dyn session_store::SessionStore> =
+        std::sync::Arc::new(session_store::KeyringStore::default());
+
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel::<Command>();
     let (update_tx, update_rx) = mpsc::unbounded_channel::<ProjectionUpdate>();
     let (reset_tx, reset_rx) = mpsc::unbounded_channel::<()>();
     let (login_tx, login_rx) = mpsc::unbounded_channel::<Result<Session, String>>();
+    // Handles for the #207 box 6 restore thread — captured BEFORE the
+    // builder below moves `sso` and `login_tx` into their resources.
+    let restore_sso = sso.clone();
+    let restore_login_tx = login_tx.clone();
 
     // Dev mode (no SSO_ISSUER_URL): log in as a local guest and skip the
     // login screen — the offline demo keeps working without an IdP.
@@ -122,6 +132,7 @@ fn main() {
     .insert_resource(LoginError::default())
     .insert_resource(LoginInFlight::default())
     .insert_resource(AuthSession(guest))
+    .insert_resource(SessionStoreRes(session_store.clone()))
     .insert_resource(PlayerCharacter::default())
     .insert_resource(PendingNet(Some((cmd_rx, reset_rx, update_tx))))
     .insert_resource(SelectedCard::default())
@@ -148,6 +159,13 @@ fn main() {
 
     if dev_mode {
         app.insert_state(AppState::CharacterSelect);
+    } else {
+        // #207 box 6: try to resume the saved keyring session in the
+        // background; the login channel routes the outcome (Ok → character
+        // select, Err → login screen with a resume-failed status).
+        if let Some(cfg) = restore_sso {
+            session_store::spawn_restore(cfg, session_store.clone(), restore_login_tx);
+        }
     }
     app.run();
 }
@@ -270,8 +288,6 @@ fn init_window_icon(windows: NonSend<bevy::winit::WinitWindows>) {
 #[cfg(not(target_os = "android"))]
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn window_icon_does_not_panic_with_missing_ico() {
         // When hakurei.ico is missing (e.g. CI), the system should fail

@@ -21,6 +21,12 @@ pub(crate) struct AuthSession(pub(crate) Option<Session>);
 #[derive(Resource, Default)]
 pub(crate) struct PlayerCharacter(pub(crate) Option<u32>);
 
+/// OS-keyring backed session persistence (#207 box 6).
+#[derive(Resource, Clone)]
+pub(crate) struct SessionStoreRes(
+    pub(crate) std::sync::Arc<dyn crate::session_store::SessionStore>,
+);
+
 /// Net task receivers held until the player presses "Enter Battle".
 #[derive(Resource, Default)]
 pub(crate) struct PendingNet(

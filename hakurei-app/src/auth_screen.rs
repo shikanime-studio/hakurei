@@ -13,9 +13,10 @@ use tokio::sync::mpsc;
 
 use crate::auth::{AuthConfig, Session};
 use crate::net::spawn_net_task;
+use crate::session_store;
 use crate::{
     AppState, AuthSession, LoginError, LoginInFlight, LoginRx, LoginTx, PendingNet,
-    PlayerCharacter, ServerAddr, SsoConfig,
+    PlayerCharacter, ServerAddr, SessionStoreRes, SsoConfig,
 };
 
 pub struct AuthScreenPlugin;
@@ -188,12 +189,16 @@ fn drain_login(
     mut session: ResMut<AuthSession>,
     mut error: ResMut<LoginError>,
     mut in_flight: ResMut<LoginInFlight>,
+    store: Res<SessionStoreRes>,
     mut next: ResMut<NextState<AppState>>,
 ) {
     while let Ok(result) = rx.0.try_recv() {
         in_flight.0 = false;
         match result {
             Ok(s) => {
+                // #207 box 6: persist the (possibly rotated) refresh token
+                // so the next launch resumes this session from the keyring.
+                session_store::persist(&*store.0, &s);
                 session.0 = Some(s);
                 error.0 = None;
                 next.set(AppState::CharacterSelect);
@@ -231,7 +236,8 @@ fn auth_ui(
     sso: Res<SsoConfig>,
     mut in_flight: ResMut<LoginInFlight>,
     login_tx: Res<LoginTx>,
-    addr: Res<ServerAddr>,
+    // Bundled tuple to stay within Bevy's 16 system-parameter limit.
+    net_inputs: (Res<ServerAddr>, Res<SessionStoreRes>),
     mut pending: ResMut<PendingNet>,
     mut next: ResMut<NextState<AppState>>,
     mut status_texts: Query<
@@ -308,9 +314,10 @@ fn auth_ui(
                 (&session.0, pending.0.take())
             {
                 spawn_net_task(
-                    addr.0.clone(),
+                    net_inputs.0.0.clone(),
                     Some(session.clone()),
                     sso.0.clone(),
+                    net_inputs.1.0.clone(),
                     cmd_rx,
                     reset_rx,
                     update_tx,

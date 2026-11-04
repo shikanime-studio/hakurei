@@ -26,6 +26,16 @@ tokio = { version = "1", features = [
 ] }
 # #207 box 5: OS app-data directory for the persisted client config.
 dirs = "6"
+# #207 box 6: the OIDC refresh token persists in the OS credential store.
+# Per-OS stores only (no dbus/zbus on Linux — the kernel keyring suffices
+# and keeps the nix sandbox build light); unsupported platforms degrade
+# gracefully to a fresh login each launch.
+keyring = { version = "4", default-features = false, features = [
+  "v1",
+  "windows-native-keyring-store",
+  "apple-native-keyring-store",
+  "linux-keyutils-keyring-store",
+] }
 tonic = "0.13"
 reqwest = { version = "0.12", default-features = false, features = [
   "rustls-tls",
