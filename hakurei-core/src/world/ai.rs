@@ -213,7 +213,28 @@ fn best_spellcast(world: &World, actor: EntityId, enemies: &[EntityId]) -> Optio
                 .map(|p| 1.0 + 0.5 * f64::from(p.fired))
                 .unwrap_or(1.0);
             let score = match card.effect {
-                SpellEffect::Damage(amount) => (amount as f64 * phase_mult) as i64,
+                // #368: AoE-aware scoring — a wide card (Radius/Cross) is
+                // worth one hit per enemy actually inside its cells, minus
+                // one hit per caster-faction ally caught in the blast (the
+                // sim still lets allies take Damage cross-fire; only the
+                // caster is opted out). A wide card is chosen when it
+                // multi-hits enemies and avoided when it would shred allies.
+                SpellEffect::Damage(amount) => {
+                    let cells = card.aoe.cells(target, (world.width, world.height));
+                    let mut hits = 0.0f64;
+                    let mut friendly = 0.0f64;
+                    for other in world.entities.values() {
+                        if !other.alive || !cells.contains(&other.pos) {
+                            continue;
+                        }
+                        if enemies.contains(&other.id) {
+                            hits += 1.0;
+                        } else if other.id != actor && other.faction == entity.faction {
+                            friendly += 1.0;
+                        }
+                    }
+                    (amount as f64 * (hits - friendly) * phase_mult) as i64
+                }
                 // Freeze is worth 30 on an unfrozen target, worthless on a
                 // frozen one (idempotent).
                 SpellEffect::Freeze if enemy_entity.is_frozen() => i64::MIN,
@@ -506,6 +527,123 @@ mod strafe_live_tests {
             }
             Command::ApplySpellcard { .. } => panic!("boss cast while starved"),
             Command::EndTurn => panic!("boss ended turn instead of repositioning"),
+        }
+    }
+
+    /// #368: a wide card beats a narrow one when it multi-hits enemies.
+    #[test]
+    fn wide_card_wins_on_multi_hit() {
+        use crate::world::World;
+        use crate::world::character::{
+            FACTION_HAKUREI, FACTION_SDM, REIMU, REMILIA, SpellEffect, Spellcard,
+        };
+        use crate::world::grid::{AoeShape, Coord};
+        let mut w = World::new(16, 16);
+        w.active_entity = 0;
+        let _p = w.spawn_entity(0, REIMU, FACTION_HAKUREI, Coord::new(8, 5));
+        let _e1 = w.spawn_entity(1, REMILIA, FACTION_SDM, Coord::new(5, 5));
+        let _e2 = w.spawn_entity(2, REMILIA, FACTION_SDM, Coord::new(5, 6));
+        w.entities.get_mut(&0u32).unwrap().spellcard_set = vec![
+            Spellcard {
+                name: "Narrow",
+                ap_cost: 3,
+                range: 4,
+                aoe: AoeShape::Single,
+                effect: SpellEffect::Damage(10),
+            },
+            Spellcard {
+                name: "Storm",
+                ap_cost: 3,
+                range: 4,
+                aoe: AoeShape::Cross,
+                effect: SpellEffect::Damage(12),
+            },
+        ];
+        let cmd = decide(&w, 0);
+        match cmd {
+            Command::ApplySpellcard { card_index, .. } => {
+                assert_eq!(card_index, 1, "multi-hit Cross (24) must beat Single (10)");
+            }
+            other => panic!("expected a cast, got {other:?}"),
+        }
+    }
+
+    /// #368: a wide card is NOT rejected when its cells include the caster —
+    /// the sim resolves Damage with a caster-only opt-out, so no self penalty.
+    #[test]
+    fn wide_card_not_penalized_for_self_cells() {
+        use crate::world::World;
+        use crate::world::character::{
+            FACTION_HAKUREI, FACTION_SDM, REIMU, REMILIA, SpellEffect, Spellcard,
+        };
+        use crate::world::grid::{AoeShape, Coord};
+        let mut w = World::new(16, 16);
+        w.active_entity = 0;
+        let _p = w.spawn_entity(0, REIMU, FACTION_HAKUREI, Coord::new(5, 5));
+        let _e = w.spawn_entity(1, REMILIA, FACTION_SDM, Coord::new(5, 4)); // adjacent
+        w.entities.get_mut(&0u32).unwrap().spellcard_set = vec![Spellcard {
+            name: "Storm",
+            ap_cost: 3,
+            range: 2,
+            aoe: AoeShape::Cross,
+            effect: SpellEffect::Damage(12),
+        }];
+        let cmd = decide(&w, 0);
+        match cmd {
+            Command::ApplySpellcard { target, .. } => {
+                assert_eq!(target, Coord::new(5, 4), "adjacent enemy must be castable");
+            }
+            other => panic!("self-in-AoE penalized the cast: {other:?}"),
+        }
+    }
+
+    /// #368: a wide card LOSES when its cells would shred caster-faction
+    /// allies — 2 enemy hits minus 2 ally hits scores 0, below a Single.
+    #[test]
+    fn wide_card_loses_when_it_would_hit_allies() {
+        use crate::world::World;
+        use crate::world::character::{
+            FACTION_HAKUREI, FACTION_SDM, REIMU, REMILIA, SpellEffect, Spellcard,
+        };
+        use crate::world::grid::{AoeShape, Coord};
+        let mut w = World::new(16, 16);
+        w.active_entity = 0;
+        let _p = w.spawn_entity(0, REIMU, FACTION_HAKUREI, Coord::new(8, 5));
+        // Allies sit on BOTH horizontal arms of every Cross aim that covers
+        // both enemies, so any 2-enemy Cross aim pays 2 ally hits (net 0).
+        let _a1 = w.spawn_entity(1, REIMU, FACTION_HAKUREI, Coord::new(4, 5));
+        let _a2 = w.spawn_entity(2, REIMU, FACTION_HAKUREI, Coord::new(6, 5));
+        let _a3 = w.spawn_entity(3, REIMU, FACTION_HAKUREI, Coord::new(4, 6));
+        let _a4 = w.spawn_entity(4, REIMU, FACTION_HAKUREI, Coord::new(6, 6));
+        let _e1 = w.spawn_entity(5, REMILIA, FACTION_SDM, Coord::new(5, 5));
+        let _e2 = w.spawn_entity(6, REMILIA, FACTION_SDM, Coord::new(5, 6));
+        w.entities.get_mut(&0u32).unwrap().spellcard_set = vec![
+            Spellcard {
+                name: "Narrow",
+                ap_cost: 3,
+                range: 4,
+                aoe: AoeShape::Single,
+                effect: SpellEffect::Damage(20),
+            },
+            Spellcard {
+                name: "Storm",
+                ap_cost: 3,
+                range: 4,
+                aoe: AoeShape::Cross,
+                effect: SpellEffect::Damage(12),
+            },
+        ];
+        let cmd = decide(&w, 0);
+        match cmd {
+            Command::ApplySpellcard { card_index, .. } => {
+                // Every 2-enemy Cross aim nets 2x12 - 2x12 = 0; the best
+                // 1-enemy Cross aim is 12; both lose to Single 20.
+                assert_eq!(
+                    card_index, 0,
+                    "ally-shredding Cross aims must lose to Single"
+                );
+            }
+            other => panic!("expected a cast, got {other:?}"),
         }
     }
 }

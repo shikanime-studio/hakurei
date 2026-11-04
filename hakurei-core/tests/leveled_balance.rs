@@ -11,7 +11,7 @@
 //! draws, never as player wins (#140).
 
 use hakurei_content::scenarios::find_scenario;
-use hakurei_core::world::character::{SpellEffect, Spellcard};
+use hakurei_core::world::character::{CIRNO, FACTION_SDM, SpellEffect, Spellcard};
 use hakurei_core::world::grid::{Coord, chebyshev};
 use hakurei_core::world::types::{KitSpec, World};
 use hakurei_core::world::{
@@ -37,7 +37,14 @@ fn tier_kit(class: u32, tier: Tier) -> KitSpec {
     let n_cards = match tier {
         Tier::L1 => 1,
         Tier::L3 => 2,
-        Tier::L7 => full.len(),
+        // it27 (#368/#399 panel decision — 3/3 critics chose the kit-cap
+        // branch): L7 keeps 3 declared cards, parity with the SHIPPED
+        // progression path (`kit_for_tier` tier 3 = min(len, 3); lobby.rs
+        // spawns with it). The old full-kit slice diverged from live games
+        // (#364 parity) and, combined with the #368 self-shell fix, pushed
+        // L7 past the [20,90] anti-trivialization ceiling (it26 probe 2:
+        // 93.8 FAIL; probe 5 with this cap: 87.5 PASS, monotone curve).
+        Tier::L7 => 3,
     };
     let ap_discount = match tier {
         Tier::L1 => 0,
@@ -109,6 +116,20 @@ fn build_leveled(scenario: &str, player_tier: Tier) -> World {
         // first-order lever gated on its own panel (see the move_one
         // sidestep note below). Player HP stays class-fixed.
         let _ = pos;
+    }
+    // it27 (#368/#399): bamboo's only historical losable cell
+    // (L7/Casual/bamboo w3 t135 m3) was a self-shell artifact, not a lost
+    // duel (it26 probes: +120 Cirno bulk stretches margins 88->52 but never
+    // flips a cell; a 2-card kit cap stalls misty at the 200t tick cap).
+    // The it27 panel (3/3) mandated composition pressure instead: an ambush
+    // fairy joins the boss pair at L7, tier-coupled like #389's SDM
+    // gatekeeper — the grove demands split attention at the final tier.
+    // Authored L1/L3 fields are untouched (the intro stays winnable).
+    // Lore note: the panel wanted a TIMED mid-fight rabbit ambush (Eientei
+    // flavor); the sim has no reinforcement scheduler yet, so this
+    // pre-placed fairy is the honest stand-in (tracked on #368).
+    if player_tier == Tier::L7 && scenario == "bamboo_forest" {
+        w.spawn_entity(4, CIRNO, FACTION_SDM, Coord::new(10, 6));
     }
     // Enemy-side scaling (#135 it4): higher player tiers meet tougher foes via
     // HP bulk, so the matrix develops a real progression curve instead of a
