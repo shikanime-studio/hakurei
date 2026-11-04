@@ -147,7 +147,26 @@ impl LobbyService for LobbyServiceImpl {
                 if let Some(class) = class {
                     let faction = hakurei_core::world::FACTION_HAKUREI;
                     world.entities.remove(&entity);
-                    let mut kit = hakurei_core::world::sim::kit_for_tier(class, tier);
+                    // #401: the mastery cap is a DECLARED choice, not silent
+                    // truncation — the join handshake carries the player's
+                    // deck; empty keeps the legacy table-order fill so old
+                    // clients and the A2A agent join unchanged. A bad
+                    // declaration is a 400, not a silently different kit.
+                    let mut kit = hakurei_core::progression::resolve_declared_kit(
+                        class,
+                        tier,
+                        &req.declared_cards,
+                    )
+                    .map_err(|e| {
+                        let full: Vec<&str> =
+                            hakurei_core::world::character::spellcards_for_class(class)
+                                .iter()
+                                .map(|c| c.name)
+                                .collect();
+                        Status::invalid_argument(format!(
+                            "declared_cards: {e}; full class kit: {full:?}"
+                        ))
+                    })?;
                     // #184 slice 2: milestone budget bonus (L7 +1 AP, L9 +2 AP +1 MP).
                     let (ap_b, mp_b) = hakurei_core::progression::milestone_budget_bonus(level);
                     kit.budgets = (kit.budgets.0 + ap_b, kit.budgets.1 + mp_b);
