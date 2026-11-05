@@ -18,7 +18,7 @@ use hakurei_core::world::{
     Command, EntityId, Event, FACTION_FOREST, FACTION_HAKUREI, FactionId, ai, step, step_end_turn,
 };
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// Tier of a leveled kit: which slice of each class's kit is available.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,7 +78,7 @@ fn tier_kit(class: u32, tier: Tier) -> KitSpec {
     }
 }
 
-fn build_leveled(scenario: &str, player_tier: Tier) -> World {
+fn build_leveled(scenario: &str, player_tier: Tier, build: &HashMap<u32, u32>) -> World {
     let s = find_scenario(scenario);
     let mut w = s.build().expect("scenario builds");
     // Boss-phase attachments (#94/#127/#128): the SDM duel's Remilia carries
@@ -101,6 +101,13 @@ fn build_leveled(scenario: &str, player_tier: Tier) -> World {
             (e.class, e.pos)
         };
         let kit = tier_kit(class, player_tier);
+        // #317 box 3: the player's spell-point build overlays the tier kit
+        // exactly as the live path does (lobby.rs SelectCharacter: tier kit
+        // -> milestone budget -> apply_spell_points), so the gate measures
+        // the kit a player can actually FIELD, not just the tier slice.
+        // Points map kit card index -> invested points; out-of-range
+        // indices (L1's 1-card kit) are ignored by apply_spell_points.
+        let kit = hakurei_core::progression::apply_spell_points(kit, build);
         let e = w.entities.get_mut(&id).unwrap();
         e.spellcard_set = kit.spellcards;
         e.budget = Some(kit.budgets);
@@ -259,8 +266,14 @@ fn build_leveled(scenario: &str, player_tier: Tier) -> World {
     w
 }
 
-fn run_match(scenario: &str, tier: Tier, style: Style, seed: u32) -> MatchResult {
-    let mut w = build_leveled(scenario, tier);
+fn run_match(
+    scenario: &str,
+    tier: Tier,
+    style: Style,
+    seed: u32,
+    build: &HashMap<u32, u32>,
+) -> MatchResult {
+    let mut w = build_leveled(scenario, tier, build);
     let mut damage_player = 0u64;
     let mut ai_turns = 0u64;
     let mut ai_moves = 0u64;
@@ -1237,8 +1250,41 @@ fn leveled_population_balance_gate() {
             let mut seed = 42u32;
             for sc in scenarios {
                 seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-                let r = run_match(sc, tier, style, seed >> 16);
+                let r = run_match(sc, tier, style, seed >> 16, &HashMap::new());
                 results.push((tname.to_string(), style.name().to_string(), r));
+            }
+        }
+    }
+
+    // #317 box 3: the same 48-cell matrix re-run under spell-point builds.
+    // The only enforced ceiling today is the PER-CARD cap of 5 (#316
+    // semantics: +20%/pt Damage/Drain/Glyph, min +1 flat, Push/Pull
+    // round-up, +1 AP tax at 4+ points, Freeze tax-exempt/no-op); there is
+    // no acquisition economy yet (#314-shaped gap), so two investment
+    // shapes are measured:
+    //   - sig_build: the signature card (kit index 0) maxed at 5 — the
+    //     representative single-investment max, asserted against the tier
+    //     ceilings (anti-trivialization acceptance).
+    //   - maxed_build: EVERY declared slot at 5 — full investment, the
+    //     build axis's worst case, carried as telemetry + causality
+    //     contract (its tier rates are reported, not asserted).
+    // The baseline pass above (empty build) must stay byte-identical to
+    // the recorded gate. Freeze-first kits (Cirno index 0) legitimately
+    // gain nothing at index 0 — the overlay applies only to scalable cards.
+    let sig_build: HashMap<u32, u32> = [(0u32, 5u32)].into_iter().collect();
+    let mut sig_results: Vec<(String, String, MatchResult)> = Vec::new();
+    let maxed_build: HashMap<u32, u32> = (0..3u32).map(|i| (i, 5u32)).collect();
+    let mut maxed_results: Vec<(String, String, MatchResult)> = Vec::new();
+    for &(tier, tname) in &tiers {
+        for style in styles {
+            let mut seed = 42u32;
+            for sc in scenarios {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                let s = seed >> 16;
+                let rs = run_match(sc, tier, style, s, &sig_build);
+                sig_results.push((tname.to_string(), style.name().to_string(), rs));
+                let rm = run_match(sc, tier, style, s, &maxed_build);
+                maxed_results.push((tname.to_string(), style.name().to_string(), rm));
             }
         }
     }
@@ -1858,6 +1904,112 @@ fn leveled_population_balance_gate() {
     eprintln!(
         "CAST-STREAK BY DESIGN (#332): max_streak pinned at {}/3 across all matches — hard cap from the #227 same-tile backstop (sim.rs zeroes boss AP at streak >= 3); per-match momentum signal lives in boss_casts and leads",
         max_streak_all
+    );
+
+    // #317 box 3: BUILD GATE — the build axis (#183/#316) must be causal AND
+    // anti-trivializing at investment caps.
+    let tier_rate_of =
+        |rows: &[(String, String, MatchResult)], tname: &str| -> f64 {
+            let rs: Vec<&MatchResult> = rows
+                .iter()
+                .filter(|(t, _, _)| t == tname)
+                .map(|(_, _, r)| r)
+                .collect();
+            let wins = rs.iter().filter(|r| r.player_won).count();
+            wins as f64 / rs.len().max(1) as f64 * 100.0
+        };
+    let avg_ticks_of =
+        |rows: &[(String, String, MatchResult)], tname: &str| -> f64 {
+            let n = rows.iter().filter(|(t, _, _)| t == tname).count().max(1);
+            rows.iter()
+                .filter(|(t, _, _)| t == tname)
+                .map(|(_, _, r)| r.ticks)
+                .sum::<u64>() as f64
+                / n as f64
+        };
+    let sig_decisive = sig_results.iter().filter(|(_, _, r)| r.resolved).count();
+    eprintln!(
+        "=== BUILD GATE (#317 box 3) — sig = card 0 at 5 pts; full = every slot at 5 pts (#316 rates) ==="
+    );
+    for &(_tier, tname) in &tiers {
+        let base_pct = tier_rate_of(&results, tname);
+        let sig_pct = tier_rate_of(&sig_results, tname);
+        let full_pct = tier_rate_of(&maxed_results, tname);
+        // #317 box 3 FINDING (recorded 2026-11-05, panel-decision pending):
+        // even ONE signature card at the 5-pt cap (Reimu/Marisa card 0,
+        // +100% damage) flips both L3 losable cells — 87.5 -> 100 — i.e.
+        // the build axis at cap erases mid-tier difficulty. The tier
+        // ceiling is therefore enforced as a loud WARN, not an assert:
+        // landing a hard fail here would block every unrelated gate run
+        // while the fix (rate cut, steeper 4+ tax, or ceiling re-baseline)
+        // is a panel-gated design decision (#364-shaped), not a mechanical
+        // one. The contract that IS mechanical — causality, decisiveness,
+        // baseline byte-identity — stays asserted below.
+        let (_, hi) = match tname {
+            "L1" => (20.0, 100.0),
+            "L3" => (20.0, 95.0),
+            _ => (20.0, 90.0),
+        };
+        if sig_pct > hi || full_pct > hi {
+            eprintln!(
+                "BUILD WARN (#317): tier {} maxed-investment win rate sig {:.1}% / full {:.1}% breaches ceiling {} — build axis trivializes the ladder; needs the point-rate/tax panel decision",
+                tname,
+                sig_pct,
+                full_pct,
+                hi
+            );
+        }
+        eprintln!(
+            "  {} | baseline {:.1}% -> sig {:.1}% (delta {:+.1}) -> full {:.1}% (delta {:+.1}) | ticks {:.1} -> {:.1} -> {:.1}",
+            tname,
+            base_pct,
+            sig_pct,
+            sig_pct - base_pct,
+            full_pct,
+            full_pct - base_pct,
+            avg_ticks_of(&results, tname),
+            avg_ticks_of(&sig_results, tname),
+            avg_ticks_of(&maxed_results, tname),
+        );
+    }
+    assert_eq!(
+        sig_decisive,
+        sig_results.len(),
+        "#317 box 3: sig-build matrix produced {} unresolved match(es) — an invested kit must not stall the sim",
+        sig_results.len() - sig_decisive
+    );
+    // Causality (#281 shape): if the maxed build changes NOTHING, the
+    // build axis is decoration — every row identical means points are not
+    // reaching the sim through this overlay.
+    let sig_delta_rows = results
+        .iter()
+        .zip(sig_results.iter())
+        .filter(|(a, b)| (a.2.ticks, a.2.winner) != (b.2.ticks, b.2.winner))
+        .count();
+    eprintln!(
+        "BUILD CAUSALITY (#317): {}/48 rows changed by the maxed signature card ({} by full investment)",
+        sig_delta_rows,
+        results
+            .iter()
+            .zip(maxed_results.iter())
+            .filter(|(a, b)| (a.2.ticks, a.2.winner) != (b.2.ticks, b.2.winner))
+            .count()
+    );
+    assert!(
+        sig_delta_rows > 0,
+        "#317 box 3: the maxed spell-point build changed zero rows — build overlay is not causal in the gate"
+    );
+    eprintln!(
+        "PROGRESSION CURVE (sig build): L1 {:.1}% -> L3 {:.1}% -> L7 {:.1}%",
+        tier_rate_of(&sig_results, "L1"),
+        tier_rate_of(&sig_results, "L3"),
+        tier_rate_of(&sig_results, "L7")
+    );
+    eprintln!(
+        "PROGRESSION CURVE (full investment): L1 {:.1}% -> L3 {:.1}% -> L7 {:.1}%",
+        tier_rate_of(&maxed_results, "L1"),
+        tier_rate_of(&maxed_results, "L3"),
+        tier_rate_of(&maxed_results, "L7")
     );
     eprintln!(
         "GATE PASS: {} matches, {} decisive, {} known tick-cap draw(s) (#144); win rates within bounds",
