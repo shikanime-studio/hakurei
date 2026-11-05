@@ -46,13 +46,29 @@ pub fn milestone_label(level: u32) -> Option<&'static str> {
     }
 }
 
+/// #316: per-point value shared by Damage/Drain/Glyph (single rate — no
+/// card type is a strictly dominant investment). Each point is worth at
+/// least +1 flat so integer truncation never zeroes out a small base's
+/// first point.
+fn point_bonus(base: u32, pts: u32) -> u32 {
+    (base * 20 * pts / 100).max(pts)
+}
+
 /// #183 slice 1: spell-point build overlay. `points` maps a kit card index
-/// to invested points (cap 5). Effects:
-/// - Damage/Drain: +12% per point (linear, on the base value).
-/// - Push/Pull: +1 cell per 2 points.
-/// - Glyph: +20% damage per point.
-/// - AP cost: +1 once a card reaches 4+ points (investment tax — a maxed
-///   card must cost a real trade-off).
+/// to invested points (cap 5). Effects (#316-normalized):
+/// - Damage/Drain/Glyph: +20% per point, linear on the base value — ONE
+///   shared rate, so Glyph is no longer the strictly dominant max-out and
+///   single-hit cards are no longer the weakest investment.
+/// - Each invested point is worth at least +1 flat: integer truncation
+///   never eats a small base's first point (base-3 nuke, base-3 glyph).
+/// - Push/Pull: +1 cell per 2 points, rounded UP — a base-1 shove gains
+///   from the first point too.
+/// - Freeze: NOT scalable — its 1-turn lock + thaw immunity is pinned by
+///   the #63 chain-lock invariant, so points cannot change it. Freeze is
+///   therefore TAX-EXEMPT: investing in it never trips the AP tax (a
+///   taxed no-op is a pure trap — #316).
+/// - AP cost: +1 once a scalable card reaches 4+ points (investment tax —
+///   a maxed card must cost a real trade-off).
 /// Deterministic and pure: same kit + same build == same effective kit.
 pub fn apply_spell_points(
     kit: crate::world::types::KitSpec,
@@ -66,27 +82,26 @@ pub fn apply_spell_points(
         };
         match card.effect {
             crate::world::character::SpellEffect::Damage(d) => {
-                card.effect =
-                    crate::world::character::SpellEffect::Damage(d + (d * 12 * pts) / 100);
+                card.effect = crate::world::character::SpellEffect::Damage(d + point_bonus(d, pts));
             }
             crate::world::character::SpellEffect::Drain(d) => {
-                card.effect = crate::world::character::SpellEffect::Drain(d + (d * 12 * pts) / 100);
+                card.effect = crate::world::character::SpellEffect::Drain(d + point_bonus(d, pts));
             }
             crate::world::character::SpellEffect::Push(c) => {
-                card.effect = crate::world::character::SpellEffect::Push(c + pts / 2);
+                card.effect = crate::world::character::SpellEffect::Push(c + (pts + 1) / 2);
             }
             crate::world::character::SpellEffect::Pull(c) => {
-                card.effect = crate::world::character::SpellEffect::Pull(c + pts / 2);
+                card.effect = crate::world::character::SpellEffect::Pull(c + (pts + 1) / 2);
             }
             crate::world::character::SpellEffect::Glyph { damage, duration } => {
                 card.effect = crate::world::character::SpellEffect::Glyph {
-                    damage: damage + (damage * 20 * pts) / 100,
+                    damage: damage + point_bonus(damage, pts),
                     duration,
                 };
             }
             crate::world::character::SpellEffect::Freeze => {}
         }
-        if pts >= 4 {
+        if pts >= 4 && !matches!(card.effect, crate::world::character::SpellEffect::Freeze) {
             card.ap_cost += 1;
         }
     }
@@ -656,7 +671,11 @@ mod build_tests {
         assert_eq!(b0, c0, "uninvested index is untouched by another build");
         if let crate::world::character::SpellEffect::Damage(bd) = b0.effect {
             if let crate::world::character::SpellEffect::Damage(dd) = d0.effect {
-                assert_eq!(dd, bd + (bd * 60) / 100, "5 points = +60% damage");
+                assert_eq!(
+                    dd,
+                    bd + ((bd * 20 * 5) / 100).max(5),
+                    "5 points = +100% damage (#316 normalized rate, min +1/point)"
+                );
             } else {
                 panic!("effect kind changed");
             }
@@ -672,6 +691,137 @@ mod build_tests {
         let mut over = std::collections::HashMap::new();
         over.insert(0u32, 9u32);
         assert_eq!(apply_spell_points(base.clone(), &over), k_dmg, "cap at 5");
+    }
+
+    /// #316 acceptance 1: Freeze investment must not be a NEGATIVE trap.
+    /// Freeze cannot scale (#63 chain-lock pins the 1-turn lock), so it is
+    /// tax-exempt: 5 points leave Perfect Freeze byte-identical, AP cost
+    /// included.
+    #[test]
+    fn freeze_investment_is_tax_exempt() {
+        use crate::world::character::{CIRNO, spellcards_for_class};
+        let base = KitSpec {
+            spellcards: spellcards_for_class(CIRNO),
+            budgets: (9, 7),
+        };
+        let mut build = std::collections::HashMap::new();
+        build.insert(0u32, 5u32); // Perfect Freeze is card 0
+        let built = apply_spell_points(base.clone(), &build);
+        assert_eq!(
+            built.spellcards[0], base.spellcards[0],
+            "freeze card is unscaled and untaxed (#316)"
+        );
+    }
+
+    /// #316 acceptance 3: integer truncation must never eat the first
+    /// point — small-base cards (base-3 damage, base-3 glyph, base-1
+    /// shove) gain at least +1 flat from point one.
+    #[test]
+    fn small_base_cards_gain_from_first_point() {
+        use crate::world::character::{SpellEffect, Spellcard};
+        use crate::world::grid::AoeShape;
+        let base = KitSpec {
+            spellcards: vec![
+                Spellcard {
+                    name: "nub".into(),
+                    ap_cost: 2,
+                    range: 1,
+                    aoe: AoeShape::Single,
+                    effect: SpellEffect::Damage(3),
+                },
+                Spellcard {
+                    name: "shove".into(),
+                    ap_cost: 2,
+                    range: 1,
+                    aoe: AoeShape::Single,
+                    effect: SpellEffect::Push(1),
+                },
+                Spellcard {
+                    name: "mist".into(),
+                    ap_cost: 2,
+                    range: 5,
+                    aoe: AoeShape::Radius(1),
+                    effect: SpellEffect::Glyph {
+                        damage: 3,
+                        duration: 3,
+                    },
+                },
+            ],
+            budgets: (7, 5),
+        };
+        let mut one = std::collections::HashMap::new();
+        for i in 0..3u32 {
+            one.insert(i, 1u32);
+        }
+        let built = apply_spell_points(base.clone(), &one);
+        assert_eq!(
+            built.spellcards[0].effect,
+            SpellEffect::Damage(4),
+            "base-3 damage gains +1 from the first point"
+        );
+        assert_eq!(
+            built.spellcards[1].effect,
+            SpellEffect::Push(2),
+            "base-1 shove gains +1 from the first point (rounded up)"
+        );
+        assert_eq!(
+            built.spellcards[2].effect,
+            SpellEffect::Glyph {
+                damage: 4,
+                duration: 3,
+            },
+            "base-3 glyph gains +1 from the first point"
+        );
+        // One point is below the tax threshold — costs unchanged.
+        for (b, k) in base.spellcards.iter().zip(built.spellcards.iter()) {
+            assert_eq!(b.ap_cost, k.ap_cost, "no tax below 4 points");
+        }
+    }
+
+    /// #316 acceptance 2: per-point value is normalized — Damage, Drain,
+    /// and Glyph share one rate, so Glyph is no longer the strictly
+    /// dominant max-out at the same AP tax.
+    #[test]
+    fn per_point_value_is_normalized_across_card_types() {
+        use crate::world::character::{SpellEffect, Spellcard};
+        use crate::world::grid::AoeShape;
+        let mk = |effect| Spellcard {
+            name: "t".into(),
+            ap_cost: 2,
+            range: 3,
+            aoe: AoeShape::Single,
+            effect,
+        };
+        let base = KitSpec {
+            spellcards: vec![
+                mk(SpellEffect::Damage(10)),
+                mk(SpellEffect::Drain(10)),
+                mk(SpellEffect::Glyph {
+                    damage: 10,
+                    duration: 2,
+                }),
+            ],
+            budgets: (7, 5),
+        };
+        let mut build = std::collections::HashMap::new();
+        for i in 0..3u32 {
+            build.insert(i, 5u32);
+        }
+        let built = apply_spell_points(base, &build);
+        assert_eq!(built.spellcards[0].effect, SpellEffect::Damage(20));
+        assert_eq!(built.spellcards[1].effect, SpellEffect::Drain(20));
+        assert_eq!(
+            built.spellcards[2].effect,
+            SpellEffect::Glyph {
+                damage: 20,
+                duration: 2,
+            },
+            "same base, same points, same bonus across card types"
+        );
+        // Maxed scalable cards still pay the tax (only Freeze is exempt).
+        for k in &built.spellcards {
+            assert_eq!(k.ap_cost, 3, "4+ point tax applies to scalable cards");
+        }
     }
 
     // ---- #401 declared-kit resolution ----
