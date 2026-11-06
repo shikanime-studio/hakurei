@@ -11,7 +11,7 @@
 //! draws, never as player wins (#140).
 
 use hakurei_content::scenarios::find_scenario;
-use hakurei_core::world::character::{CIRNO, FACTION_SDM, SpellEffect, Spellcard};
+use hakurei_core::world::character::{SpellEffect, Spellcard};
 use hakurei_core::world::grid::{Coord, chebyshev};
 use hakurei_core::world::types::{KitSpec, World};
 use hakurei_core::world::{
@@ -124,145 +124,21 @@ fn build_leveled(scenario: &str, player_tier: Tier, build: &HashMap<u32, u32>) -
         // sidestep note below). Player HP stays class-fixed.
         let _ = pos;
     }
-    // it27 (#368/#399): bamboo's only historical losable cell
-    // (L7/Casual/bamboo w3 t135 m3) was a self-shell artifact, not a lost
-    // duel (it26 probes: +120 Cirno bulk stretches margins 88->52 but never
-    // flips a cell; a 2-card kit cap stalls misty at the 200t tick cap).
-    // The it27 panel (3/3) mandated composition pressure instead: an ambush
-    // fairy joins the boss pair at L7, tier-coupled like #389's SDM
-    // gatekeeper — the grove demands split attention at the final tier.
-    // Authored L1/L3 fields are untouched (the intro stays winnable).
-    // Lore note: the panel wanted a TIMED mid-fight rabbit ambush (Eientei
-    // flavor); the sim has no reinforcement scheduler yet, so this
-    // pre-placed fairy is the honest stand-in (tracked on #368).
-    if player_tier == Tier::L7 && scenario == "bamboo_forest" {
-        w.spawn_entity(4, CIRNO, FACTION_SDM, Coord::new(10, 6));
-    }
-    // Enemy-side scaling (#135 it4): higher player tiers meet tougher foes via
-    // HP bulk, so the matrix develops a real progression curve instead of a
-    // flat 81.2%. The player's own HP is class-fixed, so scaling the enemy
-    // pool is the clean lever — low tiers stay easy, high tiers grind.
-    //
-    // #144: bosses keep their authored identity. A scenario's `hp_override`
-    // (Remilia's 220) is an authored design number with phase thresholds
-    // (110/55) tuned against it — flattening it to tier bulk erased that
-    // identity and produced the L3 attrition stalemate (130-HP boss whose
-    // Drain sustain exactly matched L3 throughput). Bosses scale by factor,
-    // mobs by the flat bulk table.
-    let (mob_bulk, boss_factor): (u32, u32) = match player_tier {
-        Tier::L1 => (100, 100),
-        // #343: pre-emptive strafing made bosses mobile (cap_hits 0/48) and
-        // shifted the ladder up ~6-12 pts (L3/L7 93.8% vs hi 90, curve
-        // inverted). Re-calibrated enemy bulk so de-saturation doesn't
-        // trivialize mid/high tiers.
-        Tier::L3 => (145, 125),
-        Tier::L7 => (180, 140),
-    };
-    // #389 (it22): SDM gatekeeper threat coupling. After #390's Casual
-    // focus-fire removed the mansion's one losable cell, SDM swept 12/12 —
-    // the marquee raid on the vampires' home became the SAFEST named
-    // scenario (misty_lake runs hardest at 83.3%), inverting the content
-    // intent and the EoSD final-stage identity the it17 #342 gate pair
-    // restored. Tier-couple the authored boss (only): at L3/L7 Remilia's
-    // hp_override scales above the generic boss factor, restoring a
-    // genuinely losable mansion (SDM player win% 10/12 = 83.3, inside the
-    // issue's [80, 90] acceptance) without touching L1 — the intro must
-    // stay winnable by skilled play (GATE 3) — or the other scenarios. Mob
-    // bulk, kit scaling and phase counts are untouched: the lever is the
-    // authored gatekeeper's own bulk, and the #144 identity rule (bosses
-    // scale by factor, mobs by the bulk table) still holds — this factor
-    // REPLACES the generic one on SDM, it is not additive.
-    //
-    // Probe ledger (it22, all GATE PASS, non-SDM rows byte-identical
-    // throughout): (a) HP-only 165/185 stretched the duels (boss_casts L7
-    // 11.0 -> 14.5) but the sweep held 12/12 — bulk alone extends, it does
-    // not flip; (b) +185/205 with an aggression budget (L3 +3ap/+2mp, L7
-    // +4ap/+3mp, authored cards kept) flipped L3/Casual (91.7% — still
-    // above the [80,90] window); (c) L7 factor 215 shrank margins without
-    // flipping; (d) L7 budget (5,4) moved NOTHING byte-identical — the L7
-    // boss is not AP-bound (same saturation the it11 calibration saw
-    // arena-wide), so at L7 the threat lever is bulk, not income; (e) L7
-    // factor 230 flipped the second Casual cell. Landed: 185/230 with the
-    // (3,2)/(4,3) aggression budgets.
-    let is_sdm = scenario == "scarlet_devil_mansion";
-    let sdm_boss_factor: u32 = match player_tier {
-        Tier::L1 => 100,
-        Tier::L3 => 185,
-        Tier::L7 => 230,
-    };
-    let sdm_boss_budget: Option<(u32, u32)> = match player_tier {
-        Tier::L1 => None,
-        Tier::L3 => Some((3, 2)),
-        Tier::L7 => Some((4, 3)),
-    };
-    let enemy_ids: Vec<u32> = w
-        .entities
-        .iter()
-        .filter(|(_, e)| !is_player_team(e.faction))
-        .map(|(id, _)| *id)
-        .collect();
-    for id in enemy_ids {
-        // #370/#364: HP bulk alone saturates — the ladder stretched duration
-        // (65.7 -> 99.2 ticks) without ever moving the win split (87.5% flat).
-        // Couple tier to enemy KIT power: at L7, mobs earn the same tier-kit
-        // slice players do (wider cards, cheaper AP, more MP) and the boss
-        // gains tier budgets while keeping its authored cards (#144 identity).
-        // L1 stays fully authored; L3 stays bulk-only as the mid control cell.
-        // Calibration history: scaling BOTH L3 and L7 dropped archetype
-        // divergence 12/12 -> 8/12 (Rusher/Turtle rows byte-identical in four
-        // cells); efficiency-only mob scaling (no card width) broke the
-        // skirmish tutorial identity (50% < 70 floor) and re-engaged the #227
-        // streak backstop (cap_hits 1/16, max_streak 4/3). L7-only full-slice
-        // is the only variant that held every gate.
-        let scale_enemy_kits = matches!(player_tier, Tier::L7);
-        let is_boss_entity = w.entities[&id].max_hp != 100;
-        let e = w.entities.get_mut(&id).unwrap();
-        if e.max_hp != 100 {
-            // Authored override (boss): scale relative to the class baseline.
-            // #389: SDM's authored gatekeeper uses the tier-coupled factor
-            // above; every other authored boss keeps the generic bulk.
-            let factor = if is_sdm { sdm_boss_factor } else { boss_factor };
-            let scaled = ((e.max_hp as u64) * (factor as u64) / 100) as u32;
-            e.max_hp = scaled;
-            e.hp = scaled;
-            // #389 probe 2: SDM gatekeeper aggression budget (authored
-            // cards kept). Applied here so phase thresholds below still
-            // track the final max HP.
-            if is_sdm {
-                if let (Some((ap, mp)), Some((dap, dmp))) = (e.budget, sdm_boss_budget) {
-                    e.budget = Some((ap + dap, mp + dmp));
-                }
-            }
-        } else {
-            e.max_hp = mob_bulk;
-            e.hp = mob_bulk;
-        }
-        if scale_enemy_kits {
-            if is_boss_entity {
-                // Authored cards kept (#144); budgets alone scale. Phase
-                // thresholds attached below still track post-scaling max HP.
-                // A +3 ap/mp bump was tried and changed NOTHING (byte-identical
-                // gate output vs +2) — the boss is not AP-bound at L7, income
-                // levers saturate (same lesson as #343's income rework).
-                if let Some((ap, mp)) = e.budget {
-                    e.budget = Some((ap + 2, mp + 2));
-                }
-            } else {
-                let kit = tier_kit(e.class, player_tier);
-                e.spellcard_set = kit.spellcards;
-                e.budget = Some(kit.budgets);
-            }
-        }
-    }
-    // #141: boss escalation depth scales with player tier — higher tiers meet a
-    // longer, nastier spellcard sequence (behaviour, not just HP bulk). Applied
-    // after enemy HP scaling so thresholds use the post-scaling boss max HP.
-    let boss_phase_count: u32 = match player_tier {
-        Tier::L1 => 2,
+    // #364: the entire enemy-side ladder — the bamboo ambush fairy (#368),
+    // mob bulk (#135/#343), boss factor (#144), the SDM gatekeeper coupling
+    // (#389), the L7 mob kit slice (#370) and boss phase depth (#141) — now
+    // lives in ONE shared implementation (`hakurei_content::tier_scaling`)
+    // that the LIVE join path applies too. The gate delegates so its
+    // telemetry measures the field a real player actually meets; the
+    // arithmetic (and therefore the landed gate table) is unchanged.
+    // Player-side re-kit above stays test-local: it overlays the spell-point
+    // build, which enemy scaling must never touch.
+    let tier_num = match player_tier {
+        Tier::L1 => 1,
         Tier::L3 => 3,
-        Tier::L7 => 4,
+        Tier::L7 => 7,
     };
-    hakurei_content::attach_boss_phases(&mut w, boss_phase_count);
+    hakurei_content::tier_scaling::apply_enemy_tier_scaling(&mut w, tier_num, scenario);
     w
 }
 

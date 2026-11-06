@@ -389,6 +389,14 @@ pub(crate) fn rebuild_world_from_snapshot(snap: WorldSnapshot) -> core::World {
 /// names fall back to `skirmish` inside `find_scenario`. A structurally
 /// invalid scenario fails loudly — a broken encounter must not boot.
 pub(crate) fn seed_world() -> core::World {
+    seed_world_named().1
+}
+
+/// Build the boot scenario and report its name (#364): the private-battle
+/// join path needs the scenario name to apply the shared enemy-tier
+/// scaling tables (`hakurei_content::tier_scaling`), which key the SDM
+/// gatekeeper coupling and the bamboo ambush on scenario identity.
+pub(crate) fn seed_world_named() -> (String, core::World) {
     let name = std::env::var("HAKUREI_SCENARIO").unwrap_or_else(|_| "skirmish".into());
     let scenario = hakurei_core::world::find_scenario(&name);
     match scenario.build() {
@@ -398,10 +406,13 @@ pub(crate) fn seed_world() -> core::World {
             // path never attached them, so every boss-driven posture rule
             // no-op'd in production. Attach here so the SDM boss gets its
             // three-phase kit and the AP-economy posture can engage.
+            // NOTE: the private-battle join path overwrites this fixed depth
+            // with the tier-coupled phase count (#141) via
+            // `apply_enemy_tier_scaling`; the legacy boot world keeps depth 3.
             let mut world = world;
             hakurei_content::boss_attachments::attach_boss_phases(&mut world, 3);
             tracing::info!(scenario = scenario.name, "seeded battle scenario");
-            world
+            (name, world)
         }
         Err(e) => panic!("invalid scenario {name}: {e}"),
     }

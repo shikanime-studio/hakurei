@@ -13,9 +13,11 @@ pub mod campaign;
 pub mod meiling;
 pub mod scenarios;
 pub mod templates;
+pub mod tier_scaling;
 pub mod xp;
 
 pub use boss_attachments::{attach_boss_phases, remilia_sdm_phases};
+pub use tier_scaling::apply_enemy_tier_scaling;
 pub use campaign::{CHAPTERS, Chapter, Progress, available_chapters, complete, find_chapter};
 pub use meiling::{MEILING, meiling_kit, meiling_spellcards, sdm_front_garden};
 pub use scenarios::{ZONE_SHRINE, ZONES, Zone, ZoneRole, all_scenarios, find_scenario, find_zone};
