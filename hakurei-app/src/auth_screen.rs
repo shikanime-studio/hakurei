@@ -435,10 +435,16 @@ fn deck_choice(
     JoinRequest {
         class,
         declared_cards: deck
-            .0
+            .choice
             .as_ref()
             .filter(|d| d.class == class)
             .map(|d| d.declared_cards.clone())
+            .unwrap_or_default(),
+        spell_points: deck
+            .choice
+            .as_ref()
+            .filter(|d| d.class == class)
+            .map(|_| deck.spell_points.clone())
             .unwrap_or_default(),
     }
 }

@@ -125,7 +125,7 @@ async fn lobby_joins_route_to_distinct_instances() {
             .expect("release");
     }
 
-    let mut req = Request::new(SelectCharacterRequest { class: 0, declared_cards: Vec::new() });
+    let mut req = Request::new(SelectCharacterRequest { class: 0, declared_cards: Vec::new(), spell_points: Default::default() });
     req.extensions_mut().insert("player-x".to_string());
     let resp = lobby
         .select_character(req)
@@ -137,7 +137,7 @@ async fn lobby_joins_route_to_distinct_instances() {
         "registry lobby must return a battle id"
     );
 
-    let mut req = Request::new(SelectCharacterRequest { class: 1, declared_cards: Vec::new() });
+    let mut req = Request::new(SelectCharacterRequest { class: 1, declared_cards: Vec::new(), spell_points: Default::default() });
     req.extensions_mut().insert("player-y".to_string());
     let resp2 = lobby
         .select_character(req)
@@ -203,6 +203,7 @@ async fn declared_deck_is_validated_at_join() {
     let mut bad = Request::new(SelectCharacterRequest {
         class: 0,
         declared_cards: vec!["Master Spark".to_string(), deck[1].clone(), deck[2].clone()],
+            spell_points: Default::default(),
     });
     bad.extensions_mut().insert("player-deck".to_string());
     let err = lobby
@@ -220,11 +221,103 @@ async fn declared_deck_is_validated_at_join() {
     let mut good = Request::new(SelectCharacterRequest {
         class: 0,
         declared_cards: deck,
+        spell_points: Default::default(),
     });
     good.extensions_mut().insert("player-deck".to_string());
     let resp = lobby
         .select_character(good)
         .await
         .expect("valid declared deck joins");
+    assert!(resp.into_inner().battle_id.is_some());
+}
+
+#[tokio::test]
+async fn lobby_validates_authored_spell_points() {
+    // #317: the authored build rides the join handshake. Out-of-range keys
+    // and over-cap values are a 400 naming spell_points — never a silently
+    // different kit. A valid build joins and spawns the battle (the
+    // apply_spell_points arithmetic itself is contracted in progression.rs
+    // and mirrored by the client's effective-value preview in deck.rs).
+    use hakurei_server::lobby::LobbyServiceImpl;
+    use hakurei_server::world::SelectCharacterRequest;
+    use hakurei_server::world::lobby_service_server::LobbyService;
+
+    unsafe {
+        std::env::remove_var("DATABASE_URL");
+        std::env::set_var("HAKUREI_AI_PACE_MS", "0");
+    }
+    let svc = hakurei_server::world_impl::WorldServiceImpl::new().await;
+    let lobby = LobbyServiceImpl {
+        actor: svc.actor.clone(),
+        registry: Some(hakurei_server::battle_registry::BattleRegistry::new()),
+        progression: None,
+        sheets: None,
+    };
+    let snap = svc
+        .actor
+        .ask(hakurei_core::world::actor::Snapshot)
+        .await
+        .expect("snapshot");
+    for e in &snap.entities {
+        if e.class == 0 {
+            svc.actor
+                .ask(hakurei_core::world::actor::SetOwner {
+                    entity: e.id,
+                    owner: hakurei_core::world::Owner::Ai,
+                })
+                .await
+                .expect("release");
+        }
+    }
+
+    // Sheets absent -> tier 3 -> the declared deck must name exactly 3 cards.
+    let table = hakurei_core::world::character::spellcards_for_class(0);
+    let deck: Vec<String> = table[1..].iter().map(|c| c.name.to_string()).collect();
+
+    // Over-cap value: 6 > 5 must be rejected.
+    let mut over = Request::new(SelectCharacterRequest {
+        class: 0,
+        declared_cards: deck.clone(),
+        spell_points: [(0u32, 6u32)].into_iter().collect(),
+    });
+    over.extensions_mut().insert("player-x".to_string());
+    let err = lobby
+        .select_character(over)
+        .await
+        .expect_err("over-cap investment must be rejected");
+    assert_eq!(err.code(), tonic::Code::InvalidArgument);
+    assert!(
+        err.message().contains("spell_points"),
+        "rejection must name the field, got: {}",
+        err.message()
+    );
+
+    // Key outside the resolved deck (3 cards -> keys 0..3; key 7 is out).
+    let mut oob = Request::new(SelectCharacterRequest {
+        class: 0,
+        declared_cards: deck,
+        spell_points: [(7u32, 2u32)].into_iter().collect(),
+    });
+    oob.extensions_mut().insert("player-x".to_string());
+    let err = lobby
+        .select_character(oob)
+        .await
+        .expect_err("out-of-range build key must be rejected");
+    assert_eq!(err.code(), tonic::Code::InvalidArgument);
+
+    // A valid maxed-card build joins.
+    let mut good = Request::new(SelectCharacterRequest {
+        class: 0,
+        declared_cards: table[1..]
+            .iter()
+            .map(|c| c.name.to_string())
+            .collect(),
+        spell_points: [(0u32, 5u32)].into_iter().collect(),
+    });
+    good.extensions_mut().insert("player-x".to_string());
+    let resp = lobby
+        .select_character(good)
+        .await
+        .expect("valid authored build joins");
     assert!(resp.into_inner().battle_id.is_some());
 }

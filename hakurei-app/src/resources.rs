@@ -62,11 +62,17 @@ pub(crate) struct ActiveClass(pub(crate) Option<u32>);
 
 // ---------- #401 (UI half): declared-deck join flow ----------
 
-/// The deck the player declared on the character-select picker; `None` when
-/// the picker was skipped (dev mode guest) — the join then declares nothing
+/// The deck the player declared on the character-select picker, plus the
+/// #317 spell-point build authored beside it. `choice: None` when the
+/// picker was skipped (dev mode guest) — the join then declares nothing
 /// and the server's legacy table-order fill applies.
 #[derive(Resource, Default)]
-pub(crate) struct DeclaredDeck(pub(crate) Option<crate::deck::DeckChoice>);
+pub(crate) struct DeclaredDeck {
+    pub(crate) choice: Option<crate::deck::DeckChoice>,
+    /// #317: the index-keyed wire build (deck::wire_build output), keyed by
+    /// class-table position in the declared kit.
+    pub(crate) spell_points: std::collections::HashMap<u32, u32>,
+}
 
 /// Bevy → net task: a deck (re)declaration to join with. The first choice
 /// rides `spawn_net_task`; re-entries after a rejected join come through here.

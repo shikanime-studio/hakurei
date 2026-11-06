@@ -135,11 +135,12 @@ impl LobbyService for LobbyServiceImpl {
             let mut world = crate::world_impl::seed_world();
             // #184 slice 2: load the level too so milestone budget bonuses
             // apply on top of the tier kit.
-            let (tier, level, build) = match &self.sheets {
-                Some(store) => {
-                    let sheet = store.load(subject_ref.as_str()).await;
-                    (sheet.kit_tier(), sheet.level, sheet.spell_points)
-                }
+            let sheet = match &self.sheets {
+                Some(store) => Some(store.load(subject_ref.as_str()).await),
+                None => None,
+            };
+            let (tier, level, sheet_build) = match &sheet {
+                Some(s) => (s.kit_tier(), s.level, s.spell_points.clone()),
                 None => (3, 1, Default::default()),
             };
             if let Some(pos) = world.entities.get(&entity).map(|e| e.pos) {
@@ -170,6 +171,30 @@ impl LobbyService for LobbyServiceImpl {
                     // #184 slice 2: milestone budget bonus (L7 +1 AP, L9 +2 AP +1 MP).
                     let (ap_b, mp_b) = hakurei_core::progression::milestone_budget_bonus(level);
                     kit.budgets = (kit.budgets.0 + ap_b, kit.budgets.1 + mp_b);
+                    // #317: the authored build rides the handshake — keys
+                    // index the RESOLVED declared kit, values are capped at
+                    // 5. Empty keeps the stored sheet build so old clients
+                    // and the A2A agent join unchanged. A bad key or value
+                    // is a 400, not a silently different kit.
+                    let build = if req.spell_points.is_empty() {
+                        sheet_build
+                    } else {
+                        for (idx, pts) in &req.spell_points {
+                            if (*idx as usize) >= kit.spellcards.len() || *pts > 5 {
+                                return Err(Status::invalid_argument(format!(
+                                    "spell_points: key {idx} value {pts} is outside the resolved deck ({} cards, point cap 5)",
+                                    kit.spellcards.len()
+                                )));
+                            }
+                        }
+                        // Author it into the sheet so the build survives
+                        // reconnects and future legacy joins.
+                        if let (Some(store), Some(mut sheet)) = (&self.sheets, sheet) {
+                            sheet.spell_points = req.spell_points.clone();
+                            store.save(subject_ref.as_str(), &sheet).await;
+                        }
+                        req.spell_points.clone()
+                    };
                     // #183 slice 1: the player's spell-point build overlays
                     // the kit — two same-class characters with different
                     // builds now resolve differently.

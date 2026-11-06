@@ -67,7 +67,7 @@ async fn two_human_clients_resolve_one_battle() {
     // Player A claims Reimu; Player B claims Marisa.
     let a_claim: Result<_, Status> = lobby
         .select_character(lobby_req(
-            SelectCharacterRequest { class: REIMU, declared_cards: Vec::new() },
+            SelectCharacterRequest { class: REIMU, declared_cards: Vec::new(), spell_points: Default::default() },
             "player-a",
         ))
         .await;
@@ -77,7 +77,7 @@ async fn two_human_clients_resolve_one_battle() {
     );
     let b_claim: Result<_, Status> = lobby
         .select_character(lobby_req(
-            SelectCharacterRequest { class: MARISA, declared_cards: Vec::new() },
+            SelectCharacterRequest { class: MARISA, declared_cards: Vec::new(), spell_points: Default::default() },
             "player-b",
         ))
         .await;

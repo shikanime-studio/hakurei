@@ -182,6 +182,11 @@ message SelectCharacterRequest {
   // card cap, every name from the class's table — validated server-side,
   // InvalidArgument (with the class kit listed) otherwise.
   repeated string declared_cards = 2;
+  // #317: the player-authored spell-point build. Keys index the RESOLVED
+  // declared kit (class-table order), values are invested points (0-5).
+  // Empty = the stored sheet build (legacy joins unchanged). Values above
+  // the cap or keys outside the resolved kit are InvalidArgument.
+  map<uint32, uint32> spell_points = 3;
 }
 
 message SelectCharacterResponse {
