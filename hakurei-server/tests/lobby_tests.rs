@@ -64,7 +64,7 @@ async fn second_client_join_flow_rejects_double_claim() {
     // 1. Player A claims Reimu.
     let a_claim: Result<_, Status> = lobby
         .select_character(lobby_req(
-            SelectCharacterRequest { class: REIMU, declared_cards: Vec::new() },
+            SelectCharacterRequest { class: REIMU, declared_cards: Vec::new(), spell_points: Default::default() },
             "player-a",
         ))
         .await;
@@ -94,7 +94,7 @@ async fn second_client_join_flow_rejects_double_claim() {
     // 3. Player B cannot double-claim Reimu.
     let b_double: Result<_, Status> = lobby
         .select_character(lobby_req(
-            SelectCharacterRequest { class: REIMU, declared_cards: Vec::new() },
+            SelectCharacterRequest { class: REIMU, declared_cards: Vec::new(), spell_points: Default::default() },
             "player-b",
         ))
         .await;
@@ -106,7 +106,7 @@ async fn second_client_join_flow_rejects_double_claim() {
     // 4. Player B claims Marisa (from the remainder).
     let b_claim: Result<_, Status> = lobby
         .select_character(lobby_req(
-            SelectCharacterRequest { class: MARISA, declared_cards: Vec::new() },
+            SelectCharacterRequest { class: MARISA, declared_cards: Vec::new(), spell_points: Default::default() },
             "player-b",
         ))
         .await;

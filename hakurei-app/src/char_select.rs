@@ -13,12 +13,17 @@
 use bevy::prelude::*;
 use hakurei_core::progression::kit_tier_for_level;
 use hakurei_core::world as core;
+use hakurei_core::world::character::{SpellEffect, Spellcard};
+use std::collections::HashMap;
 
 use crate::{
     AppState, AuthSession, DeclaredDeck, PlayerCharacter, PlayerLevel, ProgressFetchInFlight,
     ServerAddr,
 };
-use crate::deck::{cap_for_level, default_declaration, validate_declaration};
+use crate::deck::{
+    ap_tax, cap_for_level, default_declaration, effective_kit, step_points, validate_declaration,
+    wire_build, POINT_CAP,
+};
 
 pub struct CharSelectPlugin;
 
@@ -31,6 +36,7 @@ impl Plugin for CharSelectPlugin {
                 (
                     char_select_ui,
                     deck_picker_ui,
+                    deck_points_ui,
                     progress_fetch_driver,
                     progress_fetch_drain,
                 )
@@ -54,11 +60,14 @@ pub fn character_name(class: u32) -> &'static str {
 
 /// Which character's deck is being declared and which cards are chosen.
 /// `class: None` = still on the plain roster buttons (or a guest, who never
-/// sees the picker).
+/// sees the picker). `points` is the #317 spell-point draft, keyed by card
+/// NAME (translation to wire indices happens in `deck::wire_build` at
+/// confirm, so click order never re-maps a saved build).
 #[derive(Resource, Default)]
 struct DeckPicker {
     class: Option<u32>,
     chosen: Vec<String>,
+    points: HashMap<String, u32>,
     panel: Option<Entity>,
 }
 
@@ -67,6 +76,22 @@ struct CharOption(u32);
 
 #[derive(Component)]
 struct DeckCard(&'static str);
+
+/// #317: point steppers for the table card at this index.
+#[derive(Component)]
+struct DeckPlus(u32);
+
+#[derive(Component)]
+struct DeckMinus(u32);
+
+/// #317: the "n/5" invested-points readout for the table card at this index.
+#[derive(Component)]
+struct DeckPts(u32);
+
+/// #317: the effective-value preview line (BEFORE confirm) for the table
+/// card at this index.
+#[derive(Component)]
+struct DeckEff(u32);
 
 #[derive(Component)]
 struct DeckConfirm;
@@ -82,6 +107,7 @@ fn spawn_char_select(mut commands: Commands, mut pick: ResMut<DeckPicker>) {
     pick.panel = None;
     pick.class = None;
     pick.chosen.clear();
+    pick.points.clear();
     commands
         .spawn((
             Node {
@@ -149,6 +175,8 @@ fn char_select_ui(
                 .0
                 .map(|lv| default_declaration(class, lv))
                 .unwrap_or_default();
+            // Fresh draft per opened picker.
+            pick.points.clear();
         } else {
             pick.class = None;
             next.set(AppState::World);
@@ -239,22 +267,127 @@ fn deck_picker_ui(
         if *interaction == Interaction::Pressed {
             pick.class = None;
             pick.chosen.clear();
+            pick.points.clear();
         }
     }
 
     // Confirm: validate client-side (the server re-validates on the wire),
-    // store the declaration, and enter the world hub.
+    // translate the name-keyed draft into the index-keyed wire build with
+    // the SAME translation the effective-value preview used, store both,
+    // and enter the world hub.
     for interaction in &confirm_press {
         if *interaction != Interaction::Pressed {
             continue;
         }
         if let Ok(choice) = validate_declaration(class, lv, &pick.chosen) {
-            deck.0 = Some(choice);
-            player.0 = Some(class);
-            pick.class = None;
-            pick.chosen.clear();
-            next.set(AppState::World);
+            match wire_build(class, lv, &pick.chosen, &pick.points) {
+                Ok(build) => {
+                    deck.choice = Some(choice);
+                    deck.spell_points = build;
+                    player.0 = Some(class);
+                    pick.class = None;
+                    pick.chosen.clear();
+                    pick.points.clear();
+                    next.set(AppState::World);
+                }
+                Err(e) => {
+                    if let Ok(mut text) = status.single_mut() {
+                        text.0 = e;
+                    }
+                }
+            }
         }
+    }
+}
+
+/// #317: point steppers + the effective-value preview for the deck picker.
+/// Its own system to stay within Bevy's 16 system-parameter cap (it30).
+fn deck_points_ui(
+    mut pick: ResMut<DeckPicker>,
+    level: Res<PlayerLevel>,
+    plus: Query<(&Interaction, &DeckPlus), Changed<Interaction>>,
+    minus: Query<(&Interaction, &DeckMinus), Changed<Interaction>>,
+    mut pts_texts: Query<(&DeckPts, &mut Text)>,
+    mut eff_texts: Query<(&DeckEff, &mut Text)>,
+) {
+    let Some(class) = pick.class else {
+        return;
+    };
+    let Some(lv) = level.0 else {
+        return;
+    };
+    let table = hakurei_core::world::character::spellcards_for_class(class);
+
+    // Steppers only bite DECLARED cards — the build overlays the resolved
+    // deck, so investing in an undeclared card would be a silent lie.
+    for (interaction, step) in &plus {
+        if *interaction == Interaction::Pressed {
+            let name = table[step.0 as usize].name;
+            if pick.chosen.iter().any(|c| c == name) {
+                step_points(&mut pick.points, name, 1);
+            }
+        }
+    }
+    for (interaction, step) in &minus {
+        if *interaction == Interaction::Pressed {
+            let name = table[step.0 as usize].name;
+            if pick.chosen.iter().any(|c| c == name) {
+                step_points(&mut pick.points, name, -1);
+            }
+        }
+    }
+
+    // Effective kit BEFORE confirm: computed with the same core functions
+    // the server runs at join (resolve_declared_kit + apply_spell_points),
+    // so the preview is the contract, not a parallel approximation.
+    let eff_kit = effective_kit(class, lv, &pick.chosen, &pick.points).ok();
+    let eff_by_name: HashMap<&'static str, &Spellcard> = eff_kit
+        .as_ref()
+        .map(|kit| kit.iter().map(|c| (c.name, c)).collect())
+        .unwrap_or_default();
+    for (tag, mut text) in &mut eff_texts {
+        let card = &table[tag.0 as usize];
+        let name = card.name;
+        text.0 = match (pick.chosen.iter().any(|c| c == name), eff_by_name.get(name)) {
+            (true, Some(eff)) => {
+                let pts = pick.points.get(name).copied().unwrap_or(0);
+                if pts == 0 {
+                    format!("{} · AP {}", card_summary(eff), eff.ap_cost)
+                } else {
+                    let tax = ap_tax(card, pts);
+                    format!(
+                        "{} → {} · AP {} → {}{}",
+                        card_summary(card),
+                        card_summary(eff),
+                        card.ap_cost,
+                        eff.ap_cost,
+                        if tax > 0 {
+                            format!(" (tax +{tax} AP)")
+                        } else {
+                            String::new()
+                        }
+                    )
+                }
+            }
+            _ => String::new(),
+        };
+    }
+    for (tag, mut text) in &mut pts_texts {
+        let name = table[tag.0 as usize].name;
+        let pts = pick.points.get(name).copied().unwrap_or(0);
+        text.0 = format!("{pts}/{POINT_CAP}");
+    }
+}
+
+/// One-line effect summary for the picker's preview row.
+fn card_summary(card: &Spellcard) -> String {
+    match &card.effect {
+        SpellEffect::Damage(d) => format!("dmg {d}"),
+        SpellEffect::Drain(d) => format!("drain {d}"),
+        SpellEffect::Push(c) => format!("push {c} cells"),
+        SpellEffect::Pull(c) => format!("pull {c} cells"),
+        SpellEffect::Glyph { damage, duration } => format!("glyph {damage}/t · {duration}t"),
+        SpellEffect::Freeze => "freeze 1t".to_string(),
     }
 }
 
@@ -298,25 +431,88 @@ fn spawn_deck_panel(commands: &mut Commands, class: u32) -> Entity {
                 TextColor(Color::srgb(0.8, 0.85, 0.9)),
                 DeckStatus,
             ));
-            for card in &table {
-                root.spawn((
-                    Button,
-                    Node {
-                        padding: UiRect::axes(Val::Px(20.0), Val::Px(10.0)),
-                        ..default()
-                    },
-                    BackgroundColor(Color::srgba(0.22, 0.22, 0.3, 0.95)),
-                    Text::new(format!(
-                        "{}  ({} AP, range {})",
-                        card.name, card.ap_cost, card.range
-                    )),
-                    TextFont {
-                        font_size: 18.0,
-                        ..default()
-                    },
-                    TextColor(Color::srgb(0.95, 0.95, 0.95)),
-                    DeckCard(card.name),
-                ));
+            for (idx, card) in table.iter().enumerate() {
+                let idx = idx as u32;
+                // #317: each card is a row — toggle button, point steppers,
+                // invested-points readout, and the effective-value preview.
+                root.spawn((Node {
+                    flex_direction: FlexDirection::Row,
+                    align_items: AlignItems::Center,
+                    column_gap: Val::Px(8.0),
+                    ..default()
+                },))
+                    .with_children(|row| {
+                        row.spawn((
+                            Button,
+                            Node {
+                                padding: UiRect::axes(Val::Px(20.0), Val::Px(10.0)),
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgba(0.22, 0.22, 0.3, 0.95)),
+                            Text::new(format!(
+                                "{}  ({} AP, range {})",
+                                card.name, card.ap_cost, card.range
+                            )),
+                            TextFont {
+                                font_size: 18.0,
+                                ..default()
+                            },
+                            TextColor(Color::srgb(0.95, 0.95, 0.95)),
+                            DeckCard(card.name),
+                        ));
+                        row.spawn((
+                            Button,
+                            Node {
+                                padding: UiRect::axes(Val::Px(12.0), Val::Px(6.0)),
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgba(0.25, 0.3, 0.4, 0.95)),
+                            Text::new("-"),
+                            TextFont {
+                                font_size: 18.0,
+                                ..default()
+                            },
+                            TextColor(Color::srgb(0.9, 0.9, 0.9)),
+                            DeckMinus(idx),
+                        ));
+                        row.spawn((
+                            Node::default(),
+                            Text::new("0/5"),
+                            TextFont {
+                                font_size: 16.0,
+                                ..default()
+                            },
+                            TextColor(Color::srgb(0.85, 0.85, 0.85)),
+                            DeckPts(idx),
+                        ));
+                        row.spawn((
+                            Button,
+                            Node {
+                                padding: UiRect::axes(Val::Px(12.0), Val::Px(6.0)),
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgba(0.25, 0.3, 0.4, 0.95)),
+                            Text::new("+"),
+                            TextFont {
+                                font_size: 18.0,
+                                ..default()
+                            },
+                            TextColor(Color::srgb(0.9, 0.9, 0.9)),
+                            DeckPlus(idx),
+                        ));
+                        // Effective values BEFORE confirm — recomputed live
+                        // by deck_points_ui from the same server functions.
+                        row.spawn((
+                            Node::default(),
+                            Text::new(String::new()),
+                            TextFont {
+                                font_size: 15.0,
+                                ..default()
+                            },
+                            TextColor(Color::srgb(0.7, 0.9, 0.7)),
+                            DeckEff(idx),
+                        ));
+                    });
             }
             root.spawn((
                 Button,

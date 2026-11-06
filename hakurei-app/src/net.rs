@@ -31,6 +31,9 @@ use tokio::sync::mpsc;
 pub struct JoinRequest {
     pub class: u32,
     pub declared_cards: Vec<String>,
+    /// #317: the authored spell-point build (deck index -> points, cap 5).
+    /// Empty = the stored sheet build applies (legacy joins unchanged).
+    pub spell_points: std::collections::HashMap<u32, u32>,
 }
 
 /// Bevy → net task: outgoing commands to apply.
@@ -312,6 +315,7 @@ async fn net_main(
                     .select_character(hakurei_client::world::SelectCharacterRequest {
                         class: join_req.class,
                         declared_cards: join_req.declared_cards.clone(),
+                        spell_points: join_req.spell_points.clone(),
                     })
                     .await
                 {
