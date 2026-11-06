@@ -1257,9 +1257,10 @@ fn leveled_population_balance_gate() {
     }
 
     // #317 box 3: the same 48-cell matrix re-run under spell-point builds.
-    // The only enforced ceiling today is the PER-CARD cap of 5 (#316
-    // semantics: +20%/pt Damage/Drain/Glyph, min +1 flat, Push/Pull
-    // round-up, +1 AP tax at 4+ points, Freeze tax-exempt/no-op); there is
+    // The only enforced ceiling today is the PER-CARD cap of 5 (it33-tuned
+    // #316 semantics: +7%/pt Damage/Drain/Glyph, min +1 flat, Push/Pull
+    // round-up, progressive AP tax +1 at 4 pts / +2 at 5 pts, Freeze
+    // tax-exempt/no-op); there is
     // no acquisition economy yet (#314-shaped gap), so two investment
     // shapes are measured:
     //   - sig_build: the signature card (kit index 0) maxed at 5 — the
@@ -1935,24 +1936,37 @@ fn leveled_population_balance_gate() {
         let base_pct = tier_rate_of(&results, tname);
         let sig_pct = tier_rate_of(&sig_results, tname);
         let full_pct = tier_rate_of(&maxed_results, tname);
-        // #317 box 3 FINDING (recorded 2026-11-05, panel-decision pending):
-        // even ONE signature card at the 5-pt cap (Reimu/Marisa card 0,
-        // +100% damage) flips both L3 losable cells — 87.5 -> 100 — i.e.
-        // the build axis at cap erases mid-tier difficulty. The tier
-        // ceiling is therefore enforced as a loud WARN, not an assert:
-        // landing a hard fail here would block every unrelated gate run
-        // while the fix (rate cut, steeper 4+ tax, or ceiling re-baseline)
-        // is a panel-gated design decision (#364-shaped), not a mechanical
-        // one. The contract that IS mechanical — causality, decisiveness,
-        // baseline byte-identity — stays asserted below.
+        // it33 panel resolution (3 critics, scores 3/3/3, 2-1 choice (b)
+        // progressive tax + rate cut to +7%/pt): the pre-it33 gate swept
+        // EVERY tier at 100% under any maxed build (48/48 rows changed,
+        // sig curve flat 100/100/100). Landed evidence:
+        //   - L7 sig 81.2 -> 87.5 (2 losable cells survive; ceiling 90 now
+        //     ASSERTED — the ladder top must stay losable under the
+        //     representative maxed build).
+        //   - L3 sig remains 100% under ANY positive cap bonus: the two L3
+        //     losable cells (Generalist/misty m=27, Casual/SDM m=0) are
+        //     attrition-fragile near-draws, and the #316 min +1/pt floor
+        //     grants +5 damage at cap regardless of rate (probes: +4%/pt
+        //     and +7%/pt byte-identical). Warn kept; the residual rides
+        //     #356 attrition hardening, not the rate lever.
+        //   - The progressive tax is harness-inert at L1-L3 (single-cast
+        //     budget never re-prices) but binds at L7 (sig ticks 85.9
+        //     vs full 78.8 diverge).
         let (_, hi) = match tname {
             "L1" => (20.0, 100.0),
             "L3" => (20.0, 95.0),
             _ => (20.0, 90.0),
         };
-        if sig_pct > hi || full_pct > hi {
+        if tname == "L7" {
+            assert!(
+                sig_pct <= hi,
+                "#317 box 3 (it33): L7 sig-build win rate {:.1}% breaches ceiling {} — a maxed signature card must not sweep the ladder top",
+                sig_pct,
+                hi
+            );
+        } else if sig_pct > hi || full_pct > hi {
             eprintln!(
-                "BUILD WARN (#317): tier {} maxed-investment win rate sig {:.1}% / full {:.1}% breaches ceiling {} — build axis trivializes the ladder; needs the point-rate/tax panel decision",
+                "BUILD WARN (#317): tier {} maxed-investment win rate sig {:.1}% / full {:.1}% breaches ceiling {} — L3 losable cells are attrition-fragile (see it33 note); rides #356",
                 tname,
                 sig_pct,
                 full_pct,
