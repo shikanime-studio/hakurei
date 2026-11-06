@@ -46,19 +46,26 @@ pub fn milestone_label(level: u32) -> Option<&'static str> {
     }
 }
 
-/// #316: per-point value shared by Damage/Drain/Glyph (single rate — no
+/// #316/#317: per-point value shared by Damage/Drain/Glyph (single rate — no
 /// card type is a strictly dominant investment). Each point is worth at
 /// least +1 flat so integer truncation never zeroes out a small base's
-/// first point.
+/// first point. it33 panel (+7%/pt, was +20%): one maxed signature card
+/// (+100% at the old cap) swept every tier to 100% — 48/48 gate rows
+/// changed, sig curve flat 100/100/100. NOTE: for bases <= 14 the min
+/// +1/pt flat dominates the rate at high point counts (max(..., pts)
+/// floors the cap bonus at +5), so the exact rate only moves large-base
+/// cards; the it33 probes confirmed +4%/pt and +7%/pt produce
+/// byte-identical gates for that reason.
 fn point_bonus(base: u32, pts: u32) -> u32 {
-    (base * 20 * pts / 100).max(pts)
+    (base * 7 * pts / 100).max(pts)
 }
 
 /// #183 slice 1: spell-point build overlay. `points` maps a kit card index
 /// to invested points (cap 5). Effects (#316-normalized):
-/// - Damage/Drain/Glyph: +20% per point, linear on the base value — ONE
-///   shared rate, so Glyph is no longer the strictly dominant max-out and
-///   single-hit cards are no longer the weakest investment.
+/// - Damage/Drain/Glyph: +7% per point (it33 panel rate cut; was +20%),
+///   linear on the base value — ONE shared rate, so Glyph is no longer the
+///   strictly dominant max-out and single-hit cards are no longer the
+///   weakest investment.
 /// - Each invested point is worth at least +1 flat: integer truncation
 ///   never eats a small base's first point (base-3 nuke, base-3 glyph).
 /// - Push/Pull: +1 cell per 2 points, rounded UP — a base-1 shove gains
@@ -67,8 +74,11 @@ fn point_bonus(base: u32, pts: u32) -> u32 {
 ///   the #63 chain-lock invariant, so points cannot change it. Freeze is
 ///   therefore TAX-EXEMPT: investing in it never trips the AP tax (a
 ///   taxed no-op is a pure trap — #316).
-/// - AP cost: +1 once a scalable card reaches 4+ points (investment tax —
-///   a maxed card must cost a real trade-off).
+/// - AP cost: progressive investment tax — +1 AP at 4 points, +2 AP at
+///   the 5-point cap (it33 panel decision, 3 critics 2-1 over a rate cut:
+///   a maxed card at +100% damage is bought with real tempo, the genre's
+///   true currency; a flat +1 tax priced <20% of any tier's turn budget
+///   and a single maxed signature card swept the whole ladder to 100/100/100).
 /// Deterministic and pure: same kit + same build == same effective kit.
 pub fn apply_spell_points(
     kit: crate::world::types::KitSpec,
@@ -102,7 +112,9 @@ pub fn apply_spell_points(
             crate::world::character::SpellEffect::Freeze => {}
         }
         if pts >= 4 && !matches!(card.effect, crate::world::character::SpellEffect::Freeze) {
-            card.ap_cost += 1;
+            // it33 panel (2-1): progressive tax — the 5-point cap costs +2 AP
+            // total; 4 points still costs +1. Freeze stays exempt (#316).
+            card.ap_cost += if pts >= 5 { 2 } else { 1 };
         }
     }
     crate::world::types::KitSpec {
@@ -673,14 +685,18 @@ mod build_tests {
             if let crate::world::character::SpellEffect::Damage(dd) = d0.effect {
                 assert_eq!(
                     dd,
-                    bd + ((bd * 20 * 5) / 100).max(5),
-                    "5 points = +100% damage (#316 normalized rate, min +1/point)"
+                    bd + ((bd * 7 * 5) / 100).max(5),
+                    "5 points = max(+35%, +5 flat) (it33 rate cut; min +1/pt floors small bases)"
                 );
             } else {
                 panic!("effect kind changed");
             }
         }
-        assert_eq!(d0.ap_cost, b0.ap_cost + 1, "4+ points tax");
+        assert_eq!(
+            d0.ap_cost,
+            b0.ap_cost + 2,
+            "5 points (cap) pays the progressive tax: +2 AP total (it33 panel)"
+        );
 
         // All three effective kits are distinct objects of comparison.
         assert_ne!(k_dmg, k_base);
@@ -808,19 +824,20 @@ mod build_tests {
             build.insert(i, 5u32);
         }
         let built = apply_spell_points(base, &build);
-        assert_eq!(built.spellcards[0].effect, SpellEffect::Damage(20));
-        assert_eq!(built.spellcards[1].effect, SpellEffect::Drain(20));
+        assert_eq!(built.spellcards[0].effect, SpellEffect::Damage(15));
+        assert_eq!(built.spellcards[1].effect, SpellEffect::Drain(15));
         assert_eq!(
             built.spellcards[2].effect,
             SpellEffect::Glyph {
-                damage: 20,
+                damage: 15,
                 duration: 2,
             },
-            "same base, same points, same bonus across card types"
+            "same base, same points, same bonus across card types (it33 rate +7%/pt, min +1/pt floor)"
         );
-        // Maxed scalable cards still pay the tax (only Freeze is exempt).
+        // Maxed scalable cards still pay the tax (only Freeze is exempt);
+        // the 5-point cap pays the progressive +2 AP total (it33 panel).
         for k in &built.spellcards {
-            assert_eq!(k.ap_cost, 3, "4+ point tax applies to scalable cards");
+            assert_eq!(k.ap_cost, 4, "5-point cap tax = +2 AP on scalable cards");
         }
     }
 
