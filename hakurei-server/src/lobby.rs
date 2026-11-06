@@ -132,7 +132,7 @@ impl LobbyService for LobbyServiceImpl {
         let battle_id = if let Some(registry) = &self.registry {
             // #79 slice 3: the private battle's player entity spawns with the
             // sheet's kit tier (L1-2 first card, L3-4 two, L5+ full kit).
-            let mut world = crate::world_impl::seed_world();
+            let (scenario_name, mut world) = crate::world_impl::seed_world_named();
             // #184 slice 2: load the level too so milestone budget bonuses
             // apply on top of the tier kit.
             let sheet = match &self.sheets {
@@ -143,6 +143,18 @@ impl LobbyService for LobbyServiceImpl {
                 Some(s) => (s.kit_tier(), s.level, s.spell_points.clone()),
                 None => (3, 1, Default::default()),
             };
+            // #364: enemy-side tier scaling parity. The gate's enemy bulk /
+            // boss factor / SDM coupling / ambush tables used to be
+            // test-local, so live battles spawned authored-strength enemies
+            // at every level (the 100 -> 87.5 -> 81.2 curve was fiction for
+            // real players). Apply the SAME shared function the gate
+            // delegates to, keyed on the level's difficulty rung.
+            let enemy_tier = hakurei_core::progression::enemy_tier_for_level(level);
+            hakurei_content::tier_scaling::apply_enemy_tier_scaling(
+                &mut world,
+                enemy_tier,
+                &scenario_name,
+            );
             if let Some(pos) = world.entities.get(&entity).map(|e| e.pos) {
                 let class = world.entities.get(&entity).map(|e| e.class);
                 if let Some(class) = class {

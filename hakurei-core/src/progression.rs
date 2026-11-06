@@ -187,6 +187,20 @@ pub fn kit_tier_for_level(level: u32) -> usize {
     }
 }
 
+/// #364: the enemy-side difficulty rung a player level meets — the gate's
+/// L1/L3/L7 rungs. Lives beside `kit_tier_for_level` so the server spawn
+/// path and the leveled_balance gate always agree on which rung a level
+/// maps to: levels 1-2 fight the authored intro field, 3-6 the mid ladder,
+/// 7+ the endgame field (enemy bulk/boss factor/ambush tables in
+/// `hakurei_content::tier_scaling`).
+pub fn enemy_tier_for_level(level: u32) -> u32 {
+    match level {
+        0..=2 => 1,
+        3..=6 => 3,
+        _ => 7,
+    }
+}
+
 /// Why a declared deck (#401) was rejected. Rendered into the join
 /// handshake's `InvalidArgument` detail alongside the class's full kit.
 #[derive(Debug, Clone, PartialEq, Eq)]
