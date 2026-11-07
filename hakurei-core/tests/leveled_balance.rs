@@ -1785,25 +1785,23 @@ fn leveled_population_balance_gate() {
 
     // #317 box 3: BUILD GATE — the build axis (#183/#316) must be causal AND
     // anti-trivializing at investment caps.
-    let tier_rate_of =
-        |rows: &[(String, String, MatchResult)], tname: &str| -> f64 {
-            let rs: Vec<&MatchResult> = rows
-                .iter()
-                .filter(|(t, _, _)| t == tname)
-                .map(|(_, _, r)| r)
-                .collect();
-            let wins = rs.iter().filter(|r| r.player_won).count();
-            wins as f64 / rs.len().max(1) as f64 * 100.0
-        };
-    let avg_ticks_of =
-        |rows: &[(String, String, MatchResult)], tname: &str| -> f64 {
-            let n = rows.iter().filter(|(t, _, _)| t == tname).count().max(1);
-            rows.iter()
-                .filter(|(t, _, _)| t == tname)
-                .map(|(_, _, r)| r.ticks)
-                .sum::<u64>() as f64
-                / n as f64
-        };
+    let tier_rate_of = |rows: &[(String, String, MatchResult)], tname: &str| -> f64 {
+        let rs: Vec<&MatchResult> = rows
+            .iter()
+            .filter(|(t, _, _)| t == tname)
+            .map(|(_, _, r)| r)
+            .collect();
+        let wins = rs.iter().filter(|r| r.player_won).count();
+        wins as f64 / rs.len().max(1) as f64 * 100.0
+    };
+    let avg_ticks_of = |rows: &[(String, String, MatchResult)], tname: &str| -> f64 {
+        let n = rows.iter().filter(|(t, _, _)| t == tname).count().max(1);
+        rows.iter()
+            .filter(|(t, _, _)| t == tname)
+            .map(|(_, _, r)| r.ticks)
+            .sum::<u64>() as f64
+            / n as f64
+    };
     let sig_decisive = sig_results.iter().filter(|(_, _, r)| r.resolved).count();
     eprintln!(
         "=== BUILD GATE (#317 box 3) — sig = card 0 at 5 pts; full = every slot at 5 pts (#316 rates) ==="
@@ -1843,10 +1841,7 @@ fn leveled_population_balance_gate() {
         } else if sig_pct > hi || full_pct > hi {
             eprintln!(
                 "BUILD WARN (#317): tier {} maxed-investment win rate sig {:.1}% / full {:.1}% breaches ceiling {} — L3 losable cells are attrition-fragile (see it33 note); rides #356",
-                tname,
-                sig_pct,
-                full_pct,
-                hi
+                tname, sig_pct, full_pct, hi
             );
         }
         eprintln!(

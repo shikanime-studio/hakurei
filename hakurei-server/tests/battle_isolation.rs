@@ -125,7 +125,11 @@ async fn lobby_joins_route_to_distinct_instances() {
             .expect("release");
     }
 
-    let mut req = Request::new(SelectCharacterRequest { class: 0, declared_cards: Vec::new(), spell_points: Default::default() });
+    let mut req = Request::new(SelectCharacterRequest {
+        class: 0,
+        declared_cards: Vec::new(),
+        spell_points: Default::default(),
+    });
     req.extensions_mut().insert("player-x".to_string());
     let resp = lobby
         .select_character(req)
@@ -137,7 +141,11 @@ async fn lobby_joins_route_to_distinct_instances() {
         "registry lobby must return a battle id"
     );
 
-    let mut req = Request::new(SelectCharacterRequest { class: 1, declared_cards: Vec::new(), spell_points: Default::default() });
+    let mut req = Request::new(SelectCharacterRequest {
+        class: 1,
+        declared_cards: Vec::new(),
+        spell_points: Default::default(),
+    });
     req.extensions_mut().insert("player-y".to_string());
     let resp2 = lobby
         .select_character(req)
@@ -203,7 +211,7 @@ async fn declared_deck_is_validated_at_join() {
     let mut bad = Request::new(SelectCharacterRequest {
         class: 0,
         declared_cards: vec!["Master Spark".to_string(), deck[1].clone(), deck[2].clone()],
-            spell_points: Default::default(),
+        spell_points: Default::default(),
     });
     bad.extensions_mut().insert("player-deck".to_string());
     let err = lobby
@@ -308,10 +316,7 @@ async fn lobby_validates_authored_spell_points() {
     // A valid maxed-card build joins.
     let mut good = Request::new(SelectCharacterRequest {
         class: 0,
-        declared_cards: table[1..]
-            .iter()
-            .map(|c| c.name.to_string())
-            .collect(),
+        declared_cards: table[1..].iter().map(|c| c.name.to_string()).collect(),
         spell_points: [(0u32, 5u32)].into_iter().collect(),
     });
     good.extensions_mut().insert("player-x".to_string());

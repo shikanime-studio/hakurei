@@ -427,10 +427,7 @@ fn enter_battle(
 /// #401: assemble the join request from the picked class and declared deck.
 /// An undeclared deck (picker skipped) sends an empty declaration, which the
 /// server resolves with the legacy table-order fill.
-fn deck_choice(
-    player: &PlayerCharacter,
-    deck: &DeclaredDeck,
-) -> JoinRequest {
+fn deck_choice(player: &PlayerCharacter, deck: &DeclaredDeck) -> JoinRequest {
     let class = player.0.unwrap_or(0);
     JoinRequest {
         class,

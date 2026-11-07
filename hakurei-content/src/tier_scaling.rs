@@ -209,7 +209,11 @@ mod tests {
         let w = scaled("scarlet_devil_mansion", 1);
         let boss = &w.entities[&2];
         assert_eq!(boss.max_hp, 220, "authored boss HP must survive tier 1");
-        assert_eq!(w.boss_phases.get(&2).map(|p| p.cards.len()), Some(2), "#141: intro depth is 2 phases");
+        assert_eq!(
+            w.boss_phases.get(&2).map(|p| p.cards.len()),
+            Some(2),
+            "#141: intro depth is 2 phases"
+        );
     }
 
     #[test]
@@ -241,18 +245,33 @@ mod tests {
             let e = &bamboo.entities[&id];
             if authored == 100 {
                 assert_eq!(e.max_hp, 180, "top-rung mob bulk (ambush fairy included)");
-                assert_eq!(e.spellcard_set.len(), 3, "#370: top-rung mobs earn the tier kit");
+                assert_eq!(
+                    e.spellcard_set.len(),
+                    3,
+                    "#370: top-rung mobs earn the tier kit"
+                );
             } else {
                 // Bamboo's authored boss override is 150 hp — factor 140.
-                assert_eq!(e.max_hp, authored * 140 / 100, "top-rung authored-boss factor");
+                assert_eq!(
+                    e.max_hp,
+                    authored * 140 / 100,
+                    "top-rung authored-boss factor"
+                );
             }
         }
         let w = scaled("skirmish", 7);
         let skirmish0 = find_scenario("skirmish").build().unwrap();
         for id in enemy_ids(&w) {
             let authored = skirmish0.entities[&id].max_hp;
-            let expected = if authored == 100 { 180 } else { authored * 140 / 100 };
-            assert_eq!(w.entities[&id].max_hp, expected, "skirmish ladder at top rung");
+            let expected = if authored == 100 {
+                180
+            } else {
+                authored * 140 / 100
+            };
+            assert_eq!(
+                w.entities[&id].max_hp, expected,
+                "skirmish ladder at top rung"
+            );
         }
     }
 

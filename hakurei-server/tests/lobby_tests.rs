@@ -64,7 +64,11 @@ async fn second_client_join_flow_rejects_double_claim() {
     // 1. Player A claims Reimu.
     let a_claim: Result<_, Status> = lobby
         .select_character(lobby_req(
-            SelectCharacterRequest { class: REIMU, declared_cards: Vec::new(), spell_points: Default::default() },
+            SelectCharacterRequest {
+                class: REIMU,
+                declared_cards: Vec::new(),
+                spell_points: Default::default(),
+            },
             "player-a",
         ))
         .await;
@@ -94,7 +98,11 @@ async fn second_client_join_flow_rejects_double_claim() {
     // 3. Player B cannot double-claim Reimu.
     let b_double: Result<_, Status> = lobby
         .select_character(lobby_req(
-            SelectCharacterRequest { class: REIMU, declared_cards: Vec::new(), spell_points: Default::default() },
+            SelectCharacterRequest {
+                class: REIMU,
+                declared_cards: Vec::new(),
+                spell_points: Default::default(),
+            },
             "player-b",
         ))
         .await;
@@ -106,7 +114,11 @@ async fn second_client_join_flow_rejects_double_claim() {
     // 4. Player B claims Marisa (from the remainder).
     let b_claim: Result<_, Status> = lobby
         .select_character(lobby_req(
-            SelectCharacterRequest { class: MARISA, declared_cards: Vec::new(), spell_points: Default::default() },
+            SelectCharacterRequest {
+                class: MARISA,
+                declared_cards: Vec::new(),
+                spell_points: Default::default(),
+            },
             "player-b",
         ))
         .await;
@@ -184,7 +196,11 @@ async fn join_applies_enemy_tier_scaling_by_level() {
     };
     let claim = lobby
         .select_character(lobby_req(
-            SelectCharacterRequest { class: REIMU, declared_cards: Vec::new(), spell_points: Default::default() },
+            SelectCharacterRequest {
+                class: REIMU,
+                declared_cards: Vec::new(),
+                spell_points: Default::default(),
+            },
             "player-l7",
         ))
         .await
@@ -198,7 +214,10 @@ async fn join_applies_enemy_tier_scaling_by_level() {
     let enemies: Vec<_> = snap
         .entities
         .iter()
-        .filter(|e| e.faction != hakurei_core::world::FACTION_HAKUREI && e.faction != hakurei_core::world::FACTION_FOREST)
+        .filter(|e| {
+            e.faction != hakurei_core::world::FACTION_HAKUREI
+                && e.faction != hakurei_core::world::FACTION_FOREST
+        })
         .collect();
     assert!(!enemies.is_empty(), "skirmish must field enemy entities");
     for e in enemies {
