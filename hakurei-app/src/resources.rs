@@ -105,9 +105,7 @@ pub(crate) struct ProgressFetchInFlight(pub(crate) bool);
 
 /// #401: background GetProgress result (account level) → Bevy.
 #[derive(Resource, Clone)]
-pub(crate) struct ProgressTx(
-    pub(crate) mpsc::UnboundedSender<Result<u32, String>>,
-);
+pub(crate) struct ProgressTx(pub(crate) mpsc::UnboundedSender<Result<u32, String>>);
 
 #[derive(Resource)]
 pub(crate) struct ProgressRx(pub(crate) mpsc::UnboundedReceiver<Result<u32, String>>);

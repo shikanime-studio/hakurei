@@ -868,7 +868,10 @@ mod build_tests {
     fn declared_kit_subset_keeps_table_order_and_budget() {
         use crate::world::character::spellcards_for_class;
         let table = spellcards_for_class(crate::world::REIMU);
-        assert!(table.len() >= 4, "Reimu carries 4 cards; cap 3 leaves a choice");
+        assert!(
+            table.len() >= 4,
+            "Reimu carries 4 cards; cap 3 leaves a choice"
+        );
         // Declare the LAST three — order in the wire list must not matter.
         let mut names: Vec<String> = table[1..].iter().map(|c| c.name.to_string()).collect();
         names.reverse();
@@ -946,6 +949,9 @@ mod build_tests {
         assert_eq!(table.len(), 3);
         let names: Vec<String> = table.iter().map(|c| c.name.to_string()).collect();
         let kit = resolve_declared_kit(crate::world::MARISA, 3, &names).expect("full table");
-        assert_eq!(kit, crate::world::sim::kit_for_tier(crate::world::MARISA, 3));
+        assert_eq!(
+            kit,
+            crate::world::sim::kit_for_tier(crate::world::MARISA, 3)
+        );
     }
 }

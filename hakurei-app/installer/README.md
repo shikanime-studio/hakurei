@@ -34,7 +34,9 @@ Silent install / uninstall (used for verification):
 ## CI
 
 Producing the installer on CI requires a `windows-*` runner, tracked in
-#209. The script is pure NSIS with no local tool assumptions, so the CI
+
+## 209. The script is pure NSIS with no local tool assumptions, so the CI
+
 step is the same `makensis hakurei-app.nsi` invocation after the release
 build. Until the runner exists, this build path is local-only — the #207
 box 2 checkbox stays unchecked until a CI-produced artifact lands.

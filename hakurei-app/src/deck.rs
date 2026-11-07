@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use hakurei_core::progression::{
     apply_spell_points, kit_tier_for_level, resolve_declared_kit, tier_card_cap,
 };
-use hakurei_core::world::character::{spellcards_for_class, Spellcard, SpellEffect};
+use hakurei_core::world::character::{SpellEffect, Spellcard, spellcards_for_class};
 
 /// A declared deck ready for the `SelectCharacter` join handshake.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,11 +104,7 @@ pub fn step_points(points: &mut HashMap<String, u32>, name: &str, delta: i32) {
 /// before confirm.
 pub fn ap_tax(card: &Spellcard, pts: u32) -> u32 {
     if pts >= 4 && !matches!(card.effect, SpellEffect::Freeze) {
-        if pts >= 5 {
-            2
-        } else {
-            1
-        }
+        if pts >= 5 { 2 } else { 1 }
     } else {
         0
     }
@@ -262,9 +258,15 @@ mod tests {
         for _ in 0..POINT_CAP {
             step_points(&mut pts, "Dream Seal", -1);
         }
-        assert!(!pts.contains_key("Dream Seal"), "zero investment removes the entry");
+        assert!(
+            !pts.contains_key("Dream Seal"),
+            "zero investment removes the entry"
+        );
         step_points(&mut pts, "Dream Seal", -3);
-        assert!(!pts.contains_key("Dream Seal"), "floor at zero, never negative");
+        assert!(
+            !pts.contains_key("Dream Seal"),
+            "floor at zero, never negative"
+        );
     }
 
     #[test]
@@ -278,7 +280,11 @@ mod tests {
         let eff = effective_kit(REIMU, 5, &chosen, &pts).expect("valid deck+build");
         assert_eq!(eff.len(), 3);
         // 10 * 7 * 5 / 100 = 3 -> floor rule lifts to +5 flat; AP 3 + cap tax 2.
-        assert_eq!(eff[0].effect, SpellEffect::Damage(15), "+7%/pt floors at +1/pt");
+        assert_eq!(
+            eff[0].effect,
+            SpellEffect::Damage(15),
+            "+7%/pt floors at +1/pt"
+        );
         assert_eq!(eff[0].ap_cost, 5, "cap tax is +2 AP");
         // 12 * 7 * 4 / 100 = 3 -> +4 flat; AP 3 + 4-pt tax 1.
         assert_eq!(eff[2].effect, SpellEffect::Damage(16));
@@ -295,19 +301,29 @@ mod tests {
         let mut pts = HashMap::new();
         pts.insert(table[3].name.to_string(), 1); // Push(2) + ceil(1/2) = 3 cells
         let eff = effective_kit(REIMU, 5, &chosen, &pts).expect("valid deck+build");
-        assert_eq!(eff[2].effect, SpellEffect::Push(3), "+1 cell per 2 points, rounded UP");
-        assert_eq!(eff[2].ap_cost, table[3].ap_cost, "1 point is below the tax band");
+        assert_eq!(
+            eff[2].effect,
+            SpellEffect::Push(3),
+            "+1 cell per 2 points, rounded UP"
+        );
+        assert_eq!(
+            eff[2].ap_cost, table[3].ap_cost,
+            "1 point is below the tax band"
+        );
 
         // Freeze (Cirno): points change nothing, and 5 points buy NO tax.
         let cirno = spellcards_for_class(hakurei_core::world::CIRNO);
         assert_eq!(cirno[0].effect, SpellEffect::Freeze);
-        let chosen_c: Vec<String> =
-            cirno.iter().take(2).map(|c| c.name.to_string()).collect();
+        let chosen_c: Vec<String> = cirno.iter().take(2).map(|c| c.name.to_string()).collect();
         let mut pts_c = HashMap::new();
         pts_c.insert(cirno[0].name.to_string(), 5);
         let eff_c = effective_kit(hakurei_core::world::CIRNO, 3, &chosen_c, &pts_c)
             .expect("valid deck+build");
-        assert_eq!(eff_c[0].effect, SpellEffect::Freeze, "Freeze is not scalable");
+        assert_eq!(
+            eff_c[0].effect,
+            SpellEffect::Freeze,
+            "Freeze is not scalable"
+        );
         assert_eq!(eff_c[0].ap_cost, 3, "Freeze is TAX-EXEMPT (#316)");
     }
 

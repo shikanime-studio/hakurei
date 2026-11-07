@@ -16,13 +16,13 @@ use hakurei_core::world as core;
 use hakurei_core::world::character::{SpellEffect, Spellcard};
 use std::collections::HashMap;
 
+use crate::deck::{
+    POINT_CAP, ap_tax, cap_for_level, default_declaration, effective_kit, step_points,
+    validate_declaration, wire_build,
+};
 use crate::{
     AppState, AuthSession, DeclaredDeck, PlayerCharacter, PlayerLevel, ProgressFetchInFlight,
     ServerAddr,
-};
-use crate::deck::{
-    ap_tax, cap_for_level, default_declaration, effective_kit, step_points, validate_declaration,
-    wire_build, POINT_CAP,
 };
 
 pub struct CharSelectPlugin;
@@ -191,10 +191,7 @@ fn deck_picker_ui(
     mut pick: ResMut<DeckPicker>,
     level: Res<PlayerLevel>,
     card_press: Query<(&Interaction, &DeckCard), Changed<Interaction>>,
-    confirm_press: Query<
-        &Interaction,
-        (With<DeckConfirm>, Changed<Interaction>),
-    >,
+    confirm_press: Query<&Interaction, (With<DeckConfirm>, Changed<Interaction>)>,
     back_press: Query<&Interaction, (With<DeckBack>, Changed<Interaction>)>,
     mut cards: Query<(&DeckCard, &mut BackgroundColor)>,
     mut status: Query<&mut Text, (With<DeckStatus>, Without<CharOption>)>,
@@ -411,10 +408,7 @@ fn spawn_deck_panel(commands: &mut Commands, class: u32) -> Entity {
         .with_children(|root| {
             root.spawn((
                 Node::default(),
-                Text::new(format!(
-                    "{} — declare your deck",
-                    character_name(class)
-                )),
+                Text::new(format!("{} — declare your deck", character_name(class))),
                 TextFont {
                     font_size: 34.0,
                     ..default()
