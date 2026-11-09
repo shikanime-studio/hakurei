@@ -166,6 +166,21 @@ fn run_match(
     // be read as boss composition (the misread that produced #370's table).
     let mut boss_turns = 0u64;
     let mut boss_moves = 0u64;
+    // #331 it37: boss DECISION-BRANCH attribution — mirrors ai::decide's
+    // branch order (stale strafe -> cast -> starved strafe -> engaged
+    // pressing/parity strafe/bank -> band advance -> approach) so the
+    // ai_move% flatline (#331) and the mid-band park (#249/#295) become
+    // decidable from gate output: which branch carries each boss turn and
+    // under which budget constraint it ends. Harness-local mirror of the
+    // production predicates (world/ai.rs); keep the predicates in sync.
+    // it37 probe ledger: 806 cast / 341 stale_strafe / 403 starved_bank
+    // (mp==0 — boss_strafe needs MP) / 114 band_advance / 16 engaged_bank
+    // across the 48-match gate — the starved and engaged Move paths never
+    // fire, which is why cadence levers there are gate-inert.
+    let (mut bb_cast, mut bb_stale_strafe, mut bb_starved_move, mut bb_starved_bank) =
+        (0u64, 0u64, 0u64, 0u64);
+    let (mut bb_band_advance, mut bb_engaged_move, mut bb_engaged_bank, mut bb_other) =
+        (0u64, 0u64, 0u64, 0u64);
     let mut ticks = 0u64;
     let cap = 200u64;
     let mut lead_changes = 0u64;
@@ -261,6 +276,51 @@ fn run_match(
             };
             (c, cause)
         };
+        // #331 it37 branch attribution (see counters above): classify the
+        // boss's decision against PRE-step world state, mirroring ai::decide.
+        if w.boss_phases.contains_key(&active) {
+            let ent = &w.entities[&active];
+            let min_cost = ent
+                .spellcard_set
+                .iter()
+                .map(|c| c.ap_cost)
+                .min()
+                .unwrap_or(u32::MAX);
+            let engaged = ent
+                .spellcard_set
+                .iter()
+                .min_by_key(|c| (c.ap_cost, c.range))
+                .is_some_and(|c| {
+                    w.entities
+                        .values()
+                        .filter(|e| e.alive && is_player_team(e.faction))
+                        .any(|e| chebyshev(ent.pos, e.pos) <= c.range)
+                });
+            let stale = cast_streaks.get(&active).is_some_and(|n| *n >= 2);
+            match &cmd {
+                Command::ApplySpellcard { .. } => bb_cast += 1,
+                Command::Move { .. } => {
+                    if stale {
+                        bb_stale_strafe += 1;
+                    } else if ent.ap < min_cost {
+                        bb_starved_move += 1;
+                    } else if engaged {
+                        bb_engaged_move += 1;
+                    } else {
+                        bb_band_advance += 1;
+                    }
+                }
+                Command::EndTurn => {
+                    if engaged {
+                        bb_engaged_bank += 1;
+                    } else if ent.ap < min_cost {
+                        bb_starved_bank += 1;
+                    } else {
+                        bb_other += 1;
+                    }
+                }
+            }
+        }
         // #227 telemetry: per-entity consecutive casting turns. A streak >=3
         // from one tile is the turret-siege fingerprint; the fix direction
         // chosen for #227 must drive this to <=2 in normal play.
@@ -603,6 +663,14 @@ fn run_match(
         idle_end_ai: end_ai,
         boss_threat_turns: boss_turns,
         boss_threat_moves: boss_moves,
+        bb_cast,
+        bb_stale_strafe,
+        bb_starved_move,
+        bb_starved_bank,
+        bb_band_advance,
+        bb_engaged_move,
+        bb_engaged_bank,
+        bb_other,
     }
 }
 
@@ -675,6 +743,15 @@ struct MatchResult {
     /// composition denominators (player EndTurn causes are NOT this).
     boss_threat_turns: u64,
     boss_threat_moves: u64,
+    /// #331 it37: boss decision-BRANCH attribution (see run_match counters).
+    bb_cast: u64,
+    bb_stale_strafe: u64,
+    bb_starved_move: u64,
+    bb_starved_bank: u64,
+    bb_band_advance: u64,
+    bb_engaged_move: u64,
+    bb_engaged_bank: u64,
+    bb_other: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -1441,6 +1518,33 @@ fn leveled_population_balance_gate() {
             b_moves
         );
         tier_cast_share.insert(tname.clone(), b_casts as f64 / b_turns as f64 * 100.0);
+        // #331 it37: which ai::decide branch carries the boss's turns? The
+        // flatline + mid-park decomposition — cast share vs the movement
+        // branches and the budget-starved banks (see run_match counter docs).
+        let (bb_c, bb_ss, bb_sm, bb_sb, bb_ba, bb_em, bb_eb, bb_o) = (
+            rs.iter().map(|r| r.bb_cast).sum::<u64>(),
+            rs.iter().map(|r| r.bb_stale_strafe).sum::<u64>(),
+            rs.iter().map(|r| r.bb_starved_move).sum::<u64>(),
+            rs.iter().map(|r| r.bb_starved_bank).sum::<u64>(),
+            rs.iter().map(|r| r.bb_band_advance).sum::<u64>(),
+            rs.iter().map(|r| r.bb_engaged_move).sum::<u64>(),
+            rs.iter().map(|r| r.bb_engaged_bank).sum::<u64>(),
+            rs.iter().map(|r| r.bb_other).sum::<u64>(),
+        );
+        let bb_tot = (bb_c + bb_ss + bb_sm + bb_sb + bb_ba + bb_em + bb_eb + bb_o).max(1);
+        let bb_pct = |v: u64| v as f64 / bb_tot as f64 * 100.0;
+        eprintln!(
+            "  DIAG boss decision branches (#331 it37): cast {:.0}% | stale_strafe {:.0}% | band_advance {:.0}% | engaged move/bank {:.0}/{:.0}% | starved move/bank {:.0}/{:.0}% | other {:.0}% (n={} boss turns)",
+            bb_pct(bb_c),
+            bb_pct(bb_ss),
+            bb_pct(bb_ba),
+            bb_pct(bb_em),
+            bb_pct(bb_eb),
+            bb_pct(bb_sm),
+            bb_pct(bb_sb),
+            bb_pct(bb_o),
+            bb_tot
+        );
         eprintln!(
             "  DIAG idle split boss/player/ai: {:.0}/{:.0}/{:.0}% of idle ({} idle turns / {} ticks)",
             d_boss as f64 / d_tot as f64 * 100.0,
