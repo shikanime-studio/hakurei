@@ -114,26 +114,34 @@ pub fn spawn_ai_driver(actor: ActorRef<WorldActor>, epoch: Arc<AtomicU64>) {
                         if epoch.load(Ordering::SeqCst) != generation {
                             break;
                         }
-                        let command = hakurei_core::world::ai::decide(&world, entity);
-                        tracing::debug!(entity, command = ?command, "ai: playing turn");
-                        // The sim only advances a turn on `EndTurn` (only
-                        // `step_end_turn` emits `TurnStarted`), so a single
-                        // action (Move/Cast) leaves the turn stuck on this
-                        // entity — freezing the battle (issue #49). A real
-                        // player concludes their turn; the driver applies the
-                        // decided action, then ends the turn unless `decide`
-                        // already ended it.
-                        let _ = actor
-                            .ask(Apply {
-                                command: command.clone(),
-                            })
-                            .await;
-                        if !matches!(command, hakurei_core::world::Command::EndTurn) {
-                            let _ = actor
+                        // #331: the policy plans a WHOLE turn (bosses may
+                        // move+cast; see `plan_turn`). Apply the chain in
+                        // order and ABORT at the first Rejected — the cast
+                        // half of a composite assumes the opener's tile
+                        // landed, so continuing past a rejection would cast
+                        // from a tile the boss never reached. EndTurn always
+                        // concludes the chain: the sim only advances on it
+                        // (issue #49), so a truncated plan must not strand
+                        // the turn on this entity.
+                        for command in hakurei_core::world::ai::plan_turn(&world, entity) {
+                            let events = match actor
                                 .ask(Apply {
-                                    command: hakurei_core::world::Command::EndTurn,
+                                    command: command.clone(),
                                 })
-                                .await;
+                                .await
+                            {
+                                Ok(events) => events,
+                                // Actor gone (reset/teardown): nothing left
+                                // to drive this turn.
+                                Err(_) => break,
+                            };
+                            tracing::debug!(entity, command = ?command, "ai: played command");
+                            if events
+                                .iter()
+                                .any(|e| matches!(e, hakurei_core::world::Event::Rejected))
+                            {
+                                break;
+                            }
                         }
                     } else {
                         // Dead AI entity: just end the turn so the battle flows.

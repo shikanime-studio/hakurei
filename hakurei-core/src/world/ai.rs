@@ -12,6 +12,8 @@ use crate::world::types::{Command, EntityId, World};
 /// Choose the command for `actor` (must be the world's active entity).
 ///
 /// Priority: kill/freeze in range → approach the nearest enemy → end turn.
+/// Single-command turn shape; bosses needing move+cast composites are
+/// planned by [`plan_turn`] (#331).
 pub fn decide(world: &World, actor: EntityId) -> Command {
     let Some(entity) = world.entities.get(&actor) else {
         return Command::EndTurn;
@@ -646,4 +648,95 @@ mod strafe_live_tests {
             other => panic!("expected a cast, got {other:?}"),
         }
     }
+}
+
+/// #331 lever (a), boss-scoped: plan a WHOLE turn as a command chain.
+///
+/// The core policy (`decide`) stays one-command-per-call — mob turns and
+/// the existing unit tests keep their shape. Bosses alone get the composite
+/// shape: a deterministic reposition opener (when the #343 staleness
+/// backstop or the #295 pressing posture calls for motion), THEN the best
+/// cast from the post-move tile, then the caller's EndTurn. Cost model is
+/// unchanged — Move spends MP, cast spends AP — so this is a pure policy
+/// shape change: the wire sees the same Apply events, just more per turn.
+///
+/// Deterministic: pure function of the snapshot, no RNG, so battles replay
+/// identically. The move is simulated by re-pointing the snapshot, not by
+/// calling `step`, so planning needs no authoritative sim access.
+pub fn plan_turn(world: &World, actor: EntityId) -> Vec<Command> {
+    let Some(entity) = world.entities.get(&actor) else {
+        return vec![Command::EndTurn];
+    };
+    // Non-boss entities keep the legacy one-command turn. The chain ALWAYS
+    // ends in EndTurn (exactly one): the server driver advances the sim on
+    // it (issue #49) — a chain without it freezes the battle, a doubled one
+    // skips the next entity's turn.
+    if !world.boss_phases.contains_key(&actor) {
+        let command = decide(world, actor);
+        return if matches!(command, Command::EndTurn) {
+            vec![command]
+        } else {
+            vec![command, Command::EndTurn]
+        };
+    }
+
+    let enemies: Vec<EntityId> = world
+        .entities
+        .values()
+        .filter(|e| e.alive && is_hostile(entity.faction, e.faction))
+        .map(|e| e.id)
+        .collect();
+    if enemies.is_empty() || !entity.alive || actor != world.active_entity {
+        return vec![Command::EndTurn];
+    }
+
+    // Opener motion is a STRAFE (lateral, stays in the firing band — the
+    // adopted #331 shape), never an advance: closing on the player every
+    // casting turn is an aggression buff, not "fire and flight". Cadence
+    // honours the #143 discipline (every-turn strafe starves the quarter-AP
+    // income): parity-gated like the standing branches, plus the #343
+    // stale-tile trigger which always outranks cadence. The boss's preferred
+    // band stays phase-modulated inside `boss_strafe` (#295).
+    let stale = world
+        .cast_streaks
+        .get(&actor)
+        .is_some_and(|(tile, n)| *n >= 2 && Some(*tile) == Some(entity.pos));
+    let parity = (world.tick.wrapping_add(actor as u64)) % 2 == 1;
+    let wants_move = stale || (parity && entity.mp > 0);
+
+    let mut working = world.clone();
+    let mut plan: Vec<Command> = Vec::with_capacity(3);
+
+    if wants_move {
+        let opener = boss_strafe(world, actor, &enemies);
+        if let Some(Command::Move { actor: moved, path }) = opener {
+            if moved == actor && entity.mp >= path.len() as u32 {
+                if let Some(last) = path.last() {
+                    // Pre-step the move onto the working snapshot so the
+                    // cast plan sees the post-move tile. The command applied
+                    // to the real sim is still validated by `step` (frozen
+                    // gate, MP math); a rejection there only forfeits the
+                    // move — the cast below still fires from the plan's
+                    // assumed tile only if the move landed, which is why the
+                    // caller must abort the chain at the first rejection.
+                    let moved_entity = working.entities.get_mut(&actor).expect("actor present");
+                    moved_entity.pos = *last;
+                    moved_entity.mp -= path.len() as u32;
+                    plan.push(Command::Move {
+                        actor,
+                        path: path.clone(),
+                    });
+                }
+            }
+        }
+    }
+
+    // Cast plan from wherever the boss now stands (post-opener tile when
+    // the opener survived its validation, otherwise the original tile).
+    if let Some(cast) = best_spellcast(&working, actor, &enemies) {
+        plan.push(cast);
+    }
+
+    plan.push(Command::EndTurn);
+    plan
 }
