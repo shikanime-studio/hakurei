@@ -223,6 +223,16 @@
           };
 
           devenv.shells.default = {
+            # devenv defaults its root to builtins.getEnv "PWD" (flake-compat
+            # module) — empty under the pure eval `nix flake show` uses, which
+            # trips the shell's root assertion (#414). Keep PWD when the
+            # consumer provides one (--no-pure-eval devshells), fall back to
+            # the flake source path for pure evaluation.
+            devenv.root =
+              let
+                pwd = builtins.getEnv "PWD";
+              in
+              if pwd != "" then pwd else builtins.toString ./.;
             imports = [
               devlib.devenvModules.git
               devlib.devenvModules.nix
