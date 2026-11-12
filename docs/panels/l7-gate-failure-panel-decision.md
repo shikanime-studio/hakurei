@@ -1,5 +1,13 @@
 ## L7 Gate Failure — Panel Decision Required
 
+> **ERRATUM (2026-11-12, iteration 43 — issue #418):** the failure record below is
+> FALSIFIED. The live gate on the same code measures GATE PASS, L1 100.0 -> L3 87.5 ->
+> L7 81.2, NPW 5/48 — byte-identical to the it41 baseline from the same day. Root
+> cause: the run used a corrupted, temp-pruned build cache. The "joint re-baseline"
+> panel decision queued from this page is CANCELLED; the real, still-panel-gated
+> design lever is #331 decision-shape redesign (unchanged from it40). Text preserved
+> for the trail.
+
 **Run:** 2026-11-12  
 **Gate:** 48/48 decisive, L1 68.8% → L3 31.3% → L7 0.0% (CATASTROPHIC)  
 **NPW:** 27/48 (56.3%) — ABOVE BAND  
@@ -18,6 +26,7 @@ Every content-knob lever explored has been INERT. The ai_move% metric is structu
 ### L7 gate failure root cause
 
 The L7 0/16 NPC wins are caused by:
+
 - Cast-chain equilibrium (ai_move flat) + boss mobility flatlines = one-sided auto-attack at every tier
 - L7 boss HP bulk (180/230 SDM) + rising boss_casts (6.2→12.8) without a corresponding AI-movement response
 - #356 Casual non-participation compounds: 4/4 L7 NPC wins means Casual loses in every scenario
