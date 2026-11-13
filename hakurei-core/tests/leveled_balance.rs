@@ -187,6 +187,10 @@ fn run_match(
     let mut idle_turns = 0u64;
     let mut idle_frozen = 0u64;
     let (mut diag_boss_idle, mut diag_player_idle, mut diag_ai_idle) = (0u64, 0u64, 0u64);
+    // #419: ai-faction idle attribution — freeze / starved / placement.
+    // The ai faction idles ONLY at L7 (13% of idle vs 0% at L1/L3); this
+    // split is the diagnostic that names the cause per idle turn.
+    let (mut ai_idle_freeze, mut ai_idle_starved, mut ai_idle_placement) = (0u64, 0u64, 0u64);
     // #359 it4: player-team EndTurn causes — hold = #281 deliberate Turtle
     // double-hold, kit = no legal action available, move = reposition attempt
     // failed, ai = ai::decide (Generalist) passed.
@@ -383,6 +387,20 @@ fn run_match(
                 }
             } else {
                 diag_ai_idle += 1;
+                // #419: attribute the ai-faction idle turn. Same post-thaw
+                // fingerprint the #166 cc_pass check uses: step_end_turn
+                // clears the status before we observe it, so freeze_immune
+                // marks a freshly-thawed victim (the #342 fairy freeze
+                // screen), bare ap==0/mp==0 marks starvation, and anything
+                // else means the combatant held AP/MP and idled anyway
+                // (placement/aggro reachability).
+                if w.entities.get(&active).is_some_and(|e| e.freeze_immune) {
+                    ai_idle_freeze += 1;
+                } else if w.entities.get(&active).is_some_and(|e| e.ap == 0 && e.mp == 0) {
+                    ai_idle_starved += 1;
+                } else {
+                    ai_idle_placement += 1;
+                }
             }
             // #166 diagnostics: WHY was this turn dead? A freshly-thawed
             // victim has its status CLEARED by step_end_turn before it acts,
@@ -657,6 +675,9 @@ fn run_match(
         diag_boss_idle,
         diag_player_idle,
         diag_ai_idle,
+        ai_idle_freeze,
+        ai_idle_starved,
+        ai_idle_placement,
         idle_end_hold: end_hold,
         idle_end_kit: end_kit,
         idle_end_move: end_move,
@@ -731,6 +752,12 @@ struct MatchResult {
     diag_boss_idle: u64,
     diag_player_idle: u64,
     diag_ai_idle: u64,
+    /// #419: ai-faction idle attribution — freeze (post-thaw
+    /// freeze_immune fingerprint, the #342 fairy screen) / starved
+    /// (ap==0 && mp==0) / placement (held resources but idled anyway).
+    ai_idle_freeze: u64,
+    ai_idle_starved: u64,
+    ai_idle_placement: u64,
     /// #359 it4: player-team EndTurns by cause — "hold" is the #281
     /// deliberate Turtle double-hold, "kit" is no-legal-action poverty,
     /// "move" is a blocked/immobile reposition attempt, "ai" is ai::decide
@@ -1552,6 +1579,23 @@ fn leveled_population_balance_gate() {
             d_ai as f64 / d_tot as f64 * 100.0,
             d_boss + d_pl + d_ai,
             total_ticks
+        );
+        // #419: attribute the ai-faction idle turns (the L7-only 13% vs
+        // 0% signal). freeze = post-thaw freeze_immune fingerprint (#342
+        // fairy screen), starved = ap==0/mp==0, placement = held
+        // resources but idled anyway (reachability/aggro).
+        let (aif, ais, aip) = (
+            rs.iter().map(|r| r.ai_idle_freeze).sum::<u64>(),
+            rs.iter().map(|r| r.ai_idle_starved).sum::<u64>(),
+            rs.iter().map(|r| r.ai_idle_placement).sum::<u64>(),
+        );
+        let ai_tot = (aif + ais + aip).max(1);
+        eprintln!(
+            "  DIAG ai-idle attribution (#419): freeze {:.0}% | starved {:.0}% | placement {:.0}% (n={} ai idle turns)",
+            aif as f64 / ai_tot as f64 * 100.0,
+            ais as f64 / ai_tot as f64 * 100.0,
+            aip as f64 / ai_tot as f64 * 100.0,
+            aif + ais + aip
         );
         eprintln!(
             "{:>10} | {:>4.1} | ticks {:>5.1} | leads {:.1} | margin {:>4.1}% | idle {:>4.1}% (frozen {:>4.1}) | idleAP/100t {:.1} | phase_reach {} | ai_move% {:.1} | max_streak {}/3 | cap_hits {}/{} (#343) | boss_casts {:.1} | band adj/mid/far {:.0}/{:.0}/{:.0}% (n={}) | dmg_taken {} | causes approach/stance/player/death/disp/idle {:.0}/{:.0}/{:.0}/{:.0}/{:.0}/{:.0}% (#360: band-transition causes #250 — `approach` = boss closed the band, i.e. boss agency; NOT death causes and NOT application faults)",
