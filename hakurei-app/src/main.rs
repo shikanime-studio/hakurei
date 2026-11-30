@@ -1,4 +1,4 @@
-//! Hakurei thin-client — gpui shell (ADR-0008), driven by server snapshots.
+//! Hakurei thin-client — gpui shell, driven by server snapshots.
 //!
 //! Architecture: the client holds a read-only projection rebuilt from
 //! snapshots; it never holds authoritative state. A background tokio runtime
@@ -6,7 +6,7 @@
 //!
 //! The window, screen state machine (Login → CharacterSelect → World →
 //! Battle), the per-screen UIs (#429–#431), the battle view (#432), and
-//! HUD/input (#433) are all native gpui (ADR-0008). Bevy is gone (#435).
+//! HUD/input (#433) are all native gpui. Bevy is gone (#435).
 //!
 //! Controls (player controls every entity whose faction is not Youkai Mountain;
 //! Mountain entities are driven by the server-side AI):

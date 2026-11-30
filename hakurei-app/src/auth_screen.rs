@@ -1,4 +1,4 @@
-//! gpui login screen (#429 — port of the old Bevy auth screen, ADR-0008).
+//! gpui login screen (#429 — port of the old Bevy auth screen).
 //!
 //! The OIDC flow itself lives in the framework-free `auth` module; this view
 //! only presents status/error and starts the login task. Outcomes travel over

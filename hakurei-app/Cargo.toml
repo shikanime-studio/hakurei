@@ -5,7 +5,7 @@ edition = "2024"
 build = "build.rs"
 
 [dependencies]
-# gpui is the UI framework (ADR-0008); Bevy/winit/naga_oil left with #435.
+# gpui is the UI framework; Bevy/winit/naga_oil left with #435.
 gpui = "0.2.2"
 tokio = { version = "1", features = [
   "macros",

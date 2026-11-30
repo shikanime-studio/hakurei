@@ -1,4 +1,4 @@
-//! gpui character select screen (#430 — port of the old Bevy roster, ADR-0008).
+//! gpui character select screen (#430 — port of the old Bevy roster).
 //!
 //! Renders the roster as buttons; a click sends the chosen class id over
 //! `select_tx` and the shell advances the state machine. The deck picker that

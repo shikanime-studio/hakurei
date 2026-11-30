@@ -1,11 +1,10 @@
-//! gpui battle view (#432 — port of grid/camera/battle_fx, ADR-0008).
+//! gpui battle view (#432 — port of grid/camera/battle_fx).
 //!
 //! The real-time board renders with gpui's retained 2D: grid cells as styled
 //! divs, entities as markers inside their cell, driven by the authoritative
-//! `ProjectionWorld` snapshots forwarded from the net task. (A raw wgpu
-//! interop canvas was the ADR's first sketch; gpui 0.2's renderer is
-//! blade-based, so retained 2D elements are the native path — the spike #426
-//! and this port confirm no wgpu interop is needed.)
+//! `ProjectionWorld` snapshots forwarded from the net task. (gpui 0.2's
+//! renderer is blade-based, so retained 2D elements are the native path —
+//! the spike #426 and this port confirm no wgpu interop is needed.)
 
 use gpui::{
     Context, InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement,
