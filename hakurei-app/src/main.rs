@@ -4,9 +4,12 @@
 //! snapshots; it never holds authoritative state. A background tokio runtime
 //! owns the gRPC connection. The UI communicates via channels.
 //!
-//! The window, screen state machine (Login → CharacterSelect → World →
-//! Battle), the per-screen UIs (#429–#431), the battle view (#432), and
-//! HUD/input (#433) are all native gpui. Bevy is gone (#435).
+//! Module map (gpui best practice — one view per module):
+//! - `shell` — root view + screen state machine (Login → CharacterSelect →
+//!   World → Battle)
+//! - `auth_screen`, `char_select`, `deck`, `battle_view` — the per-screen UIs
+//! - `net` — background gRPC task, framework-agnostic
+//! - `auth`, `session_store`, `config` — session/config plumbing
 //!
 //! Controls (player controls every entity whose faction is not Youkai Mountain;
 //! Mountain entities are driven by the server-side AI):
@@ -24,173 +27,17 @@ mod config;
 mod deck;
 mod net;
 mod session_store;
+mod shell;
+
 use auth::{AuthConfig, Session};
 use auth_screen::AuthScreen;
 use battle_view::BattleScreen;
 use char_select::CharSelect;
 use deck::DeckScreen;
 use net::{Command, ProjectionUpdate};
+use shell::{Screen, Shell};
 
-use gpui::{
-    AppContext, Application, Bounds, Context, InteractiveElement, IntoElement, ParentElement,
-    Render, StatefulInteractiveElement, Styled, WeakEntity, WindowBounds, WindowOptions,
-};
-
-// ---------- gpui shell (#428) ----------
-
-/// The gpui-side screen state machine.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Screen {
-    Login,
-    CharacterSelect,
-    World,
-    Battle,
-}
-
-impl Screen {
-    fn title(self) -> &'static str {
-        match self {
-            Screen::Login => "Login (real UI in #429)",
-            Screen::CharacterSelect => "Character select (real UI in #430)",
-            Screen::World => "Deck / world hub (real UI in #431)",
-            Screen::Battle => "Battle (canvas in #432, HUD in #433)",
-        }
-    }
-
-    fn next(self) -> Screen {
-        match self {
-            Screen::Login => Screen::CharacterSelect,
-            Screen::CharacterSelect => Screen::World,
-            Screen::World => Screen::Battle,
-            Screen::Battle => Screen::Battle,
-        }
-    }
-}
-
-/// Root view: window chrome + screen state machine + channel handles the
-/// per-screen units will consume.
-struct Shell {
-    screen: Screen,
-    this: Option<WeakEntity<Shell>>,
-    /// #429: the gpui login view, shown while `screen == Screen::Login`.
-    auth_view: gpui::Entity<AuthScreen>,
-    /// Last login outcome error (shown on the login screen).
-    login_error: Option<String>,
-    /// #430: the gpui character select view.
-    char_view: gpui::Entity<CharSelect>,
-    /// The class picked on the character select screen.
-    player_character: Option<u32>,
-    /// #431: the gpui deck declaration view, shown while `screen == World`.
-    deck_view: gpui::Entity<DeckScreen>,
-    /// Confirmed deck waiting for the net task (#432) to join with.
-    pending_join: Option<net::JoinRequest>,
-    /// #432: the gpui battle view, shown while `screen == Battle`.
-    battle_view: gpui::Entity<BattleScreen>,
-    /// Net task lifecycle + connection inputs (consumed on entering Battle).
-    net_started: bool,
-    session: Option<Session>,
-    sso: Option<AuthConfig>,
-    session_store: std::sync::Arc<dyn session_store::SessionStore>,
-    cmd_tx: mpsc::UnboundedSender<Command>,
-    update_rx: Option<mpsc::UnboundedReceiver<ProjectionUpdate>>,
-    reset_tx: mpsc::UnboundedSender<()>,
-    join_rx: Option<mpsc::UnboundedReceiver<net::JoinRequest>>,
-    cmd_rx: Option<mpsc::UnboundedReceiver<Command>>,
-    reset_rx: Option<mpsc::UnboundedReceiver<()>>,
-    update_tx: Option<mpsc::UnboundedSender<ProjectionUpdate>>,
-    #[allow(dead_code)]
-    progress_rx: mpsc::UnboundedReceiver<Result<u32, String>>,
-    addr: String,
-    #[allow(dead_code)]
-    dev_mode: bool,
-}
-
-impl Render for Shell {
-    fn render(
-        &mut self,
-        _window: &mut gpui::Window,
-        _cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let next = self.screen.next();
-        let this = self.this.clone();
-        let body: gpui::AnyElement = match self.screen {
-            // #429: the real gpui login view.
-            Screen::Login => gpui::div()
-                .size_full()
-                .flex()
-                .flex_col()
-                .child(self.auth_view.clone())
-                .child(if let Some(err) = &self.login_error {
-                    gpui::div()
-                        .p_2()
-                        .text_sm()
-                        .text_color(gpui::rgb(0xff6666))
-                        .child(format!("Session restore failed: {err}"))
-                        .into_any_element()
-                } else {
-                    gpui::div().into_any_element()
-                })
-                .into_any_element(),
-            // #430: the real gpui character select view.
-            Screen::CharacterSelect => gpui::div()
-                .size_full()
-                .child(self.char_view.clone())
-                .into_any_element(),
-            // #431: the real gpui deck declaration view.
-            Screen::World => gpui::div()
-                .size_full()
-                .child(self.deck_view.clone())
-                .into_any_element(),
-            // #432: the real gpui battle view.
-            Screen::Battle => gpui::div()
-                .size_full()
-                .child(self.battle_view.clone())
-                .into_any_element(),
-            screen => gpui::div()
-                .size_full()
-                .flex()
-                .flex_col()
-                .child(
-                    gpui::div()
-                        .p_4()
-                        .text_xl()
-                        .child(format!("Hakurei — {}", screen.title())),
-                )
-                .into_any_element(),
-        };
-        gpui::div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(gpui::rgb(0x191b1f))
-            .text_color(gpui::rgb(0xf0f0f0))
-            .child(body)
-            .child(if matches!(self.screen, Screen::Login | Screen::CharacterSelect | Screen::World) {
-                // Login (#429), character select (#430), deck (#431) advance themselves.
-                gpui::div().into_any_element()
-            } else {
-                gpui::div()
-                    .id("advance-screen")
-                    .m_4()
-                    .px_4()
-                    .py_2()
-                    .border_1()
-                    .border_color(gpui::rgb(0x888888))
-                    .cursor_pointer()
-                    .child(if next == self.screen {
-                        "Enter battle".to_string()
-                    } else {
-                        format!("Continue → {:?}", next)
-                    })
-                    .on_click(move |_, _, cx| {
-                        if let Some(this) = this.clone() {
-                            let _ = this.update(cx, move |shell, _| shell.screen = next);
-                        }
-                    })
-                    .into_any_element()
-            })
-    }
-}
+use gpui::{AppContext, Application, Bounds, Context, WeakEntity, WindowBounds, WindowOptions};
 
 fn main() {
     // #207 box 5: `HAKUREI_SERVER` still overrides, but an env-free launch
@@ -386,7 +233,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::Screen;
+    use crate::shell::Screen;
 
     #[test]
     fn window_icon_does_not_panic_with_missing_ico() {

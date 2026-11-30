@@ -1,10 +1,11 @@
-//! gpui battle view (#432 — port of grid/camera/battle_fx).
+//! gpui battle view (#432 — port of the old isometric board, #449 polish).
 //!
-//! The real-time board renders with gpui's retained 2D: grid cells as styled
-//! divs, entities as markers inside their cell, driven by the authoritative
-//! `ProjectionWorld` snapshots forwarded from the net task. (gpui 0.2's
-//! renderer is blade-based, so retained 2D elements are the native path —
-//! the spike #426 and this port confirm no wgpu interop is needed.)
+//! The board renders with gpui retained 2D in the 2:1 dimetric projection
+//! from docs/design/isometric-view.md: each cell is an absolutely positioned
+//! tile (CC0 texture when present, flat color otherwise), with translucent
+//! overlays for reachable cells / hover and a faction-colored marker + HP
+//! label for entities. gpui 0.2's renderer is blade-based (no wgpu interop),
+//! so retained 2D elements are the native path.
 
 use gpui::{
     Context, InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement,
@@ -14,8 +15,13 @@ use tokio::sync::mpsc;
 
 use crate::net::{Command, ProjectionWorld};
 
-/// Pixel size of one board cell.
-const CELL: f32 = 44.0;
+/// Pixel size of one board cell (2:1 isometric diamond).
+const TILE_W: f32 = 64.0;
+const TILE_H: f32 = 32.0;
+
+/// CC0 isometric forest tile (docs/design/asset-sources.md), 128x64, drawn
+/// scaled to TILE_W x TILE_H. Falls back to a flat color when missing.
+const TILE_PNG: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/tile_forest.png");
 
 pub struct BattleScreen {
     pub world: Option<ProjectionWorld>,
@@ -23,6 +29,8 @@ pub struct BattleScreen {
     cmd_tx: mpsc::UnboundedSender<Command>,
     /// Battle reset ("Play Again").
     reset_tx: mpsc::UnboundedSender<()>,
+    /// Currently hovered cell (drives the yellow highlight).
+    hover: Option<(i32, i32)>,
     pub(crate) this: Option<WeakEntity<BattleScreen>>,
 }
 
@@ -35,17 +43,31 @@ impl BattleScreen {
             world: None,
             cmd_tx,
             reset_tx,
+            hover: None,
             this: None,
         }
     }
 }
 
 fn faction_color(faction: u32) -> u32 {
-    // Mirror of the old Bevy palette: player factions blue/green, mountain red.
+    // Player factions blue, Youkai Mountain red.
     match faction {
         0 | 1 => 0x4488ff,
         _ => 0xcc4444,
     }
+}
+
+/// Chebyshev distance on the integer lattice (the sim's metric).
+fn chebyshev(a: (i32, i32), b: (i32, i32)) -> i32 {
+    (a.0 - b.0).abs().max((a.1 - b.1).abs())
+}
+
+/// Cell center in board pixels for the 2:1 projection
+/// (world_x = (gx - gy) * TILE_W/2, world_y = (gx + gy) * TILE_H/2).
+fn cell_center(x: i32, y: i32, board_w: f32) -> (f32, f32) {
+    let cx = (x - y) as f32 * (TILE_W / 2.0) + board_w / 2.0;
+    let cy = (x + y) as f32 * (TILE_H / 2.0) + TILE_H / 2.0;
+    (cx, cy)
 }
 
 impl Render for BattleScreen {
@@ -74,54 +96,128 @@ impl Render for BattleScreen {
                 }
             }
         }
+        // Reachable cells for the active entity: Chebyshev distance ≤ MP,
+        // in bounds, not blocked by another living entity.
+        let active_pos = by_pos
+            .values()
+            .find(|e| e.id == world.active_entity)
+            .and_then(|e| e.pos.clone());
+        let active_mp = by_pos
+            .values()
+            .find(|e| e.id == world.active_entity)
+            .map(|e| e.mp)
+            .unwrap_or(0);
+        let mut reachable: std::collections::HashSet<(i32, i32)> =
+            std::collections::HashSet::new();
+        if let Some(ap) = active_pos {
+            for y in 0..world.height as i32 {
+                for x in 0..world.width as i32 {
+                    let occupied = by_pos
+                        .get(&(x, y))
+                        .map(|e| e.id != world.active_entity)
+                        .unwrap_or(false);
+                    if !occupied && chebyshev((x, y), (ap.x, ap.y)) <= active_mp as i32 {
+                        reachable.insert((x, y));
+                    }
+                }
+            }
+        }
+
         let this = self.this.clone();
         let cmd_tx = self.cmd_tx.clone();
         let active = world.active_entity;
-        let rows: Vec<gpui::AnyElement> = (0..world.height as i32)
-            .map(|y| {
-                let cells: Vec<gpui::AnyElement> = (0..world.width as i32)
-                    .map(|x| {
-                        let marker = by_pos.get(&(x, y));
-                        let (bg, label) = match marker {
-                            Some(e) => (
-                                faction_color(e.faction),
-                                format!("{} HP{}", e.id, e.hp),
-                            ),
-                            None => (0x23262b, String::new()),
-                        };
-                        // #433: click a cell to move the active entity there.
-                        let this = this.clone();
-                        let cmd_tx = cmd_tx.clone();
+        let hover = self.hover;
+        let board_w = (world.width + world.height) as f32 * (TILE_W / 2.0);
+        let board_h = (world.width + world.height) as f32 * (TILE_H / 2.0);
+        let has_tile = std::path::Path::new(TILE_PNG).is_file();
+
+        let cells: Vec<gpui::AnyElement> = (0..world.height as i32)
+            .flat_map(|y| (0..world.width as i32).map(move |x| (x, y)))
+            .map(|(x, y)| {
+                let marker = by_pos.get(&(x, y));
+                let (cx, cy) = cell_center(x, y, board_w);
+                let is_reachable = reachable.contains(&(x, y));
+                let is_hover = hover == Some((x, y));
+                let this = this.clone();
+                let cmd_tx = cmd_tx.clone();
+                let this_hover = this.clone();
+                let mut cell = gpui::div()
+                    .id((y * 4096 + x) as usize)
+                    .absolute()
+                    .left(gpui::px(cx - TILE_W / 2.0))
+                    .top(gpui::px(cy - TILE_H / 2.0))
+                    .w(gpui::px(TILE_W))
+                    .h(gpui::px(TILE_H))
+                    .cursor_pointer();
+                // Base tile: texture when vendored, flat checker otherwise.
+                if has_tile {
+                    cell = cell.child(gpui::img(TILE_PNG).w(gpui::px(TILE_W)).h(gpui::px(TILE_H)));
+                } else {
+                    let base = if (x + y) % 2 == 0 { 0x2a4a2f } else { 0x23262b };
+                    cell = cell.bg(gpui::rgb(base));
+                }
+                // Reachable highlight (green) / hover highlight (yellow).
+                if is_reachable {
+                    cell = cell.child(
                         gpui::div()
-                            .id((y * 4096 + x) as usize)
-                            .w(gpui::px(CELL))
-                            .h(gpui::px(CELL))
-                            .border_1()
-                            .border_color(gpui::rgb(0x3a3d42))
-                            .bg(gpui::rgb(bg))
-                            .cursor_pointer()
+                            .absolute()
+                            .inset_0()
+                            .bg(gpui::rgba(0x44cc4455)),
+                    );
+                }
+                if is_hover {
+                    cell = cell.child(
+                        gpui::div()
+                            .absolute()
+                            .inset_0()
+                            .bg(gpui::rgba(0xe8d44455)),
+                    );
+                }
+                // Entity marker: faction-colored disc + HP label.
+                if let Some(e) = marker {
+                    cell = cell.child(
+                        gpui::div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size_full()
                             .child(
                                 gpui::div()
+                                    .w(gpui::px(24.0))
+                                    .h(gpui::px(24.0))
+                                    .rounded_full()
+                                    .bg(gpui::rgb(faction_color(e.faction)))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
                                     .text_xs()
                                     .text_color(gpui::rgb(0xf0f0f0))
-                                    .child(label),
-                            )
-                            .on_click(move |_, _, cx| {
-                                let cmd = Command::Move {
-                                    actor: active,
-                                    path: vec![hakurei_client::world::Coord { x, y }],
-                                };
-                                let _ = cmd_tx.send(cmd);
-                                if let Some(this) = this.clone() {
-                                    let _ = this.update(cx, |_, cx| cx.notify());
-                                }
-                            })
-                            .into_any_element()
-                    })
-                    .collect();
-                gpui::div().flex().flex_row().children(cells).into_any_element()
+                                    .child(format!("{}", e.hp)),
+                            ),
+                    );
+                }
+                cell.on_mouse_move(move |_, _, cx| {
+                    if let Some(this) = this_hover.clone() {
+                        let _ = this.update(cx, |b, cx| {
+                            b.hover = Some((x, y));
+                            cx.notify();
+                        });
+                    }
+                })
+                .on_click(move |_, _, cx| {
+                    let cmd = Command::Move {
+                        actor: active,
+                        path: vec![hakurei_client::world::Coord { x, y }],
+                    };
+                    let _ = cmd_tx.send(cmd);
+                    if let Some(this) = this.clone() {
+                        let _ = this.update(cx, |_, cx| cx.notify());
+                    }
+                })
+                .into_any_element()
             })
             .collect();
+
         let status = match world.winner {
             Some(w) => format!("winner: entity {w}"),
             None => format!("tick {} — active entity {}", world.tick, world.active_entity),
@@ -148,7 +244,13 @@ impl Render for BattleScreen {
             .text_color(gpui::rgb(0xf0f0f0))
             .child(gpui::div().text_xl().child("Battle"))
             .child(gpui::div().text_sm().child(status))
-            .child(gpui::div().flex().flex_col().children(rows))
+            .child(
+                gpui::div()
+                    .relative()
+                    .w(gpui::px(board_w))
+                    .h(gpui::px(board_h))
+                    .children(cells),
+            )
             .child(gpui::div().text_sm().child(active_stats))
             .child(
                 gpui::div()
