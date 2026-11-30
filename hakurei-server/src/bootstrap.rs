@@ -82,6 +82,12 @@ pub async fn build_pair(service: WorldServiceImpl) -> Result<ServePair, String> 
     let mut lobby_svc = lobby::build(lobby_actor);
     lobby_svc.progression = Some(progression);
     lobby_svc.sheets = Some(sheets);
+    // Exploration: one shared positions map between overworld (travel) and
+    // lobby (battle seeding from the current zone's encounter).
+    let positions: std::sync::Arc<
+        std::sync::Mutex<std::collections::HashMap<String, String>>,
+    > = Default::default();
+    lobby_svc.positions = Some(positions.clone());
     let lobby = tonic::service::interceptor::InterceptedService::new(
         LobbyServiceServer::new(lobby_svc)
             .max_decoding_message_size(decode)
@@ -89,7 +95,7 @@ pub async fn build_pair(service: WorldServiceImpl) -> Result<ServePair, String> 
         interceptor.clone(),
     );
     let overworld = overworld::build_bounded(
-        overworld::OverworldServiceImpl::new(),
+        overworld::OverworldServiceImpl::with_shared_positions(positions),
         interceptor,
         decode,
         encode,

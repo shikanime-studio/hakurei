@@ -35,6 +35,9 @@ pub struct LobbyServiceImpl {
         Option<std::sync::Arc<tokio::sync::Mutex<hakurei_core::progression::ProgressionStore>>>,
     /// #79 slice 2: durable sheet store (pg when configured).
     pub sheets: Option<crate::sheet::SheetStore>,
+    /// Shared overworld positions: battles seed from the zone the player
+    /// is standing in (exploration), falling back to the boot scenario.
+    pub positions: Option<std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>>,
 }
 
 #[async_trait::async_trait]
@@ -132,7 +135,23 @@ impl LobbyService for LobbyServiceImpl {
         let battle_id = if let Some(registry) = &self.registry {
             // #79 slice 3: the private battle's player entity spawns with the
             // sheet's kit tier (L1-2 first card, L3-4 two, L5+ full kit).
-            let (scenario_name, mut world) = crate::world_impl::seed_world_named();
+            // Exploration: seed the battle from the player's current zone
+            // encounter when one is bound; hubs/None fall back to the boot
+            // scenario (env HAKUREI_SCENARIO).
+            let (scenario_name, mut world) = match &self.positions {
+                Some(positions) => {
+                    let zone_id = positions.lock().unwrap().get(&subject_ref).cloned();
+                    let encounter = zone_id
+                        .as_deref()
+                        .and_then(hakurei_content::find_zone)
+                        .and_then(|z| z.encounter);
+                    match encounter {
+                        Some(name) => crate::world_impl::seed_world_for(name),
+                        None => crate::world_impl::seed_world_named(),
+                    }
+                }
+                None => crate::world_impl::seed_world_named(),
+            };
             // #184 slice 2: load the level too so milestone budget bonuses
             // apply on top of the tier kit.
             let sheet = match &self.sheets {
@@ -256,5 +275,6 @@ pub fn build(actor: ActorRef<WorldActor>) -> LobbyServiceImpl {
         registry: None,
         progression: None,
         sheets: None,
+        positions: None,
     }
 }

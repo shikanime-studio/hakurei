@@ -398,7 +398,13 @@ pub(crate) fn seed_world() -> core::World {
 /// gatekeeper coupling and the bamboo ambush on scenario identity.
 pub(crate) fn seed_world_named() -> (String, core::World) {
     let name = std::env::var("HAKUREI_SCENARIO").unwrap_or_else(|_| "skirmish".into());
-    let scenario = hakurei_core::world::find_scenario(&name);
+    seed_world_for(&name)
+}
+
+/// Seed a battle for a named scenario (zone encounters pass their zone's
+/// scenario here; unknown names fall back to `skirmish` in `find_scenario`).
+pub(crate) fn seed_world_for(name: &str) -> (String, core::World) {
+    let scenario = hakurei_core::world::find_scenario(name);
     match scenario.build() {
         Ok(world) => {
             // #227 wiring gap: phase attachments (#165) and the boss-posture
@@ -412,7 +418,7 @@ pub(crate) fn seed_world_named() -> (String, core::World) {
             let mut world = world;
             hakurei_content::boss_attachments::attach_boss_phases(&mut world, 3);
             tracing::info!(scenario = scenario.name, "seeded battle scenario");
-            (name, world)
+            (name.to_string(), world)
         }
         Err(e) => panic!("invalid scenario {name}: {e}"),
     }

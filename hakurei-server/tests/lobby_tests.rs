@@ -38,6 +38,8 @@ async fn second_client_join_flow_rejects_double_claim() {
         actor: svc.actor.clone(),
         registry: None,
         progression: None,
+        
+        positions: None,
         sheets: None,
     };
 
@@ -192,6 +194,8 @@ async fn join_applies_enemy_tier_scaling_by_level() {
         actor: svc.actor.clone(),
         registry: Some(registry.clone()),
         progression: None,
+        
+        positions: None,
         sheets: Some(store),
     };
     let claim = lobby
@@ -228,3 +232,4 @@ async fn join_applies_enemy_tier_scaling_by_level() {
         );
     }
 }
+

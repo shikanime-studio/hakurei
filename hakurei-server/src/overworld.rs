@@ -35,6 +35,14 @@ impl OverworldServiceImpl {
         Self::default()
     }
 
+    /// Build with a shared positions map so the lobby can seed battles from
+    /// the zone the player is standing in.
+    pub fn with_shared_positions(
+        positions: std::sync::Arc<Mutex<HashMap<String, String>>>,
+    ) -> Self {
+        Self { positions }
+    }
+
     /// Current zone for a subject, defaulting to the login hub without
     /// materializing a row (read-only visitors stay lazy).
     fn location_of(&self, positions: &HashMap<String, String>, subject: &str) -> String {
@@ -42,6 +50,12 @@ impl OverworldServiceImpl {
             .get(subject)
             .cloned()
             .unwrap_or_else(|| LOGIN_ZONE.to_string())
+    }
+
+    /// Zone a subject currently occupies (for battle seeding).
+    pub fn zone_of(&self, subject: &str) -> String {
+        let positions = self.positions.lock().unwrap();
+        self.location_of(&positions, subject)
     }
 }
 
