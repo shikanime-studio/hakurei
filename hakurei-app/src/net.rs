@@ -1,16 +1,14 @@
-//! Background networking for the thin client (framework-agnostic).
+//! Background networking for the thin client (framework-agnostic, ADR-0008).
 //!
 //! A dedicated tokio runtime (in its own OS thread) owns the gRPC connection.
 //! It:
 //! 1. Connects to the server and calls Subscribe() — a stream of full world
 //!    snapshots (one immediately, then one per state change; ADR-0007).
-//! 2. Forwards each snapshot into an unbounded channel to the UI.
-//! 3. Reads outgoing commands from the UI and issues them as individual
+//! 2. Forwards each snapshot into an unbounded channel to Bevy.
+//! 3. Reads outgoing commands from Bevy and issues them as individual
 //!    Move/CastSpellcard/EndTurn RPCs.
 //!
-//! The UI communicates purely via channels — no locks on the render path.
-//! This module carries no UI-framework imports so the gpui port reuses it
-//! unchanged (the `Resource` wrappers live in `resources.rs`).
+//! Bevy communicates purely via channels — no locks on the render path.
 
 use std::sync::Arc;
 use std::thread;

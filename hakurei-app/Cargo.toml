@@ -5,21 +5,8 @@ edition = "2024"
 build = "build.rs"
 
 [dependencies]
-# #426 spike: gpui as the UI framework (ADR-0008). Removed again if the spike
-# fails; the migration keeps it.
+# gpui is the UI framework (ADR-0008); Bevy/winit/naga_oil left with #435.
 gpui = "0.2.2"
-bevy = "0.16"
-image = "0.25"
-winit = "0.30"
-# ponytail: disable naga_oil's `glsl` feature. On Metal, wgpu consumes MSL, so the
-# GLSL header naga_oil generates for every composed module is dead — but on this
-# toolchain (Bevy 0.16.1 + naga 24.0.0) that header hits naga's GLSL backend
-# `unreachable!()` (AddressSpace::Handle) and panics at launch. Overriding bevy's
-# feature set here removes the only caller of naga::back::glsl. Re-enable only if
-# a GL/GLES backend is actually targeted.
-naga_oil = { version = "0.17", default-features = false, features = [
-  "test_shader",
-] }
 tokio = { version = "1", features = [
   "macros",
   "rt-multi-thread",
@@ -51,10 +38,9 @@ base64 = "0.22"
 sha2 = "0.10"
 rand = "0.8"
 open = "5"
-accesskit = "0.18"
 winresource = "0.1"
 
-# Domain types for rendering (grid math, factions, entity budgets).
+# Domain types for the battle view (factions, entity state).
 hakurei-core = { path = "../hakurei-core" }
 # Shared headless gRPC client: generated BattleService client + world
 # projection (issue #96/#98). Replaces the old hakurei-server wire-type link —

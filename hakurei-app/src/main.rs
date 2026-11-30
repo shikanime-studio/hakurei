@@ -5,96 +5,36 @@
 //! owns the gRPC connection. The UI communicates via channels.
 //!
 //! The window, screen state machine (Login → CharacterSelect → World →
-//! Battle), and input routing are native gpui. The per-screen UIs and the
-//! battle canvas land in their own units (#429–#433); until then the shell
-//! renders placeholder screens so the flow is exercisable end to end.
-//! The old Bevy modules stay compiled (dormant) until their port unit
-//! removes them and Bevy leaves the crate (#435).
+//! Battle), the per-screen UIs (#429–#431), the battle view (#432), and
+//! HUD/input (#433) are all native gpui (ADR-0008). Bevy is gone (#435).
 //!
 //! Controls (player controls every entity whose faction is not Youkai Mountain;
 //! Mountain entities are driven by the server-side AI):
-//! - WASD / arrow keys: pan the camera
-//! - Mouse wheel: zoom toward the cursor
-//! - Touch (mobile): tap the board to act, one-finger drag pans,
-//!   two-finger pinch zooms; UI buttons are touch-native
-//! - F: toggle camera follow of the active unit
-//! - Left-click: move (BFS path) or cast the selected spellcard at the hovered
-//!   cell; right-click / Esc / 0 deselect the spellcard
-//! - 1/2/3 or the spellbook buttons: select a spellcard
-//! - Space: end the active player entity's turn
+//! - Click a board cell: move the active entity there
+//! - "End turn" button: end the active player entity's turn
+//! - "Play again" button: reset the battle
 
-use bevy::prelude::*;
-use hakurei_core::world as core;
-use std::collections::HashMap;
 use tokio::sync::mpsc;
 
 mod auth;
 mod auth_screen;
-#[allow(dead_code)]
 mod battle_view;
-#[allow(dead_code)]
-mod battle_fx;
-#[allow(dead_code)]
-mod battle_input;
-#[allow(dead_code)]
-mod camera;
 mod char_select;
 mod config;
 mod deck;
-#[allow(dead_code)]
-mod embedded_assets;
-#[allow(dead_code)]
-mod grid;
-#[allow(dead_code)]
-mod hud;
 mod net;
-mod resources;
 mod session_store;
-#[allow(dead_code)]
-mod touch;
 use auth::{AuthConfig, Session};
 use auth_screen::AuthScreen;
 use battle_view::BattleScreen;
 use char_select::CharSelect;
 use deck::DeckScreen;
-use net::{Command, ProjectionUpdate, ProjectionWorld, WorldProjection};
-#[allow(unused_imports)]
-pub(crate) use resources::*;
+use net::{Command, ProjectionUpdate};
 
 use gpui::{
     AppContext, Application, Bounds, Context, InteractiveElement, IntoElement, ParentElement,
     Render, StatefulInteractiveElement, Styled, WeakEntity, WindowBounds, WindowOptions,
 };
-
-/// Full width of the AP/MP/HP bars in the unit panel.
-pub(crate) const FULL_BAR: f32 = 150.0;
-
-/// Top-level UI flow. The gpui shell keeps its own `Screen` state machine;
-/// this Bevy `States` enum stays for the dormant pre-port modules.
-#[derive(States, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-enum AppState {
-    #[default]
-    Login,
-    CharacterSelect,
-    World,
-    Battle,
-}
-
-#[derive(Resource)]
-struct NetUpdates(mpsc::UnboundedReceiver<ProjectionUpdate>);
-
-/// #401: net task → join-retry receiver, held until the first Enter Battle
-/// spawns the net task.
-#[derive(Resource)]
-struct JoinRx(pub(crate) Option<mpsc::UnboundedReceiver<net::JoinRequest>>);
-
-/// Player-controlled faction check (shared by input, HUD, and FX).
-pub(crate) fn is_player(faction: u32) -> bool {
-    // Player alliance = Hakurei (0) + Forest (1). The SDM boss faction (3)
-    // was previously treated as friendly here because only Mountain was
-    // excluded (#168 relation-overlay fix).
-    matches!(faction, core::FACTION_HAKUREI | core::FACTION_FOREST)
-}
 
 // ---------- gpui shell (#428) ----------
 
@@ -444,89 +384,6 @@ fn main() {
     });
 }
 
-// ---------- Network event application (dormant Bevy path, pre-port) ----------
-
-#[allow(dead_code)]
-fn drain_updates(
-    mut commands: Commands,
-    mut projection: ResMut<WorldProjection>,
-    mut updates: ResMut<NetUpdates>,
-) {
-    while let Ok(update) = updates.0.try_recv() {
-        match update {
-            ProjectionUpdate::Snapshot(world) => {
-                apply_snapshot(&mut commands, &mut projection, world)
-            }
-            ProjectionUpdate::Joined(_) => {}
-            ProjectionUpdate::JoinFailed(msg) => {
-                error!("net: {msg}");
-            }
-        }
-    }
-}
-
-#[allow(dead_code)]
-fn apply_snapshot(
-    commands: &mut Commands,
-    projection: &mut ResMut<WorldProjection>,
-    world: ProjectionWorld,
-) {
-    let prev: HashMap<u32, (u32, u32)> = projection
-        .entities
-        .iter()
-        .map(|(id, e)| (*id, (e.hp, e.ap)))
-        .collect();
-
-    projection.tick = world.tick;
-    projection.active_entity = world.active_entity;
-    projection.width = world.width;
-    projection.height = world.height;
-    projection.winner = world.winner;
-    projection.progression = world.progression.clone();
-    if projection.server_version.is_none() {
-        let mine = env!("CARGO_PKG_VERSION").to_string();
-        if world.server_version != mine {
-            projection.version_mismatch = Some(format!(
-                "server v{} != client v{mine} — update one side",
-                world.server_version
-            ));
-        }
-    }
-    projection.server_version = Some(world.server_version.clone());
-    projection.entities.clear();
-    projection.frozen_entities.clear();
-    projection.flash_rejected = false;
-    for e in world.entities {
-        if let Some((prev_hp, prev_ap)) = prev.get(&e.id) {
-            if e.hp < *prev_hp {
-                if let Some(pos) = &e.pos {
-                    battle_fx::spawn_floating_text(
-                        commands,
-                        grid::grid_to_world(pos.x, pos.y),
-                        format!("-{}", prev_hp - e.hp),
-                        Color::srgb(1.0, 0.4, 0.4),
-                    );
-                }
-            }
-            if e.ap < *prev_ap && e.pos.is_some() {
-                let pos = e.pos.as_ref().unwrap();
-                battle_fx::spawn_spellcast_vfx(commands, grid::grid_to_world(pos.x, pos.y));
-            }
-        }
-        if e.alive {
-            projection.entities.insert(e.id, e);
-        } else if let Some(pos) = &e.pos {
-            battle_fx::spawn_floating_text(
-                commands,
-                grid::grid_to_world(pos.x, pos.y),
-                "KO".to_string(),
-                Color::srgb(0.95, 0.95, 0.95),
-            );
-        }
-    }
-}
-
-#[cfg(not(target_os = "android"))]
 #[cfg(test)]
 mod tests {
     use super::Screen;
