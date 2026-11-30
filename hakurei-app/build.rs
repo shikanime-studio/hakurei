@@ -18,6 +18,12 @@ fn main() {
     if !target.contains("windows") {
         return;
     }
+    // The windres COFF object is a GNU-ld artifact: link.exe (msvc) loads it
+    // but the resulting exe fails to start (0xC0000139). Only GNU targets
+    // get the embedded resource.
+    if !target.contains("gnu") {
+        return;
+    }
 
     // Generate the resource OBJECT from hakurei.rc (#392: windres -O coff
     // produces a COFF object ld can link directly; the old `-O <file>` /
