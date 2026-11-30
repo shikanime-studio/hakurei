@@ -29,7 +29,6 @@ use std::collections::HashMap;
 use tokio::sync::mpsc;
 
 mod auth;
-#[allow(dead_code)]
 mod auth_screen;
 #[allow(dead_code)]
 mod battle_fx;
@@ -54,6 +53,7 @@ mod session_store;
 #[allow(dead_code)]
 mod touch;
 use auth::{AuthConfig, Session};
+use auth_screen::AuthScreen;
 use net::{Command, ProjectionUpdate, ProjectionWorld, WorldProjection};
 #[allow(unused_imports)]
 pub(crate) use resources::*;
@@ -129,6 +129,10 @@ impl Screen {
 struct Shell {
     screen: Screen,
     this: Option<WeakEntity<Shell>>,
+    /// #429: the gpui login view, shown while `screen == Screen::Login`.
+    auth_view: gpui::Entity<AuthScreen>,
+    /// Last login outcome error (shown on the login screen).
+    login_error: Option<String>,
     // Channel handles shared with the net task (spawned by #432 on entering
     // Battle; held here so the shell owns their lifecycle).
     #[allow(dead_code)]
@@ -137,8 +141,6 @@ struct Shell {
     update_rx: mpsc::UnboundedReceiver<ProjectionUpdate>,
     #[allow(dead_code)]
     reset_tx: mpsc::UnboundedSender<()>,
-    #[allow(dead_code)]
-    login_rx: mpsc::UnboundedReceiver<Result<Session, String>>,
     #[allow(dead_code)]
     join_rx: Option<mpsc::UnboundedReceiver<net::JoinRequest>>,
     #[allow(dead_code)]
@@ -157,19 +159,47 @@ impl Render for Shell {
     ) -> impl IntoElement {
         let next = self.screen.next();
         let this = self.this.clone();
+        let body: gpui::AnyElement = match self.screen {
+            // #429: the real gpui login view.
+            Screen::Login => gpui::div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(self.auth_view.clone())
+                .child(if let Some(err) = &self.login_error {
+                    gpui::div()
+                        .p_2()
+                        .text_sm()
+                        .text_color(gpui::rgb(0xff6666))
+                        .child(format!("Session restore failed: {err}"))
+                        .into_any_element()
+                } else {
+                    gpui::div().into_any_element()
+                })
+                .into_any_element(),
+            screen => gpui::div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(
+                    gpui::div()
+                        .p_4()
+                        .text_xl()
+                        .child(format!("Hakurei — {}", screen.title())),
+                )
+                .into_any_element(),
+        };
         gpui::div()
             .size_full()
             .flex()
             .flex_col()
             .bg(gpui::rgb(0x191b1f))
             .text_color(gpui::rgb(0xf0f0f0))
-            .child(
-                gpui::div()
-                    .p_4()
-                    .text_xl()
-                    .child(format!("Hakurei — {}", self.screen.title())),
-            )
-            .child(
+            .child(body)
+            .child(if self.screen == Screen::Login {
+                // Login advances itself on success (#429); no manual skip.
+                gpui::div().into_any_element()
+            } else {
                 gpui::div()
                     .id("advance-screen")
                     .m_4()
@@ -187,8 +217,9 @@ impl Render for Shell {
                         if let Some(this) = this.clone() {
                             let _ = this.update(cx, move |shell, _| shell.screen = next);
                         }
-                    }),
-            )
+                    })
+                    .into_any_element()
+            })
     }
 }
 
@@ -228,7 +259,7 @@ fn main() {
     // #207 box 6: resume the saved keyring session in the background; the
     // login channel routes the outcome (Ok → character select, Err → login).
     if let Some(cfg) = sso.clone() {
-        session_store::spawn_restore(cfg, session_store.clone(), login_tx);
+        session_store::spawn_restore(cfg, session_store.clone(), login_tx.clone());
     }
 
     // Keep the receiver ends alive in the shell until #432 spawns the net
@@ -237,6 +268,9 @@ fn main() {
 
     Application::new().run(move |cx| {
         let bounds = Bounds::centered(None, gpui::size(gpui::px(1280.0), gpui::px(720.0)), cx);
+        let auth_view = cx.new(|_| AuthScreen::new(sso.clone(), login_tx.clone()));
+        let weak_auth = auth_view.downgrade();
+        let _ = auth_view.update(cx, |a, _| a.this = Some(weak_auth));
         let shell = cx.new(|_| Shell {
             screen: if dev_mode {
                 Screen::CharacterSelect
@@ -244,10 +278,11 @@ fn main() {
                 Screen::Login
             },
             this: None,
+            auth_view,
+            login_error: None,
             cmd_tx,
             update_rx,
             reset_tx,
-            login_rx,
             join_rx: Some(join_rx),
             progress_rx,
             addr,
@@ -255,6 +290,29 @@ fn main() {
         });
         let weak = shell.downgrade();
         let _ = shell.update(cx, |s, _| s.this = Some(weak));
+        // #429: forward login outcomes (manual sign-in and #207 box 6 session
+        // restore alike) into the shell — Ok advances to character select.
+        let mut login_rx = login_rx;
+        shell.update(cx, |_, cx| {
+            cx.spawn(async move |this: WeakEntity<Shell>, cx: &mut gpui::AsyncApp| {
+                while let Some(res) = login_rx.recv().await {
+                    let outcome = res.map(|s| s.display_name).map_err(|e| e);
+                    let _ = this.update(cx, move |shell: &mut Shell, cx: &mut Context<Shell>| {
+                        match outcome {
+                            Ok(_name) => {
+                                shell.login_error = None;
+                                shell.screen = Screen::CharacterSelect;
+                            }
+                            Err(e) => {
+                                shell.login_error = Some(e);
+                            }
+                        }
+                        cx.notify();
+                    });
+                }
+            })
+            .detach();
+        });
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
