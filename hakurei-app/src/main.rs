@@ -38,7 +38,6 @@ mod battle_input;
 mod camera;
 mod char_select;
 mod config;
-#[allow(dead_code)]
 mod deck;
 #[allow(dead_code)]
 mod embedded_assets;
@@ -54,6 +53,7 @@ mod touch;
 use auth::{AuthConfig, Session};
 use auth_screen::AuthScreen;
 use char_select::CharSelect;
+use deck::DeckScreen;
 use net::{Command, ProjectionUpdate, ProjectionWorld, WorldProjection};
 #[allow(unused_imports)]
 pub(crate) use resources::*;
@@ -137,6 +137,10 @@ struct Shell {
     char_view: gpui::Entity<CharSelect>,
     /// The class picked on the character select screen.
     player_character: Option<u32>,
+    /// #431: the gpui deck declaration view, shown while `screen == World`.
+    deck_view: gpui::Entity<DeckScreen>,
+    /// Confirmed deck waiting for the net task (#432) to join with.
+    pending_join: Option<net::JoinRequest>,
     // Channel handles shared with the net task (spawned by #432 on entering
     // Battle; held here so the shell owns their lifecycle).
     #[allow(dead_code)]
@@ -186,6 +190,11 @@ impl Render for Shell {
                 .size_full()
                 .child(self.char_view.clone())
                 .into_any_element(),
+            // #431: the real gpui deck declaration view.
+            Screen::World => gpui::div()
+                .size_full()
+                .child(self.deck_view.clone())
+                .into_any_element(),
             screen => gpui::div()
                 .size_full()
                 .flex()
@@ -205,8 +214,8 @@ impl Render for Shell {
             .bg(gpui::rgb(0x191b1f))
             .text_color(gpui::rgb(0xf0f0f0))
             .child(body)
-            .child(if self.screen == Screen::Login || self.screen == Screen::CharacterSelect {
-                // Login (#429) and character select (#430) advance themselves.
+            .child(if matches!(self.screen, Screen::Login | Screen::CharacterSelect | Screen::World) {
+                // Login (#429), character select (#430), deck (#431) advance themselves.
                 gpui::div().into_any_element()
             } else {
                 gpui::div()
@@ -251,6 +260,8 @@ fn main() {
     let (login_tx, login_rx) = mpsc::unbounded_channel::<Result<Session, String>>();
     // #430: character select outcome (chosen class id).
     let (select_tx, select_rx) = mpsc::unbounded_channel::<u32>();
+    // #431: deck declaration outcome (confirmed DeckChoice).
+    let (deck_tx, deck_rx) = mpsc::unbounded_channel::<deck::DeckChoice>();
     // #401 (UI half): deck (re)declarations for the SelectCharacter join.
     let (join_tx, join_rx) = mpsc::unbounded_channel::<net::JoinRequest>();
     // #401: GetProgress level fetch for the deck picker's mastery cap.
@@ -285,6 +296,9 @@ fn main() {
         let char_view = cx.new(|_| CharSelect::new(select_tx.clone()));
         let weak_char = char_view.downgrade();
         let _ = char_view.update(cx, |c, _| c.this = Some(weak_char));
+        let deck_view = cx.new(|_| DeckScreen::new(1, 1, deck_tx.clone()));
+        let weak_deck = deck_view.downgrade();
+        let _ = deck_view.update(cx, |d, _| d.this = Some(weak_deck));
         let shell = cx.new(|_| Shell {
             screen: if dev_mode {
                 Screen::CharacterSelect
@@ -296,6 +310,8 @@ fn main() {
             login_error: None,
             char_view,
             player_character: None,
+            deck_view,
+            pending_join: None,
             cmd_tx,
             update_rx,
             reset_tx,
@@ -310,13 +326,35 @@ fn main() {
         // restore alike) into the shell — Ok advances to character select.
         let mut login_rx = login_rx;
         let mut select_rx = select_rx;
+        let mut deck_rx = deck_rx;
         shell.update(cx, |_, cx| {
-            // #430: a picked character advances to the world hub.
+            // #430: a picked character advances to the world hub and retargets
+            // the deck screen at that class.
             cx.spawn(async move |this: WeakEntity<Shell>, cx: &mut gpui::AsyncApp| {
                 while let Some(class) = select_rx.recv().await {
                     let _ = this.update(cx, move |shell: &mut Shell, cx: &mut Context<Shell>| {
                         shell.player_character = Some(class);
+                        let _ = shell
+                            .deck_view
+                            .update(cx, move |d, _| d.set_class(class, 1));
                         shell.screen = Screen::World;
+                        cx.notify();
+                    });
+                }
+            })
+            .detach();
+            // #431: a confirmed deck becomes a join request and advances to Battle.
+            cx.spawn(async move |this: WeakEntity<Shell>, cx: &mut gpui::AsyncApp| {
+                while let Some(choice) = deck_rx.recv().await {
+                    let _ = this.update(cx, move |shell: &mut Shell, cx: &mut Context<Shell>| {
+                        let req = net::JoinRequest {
+                            class: choice.class,
+                            declared_cards: choice.declared_cards,
+                            spell_points: std::collections::HashMap::new(),
+                        };
+                        // join_tx is consumed by #432's net task; stash the request.
+                        shell.pending_join = Some(req);
+                        shell.screen = Screen::Battle;
                         cx.notify();
                     });
                 }
