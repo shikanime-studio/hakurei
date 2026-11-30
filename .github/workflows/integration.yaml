@@ -24,3 +24,7 @@ jobs:
       packages: write
     secrets:
       OPERATOR_PRIVATE_KEY: ${{ secrets.OPERATOR_PRIVATE_KEY }}
+  app:
+    uses: ./.github/workflows/app.yaml
+    permissions:
+      contents: read

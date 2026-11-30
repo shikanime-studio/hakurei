@@ -1,0 +1,30 @@
+name: App
+"on":
+  workflow_call: {}
+  workflow_dispatch: {}
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - reopened
+      - synchronize
+      - ready_for_review
+permissions:
+  contents: read
+jobs:
+  # #434: the gpui client (hakurei-app) must cross-build for the shipped
+  # Windows target. protoc is needed by hakurei-client's build script.
+  app-windows-gnu:
+    env:
+      CARGO_TARGET_DIR: /tmp/htarget
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-gnu
+      - name: Install protoc
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Check hakurei-app (gpui client) for windows-gnu
+        run: cargo check -p hakurei-app --target x86_64-pc-windows-gnu
