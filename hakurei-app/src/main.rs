@@ -309,7 +309,7 @@ fn main() {
         let deck_view = cx.new(|_| DeckScreen::new(1, 1, deck_tx.clone()));
         let weak_deck = deck_view.downgrade();
         let _ = deck_view.update(cx, |d, _| d.this = Some(weak_deck));
-        let battle_view = cx.new(|_| BattleScreen::new(cmd_tx.clone()));
+        let battle_view = cx.new(|_| BattleScreen::new(cmd_tx.clone(), reset_tx.clone()));
         let weak_battle = battle_view.downgrade();
         let _ = battle_view.update(cx, |b, _| b.this = Some(weak_battle));
         let shell = cx.new(|_| Shell {
