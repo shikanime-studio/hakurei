@@ -12,7 +12,10 @@ use std::collections::HashMap;
 use hakurei_core::progression::{
     apply_spell_points, kit_tier_for_level, resolve_declared_kit, tier_card_cap,
 };
-use hakurei_core::world::character::{SpellEffect, Spellcard, spellcards_for_class};
+use hakurei_core::world::character::{
+    SpellEffect, Spellcard, spellcard_flavor, spellcards_for_class,
+};
+use hakurei_core::world::grid::AoeShape;
 
 /// A declared deck ready for the `SelectCharacter` join handshake.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,6 +27,30 @@ pub struct DeckChoice {
 /// The card cap the player's level gates (mirrors the server's sheet spawn).
 pub fn cap_for_level(class: u32, level: u32) -> usize {
     tier_card_cap(class, kit_tier_for_level(level))
+}
+
+/// Plain-language label for a spell effect (card faces, battle hand).
+pub(crate) fn effect_label(e: &SpellEffect) -> String {
+    match e {
+        SpellEffect::Damage(n) => format!("{n} damage"),
+        SpellEffect::Freeze => "freeze — skip a turn".to_string(),
+        SpellEffect::Drain(n) => format!("{n} damage, heal half"),
+        SpellEffect::Push(n) => format!("push {n} cells away"),
+        SpellEffect::Pull(n) => format!("pull {n} cells closer"),
+        SpellEffect::Glyph { damage, duration } => {
+            format!("{damage} dmg/turn for {duration} turns")
+        }
+    }
+}
+
+/// Plain-language label for an AoE shape.
+pub(crate) fn aoe_label(a: &AoeShape) -> String {
+    match a {
+        AoeShape::Single => "single cell".to_string(),
+        AoeShape::Cross => "+ 4 adjacent cells".to_string(),
+        AoeShape::Radius(1) => "3x3 area".to_string(),
+        AoeShape::Radius(n) => format!("{n}-cell radius"),
+    }
 }
 
 /// Default declaration: the first `cap` cards in class-table order — the
@@ -422,25 +449,69 @@ impl Render for DeckScreen {
                 let this = this.clone();
                 let name = card.name.to_string();
                 let chosen = self.chosen.contains(&name);
+                let (desc, quote) = spellcard_flavor(card.name).unwrap_or(("", ""));
                 gpui::div()
                     .id(card.name)
                     .m_1()
-                    .px_3()
-                    .py_2()
+                    .w(gpui::px(200.0))
+                    .p_2()
                     .border_1()
+                    .rounded_md()
                     .border_color(if chosen {
                         gpui::rgb(0x66ccff)
                     } else {
                         gpui::rgb(0x666666)
                     })
+                    .bg(if chosen {
+                        gpui::rgb(0x223044)
+                    } else {
+                        gpui::rgb(0x1d2026)
+                    })
                     .cursor_pointer()
-                    .child(format!(
-                        "{}{}  ({} AP, range {})",
-                        card.name,
-                        if chosen { " ✓" } else { "" },
-                        card.ap_cost,
-                        card.range
-                    ))
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        gpui::div()
+                            .text_sm()
+                            .text_color(if chosen {
+                                gpui::rgb(0x9fd4ff)
+                            } else {
+                                gpui::rgb(0xf0f0f0)
+                            })
+                            .child(format!(
+                                "{}{}",
+                                card.name,
+                                if chosen { "  ✓" } else { "" }
+                            )),
+                    )
+                    .child(
+                        gpui::div()
+                            .flex()
+                            .flex_row()
+                            .gap_2()
+                            .text_xs()
+                            .text_color(gpui::rgb(0xffd479))
+                            .child(format!("{} AP", card.ap_cost))
+                            .child(
+                                gpui::div()
+                                    .text_color(gpui::rgb(0xa8c7a8))
+                                    .child(format!("range {} · {}", card.range, aoe_label(&card.aoe))),
+                            ),
+                    )
+                    .child(
+                        gpui::div()
+                            .text_xs()
+                            .text_color(gpui::rgb(0xd8d8d8))
+                            .child(format!("{}: {}", effect_label(&card.effect), desc)),
+                    )
+                    .child(
+                        gpui::div()
+                            .text_xs()
+                            .italic()
+                            .text_color(gpui::rgb(0x8a8f98))
+                            .child(format!("“{quote}”")),
+                    )
                     .on_click(move |_, _, cx| {
                         let name = name.clone();
                         if let Some(this) = this.clone() {

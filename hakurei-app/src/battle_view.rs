@@ -13,7 +13,9 @@ use gpui::{
 };
 use tokio::sync::mpsc;
 
+use crate::deck::{aoe_label, effect_label};
 use crate::net::{Command, ProjectionWorld};
+use hakurei_core::world::character::{spellcard_flavor, Spellcard};
 
 /// Pixel size of one board cell (2:1 isometric diamond).
 const TILE_W: f32 = 64.0;
@@ -25,11 +27,15 @@ const TILE_PNG: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/tile_forest.
 
 pub struct BattleScreen {
     pub world: Option<ProjectionWorld>,
-    /// Outgoing commands (move / end turn).
+    /// The player's declared spellcards (hand), set when the class is picked.
+    pub spellcards: Vec<Spellcard>,
+    /// Armed hand card (click a card, then a board cell to cast).
+    selected: Option<usize>,
+    /// Outgoing commands (move / cast / end turn).
     cmd_tx: mpsc::UnboundedSender<Command>,
     /// Battle reset ("Play Again").
     reset_tx: mpsc::UnboundedSender<()>,
-    /// Currently hovered cell (drives the yellow highlight).
+    /// Currently hovered cell (drives the hover highlight).
     hover: Option<(i32, i32)>,
     pub(crate) this: Option<WeakEntity<BattleScreen>>,
 }
@@ -41,6 +47,8 @@ impl BattleScreen {
     ) -> Self {
         Self {
             world: None,
+            spellcards: Vec::new(),
+            selected: None,
             cmd_tx,
             reset_tx,
             hover: None,
@@ -107,6 +115,36 @@ impl Render for BattleScreen {
             .find(|e| e.id == world.active_entity)
             .map(|e| e.mp)
             .unwrap_or(0);
+        let active_ap = by_pos
+            .values()
+            .find(|e| e.id == world.active_entity)
+            .map(|e| e.ap)
+            .unwrap_or(0);
+        // Armed spellcard drives range (yellow) and AoE (orange) overlays.
+        let armed_idx = self.selected.filter(|i| self.spellcards.get(*i).is_some());
+        let armed = armed_idx.and_then(|i| self.spellcards.get(i));
+        let bounds = (world.width as i32, world.height as i32);
+        let mut range_cells: std::collections::HashSet<(i32, i32)> =
+            std::collections::HashSet::new();
+        if let (Some(card), Some(ap)) = (armed, active_pos) {
+            for y in 0..bounds.1 {
+                for x in 0..bounds.0 {
+                    if chebyshev((x, y), (ap.x, ap.y)) <= card.range as i32 {
+                        range_cells.insert((x, y));
+                    }
+                }
+            }
+        }
+        let mut aoe_cells: std::collections::HashSet<(i32, i32)> =
+            std::collections::HashSet::new();
+        if let (Some(card), Some(h)) = (armed, self.hover) {
+            for c in card.aoe.cells(
+                hakurei_core::world::Coord { x: h.0, y: h.1 },
+                bounds,
+            ) {
+                aoe_cells.insert((c.x, c.y));
+            }
+        }
         let mut reachable: std::collections::HashSet<(i32, i32)> =
             std::collections::HashSet::new();
         if let Some(ap) = active_pos {
@@ -138,9 +176,12 @@ impl Render for BattleScreen {
                 let (cx, cy) = cell_center(x, y, board_w);
                 let is_reachable = reachable.contains(&(x, y));
                 let is_hover = hover == Some((x, y));
+                let is_aoe = aoe_cells.contains(&(x, y));
+                let is_range = armed.is_some() && range_cells.contains(&(x, y));
                 let this = this.clone();
                 let cmd_tx = cmd_tx.clone();
                 let this_hover = this.clone();
+                let armed_idx = armed_idx;
                 let mut cell = gpui::div()
                     .id((y * 4096 + x) as usize)
                     .absolute()
@@ -156,13 +197,28 @@ impl Render for BattleScreen {
                     let base = if (x + y) % 2 == 0 { 0x2a4a2f } else { 0x23262b };
                     cell = cell.bg(gpui::rgb(base));
                 }
-                // Reachable highlight (green) / hover highlight (yellow).
-                if is_reachable {
+                // AoE of the armed card (hot orange) / its range (Dofus red) /
+                // move reachable (Dofus blue) / hover (white).
+                if is_aoe {
                     cell = cell.child(
                         gpui::div()
                             .absolute()
                             .inset_0()
-                            .bg(gpui::rgba(0x44cc4455)),
+                            .bg(gpui::rgba(0xff5533cc)),
+                    );
+                } else if is_range {
+                    cell = cell.child(
+                        gpui::div()
+                            .absolute()
+                            .inset_0()
+                            .bg(gpui::rgba(0xdd444488)),
+                    );
+                } else if is_reachable {
+                    cell = cell.child(
+                        gpui::div()
+                            .absolute()
+                            .inset_0()
+                            .bg(gpui::rgba(0x4488ff55)),
                     );
                 }
                 if is_hover {
@@ -170,14 +226,22 @@ impl Render for BattleScreen {
                         gpui::div()
                             .absolute()
                             .inset_0()
-                            .bg(gpui::rgba(0xe8d44455)),
+                            .bg(gpui::rgba(0xffffff33))
+                            .flex()
+                            .items_end()
+                            .justify_end()
+                            .p_1()
+                            .text_xs()
+                            .text_color(gpui::rgb(0xffffff))
+                            .child(format!("{x},{y}")),
                     );
                 }
-                // Entity marker: faction-colored disc + HP label.
+                // Entity marker: faction-colored disc + HP, AP/MP pips below.
                 if let Some(e) = marker {
                     cell = cell.child(
                         gpui::div()
                             .flex()
+                            .flex_col()
                             .items_center()
                             .justify_center()
                             .size_full()
@@ -193,6 +257,12 @@ impl Render for BattleScreen {
                                     .text_xs()
                                     .text_color(gpui::rgb(0xf0f0f0))
                                     .child(format!("{}", e.hp)),
+                            )
+                            .child(
+                                gpui::div()
+                                    .text_xs()
+                                    .text_color(gpui::rgb(0xffd479))
+                                    .child(format!("AP{} MP{}", e.ap, e.mp)),
                             ),
                     );
                 }
@@ -205,13 +275,24 @@ impl Render for BattleScreen {
                     }
                 })
                 .on_click(move |_, _, cx| {
-                    let cmd = Command::Move {
-                        actor: active,
-                        path: vec![hakurei_client::world::Coord { x, y }],
+                    // Armed card → cast at the cell; otherwise move there.
+                    let cmd = match armed_idx {
+                        Some(i) => Command::Cast {
+                            caster: active,
+                            card_index: i as u32,
+                            target: hakurei_client::world::Coord { x, y },
+                        },
+                        None => Command::Move {
+                            actor: active,
+                            path: vec![hakurei_client::world::Coord { x, y }],
+                        },
                     };
                     let _ = cmd_tx.send(cmd);
                     if let Some(this) = this.clone() {
-                        let _ = this.update(cx, |_, cx| cx.notify());
+                        let _ = this.update(cx, |b, cx| {
+                            b.selected = None;
+                            cx.notify();
+                        });
                     }
                 })
                 .into_any_element()
@@ -222,6 +303,50 @@ impl Render for BattleScreen {
             Some(w) => format!("winner: entity {w}"),
             None => format!("tick {} — active entity {}", world.tick, world.active_entity),
         };
+        // Turn-order timeline (Dofus-style strip): alive entities, active one
+        // highlighted.
+        let timeline: Vec<gpui::AnyElement> = world
+            .entities
+            .iter()
+            .filter(|e| e.alive)
+            .map(|e| {
+                let is_active = e.id == world.active_entity;
+                gpui::div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_1()
+                    .mr_2()
+                    .px_2()
+                    .py_1()
+                    .border_1()
+                    .rounded_md()
+                    .border_color(if is_active {
+                        gpui::rgb(0xffd479)
+                    } else {
+                        gpui::rgb(0x444444)
+                    })
+                    .bg(if is_active {
+                        gpui::rgb(0x2a2a30)
+                    } else {
+                        gpui::rgb(0x1d2026)
+                    })
+                    .child(
+                        gpui::div()
+                            .w(gpui::px(10.0))
+                            .h(gpui::px(10.0))
+                            .rounded_full()
+                            .bg(gpui::rgb(faction_color(e.faction))),
+                    )
+                    .child(
+                        gpui::div()
+                            .text_xs()
+                            .text_color(gpui::rgb(0xf0f0f0))
+                            .child(format!("#{id} HP{hp}", id = e.id, hp = e.hp)),
+                    )
+                    .into_any_element()
+            })
+            .collect();
         // #433 HUD: active entity stats + End turn / Play again actions.
         // gpui exposes an accesskit tree for the window automatically.
         let active_stats = by_pos
@@ -229,6 +354,87 @@ impl Render for BattleScreen {
             .find(|e| e.id == world.active_entity)
             .map(|e| format!("entity {} — HP {} AP {} MP {}", e.id, e.hp, e.ap, e.mp))
             .unwrap_or_else(|| "no active entity".to_string());
+        // Hand: click a card to arm it, then click a board cell to cast.
+        let this_hand = self.this.clone();
+        let hand: Vec<gpui::AnyElement> = self
+            .spellcards
+            .iter()
+            .enumerate()
+            .map(|(i, card)| {
+                let this = this_hand.clone();
+                let affordable = card.ap_cost <= active_ap;
+                let is_sel = self.selected == Some(i);
+                let ap_cost = card.ap_cost;
+                let (desc, quote) = spellcard_flavor(card.name).unwrap_or(("", ""));
+                gpui::div()
+                    .id(i)
+                    .w(gpui::px(170.0))
+                    .p_2()
+                    .border_1()
+                    .rounded_md()
+                    .border_color(if is_sel {
+                        gpui::rgb(0xffd479)
+                    } else {
+                        gpui::rgb(0x666666)
+                    })
+                    .bg(if is_sel {
+                        gpui::rgb(0x3a3320)
+                    } else {
+                        gpui::rgb(0x1d2026)
+                    })
+                    .opacity(if affordable { 1.0 } else { 0.45 })
+                    .cursor_pointer()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        gpui::div()
+                            .text_xs()
+                            .text_color(gpui::rgb(0xf0f0f0))
+                            .child(card.name),
+                    )
+                    .child(
+                        gpui::div()
+                            .flex()
+                            .flex_row()
+                            .gap_2()
+                            .text_xs()
+                            .text_color(gpui::rgb(0xffd479))
+                            .child(format!("{} AP", card.ap_cost))
+                            .child(
+                                gpui::div()
+                                    .text_color(gpui::rgb(0xa8c7a8))
+                                    .child(format!("r{} · {}", card.range, aoe_label(&card.aoe))),
+                            ),
+                    )
+                    .child(
+                        gpui::div()
+                            .text_xs()
+                            .text_color(gpui::rgb(0xd8d8d8))
+                            .child(format!("{}: {}", effect_label(&card.effect), desc)),
+                    )
+                    .child(
+                        gpui::div()
+                            .text_xs()
+                            .italic()
+                            .text_color(gpui::rgb(0x8a8f98))
+                            .child(format!("“{quote}”")),
+                    )
+                    .on_click(move |_, _, cx| {
+                        if let Some(this) = this.clone() {
+                            let _ = this.update(cx, move |b, cx| {
+                                if b.selected == Some(i) {
+                                    b.selected = None;
+                                } else if ap_cost <= active_ap {
+                                    b.selected = Some(i);
+                                }
+                                cx.notify();
+                            });
+                        }
+                    })
+                    .into_any_element()
+            })
+            .collect();
         let this_end = self.this.clone();
         let this_again = self.this.clone();
         let cmd_tx = self.cmd_tx.clone();
@@ -243,6 +449,13 @@ impl Render for BattleScreen {
             .bg(gpui::rgb(0x191b1f))
             .text_color(gpui::rgb(0xf0f0f0))
             .child(gpui::div().text_xl().child("Battle"))
+            .child(
+                gpui::div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .children(timeline),
+            )
             .child(gpui::div().text_sm().child(status))
             .child(
                 gpui::div()
@@ -252,6 +465,16 @@ impl Render for BattleScreen {
                     .children(cells),
             )
             .child(gpui::div().text_sm().child(active_stats))
+            .child(
+                gpui::div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(gpui::div().text_xs().text_color(gpui::rgb(0x8a8f98)).child(
+                        "Hand — click a card to arm it, then a board cell to cast (or move)",
+                    ))
+                    .child(gpui::div().flex().flex_row().flex_wrap().gap_2().children(hand)),
+            )
             .child(
                 gpui::div()
                     .flex()
