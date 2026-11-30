@@ -538,6 +538,12 @@ impl Render for DeckScreen {
                 "{} — declare your deck ({cap} cards)",
                 crate::char_select::character_name(self.class)
             )))
+            .child(
+                gpui::div()
+                    .text_sm()
+                    .text_color(gpui::rgb(0x8a8f98))
+                    .child("Click a card to add or remove it. Each card shows its AP cost, range, and effect."),
+            )
             .child(gpui::div().flex().flex_row().flex_wrap().children(cards))
             .child(gpui::div().text_sm().child(status))
             .child(
