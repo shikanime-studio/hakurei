@@ -202,6 +202,31 @@ pub fn find_scenario(name: &str) -> Scenario {
         .unwrap_or_else(skirmish)
 }
 
+/// Story beat for a scenario, shown when the battle engages (intro) and when
+/// it resolves (epilogue): `(intro, epilogue)`. Original writing in Touhou's
+/// spirit — no verbatim ZUN text (licensing).
+pub fn scenario_story(name: &str) -> Option<(&'static str, &'static str)> {
+    Some(match name.trim().to_ascii_lowercase().as_str() {
+        "skirmish" => (
+            "A skirmish in the Forest of Magic — two intruders, two guardians. No one leaves until the barrier settles.",
+            "The forest exhales. The incident is recorded at the shrine.",
+        ),
+        "misty_lake" => (
+            "Mist rolls off the lake at dusk, and something in the mist is not a fairy. Youkai Mountain's scouts are here.",
+            "The mist thins. The lake keeps its secret — for now.",
+        ),
+        "scarlet_devil_mansion" => (
+            "The mansion gates creak open at midnight. Something wearing a red dress waits in the foyer.",
+            "Dawn finds the mansion quiet again. The ledger at the shrine grows by one line.",
+        ),
+        "bamboo_forest" => (
+            "The bamboo forest of the lost — paths that loop, voices that are not yours.",
+            "You find the path out. The forest forgets you already.",
+        ),
+        _ => return None,
+    })
+}
+
 // ---------------------------------------------------------------------------
 // Overworld zone graph (#78 data layer — canon regions from lore.md §2)
 // ---------------------------------------------------------------------------
