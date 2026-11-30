@@ -9,6 +9,8 @@ use crate::battle_view::BattleScreen;
 use crate::char_select::CharSelect;
 use crate::deck::DeckScreen;
 use crate::net::{Command, ProjectionUpdate};
+use crate::prelude::Prelude;
+use crate::zone_map::ZoneMap;
 
 use gpui::{
     Context, InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement,
@@ -18,6 +20,7 @@ use gpui::{
 /// The gpui-side screen state machine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
+    Prelude,
     Login,
     CharacterSelect,
     World,
@@ -27,16 +30,18 @@ pub enum Screen {
 impl Screen {
     fn title(self) -> &'static str {
         match self {
+            Screen::Prelude => "Prelude",
             Screen::Login => "Login (real UI in #429)",
             Screen::CharacterSelect => "Character select (real UI in #430)",
-            Screen::World => "Deck / world hub (real UI in #431)",
+            Screen::World => "World hub — zone map + deck (real UI in #431)",
             Screen::Battle => "Battle (canvas in #432, HUD in #433)",
         }
     }
 
     pub fn next(self) -> Screen {
         match self {
-            Screen::Login => Screen::CharacterSelect,
+            Screen::Prelude => Screen::CharacterSelect,
+            Screen::Login => Screen::Prelude,
             Screen::CharacterSelect => Screen::World,
             Screen::World => Screen::Battle,
             Screen::Battle => Screen::Battle,
@@ -51,6 +56,16 @@ pub struct Shell {
     pub this: Option<WeakEntity<Shell>>,
     /// Help overlay visible (? button top-right toggles it).
     pub show_help: bool,
+    /// The prelude (intro story) view, shown while `screen == Screen::Prelude`.
+    pub prelude_view: gpui::Entity<Prelude>,
+    /// The zone map view, shown on the world hub above the deck picker.
+    pub zone_view: gpui::Entity<ZoneMap>,
+    /// Current zone id (from the overworld task).
+    pub zone: Option<String>,
+    /// Overworld task lifecycle + channels (taken when it starts).
+    pub ow_started: bool,
+    pub travel_rx: Option<mpsc::UnboundedReceiver<String>>,
+    pub ow_tx: Option<mpsc::UnboundedSender<ProjectionUpdate>>,
     /// The gpui login view, shown while `screen == Screen::Login`.
     pub auth_view: gpui::Entity<AuthScreen>,
     /// Last login outcome error (shown on the login screen).
@@ -118,6 +133,9 @@ impl Render for Shell {
                 .into_any_element(),
             Screen::World => gpui::div()
                 .size_full()
+                .flex()
+                .flex_col()
+                .child(self.zone_view.clone())
                 .child(self.deck_view.clone())
                 .into_any_element(),
             Screen::Battle => gpui::div()
@@ -175,7 +193,10 @@ impl Render for Shell {
             } else {
                 gpui::div().into_any_element()
             })
-            .child(if matches!(self.screen, Screen::Login | Screen::CharacterSelect | Screen::World) {
+            .child(if matches!(
+                self.screen,
+                Screen::Prelude | Screen::Login | Screen::CharacterSelect | Screen::World
+            ) {
                 // Login, character select, deck advance themselves.
                 gpui::div().into_any_element()
             } else {

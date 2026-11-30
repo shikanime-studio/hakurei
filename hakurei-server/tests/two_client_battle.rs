@@ -42,6 +42,8 @@ async fn two_human_clients_resolve_one_battle() {
         actor: svc.actor.clone(),
         registry: None,
         progression: Some(progression),
+        
+        positions: None,
         sheets: Some(sheets_shared),
     };
 
@@ -234,3 +236,4 @@ async fn two_human_clients_resolve_one_battle() {
         assert!(durable.xp > 0, "{subject}'s durable sheet was not mirrored");
     }
 }
+

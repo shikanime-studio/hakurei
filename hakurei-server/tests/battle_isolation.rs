@@ -106,6 +106,8 @@ async fn lobby_joins_route_to_distinct_instances() {
         actor: svc.actor.clone(),
         registry: registry.clone(),
         progression: None,
+        
+        positions: None,
         sheets: None,
     };
 
@@ -185,6 +187,7 @@ async fn declared_deck_is_validated_at_join() {
         registry: Some(hakurei_server::battle_registry::BattleRegistry::new()),
         progression: None,
         sheets: None,
+        positions: None,
     };
     // Release the seeded dev ownership so the Reimu join finds a free entity.
     let snap = svc
@@ -260,6 +263,7 @@ async fn lobby_validates_authored_spell_points() {
         registry: Some(hakurei_server::battle_registry::BattleRegistry::new()),
         progression: None,
         sheets: None,
+        positions: None,
     };
     let snap = svc
         .actor
@@ -326,3 +330,4 @@ async fn lobby_validates_authored_spell_points() {
         .expect("valid authored build joins");
     assert!(resp.into_inner().battle_id.is_some());
 }
+

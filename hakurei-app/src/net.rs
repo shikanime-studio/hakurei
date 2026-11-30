@@ -78,6 +78,8 @@ pub enum ProjectionUpdate {
     /// missing, character claimed). The player stays on the world hub and
     /// may fix the deck and retry.
     JoinFailed(String),
+    /// Exploration: the overworld task reports the player's current zone id.
+    Location(String),
 }
 
 /// Simplified snapshot — carries full entity list.
@@ -424,4 +426,61 @@ fn handle_snapshot(world: World, update_tx: &mpsc::UnboundedSender<ProjectionUpd
             next_unlock_label: p.next_unlock_label.clone(),
         }),
     }));
+}
+
+/// Spawns a lightweight overworld task (zone location + travel) on its own
+/// tokio runtime thread. Started once the session is known (character select);
+/// reports the current zone via `update_tx` and executes Travel requests from
+/// `travel_rx`. Exploration only — the battle net task is unaffected.
+pub fn spawn_overworld_task(
+    addr: String,
+    session: Option<crate::auth::Session>,
+    update_tx: mpsc::UnboundedSender<ProjectionUpdate>,
+    mut travel_rx: mpsc::UnboundedReceiver<String>,
+) {
+    let token_slot: TokenSlot = std::sync::Arc::new(std::sync::RwLock::new(
+        session.as_ref().map(|s| s.id_token.clone()),
+    ));
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("overworld runtime");
+        rt.block_on(async move {
+            use hakurei_client::world::overworld_service_client::OverworldServiceClient;
+            use hakurei_client::world::{GetLocationRequest, TravelRequest};
+            let channel = match tonic::transport::Channel::from_shared(addr.clone()) {
+                Ok(c) => match c.connect().await {
+                    Ok(conn) => conn,
+                    Err(e) => {
+                        eprintln!("overworld: connect failed: {e}");
+                        return;
+                    }
+                },
+                Err(e) => {
+                    eprintln!("overworld: bad addr: {e}");
+                    return;
+                }
+            };
+            let mut client = OverworldServiceClient::with_interceptor(
+                channel,
+                auth_interceptor(token_slot),
+            );
+            // Report the starting zone.
+            match client.get_location(GetLocationRequest {}).await {
+                Ok(resp) => {
+                    let _ = update_tx.send(ProjectionUpdate::Location(resp.into_inner().zone_id));
+                }
+                Err(e) => eprintln!("overworld: get_location failed: {e}"),
+            }
+            while let Some(target) = travel_rx.recv().await {
+                match client.travel(TravelRequest { target_zone: target }).await {
+                    Ok(resp) => {
+                        let _ = update_tx.send(ProjectionUpdate::Location(resp.into_inner().zone_id));
+                    }
+                    Err(e) => eprintln!("overworld: travel failed: {e}"),
+                }
+            }
+        });
+    });
 }

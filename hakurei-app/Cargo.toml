@@ -42,6 +42,8 @@ winresource = "0.1"
 
 # Domain types for rendering (grid math, factions, entity budgets).
 hakurei-core = { path = "../hakurei-core" }
+# Zone graph for the world hub (exploration).
+hakurei-content = { path = "../hakurei-content" }
 # Shared headless gRPC client: generated BattleService client + world
 # projection (issue #96/#98). Replaces the old hakurei-server wire-type link —
 # the desktop is now a true thin client that never compiles server internals.

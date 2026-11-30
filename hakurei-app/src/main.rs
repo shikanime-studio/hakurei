@@ -26,8 +26,10 @@ mod char_select;
 mod config;
 mod deck;
 mod net;
+mod prelude;
 mod session_store;
 mod shell;
+mod zone_map;
 
 use auth::{AuthConfig, Session};
 use auth_screen::AuthScreen;
@@ -35,7 +37,9 @@ use battle_view::BattleScreen;
 use char_select::CharSelect;
 use deck::DeckScreen;
 use net::{Command, ProjectionUpdate};
+use prelude::Prelude;
 use shell::{Screen, Shell};
+use zone_map::ZoneMap;
 
 use gpui::{AppContext, Application, Bounds, Context, WeakEntity, WindowBounds, WindowOptions};
 
@@ -64,6 +68,12 @@ fn main() {
     let (join_tx, join_rx) = mpsc::unbounded_channel::<net::JoinRequest>();
     // #401: GetProgress level fetch for the deck picker's mastery cap.
     let (progress_tx, progress_rx) = mpsc::unbounded_channel::<Result<u32, String>>();
+    // Prelude "Begin" advances to character select.
+    let (prelude_tx, prelude_rx) = mpsc::unbounded_channel::<()>();
+    // Exploration: travel commands to the overworld task; location updates flow
+    // back through their own update channel.
+    let (travel_tx, travel_rx) = mpsc::unbounded_channel::<String>();
+    let (ow_tx, ow_rx) = mpsc::unbounded_channel::<ProjectionUpdate>();
 
     // Dev mode (no SSO_ISSUER_URL): log in as a local guest and skip the
     // login screen — the offline demo keeps working without an IdP.
@@ -99,14 +109,24 @@ fn main() {
         let battle_view = cx.new(|_| BattleScreen::new(cmd_tx.clone(), reset_tx.clone()));
         let weak_battle = battle_view.downgrade();
         let _ = battle_view.update(cx, |b, _| b.this = Some(weak_battle));
+        let prelude_view = cx.new(|_| Prelude::new(prelude_tx.clone()));
+        let zone_view = cx.new(|_| ZoneMap::new(travel_tx.clone()));
+        let weak_zone = zone_view.downgrade();
+        let _ = zone_view.update(cx, |z, _| z.this = Some(weak_zone));
         let shell = cx.new(|_| Shell {
             screen: if dev_mode {
-                Screen::CharacterSelect
+                Screen::Prelude
             } else {
                 Screen::Login
             },
             this: None,
             show_help: false,
+            prelude_view,
+            zone_view,
+            zone: None,
+            ow_started: false,
+            travel_rx: Some(travel_rx),
+            ow_tx: Some(ow_tx),
             auth_view,
             login_error: None,
             char_view,
@@ -130,12 +150,15 @@ fn main() {
             dev_mode,
         });
         let weak = shell.downgrade();
+        let weak2 = weak.clone();
         let _ = shell.update(cx, |s, _| s.this = Some(weak));
         // #429: forward login outcomes (manual sign-in and #207 box 6 session
         // restore alike) into the shell — Ok advances to character select.
         let mut login_rx = login_rx;
         let mut select_rx = select_rx;
         let mut deck_rx = deck_rx;
+        let mut prelude_rx = prelude_rx;
+        let mut ow_rx = ow_rx;
         shell.update(cx, |shell, cx| {
             // #432: take the snapshot channel and battle view out of the shell
             // for the forwarding task.
@@ -214,7 +237,17 @@ fn main() {
                             Ok(session) => {
                                 shell.login_error = None;
                                 shell.session = Some(session);
-                                shell.screen = Screen::CharacterSelect;
+                                // Start the overworld task now that we have a session.
+                                if !shell.ow_started {
+                                    shell.ow_started = true;
+                                    net::spawn_overworld_task(
+                                        shell.addr.clone(),
+                                        shell.session.clone(),
+                                        shell.ow_tx.take().expect("ow_tx"),
+                                        shell.travel_rx.take().expect("travel_rx"),
+                                    );
+                                }
+                                shell.screen = Screen::Prelude;
                             }
                             Err(e) => {
                                 shell.login_error = Some(e);
@@ -226,6 +259,50 @@ fn main() {
             })
             .detach();
         });
+        // Dev mode: no login event fires, so start the overworld task now.
+        if dev_mode {
+            shell.update(cx, |shell, _| {
+                if !shell.ow_started {
+                    shell.ow_started = true;
+                    net::spawn_overworld_task(
+                        shell.addr.clone(),
+                        None,
+                        shell.ow_tx.take().expect("ow_tx"),
+                        shell.travel_rx.take().expect("travel_rx"),
+                    );
+                }
+            });
+        }
+        // Prelude "Begin" → character select.
+        let weak_prelude = weak2.clone();
+        let weak_ow = weak2.clone();
+        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
+            let this = weak_prelude;
+            while prelude_rx.recv().await.is_some() {
+                let _ = this.update(cx, move |shell: &mut Shell, cx: &mut Context<Shell>| {
+                    if shell.screen == Screen::Prelude {
+                        shell.screen = Screen::CharacterSelect;
+                    }
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+        // Overworld location updates → zone map + shell.
+        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
+            let this = weak_ow;
+            while let Some(upd) = ow_rx.recv().await {
+                if let ProjectionUpdate::Location(zone) = upd {
+                    let _ = this.update(cx, move |shell: &mut Shell, cx: &mut Context<Shell>| {
+                        shell.zone = Some(zone.clone());
+                        let zv = shell.zone_view.clone();
+                        let _ = zv.update(cx, move |z, _| z.current = Some(zone));
+                        cx.notify();
+                    });
+                }
+            }
+        })
+        .detach();
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -249,7 +326,11 @@ mod tests {
 
     #[test]
     fn screen_state_machine_cycles_through_all_screens() {
+        let s = Screen::Prelude.next();
+        assert_eq!(s, Screen::CharacterSelect);
         let s = Screen::Login.next();
+        assert_eq!(s, Screen::Prelude);
+        let s = s.next();
         assert_eq!(s, Screen::CharacterSelect);
         let s = s.next();
         assert_eq!(s, Screen::World);

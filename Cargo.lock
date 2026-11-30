@@ -2847,6 +2847,7 @@ dependencies = [
  "dirs 6.0.0",
  "gpui",
  "hakurei-client",
+ "hakurei-content",
  "hakurei-core",
  "keyring",
  "open",

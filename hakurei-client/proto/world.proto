@@ -5,11 +5,6 @@ package world;
 // Authoritative world state (Gensokyo). Mirrors hakurei_core::World.
 // This is the ONLY state type on the wire (ADR-0007): clients render
 // snapshots, they do not fold event deltas.
-//
-// Vendored copy (see issue #52): hakurei-agent must NOT depend on the
-// hakurei-server / hakurei-core crates — it is a standalone client that
-// infuses life into the world, exactly like a real player or A2A peer.
-// Keep this in sync with hakurei-server/proto/world/world.proto.
 message World {
   uint64 tick = 1;
   uint32 active_entity = 2;
@@ -32,10 +27,10 @@ message ProgressionInfo {
   uint32 level = 2;
   uint64 xp_for_next = 3; // XP threshold for the NEXT level
   // #233: next KIT-WIDTH unlock (L3 = 2nd card, L5 = 3rd card) so the HUD can
-  // name the payoff the XP bar is filling toward. `next_unlock_xp` is the
-  // REMAINING cumulative XP to reach that level (server-computed). 0 level = maxed.
+  // name the payoff the XP bar is filling toward. Both are the cumulative XP
+  // required to reach that level; 0 means already at/above that unlock.
   uint32 next_unlock_level = 4;   // e.g. 3 then 5, or 0 when maxed
-  uint64 next_unlock_xp = 5;      // remaining XP to next_unlock_level
+  uint64 next_unlock_xp = 5;      // cumulative XP needed for next_unlock_level
   string next_unlock_label = 6;   // e.g. "2nd spellcard"
 }
 
@@ -51,8 +46,8 @@ message EntityState {
   uint32 ap = 7;
   uint32 mp = 8;
   bool alive = 9;
-  // Cast capability projection for the standalone agent (issue #49): lets the
-  // policy pick a castable card by ap_cost + range.
+  // Cast capability projection for standalone AI clients (issue #49): lets an
+  // agent pick a castable card without depending on hakurei_core internals.
   repeated SpellcardInfo spellcards = 10;
   // #169 situational decisions: is this entity currently locked (frozen)?
   bool frozen = 11;
@@ -62,8 +57,8 @@ message EntityState {
   uint32 idle_ap_turns = 14;
 }
 
-// Spellcard capability exposed to the agent so its policy can pick a castable
-// card by ap_cost + range (mirrors hakurei_core::world::character::Spellcard).
+// Spellcard capability exposed to clients so a policy can pick a castable card
+// by ap_cost + range (mirrors hakurei_core::world::character::Spellcard).
 message SpellcardInfo {
   uint32 ap_cost = 1;
   uint32 range = 2;
@@ -200,9 +195,68 @@ message SelectCharacterResponse {
   optional uint64 battle_id = 20;
 }
 
+// ---------------------------------------------------------------------------
+// OverworldService (#78/#83): zone-graph traversal, no sim involvement.
+// ---------------------------------------------------------------------------
+
+service OverworldService {
+  rpc GetLocation(GetLocationRequest) returns (GetLocationResponse);
+  rpc Travel(TravelRequest) returns (TravelResponse);
+  // Zone encounter entry/exit (#85): engage binds the zone's scenario;
+  // resolve returns the party home (defeat -> shrine, non-lethal canon).
+  rpc EngageEncounter(EngageEncounterRequest) returns (EngageEncounterResponse);
+  rpc ResolveEncounter(ResolveEncounterRequest) returns (ResolveEncounterResponse);
+  // Hub presence roster (#87): who else is standing in a zone right now.
+  rpc GetZoneRoster(GetZoneRosterRequest) returns (GetZoneRosterResponse);
+}
+
+message GetLocationRequest {}
+
+message GetLocationResponse {
+  string zone_id = 1;
+}
+
+message TravelRequest {
+  string target_zone = 1;
+}
+
+message TravelResponse {
+  string zone_id = 1;
+}
+
+message EngageEncounterRequest {}
+
+message EngageEncounterResponse {
+  // Scenario bound to the current zone (e.g. "misty_lake"); seed the battle
+  // with this name.
+  string scenario = 1;
+  string zone_id = 2;
+}
+
+message ResolveEncounterRequest {
+  bool victory = 1;
+}
+
+message GetZoneRosterRequest {}
+
+message GetZoneRosterResponse {
+  // Zone the caller currently occupies (rosters are per-zone).
+  string zone_id = 1;
+  // Every subject whose current location is this zone, sorted ascending for
+  // deterministic client display.
+  repeated string occupants = 2;
+}
+
+message ResolveEncounterResponse {
+  // Zone the party returns to: current zone on victory, shrine on defeat
+  // (non-lethal canon — defeat is a retreat across the barrier).
+  string zone_id = 1;
+}
+
 // #79 progression loop: the caller's account-level sheet.
 message GetProgressRequest {}
 message GetProgressResponse {
   uint64 xp = 1;
   uint32 level = 2;
 }
+
