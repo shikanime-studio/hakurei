@@ -3,14 +3,12 @@
 //! A dedicated tokio runtime (in its own OS thread) owns the gRPC connection.
 //! It:
 //! 1. Connects to the server and calls Subscribe() — a stream of full world
-//!    snapshots (one immediately, then one per state change; ADR-0007).
+//!    snapshots (one immediately, then one per state change).
 //! 2. Forwards each snapshot into an unbounded channel to the UI.
 //! 3. Reads outgoing commands from the UI and issues them as individual
 //!    Move/CastSpellcard/EndTurn RPCs.
 //!
 //! The UI communicates purely via channels — no locks on the render path.
-//! This module carries no UI-framework imports so the gpui port reuses it
-//! unchanged (the `Resource` wrappers live in `resources.rs`).
 
 use std::sync::Arc;
 use std::thread;
@@ -36,7 +34,7 @@ pub struct JoinRequest {
     pub spell_points: std::collections::HashMap<u32, u32>,
 }
 
-/// A command from the UI, already split by verb (ADR-0007: one RPC per verb
+/// A command from the UI, already split by verb (one RPC per verb
 /// instead of a generic Apply envelope).
 pub enum Command {
     Move {
@@ -306,7 +304,7 @@ async fn net_main(
         }
     };
 
-    // Outgoing mutation clients (ADR-0007: one RPC per verb).
+    // Outgoing mutation clients (one RPC per verb).
     let mut move_client = BattleServiceClient::with_interceptor(
         channel.clone(),
         auth_interceptor(token_slot.clone()),
@@ -327,12 +325,12 @@ async fn net_main(
     let mut state_client =
         BattleServiceClient::with_interceptor(channel, auth_interceptor(token_slot.clone()));
 
-    // Liveness ping cadence (was Keepalive; now GetState per ADR-0007).
+    // Liveness ping cadence (was Keepalive; now GetState).
     let mut keepalive = tokio::time::interval(std::time::Duration::from_secs(20));
 
     loop {
         tokio::select! {
-            // Incoming server → Bevy: full snapshots only.
+            // Incoming server → UI: full snapshots only.
             msg = stream.message() => {
                 match msg {
                     Ok(Some(world)) => {
@@ -348,7 +346,7 @@ async fn net_main(
                     }
                 }
             }
-            // Outgoing Bevy → server: verb RPCs.
+            // Outgoing UI → server: verb RPCs.
             cmd = cmd_rx.recv() => {
                 match cmd {
                     Some(Command::Move { actor, path }) => {
@@ -379,7 +377,7 @@ async fn net_main(
                     }
                 }
             }
-            // Outgoing Bevy → server: battle reset.
+            // Outgoing UI → server: battle reset.
             reset = reset_rx.recv() => {
                 match reset {
                     Some(()) => {

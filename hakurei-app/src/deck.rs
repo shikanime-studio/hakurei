@@ -357,7 +357,7 @@ mod tests {
     }
 }
 
-// ---------- #431: gpui deck declaration screen (ADR-0008) ----------
+// ---------- #431: gpui deck declaration screen ----------
 
 use gpui::{
     Context, InteractiveElement, IntoElement, ParentElement, Render,
