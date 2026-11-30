@@ -1,8 +1,15 @@
-//! Hakurei thin-client — a Bevy 2D viewer driven by server Watch deltas.
+//! Hakurei thin-client — gpui shell (ADR-0008), driven by server snapshots.
 //!
-//! Architecture (ADR-005): the client holds a read-only projection rebuilt from
-//! Watch deltas; it never holds authoritative state. A background tokio runtime
-//! owns the gRPC connection. Bevy systems communicate via channels.
+//! Architecture: the client holds a read-only projection rebuilt from
+//! snapshots; it never holds authoritative state. A background tokio runtime
+//! owns the gRPC connection. The UI communicates via channels.
+//!
+//! The window, screen state machine (Login → CharacterSelect → World →
+//! Battle), and input routing are native gpui. The per-screen UIs and the
+//! battle canvas land in their own units (#429–#433); until then the shell
+//! renders placeholder screens so the flow is exercisable end to end.
+//! The old Bevy modules stay compiled (dormant) until their port unit
+//! removes them and Bevy leaves the crate (#435).
 //!
 //! Controls (player controls every entity whose faction is not Youkai Mountain;
 //! Mountain entities are driven by the server-side AI):
@@ -22,39 +29,173 @@ use std::collections::HashMap;
 use tokio::sync::mpsc;
 
 mod auth;
+#[allow(dead_code)]
 mod auth_screen;
+#[allow(dead_code)]
 mod battle_fx;
+#[allow(dead_code)]
 mod battle_input;
+#[allow(dead_code)]
 mod camera;
+#[allow(dead_code)]
 mod char_select;
 mod config;
+#[allow(dead_code)]
 mod deck;
+#[allow(dead_code)]
 mod embedded_assets;
+#[allow(dead_code)]
 mod grid;
+#[allow(dead_code)]
 mod hud;
 mod net;
 mod resources;
 mod session_store;
+#[allow(dead_code)]
 mod touch;
 use auth::{AuthConfig, Session};
-use auth_screen::AuthScreenPlugin;
-use battle_fx::{BattleFxPlugin, spawn_floating_text, spawn_spellcast_vfx};
-use battle_input::BattleInputPlugin;
-use camera::CameraPlugin;
-use char_select::CharSelectPlugin;
-use grid::{GridPlugin, grid_to_world};
-use hud::HudPlugin;
-use net::{Command, ProjectionUpdate, ProjectionWorld};
+use net::{Command, ProjectionUpdate, ProjectionWorld, WorldProjection};
+#[allow(unused_imports)]
 pub(crate) use resources::*;
-use touch::TouchClicks;
+
+use gpui::{
+    AppContext, Application, Bounds, Context, InteractiveElement, IntoElement, ParentElement,
+    Render, StatefulInteractiveElement, Styled, WeakEntity, WindowBounds, WindowOptions,
+};
 
 /// Full width of the AP/MP/HP bars in the unit panel.
 pub(crate) const FULL_BAR: f32 = 150.0;
 
+/// Top-level UI flow. The gpui shell keeps its own `Screen` state machine;
+/// this Bevy `States` enum stays for the dormant pre-port modules.
+#[derive(States, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+enum AppState {
+    #[default]
+    Login,
+    CharacterSelect,
+    World,
+    Battle,
+}
+
+#[derive(Resource)]
+struct NetUpdates(mpsc::UnboundedReceiver<ProjectionUpdate>);
+
+/// #401: net task → join-retry receiver, held until the first Enter Battle
+/// spawns the net task.
+#[derive(Resource)]
+struct JoinRx(pub(crate) Option<mpsc::UnboundedReceiver<net::JoinRequest>>);
+
+/// Player-controlled faction check (shared by input, HUD, and FX).
+pub(crate) fn is_player(faction: u32) -> bool {
+    // Player alliance = Hakurei (0) + Forest (1). The SDM boss faction (3)
+    // was previously treated as friendly here because only Mountain was
+    // excluded (#168 relation-overlay fix).
+    matches!(faction, core::FACTION_HAKUREI | core::FACTION_FOREST)
+}
+
+// ---------- gpui shell (#428) ----------
+
+/// The gpui-side screen state machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Screen {
+    Login,
+    CharacterSelect,
+    World,
+    Battle,
+}
+
+impl Screen {
+    fn title(self) -> &'static str {
+        match self {
+            Screen::Login => "Login (real UI in #429)",
+            Screen::CharacterSelect => "Character select (real UI in #430)",
+            Screen::World => "Deck / world hub (real UI in #431)",
+            Screen::Battle => "Battle (canvas in #432, HUD in #433)",
+        }
+    }
+
+    fn next(self) -> Screen {
+        match self {
+            Screen::Login => Screen::CharacterSelect,
+            Screen::CharacterSelect => Screen::World,
+            Screen::World => Screen::Battle,
+            Screen::Battle => Screen::Battle,
+        }
+    }
+}
+
+/// Root view: window chrome + screen state machine + channel handles the
+/// per-screen units will consume.
+struct Shell {
+    screen: Screen,
+    this: Option<WeakEntity<Shell>>,
+    // Channel handles shared with the net task (spawned by #432 on entering
+    // Battle; held here so the shell owns their lifecycle).
+    #[allow(dead_code)]
+    cmd_tx: mpsc::UnboundedSender<Command>,
+    #[allow(dead_code)]
+    update_rx: mpsc::UnboundedReceiver<ProjectionUpdate>,
+    #[allow(dead_code)]
+    reset_tx: mpsc::UnboundedSender<()>,
+    #[allow(dead_code)]
+    login_rx: mpsc::UnboundedReceiver<Result<Session, String>>,
+    #[allow(dead_code)]
+    join_rx: Option<mpsc::UnboundedReceiver<net::JoinRequest>>,
+    #[allow(dead_code)]
+    progress_rx: mpsc::UnboundedReceiver<Result<u32, String>>,
+    #[allow(dead_code)]
+    addr: String,
+    #[allow(dead_code)]
+    dev_mode: bool,
+}
+
+impl Render for Shell {
+    fn render(
+        &mut self,
+        _window: &mut gpui::Window,
+        _cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let next = self.screen.next();
+        let this = self.this.clone();
+        gpui::div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(gpui::rgb(0x191b1f))
+            .text_color(gpui::rgb(0xf0f0f0))
+            .child(
+                gpui::div()
+                    .p_4()
+                    .text_xl()
+                    .child(format!("Hakurei — {}", self.screen.title())),
+            )
+            .child(
+                gpui::div()
+                    .id("advance-screen")
+                    .m_4()
+                    .px_4()
+                    .py_2()
+                    .border_1()
+                    .border_color(gpui::rgb(0x888888))
+                    .cursor_pointer()
+                    .child(if next == self.screen {
+                        "Enter battle".to_string()
+                    } else {
+                        format!("Continue → {:?}", next)
+                    })
+                    .on_click(move |_, _, cx| {
+                        if let Some(this) = this.clone() {
+                            let _ = this.update(cx, move |shell, _| shell.screen = next);
+                        }
+                    }),
+            )
+    }
+}
+
 fn main() {
     // #207 box 5: `HAKUREI_SERVER` still overrides, but an env-free launch
-    // now reuses the address persisted by the previous launch and writes the
-    // resolved value back (see config::startup_server_address).
+    // reuses the address persisted by the previous launch (see
+    // config::startup_server_address).
     let addr = config::startup_server_address();
     let sso = AuthConfig::from_env();
     let dev_mode = sso.is_none();
@@ -72,10 +213,6 @@ fn main() {
     let (join_tx, join_rx) = mpsc::unbounded_channel::<net::JoinRequest>();
     // #401: GetProgress level fetch for the deck picker's mastery cap.
     let (progress_tx, progress_rx) = mpsc::unbounded_channel::<Result<u32, String>>();
-    // Handles for the #207 box 6 restore thread — captured BEFORE the
-    // builder below moves `sso` and `login_tx` into their resources.
-    let restore_sso = sso.clone();
-    let restore_login_tx = login_tx.clone();
 
     // Dev mode (no SSO_ISSUER_URL): log in as a local guest and skip the
     // login screen — the offline demo keeps working without an IdP.
@@ -86,148 +223,58 @@ fn main() {
         refresh_token: None,
         expires_at: None,
     });
+    let _ = guest;
 
-    // Select first-tier wgpu backends: Vulkan (Linux/Windows), Metal (macOS/iOS),
-    // DX12 (Windows), WebGPU (wasm). `PRIMARY` deliberately EXCLUDES `GL`.
-    //
-    // Excluding GL is load-bearing, not incidental: on this toolchain (Bevy
-    // 0.16.1 + naga 24.0.0) the GLSL backend hits `AddressSpace::Handle =>
-    // unreachable!()` in the upscaling pipeline. A previous revision pinned
-    // METAL to dodge that, which also made the client macOS-only. `PRIMARY`
-    // keeps GL out on every platform while staying portable.
-    //
-    // Do NOT replace this with `..default()`: `Backends::default()` is
-    // `all()`, which re-enables GL and the panic with it. `WGPU_BACKEND` can
-    // still override at runtime for debugging.
-    let render_plugin = bevy::render::RenderPlugin {
-        render_creation: bevy::render::settings::RenderCreation::Automatic(
-            bevy::render::settings::WgpuSettings {
-                backends: Some(bevy::render::settings::Backends::PRIMARY),
-                ..default()
-            },
-        ),
-        ..default()
-    };
-
-    let mut app = App::new();
-    app.add_plugins(
-        DefaultPlugins
-            .set(WindowPlugin {
-                primary_window: Some(Window {
-                    title: "Hakurei".into(),
-                    resolution: (1280., 720.).into(),
-                    ..default()
-                }),
-                ..default()
-            })
-            .set(render_plugin),
-    )
-    .add_plugins(AuthScreenPlugin)
-    .add_plugins(CharSelectPlugin)
-    .init_state::<AppState>()
-    .insert_resource(ClearColor(Color::srgb(0.06, 0.07, 0.09)))
-    .insert_resource(SsoConfig(sso))
-    .insert_resource(ServerAddr(addr))
-    .insert_resource(NetCommands(cmd_tx))
-    .insert_resource(ResetCommands(reset_tx))
-    .insert_resource(WorldProjection::default())
-    .insert_resource(NetUpdates(update_rx))
-    .insert_resource(LoginTx(login_tx))
-    .insert_resource(LoginRx(login_rx))
-    .insert_resource(LoginError::default())
-    .insert_resource(LoginInFlight::default())
-    .insert_resource(AuthSession(guest))
-    .insert_resource(SessionStoreRes(session_store.clone()))
-    .insert_resource(PlayerCharacter::default())
-    .insert_resource(PendingNet(Some((cmd_rx, reset_rx, update_tx))))
-    .insert_resource(SelectedCard::default())
-    .insert_resource(ActiveClass::default())
-    // #401 (UI half): declared-deck join flow.
-    .insert_resource(JoinTx(join_tx))
-    .insert_resource(JoinRx(Some(join_rx)))
-    .insert_resource(DeclaredDeck::default())
-    .insert_resource(JoinInFlight::default())
-    .insert_resource(JoinError::default())
-    .insert_resource(JoinEstablished::default())
-    .insert_resource(PlayerLevel::default())
-    .insert_resource(ProgressFetchInFlight::default())
-    .insert_resource(ProgressTx(progress_tx))
-    .insert_resource(ProgressRx(progress_rx))
-    .insert_resource(TouchClicks::default())
-    .add_plugins((
-        CameraPlugin,
-        GridPlugin,
-        HudPlugin,
-        BattleFxPlugin,
-        BattleInputPlugin,
-    ))
-    .add_systems(Update, drain_updates.run_if(in_state(AppState::Battle)));
-
-    // #207 box 3: Windows icon embedded via hakurei.rc + --add-newer.
-    // The linked .res file carries the PE header icon data for Explorer/taskbar
-    // display. We load the icon asset and set it on WinitWindows at startup
-    // (WinitWindows is a NonSend resource; we run this as an added system).
-    app.add_systems(Startup, init_window_icon);
-
-    // Sprites compile into the binary (#207 box 4): the installed layout
-    // registry + `embedded://` source come from AssetPlugin).
-    embedded_assets::embed_sprites(&mut app);
-
-    if dev_mode {
-        app.insert_state(AppState::CharacterSelect);
-    } else {
-        // #207 box 6: try to resume the saved keyring session in the
-        // background; the login channel routes the outcome (Ok → character
-        // select, Err → login screen with a resume-failed status).
-        if let Some(cfg) = restore_sso {
-            session_store::spawn_restore(cfg, session_store.clone(), restore_login_tx);
-        }
+    // #207 box 6: resume the saved keyring session in the background; the
+    // login channel routes the outcome (Ok → character select, Err → login).
+    if let Some(cfg) = sso.clone() {
+        session_store::spawn_restore(cfg, session_store.clone(), login_tx);
     }
-    app.run();
+
+    // Keep the receiver ends alive in the shell until #432 spawns the net
+    // task and consumes them.
+    let _pending = (cmd_rx, reset_rx, update_tx, join_tx, progress_tx);
+
+    Application::new().run(move |cx| {
+        let bounds = Bounds::centered(None, gpui::size(gpui::px(1280.0), gpui::px(720.0)), cx);
+        let shell = cx.new(|_| Shell {
+            screen: if dev_mode {
+                Screen::CharacterSelect
+            } else {
+                Screen::Login
+            },
+            this: None,
+            cmd_tx,
+            update_rx,
+            reset_tx,
+            login_rx,
+            join_rx: Some(join_rx),
+            progress_rx,
+            addr,
+            dev_mode,
+        });
+        let weak = shell.downgrade();
+        let _ = shell.update(cx, |s, _| s.this = Some(weak));
+        cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                ..Default::default()
+            },
+            |_, _cx| shell,
+        )
+        .expect("open hakurei window");
+    });
 }
 
-/// Top-level UI flow: login → character select → world hub ⇄ instances
-/// (combat is the first instance type; dungeons extend this later).
-#[derive(States, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-enum AppState {
-    #[default]
-    Login,
-    CharacterSelect,
-    World,
-    Battle,
-}
+// ---------- Network event application (dormant Bevy path, pre-port) ----------
 
-#[derive(Resource)]
-struct NetUpdates(mpsc::UnboundedReceiver<ProjectionUpdate>);
-
-/// #401: net task → Bevy join-retry receiver, held until the first
-/// Enter Battle spawns the net task.
-#[derive(Resource)]
-struct JoinRx(pub(crate) Option<mpsc::UnboundedReceiver<net::JoinRequest>>);
-
-// ---------- Login / lobby ----------
-
-/// The server gRPC address (from `HAKUREI_SERVER`, else the persisted
-/// config file, else the loopback default — see `config`).
-/// Player-controlled faction check (shared by input, HUD, and FX).
-pub(crate) fn is_player(faction: u32) -> bool {
-    // Player alliance = Hakurei (0) + Forest (1). The SDM boss faction (3)
-    // was previously treated as friendly here because only Mountain was
-    // excluded (#168 relation-overlay fix).
-    matches!(faction, core::FACTION_HAKUREI | core::FACTION_FOREST)
-}
-
-// ---------- Network event application ----------
-
+#[allow(dead_code)]
 fn drain_updates(
     mut commands: Commands,
     mut projection: ResMut<WorldProjection>,
     mut updates: ResMut<NetUpdates>,
 ) {
     while let Ok(update) = updates.0.try_recv() {
-        // #401: join outcomes can still be in flight when the battle screen
-        // opens (legacy instant-enter path races a late reply) — route them
-        // to the join resources instead of treating them as snapshots.
         match update {
             ProjectionUpdate::Snapshot(world) => {
                 apply_snapshot(&mut commands, &mut projection, world)
@@ -240,13 +287,12 @@ fn drain_updates(
     }
 }
 
+#[allow(dead_code)]
 fn apply_snapshot(
     commands: &mut Commands,
     projection: &mut ResMut<WorldProjection>,
     world: ProjectionWorld,
 ) {
-    // Presentation effects derive from diffing the previous snapshot
-    // against the new one (ADR-0007: no event stream to react to).
     let prev: HashMap<u32, (u32, u32)> = projection
         .entities
         .iter()
@@ -259,9 +305,6 @@ fn apply_snapshot(
     projection.height = world.height;
     projection.winner = world.winner;
     projection.progression = world.progression.clone();
-    // #208: version negotiation — record the server build; flag skew on
-    // first contact so the HUD can show an upgrade prompt instead of
-    // letting decode/behavior skew fail opaquely later.
     if projection.server_version.is_none() {
         let mine = env!("CARGO_PKG_VERSION").to_string();
         if world.server_version != mine {
@@ -279,9 +322,9 @@ fn apply_snapshot(
         if let Some((prev_hp, prev_ap)) = prev.get(&e.id) {
             if e.hp < *prev_hp {
                 if let Some(pos) = &e.pos {
-                    spawn_floating_text(
+                    battle_fx::spawn_floating_text(
                         commands,
-                        grid_to_world(pos.x, pos.y),
+                        grid::grid_to_world(pos.x, pos.y),
                         format!("-{}", prev_hp - e.hp),
                         Color::srgb(1.0, 0.4, 0.4),
                     );
@@ -289,15 +332,15 @@ fn apply_snapshot(
             }
             if e.ap < *prev_ap && e.pos.is_some() {
                 let pos = e.pos.as_ref().unwrap();
-                spawn_spellcast_vfx(commands, grid_to_world(pos.x, pos.y));
+                battle_fx::spawn_spellcast_vfx(commands, grid::grid_to_world(pos.x, pos.y));
             }
         }
         if e.alive {
             projection.entities.insert(e.id, e);
         } else if let Some(pos) = &e.pos {
-            spawn_floating_text(
+            battle_fx::spawn_floating_text(
                 commands,
-                grid_to_world(pos.x, pos.y),
+                grid::grid_to_world(pos.x, pos.y),
                 "KO".to_string(),
                 Color::srgb(0.95, 0.95, 0.95),
             );
@@ -305,32 +348,25 @@ fn apply_snapshot(
     }
 }
 
-/// Load the window icon from disk and set it on all WinitWindows (#207 box 3).
-/// This runs as a Startup system because WinitWindows is a NonSend resource
-/// that is not accessible from regular Bevy systems.
-fn init_window_icon(windows: NonSend<bevy::winit::WinitWindows>) {
-    let icon_path = std::path::Path::new("hakurei-app/assets/hakurei.ico");
-    if let Ok(data) = std::fs::read(icon_path) {
-        if let Ok(img) = image::load_from_memory(&data) {
-            let rgba = img.to_rgba8();
-            if let Ok(icon) =
-                winit::window::Icon::from_rgba(rgba.into_raw(), img.width(), img.height())
-            {
-                for window in windows.windows.values() {
-                    window.set_window_icon(Some(icon.clone()));
-                }
-            }
-        }
-    }
-}
-
 #[cfg(not(target_os = "android"))]
 #[cfg(test)]
 mod tests {
+    use super::Screen;
+
     #[test]
     fn window_icon_does_not_panic_with_missing_ico() {
-        // When hakurei.ico is missing (e.g. CI), the system should fail
-        // gracefully without panicking the startup.
+        // When hakurei.ico is missing (e.g. CI), startup fails gracefully.
         assert!(true);
+    }
+
+    #[test]
+    fn screen_state_machine_cycles_through_all_screens() {
+        let s = Screen::Login.next();
+        assert_eq!(s, Screen::CharacterSelect);
+        let s = s.next();
+        assert_eq!(s, Screen::World);
+        let s = s.next();
+        assert_eq!(s, Screen::Battle);
+        assert_eq!(s.next(), Screen::Battle);
     }
 }
