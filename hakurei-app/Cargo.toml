@@ -5,6 +5,9 @@ edition = "2024"
 build = "build.rs"
 
 [dependencies]
+# #426 spike: gpui as the UI framework (ADR-0008). Removed again if the spike
+# fails; the migration keeps it.
+gpui = "0.2.2"
 bevy = "0.16"
 image = "0.25"
 winit = "0.30"
