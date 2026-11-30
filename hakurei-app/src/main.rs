@@ -36,7 +36,6 @@ mod battle_fx;
 mod battle_input;
 #[allow(dead_code)]
 mod camera;
-#[allow(dead_code)]
 mod char_select;
 mod config;
 #[allow(dead_code)]
@@ -54,6 +53,7 @@ mod session_store;
 mod touch;
 use auth::{AuthConfig, Session};
 use auth_screen::AuthScreen;
+use char_select::CharSelect;
 use net::{Command, ProjectionUpdate, ProjectionWorld, WorldProjection};
 #[allow(unused_imports)]
 pub(crate) use resources::*;
@@ -133,6 +133,10 @@ struct Shell {
     auth_view: gpui::Entity<AuthScreen>,
     /// Last login outcome error (shown on the login screen).
     login_error: Option<String>,
+    /// #430: the gpui character select view.
+    char_view: gpui::Entity<CharSelect>,
+    /// The class picked on the character select screen.
+    player_character: Option<u32>,
     // Channel handles shared with the net task (spawned by #432 on entering
     // Battle; held here so the shell owns their lifecycle).
     #[allow(dead_code)]
@@ -177,6 +181,11 @@ impl Render for Shell {
                     gpui::div().into_any_element()
                 })
                 .into_any_element(),
+            // #430: the real gpui character select view.
+            Screen::CharacterSelect => gpui::div()
+                .size_full()
+                .child(self.char_view.clone())
+                .into_any_element(),
             screen => gpui::div()
                 .size_full()
                 .flex()
@@ -196,8 +205,8 @@ impl Render for Shell {
             .bg(gpui::rgb(0x191b1f))
             .text_color(gpui::rgb(0xf0f0f0))
             .child(body)
-            .child(if self.screen == Screen::Login {
-                // Login advances itself on success (#429); no manual skip.
+            .child(if self.screen == Screen::Login || self.screen == Screen::CharacterSelect {
+                // Login (#429) and character select (#430) advance themselves.
                 gpui::div().into_any_element()
             } else {
                 gpui::div()
@@ -240,6 +249,8 @@ fn main() {
     let (update_tx, update_rx) = mpsc::unbounded_channel::<ProjectionUpdate>();
     let (reset_tx, reset_rx) = mpsc::unbounded_channel::<()>();
     let (login_tx, login_rx) = mpsc::unbounded_channel::<Result<Session, String>>();
+    // #430: character select outcome (chosen class id).
+    let (select_tx, select_rx) = mpsc::unbounded_channel::<u32>();
     // #401 (UI half): deck (re)declarations for the SelectCharacter join.
     let (join_tx, join_rx) = mpsc::unbounded_channel::<net::JoinRequest>();
     // #401: GetProgress level fetch for the deck picker's mastery cap.
@@ -271,6 +282,9 @@ fn main() {
         let auth_view = cx.new(|_| AuthScreen::new(sso.clone(), login_tx.clone()));
         let weak_auth = auth_view.downgrade();
         let _ = auth_view.update(cx, |a, _| a.this = Some(weak_auth));
+        let char_view = cx.new(|_| CharSelect::new(select_tx.clone()));
+        let weak_char = char_view.downgrade();
+        let _ = char_view.update(cx, |c, _| c.this = Some(weak_char));
         let shell = cx.new(|_| Shell {
             screen: if dev_mode {
                 Screen::CharacterSelect
@@ -280,6 +294,8 @@ fn main() {
             this: None,
             auth_view,
             login_error: None,
+            char_view,
+            player_character: None,
             cmd_tx,
             update_rx,
             reset_tx,
@@ -293,7 +309,19 @@ fn main() {
         // #429: forward login outcomes (manual sign-in and #207 box 6 session
         // restore alike) into the shell — Ok advances to character select.
         let mut login_rx = login_rx;
+        let mut select_rx = select_rx;
         shell.update(cx, |_, cx| {
+            // #430: a picked character advances to the world hub.
+            cx.spawn(async move |this: WeakEntity<Shell>, cx: &mut gpui::AsyncApp| {
+                while let Some(class) = select_rx.recv().await {
+                    let _ = this.update(cx, move |shell: &mut Shell, cx: &mut Context<Shell>| {
+                        shell.player_character = Some(class);
+                        shell.screen = Screen::World;
+                        cx.notify();
+                    });
+                }
+            })
+            .detach();
             cx.spawn(async move |this: WeakEntity<Shell>, cx: &mut gpui::AsyncApp| {
                 while let Some(res) = login_rx.recv().await {
                     let outcome = res.map(|s| s.display_name).map_err(|e| e);
