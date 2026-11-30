@@ -356,3 +356,142 @@ mod tests {
         assert!(err.contains("capped at 5"), "over-cap draft: {err}");
     }
 }
+
+// ---------- #431: gpui deck declaration screen (ADR-0008) ----------
+
+use gpui::{
+    Context, InteractiveElement, IntoElement, ParentElement, Render,
+    StatefulInteractiveElement, Styled, WeakEntity,
+};
+use tokio::sync::mpsc;
+
+/// gpui view: declare the duel deck — pick exactly `cap` cards from the
+/// class table, then confirm. Confirm sends the validated `DeckChoice`.
+pub struct DeckScreen {
+    pub class: u32,
+    pub level: u32,
+    chosen: Vec<String>,
+    confirm_tx: mpsc::UnboundedSender<DeckChoice>,
+    pub(crate) this: Option<WeakEntity<DeckScreen>>,
+}
+
+impl DeckScreen {
+    pub fn new(class: u32, level: u32, confirm_tx: mpsc::UnboundedSender<DeckChoice>) -> Self {
+        let chosen = default_declaration(class, level);
+        Self {
+            class,
+            level,
+            chosen,
+            confirm_tx,
+            this: None,
+        }
+    }
+
+    /// Retarget the picker at another class (character select picked one).
+    pub fn set_class(&mut self, class: u32, level: u32) {
+        self.class = class;
+        self.level = level;
+        self.chosen = default_declaration(class, level);
+    }
+
+    fn toggle(&mut self, name: &str) {
+        if let Some(i) = self.chosen.iter().position(|c| c == name) {
+            self.chosen.remove(i);
+        } else {
+            self.chosen.push(name.to_string());
+        }
+    }
+}
+
+impl Render for DeckScreen {
+    fn render(
+        &mut self,
+        _window: &mut gpui::Window,
+        _cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let this = self.this.clone();
+        let table = spellcards_for_class(self.class);
+        let cap = cap_for_level(self.class, self.level);
+        let status = match validate_declaration(self.class, self.level, &self.chosen) {
+            Ok(_) => format!("Deck valid — {cap} cards declared"),
+            Err(e) => e,
+        };
+        let cards: Vec<gpui::AnyElement> = table
+            .iter()
+            .map(|card| {
+                let this = this.clone();
+                let name = card.name.to_string();
+                let chosen = self.chosen.contains(&name);
+                gpui::div()
+                    .id(card.name)
+                    .m_1()
+                    .px_3()
+                    .py_2()
+                    .border_1()
+                    .border_color(if chosen {
+                        gpui::rgb(0x66ccff)
+                    } else {
+                        gpui::rgb(0x666666)
+                    })
+                    .cursor_pointer()
+                    .child(format!(
+                        "{}{}  ({} AP, range {})",
+                        card.name,
+                        if chosen { " ✓" } else { "" },
+                        card.ap_cost,
+                        card.range
+                    ))
+                    .on_click(move |_, _, cx| {
+                        let name = name.clone();
+                        if let Some(this) = this.clone() {
+                            let _ = this.update(cx, move |view, cx| {
+                                view.toggle(&name);
+                                cx.notify();
+                            });
+                        }
+                    })
+                    .into_any_element()
+            })
+            .collect();
+        let confirm_label = "Confirm deck & enter battle".to_string();
+        gpui::div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_3()
+            .bg(gpui::rgb(0x191b1f))
+            .text_color(gpui::rgb(0xf0f0f0))
+            .child(gpui::div().text_2xl().child(format!(
+                "{} — declare your deck ({cap} cards)",
+                crate::char_select::character_name(self.class)
+            )))
+            .child(gpui::div().flex().flex_row().flex_wrap().children(cards))
+            .child(gpui::div().text_sm().child(status))
+            .child(
+                gpui::div()
+                    .id("deck-confirm")
+                    .mt_2()
+                    .px_6()
+                    .py_2()
+                    .border_1()
+                    .border_color(gpui::rgb(0x888888))
+                    .cursor_pointer()
+                    .child(confirm_label)
+                    .on_click(move |_, _, cx| {
+                        if let Some(this) = this.clone() {
+                            let _ = this.update(cx, move |view, cx| {
+                                if let Ok(choice) =
+                                    validate_declaration(view.class, view.level, &view.chosen)
+                                {
+                                    let _ = view.confirm_tx.send(choice);
+                                    cx.notify();
+                                }
+                            });
+                        }
+                    }),
+            )
+            .into_any_element()
+    }
+}
