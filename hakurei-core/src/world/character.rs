@@ -305,3 +305,69 @@ pub fn budget_for_class(class: ClassId) -> (u32, u32) {
         _ => (0, 0),
     }
 }
+
+/// Flavor for the deck/battle UI, keyed by card name so the struct literals
+/// stay untouched: `(plain-language effect, original flavor line)`.
+/// Flavor lines are original writing in Touhou's spirit — not verbatim
+/// ZUN quotes (those stay copyrighted).
+pub fn spellcard_flavor(name: &str) -> Option<(&'static str, &'static str)> {
+    Some(match name {
+        "Dream Seal" => (
+            "Deal 10 damage to a single cell within range 4.",
+            "The Hakurei seal answers to faith alone.",
+        ),
+        "Hakurei/Yin Orb" => (
+            "Deal 8 damage in a 3x3 area around the target (range 2).",
+            "Yin and yang, compressed into one orb.",
+        ),
+        "Evil-Expelling" => (
+            "Deal 12 damage to the target and its 4 adjacent cells (range 1).",
+            "Evil, be expelled — the shrine does not negotiate.",
+        ),
+        "Fantasy Seal — Push" => (
+            "Push the target 2 cells directly away from you (range 3).",
+            "Sealed space shoves back.",
+        ),
+        "Master Spark" => (
+            "Deal 15 damage to the target and its 4 adjacent cells (range 6).",
+            "The witch's signature — a star that does not miss.",
+        ),
+        "Love Sign" => (
+            "Deal 9 damage to a single cell within range 3.",
+            "Beware the sign of love — it burns.",
+        ),
+        "Stars" => (
+            "Deal 7 damage in a 3x3 area around the target (range 4).",
+            "Borrowed starlight, returned as shrapnel.",
+        ),
+        "Perfect Freeze" => (
+            "Freeze the target area (3x3, range 3): enemies there skip a turn.",
+            "The fairy of ice never misses a birthday.",
+        ),
+        "Icicle Fall" => (
+            "Deal 8 damage to a single cell within range 5.",
+            "The sky falls in needles.",
+        ),
+        "Cold Sign" => (
+            "Deal 6 damage to the target and its 4 adjacent cells (range 2).",
+            "A cold sign — the strongest one there is.",
+        ),
+        "Fate Steal" => (
+            "Deal 4 damage and heal yourself for at least half of it (range 6).",
+            "Your fate was never yours to keep.",
+        ),
+        "Scarlet Needle" => (
+            "Deal 13 damage to a single adjacent cell (range 1).",
+            "The devil's needle draws only red.",
+        ),
+        "Vampire Bite" => (
+            "Deal 6 damage in a 3x3 area (range 1) and heal for at least half.",
+            "A kiss with teeth.",
+        ),
+        "Scarlet Mist" => (
+            "Linger 3 turns dealing 3 damage per turn in a 3x3 area (range 5).",
+            "The mansion's fog remembers everyone.",
+        ),
+        _ => return None,
+    })
+}

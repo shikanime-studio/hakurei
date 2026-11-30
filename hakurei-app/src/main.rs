@@ -149,6 +149,11 @@ fn main() {
                         let _ = shell
                             .deck_view
                             .update(cx, move |d, _| d.set_class(class, 1));
+                        // The battle hand shows this class's spellcards.
+                        let cards = hakurei_core::world::character::spellcards_for_class(class);
+                        let _ = shell
+                            .battle_view
+                            .update(cx, move |b, _| b.spellcards = cards);
                         shell.screen = Screen::World;
                         cx.notify();
                     });
