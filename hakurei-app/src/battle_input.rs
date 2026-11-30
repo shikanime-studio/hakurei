@@ -9,7 +9,7 @@ use hakurei_core::world as core;
 use crate::SelectedCard;
 use crate::camera::{GRID_H, GRID_W};
 use crate::grid::{GridHighlight, world_to_grid};
-use crate::net::{NetCommands, ResetCommands, WorldProjection};
+use crate::resources::{NetCommands, ResetCommands, WorldProjection};
 use crate::touch::TouchClicks;
 
 // ---------- Input ----------

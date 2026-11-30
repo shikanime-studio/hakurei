@@ -3,8 +3,63 @@
 use crate::auth::{AuthConfig, Session};
 use crate::net::Command;
 use crate::net::ProjectionUpdate;
+use crate::net::ProgressionInfo;
 use bevy::prelude::Resource;
+use hakurei_client::world::EntityState;
+use std::collections::{HashMap, HashSet};
 use tokio::sync::mpsc;
+
+/// UI → net task: outgoing commands to apply.
+#[derive(Resource)]
+pub(crate) struct NetCommands(pub mpsc::UnboundedSender<Command>);
+
+/// UI → net task: request a battle reset ("Play Again").
+#[derive(Resource)]
+pub(crate) struct ResetCommands(pub mpsc::UnboundedSender<()>);
+
+/// The read-only world projection held by the UI, replaced wholesale by each
+/// incoming snapshot (no local folding — ADR-0007).
+#[derive(Resource)]
+pub(crate) struct WorldProjection {
+    pub tick: u64,
+    pub active_entity: u32,
+    pub width: u32,
+    pub height: u32,
+    pub winner: Option<u32>,
+    pub entities: HashMap<u32, EntityState>,
+    pub frozen_entities: HashSet<u32>,
+    pub flash_rejected: bool,
+    /// #204: human-readable rejection reason, set from the server's rejected
+    /// event payload so the HUD can show WHY a cast was refused.
+    pub rejection_reason: Option<String>,
+    /// #208: server build version from snapshots (negotiation check).
+    pub server_version: Option<String>,
+    /// #208: set when the server build differs from this client — the HUD
+    /// surfaces a clear upgrade prompt instead of opaque failures.
+    pub version_mismatch: Option<String>,
+    /// #229: account progression (level + XP) for the authenticated subject,
+    /// carried on every GetState so the HUD can show the carry during play.
+    pub progression: Option<ProgressionInfo>,
+}
+
+impl Default for WorldProjection {
+    fn default() -> Self {
+        Self {
+            tick: 0,
+            active_entity: 0,
+            width: 0,
+            height: 0,
+            winner: None,
+            entities: HashMap::new(),
+            frozen_entities: HashSet::new(),
+            flash_rejected: false,
+            rejection_reason: None,
+            server_version: None,
+            version_mismatch: None,
+            progression: None,
+        }
+    }
+}
 
 #[derive(Resource)]
 pub(crate) struct ServerAddr(pub(crate) String);

@@ -1,20 +1,20 @@
-//! Background networking for the Bevy thin-client.
+//! Background networking for the thin client (framework-agnostic).
 //!
 //! A dedicated tokio runtime (in its own OS thread) owns the gRPC connection.
 //! It:
 //! 1. Connects to the server and calls Subscribe() — a stream of full world
 //!    snapshots (one immediately, then one per state change; ADR-0007).
-//! 2. Forwards each snapshot into an unbounded channel to Bevy.
-//! 3. Reads outgoing commands from Bevy and issues them as individual
+//! 2. Forwards each snapshot into an unbounded channel to the UI.
+//! 3. Reads outgoing commands from the UI and issues them as individual
 //!    Move/CastSpellcard/EndTurn RPCs.
 //!
-//! Bevy communicates purely via channels — no locks on the render path.
+//! The UI communicates purely via channels — no locks on the render path.
+//! This module carries no UI-framework imports so the gpui port reuses it
+//! unchanged (the `Resource` wrappers live in `resources.rs`).
 
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::thread;
 
-use bevy::prelude::Resource;
 use hakurei_client::world::{
     CastRequest, EndTurnRequest, EntityState, GetStateRequest, MoveRequest, ResetRequest,
     SubscribeRequest, World, battle_service_client::BattleServiceClient,
@@ -36,11 +36,7 @@ pub struct JoinRequest {
     pub spell_points: std::collections::HashMap<u32, u32>,
 }
 
-/// Bevy → net task: outgoing commands to apply.
-#[derive(Resource)]
-pub struct NetCommands(pub mpsc::UnboundedSender<Command>);
-
-/// A command from Bevy, already split by verb (ADR-0007: one RPC per verb
+/// A command from the UI, already split by verb (ADR-0007: one RPC per verb
 /// instead of a generic Apply envelope).
 pub enum Command {
     Move {
@@ -53,35 +49,6 @@ pub enum Command {
         target: hakurei_client::world::Coord,
     },
     EndTurn,
-}
-
-/// Bevy → net task: request a battle reset ("Play Again").
-#[derive(Resource)]
-pub struct ResetCommands(pub mpsc::UnboundedSender<()>);
-
-/// The read-only world projection held by Bevy, replaced wholesale by each
-/// incoming snapshot (no local folding — ADR-0007).
-#[derive(Resource)]
-pub struct WorldProjection {
-    pub tick: u64,
-    pub active_entity: u32,
-    pub width: u32,
-    pub height: u32,
-    pub winner: Option<u32>,
-    pub entities: HashMap<u32, EntityState>,
-    pub frozen_entities: HashSet<u32>,
-    pub flash_rejected: bool,
-    /// #204: human-readable rejection reason, set from the server's rejected
-    /// event payload so the HUD can show WHY a cast was refused.
-    pub rejection_reason: Option<String>,
-    /// #208: server build version from snapshots (negotiation check).
-    pub server_version: Option<String>,
-    /// #208: set when the server build differs from this client — the HUD
-    /// surfaces a clear upgrade prompt instead of opaque failures.
-    pub version_mismatch: Option<String>,
-    /// #229: account progression (level + XP) for the authenticated subject,
-    /// carried on every GetState so the HUD can show the carry during play.
-    pub progression: Option<ProgressionInfo>,
 }
 
 /// #229: minimal progression readout for the HUD.
@@ -100,26 +67,7 @@ pub(crate) struct ProgressionInfo {
     pub next_unlock_label: String,
 }
 
-impl Default for WorldProjection {
-    fn default() -> Self {
-        Self {
-            tick: 0,
-            active_entity: 0,
-            width: 0,
-            height: 0,
-            winner: None,
-            entities: HashMap::new(),
-            frozen_entities: HashSet::new(),
-            flash_rejected: false,
-            rejection_reason: None,
-            server_version: None,
-            version_mismatch: None,
-            progression: None,
-        }
-    }
-}
-
-/// net task → Bevy: a fresh authoritative snapshot replaces the projection.
+/// net task → UI: a fresh authoritative snapshot replaces the projection.
 pub enum ProjectionUpdate {
     Snapshot(ProjectionWorld),
     /// #401: the SelectCharacter join handshake succeeded; `Some(battle_id)`

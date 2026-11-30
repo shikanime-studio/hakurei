@@ -7,7 +7,7 @@ use bevy::time::{Time, Timer, TimerMode};
 use crate::camera::{TILE_H, TILE_W};
 use crate::grid::{ActiveReticle, grid_to_world, tile_z};
 use crate::is_player;
-use crate::net::WorldProjection;
+use crate::resources::WorldProjection;
 
 // ---------- Entity sprite sync ----------
 

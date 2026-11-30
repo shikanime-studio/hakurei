@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use crate::PlayerCharacter;
 use crate::battle_input::active_player;
 use crate::grid::grid_to_world;
-use crate::net::WorldProjection;
+use crate::resources::WorldProjection;
 
 /// Iso tile metrics shared across board rendering (kept in one place).
 pub const TILE_W: f32 = 64.0;
