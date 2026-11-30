@@ -38,7 +38,9 @@ Architecture decisions are recorded as individual files under `doc/adr/`:
 - `doc/adr/004-postgres-sqlx.md` — ADR-004: persistence = Postgres via sqlx
   (deferred).
 - `doc/adr/005-transport-crates.md` — ADR-005: transport crates (Bevy + Tonic)
-  by explicit request.
+  by explicit request. Superseded by ADR-0008 for the app crate.
+- `doc/adr/0008-gpui-client.md` — ADR-0008: gpui as the `hakurei-app` UI
+  framework; battle view on a gpui wgpu-interop canvas.
 
 Current phase: Greyboxing — validating mechanics, not shipping. sqlx/Kameo stay
 out until the sim seam (ADR-002 invariant) is proven in-process.
