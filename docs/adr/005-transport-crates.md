@@ -1,6 +1,7 @@
 # ADR-005: Transport crates (Bevy + Tonic)
 
-Status: Accepted
+Status: Superseded by ADR-0008 (2026-11-30) — the app crate moves to gpui; the
+Tonic server side is unchanged.
 
 Date: 2026-07-20
 
