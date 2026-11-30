@@ -5,7 +5,8 @@ use hakurei_core::world as core;
 
 use crate::FULL_BAR;
 use crate::battle_fx::{class_name, faction_name, load_sprite_sheets};
-use crate::net::{Command, NetCommands, ResetCommands, WorldProjection};
+use crate::net::Command;
+use crate::resources::{NetCommands, ResetCommands, WorldProjection};
 use crate::{ActiveClass, AppState, SelectedCard, is_player};
 
 // ---------- Tactical UI ----------
