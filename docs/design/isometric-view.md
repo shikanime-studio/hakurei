@@ -1,7 +1,9 @@
 # Isometric View
 
 The tactical grid is a 2D integer lattice `(gx, gy)` where the server-side sim
-(ADR-002) uses Chebyshev distance. The Bevy client renders it isometrically.
+(ADR-002) uses Chebyshev distance. The gpui client (ADR-0008) currently renders
+the board as a flat retained-2D cell grid; the isometric projection below is
+the design target for a richer renderer.
 
 ## Coordinate transform (grid → world)
 
@@ -11,11 +13,12 @@ world_y = (gx + gy) * TILE_H / 2
 ```
 
 Where `TILE_W = 64`, `TILE_H = 32` (2:1 isometric ratio). The projection is
-world-origin: no window offsets. Screen positioning is the camera's job — the
-client keeps a `GameCamera` resource (pan target + zoom) and applies it to the
-`Camera2d` transform (translation + `Projection::Orthographic.scale`). For a
-10×10 grid the world span is x `-288..288`, y `0..288`; the camera starts
-centered on `(0, 144)`.
+world-origin: no window offsets. The gpui client does not use this projection
+yet — `battle_view.rs` lays cells out row-major as 44 px divs and hit-tests
+clicks per cell, so no camera transform is applied. When the isometric
+renderer lands, screen positioning is the camera's job: a pan/zoom state
+applied to the projection. For a 10×10 grid the world span is x `-288..288`,
+y `0..288`, centered on `(0, 144)`.
 
 ## Inverse transform (world → grid)
 
@@ -27,8 +30,9 @@ gx = round(world_x / tw + world_y / th) / 2
 gy = round(world_y / th - world_x / tw) / 2
 ```
 
-The client maps screen → world with `Camera::viewport_to_world_2d` (which
-already accounts for camera pan and zoom) before applying this inverse.
+With an isometric camera, the client would map screen → world (accounting for
+pan and zoom) before applying this inverse; the current flat gpui grid skips
+the world step and hit-tests cells directly.
 
 ## Why isometric
 
