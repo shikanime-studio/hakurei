@@ -36,8 +36,8 @@ DATABASE_URL=postgres://user:pass@localhost:5432/hakurei \
 
 ### 2. Client (`hakurei-app`)
 
-Bevy 2D thin-client (ADR-005). Connects to the server over gRPC, renders the
-isometric grid, entity sprites, HP bars, range/move highlights, and AP/MP HUD.
+gpui 2D thin-client (ADR-0008). Connects to the server over gRPC, renders the
+board grid, entity markers, HP labels, and the AP/MP HUD.
 
 **Run:**
 
@@ -103,5 +103,5 @@ cargo run -p hakurei-server -- --addr 127.0.0.1:50051
 cargo run -p hakurei-app
 ```
 
-The client window opens, connects to the server, and renders the 10×10 isometric
-grid with a 2v2 skirmish: Reimu + Marisa (player) vs two Cirnos (server AI).
+The client window opens, connects to the server, and renders the 10×10 board
+with a 2v2 skirmish: Reimu + Marisa (player) vs two Cirnos (server AI).

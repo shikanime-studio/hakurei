@@ -5,6 +5,7 @@ Single-context repository. No monorepo workspace.
 ## Stack
 
 - **Language:** Rust (edition 2024), `project-hakurei` crate.
+- **Client UI:** gpui 0.2 in `hakurei-app` (ADR-0008; Bevy fully removed).
 - **Developer environment:** Nix flakes + devenv (bootstrapped from
   `shikanime-studio/devlib`, `default` template).
 - **Build/format:** `nix fmt`, `nix flake check --no-pure-eval` (local verify).
@@ -37,10 +38,10 @@ Architecture decisions are recorded as individual files under `doc/adr/`:
   cluster.
 - `doc/adr/004-postgres-sqlx.md` — ADR-004: persistence = Postgres via sqlx
   (deferred).
-- `doc/adr/005-transport-crates.md` — ADR-005: transport crates (Bevy + Tonic)
-  by explicit request. Superseded by ADR-0008 for the app crate.
+- `doc/adr/005-transport-crates.md` — ADR-005: transport crates (Tonic server,
+  originally a Bevy app). Superseded by ADR-0008 for the app crate.
 - `doc/adr/0008-gpui-client.md` — ADR-0008: gpui as the `hakurei-app` UI
-  framework; battle view on a gpui wgpu-interop canvas.
+  framework; battle view as gpui retained 2D.
 
 Current phase: Greyboxing — validating mechanics, not shipping. sqlx/Kameo stay
 out until the sim seam (ADR-002 invariant) is proven in-process.
