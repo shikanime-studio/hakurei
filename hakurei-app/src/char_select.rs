@@ -86,6 +86,12 @@ impl Render for CharSelect {
             .bg(gpui::rgb(0x191b1f))
             .text_color(gpui::rgb(0xf0f0f0))
             .child(gpui::div().text_2xl().child("Choose your character"))
+            .child(
+                gpui::div()
+                    .text_sm()
+                    .text_color(gpui::rgb(0x8a8f98))
+                    .child("Your pick decides which spellcards you can declare next."),
+            )
             .child(gpui::div().flex().flex_row().children(buttons))
     }
 }

@@ -49,6 +49,8 @@ impl Screen {
 pub struct Shell {
     pub screen: Screen,
     pub this: Option<WeakEntity<Shell>>,
+    /// Help overlay visible (? button top-right toggles it).
+    pub show_help: bool,
     /// The gpui login view, shown while `screen == Screen::Login`.
     pub auth_view: gpui::Entity<AuthScreen>,
     /// Last login outcome error (shown on the login screen).
@@ -90,6 +92,9 @@ impl Render for Shell {
     ) -> impl IntoElement {
         let next = self.screen.next();
         let this = self.this.clone();
+        let this_help = this.clone();
+        let this_toggle = this.clone();
+        let show_help = self.show_help;
         let body: gpui::AnyElement = match self.screen {
             Screen::Login => gpui::div()
                 .size_full()
@@ -137,7 +142,39 @@ impl Render for Shell {
             .flex_col()
             .bg(gpui::rgb(0x191b1f))
             .text_color(gpui::rgb(0xf0f0f0))
+            .child(
+                // ? button, top-right, always available.
+                gpui::div()
+                    .id("help-toggle")
+                    .absolute()
+                    .top_2()
+                    .right_2()
+                    .w(gpui::px(32.0))
+                    .h(gpui::px(32.0))
+                    .border_1()
+                    .border_color(gpui::rgb(0x888888))
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .text_sm()
+                    .child("?")
+                    .on_click(move |_, _, cx| {
+                        if let Some(this) = this_toggle.clone() {
+                            let _ = this.update(cx, move |shell, cx| {
+                                shell.show_help = !shell.show_help;
+                                cx.notify();
+                            });
+                        }
+                    }),
+            )
             .child(body)
+            .child(if show_help {
+                help_overlay(this_help)
+            } else {
+                gpui::div().into_any_element()
+            })
             .child(if matches!(self.screen, Screen::Login | Screen::CharacterSelect | Screen::World) {
                 // Login, character select, deck advance themselves.
                 gpui::div().into_any_element()
@@ -163,4 +200,72 @@ impl Render for Shell {
                     .into_any_element()
             })
     }
+}
+
+/// How-to-play overlay (shown by the ? button).
+fn help_overlay(this: Option<WeakEntity<Shell>>) -> gpui::AnyElement {
+    let lines: &[&str] = &[
+        "How to play",
+        "",
+        "1. Pick a character, then declare a deck of spellcards (click cards to add/remove).",
+        "2. In battle, your entity is highlighted in the turn timeline on top.",
+        "3. MOVE: click a blue cell — your entity walks there (costs MP).",
+        "4. CAST: click a card in your hand at the bottom, then click a red cell — the spell fires there (costs AP). Orange cells are the blast area.",
+        "5. Click \"End turn\" when done. The server AI plays its turn.",
+        "6. Reduce the enemy entities to 0 HP to win. \"Play again\" restarts.",
+    ];
+    let children: Vec<gpui::AnyElement> = lines
+        .iter()
+        .map(|l| {
+            gpui::div()
+                .text_sm()
+                .text_color(if l.is_empty() {
+                    gpui::rgb(0x191b1f)
+                } else {
+                    gpui::rgb(0xf0f0f0)
+                })
+                .child(l.to_string())
+                .into_any_element()
+        })
+        .collect();
+    gpui::div()
+        .absolute()
+        .inset_0()
+        .bg(gpui::rgba(0x000000cc))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            gpui::div()
+                .w(gpui::px(520.0))
+                .p_6()
+                .border_1()
+                .border_color(gpui::rgb(0x888888))
+                .rounded_lg()
+                .bg(gpui::rgb(0x1d2026))
+                .flex()
+                .flex_col()
+                .gap_1()
+                .children(children)
+                .child(
+                    gpui::div()
+                        .id("help-close")
+                        .mt_3()
+                        .px_4()
+                        .py_2()
+                        .border_1()
+                        .border_color(gpui::rgb(0x66ccff))
+                        .cursor_pointer()
+                        .child("Got it")
+                        .on_click(move |_, _, cx| {
+                            if let Some(this) = this.clone() {
+                                let _ = this.update(cx, move |shell, cx| {
+                                    shell.show_help = false;
+                                    cx.notify();
+                                });
+                            }
+                        }),
+                ),
+        )
+        .into_any_element()
 }

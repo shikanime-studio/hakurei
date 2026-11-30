@@ -106,6 +106,7 @@ fn main() {
                 Screen::Login
             },
             this: None,
+            show_help: false,
             auth_view,
             login_error: None,
             char_view,

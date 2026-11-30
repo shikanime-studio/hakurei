@@ -451,6 +451,12 @@ impl Render for BattleScreen {
             .child(gpui::div().text_xl().child("Battle"))
             .child(
                 gpui::div()
+                    .text_xs()
+                    .text_color(gpui::rgb(0x8a8f98))
+                    .child("Move: click a blue cell · Cast: click a card in your hand, then a red cell · Then “End turn”"),
+            )
+            .child(
+                gpui::div()
                     .flex()
                     .flex_row()
                     .flex_wrap()
