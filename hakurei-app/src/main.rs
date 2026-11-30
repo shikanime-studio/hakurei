@@ -31,6 +31,8 @@ use tokio::sync::mpsc;
 mod auth;
 mod auth_screen;
 #[allow(dead_code)]
+mod battle_view;
+#[allow(dead_code)]
 mod battle_fx;
 #[allow(dead_code)]
 mod battle_input;
@@ -52,6 +54,7 @@ mod session_store;
 mod touch;
 use auth::{AuthConfig, Session};
 use auth_screen::AuthScreen;
+use battle_view::BattleScreen;
 use char_select::CharSelect;
 use deck::DeckScreen;
 use net::{Command, ProjectionUpdate, ProjectionWorld, WorldProjection};
@@ -141,19 +144,22 @@ struct Shell {
     deck_view: gpui::Entity<DeckScreen>,
     /// Confirmed deck waiting for the net task (#432) to join with.
     pending_join: Option<net::JoinRequest>,
-    // Channel handles shared with the net task (spawned by #432 on entering
-    // Battle; held here so the shell owns their lifecycle).
-    #[allow(dead_code)]
+    /// #432: the gpui battle view, shown while `screen == Battle`.
+    battle_view: gpui::Entity<BattleScreen>,
+    /// Net task lifecycle + connection inputs (consumed on entering Battle).
+    net_started: bool,
+    session: Option<Session>,
+    sso: Option<AuthConfig>,
+    session_store: std::sync::Arc<dyn session_store::SessionStore>,
     cmd_tx: mpsc::UnboundedSender<Command>,
-    #[allow(dead_code)]
-    update_rx: mpsc::UnboundedReceiver<ProjectionUpdate>,
-    #[allow(dead_code)]
+    update_rx: Option<mpsc::UnboundedReceiver<ProjectionUpdate>>,
     reset_tx: mpsc::UnboundedSender<()>,
-    #[allow(dead_code)]
     join_rx: Option<mpsc::UnboundedReceiver<net::JoinRequest>>,
+    cmd_rx: Option<mpsc::UnboundedReceiver<Command>>,
+    reset_rx: Option<mpsc::UnboundedReceiver<()>>,
+    update_tx: Option<mpsc::UnboundedSender<ProjectionUpdate>>,
     #[allow(dead_code)]
     progress_rx: mpsc::UnboundedReceiver<Result<u32, String>>,
-    #[allow(dead_code)]
     addr: String,
     #[allow(dead_code)]
     dev_mode: bool,
@@ -194,6 +200,11 @@ impl Render for Shell {
             Screen::World => gpui::div()
                 .size_full()
                 .child(self.deck_view.clone())
+                .into_any_element(),
+            // #432: the real gpui battle view.
+            Screen::Battle => gpui::div()
+                .size_full()
+                .child(self.battle_view.clone())
                 .into_any_element(),
             screen => gpui::div()
                 .size_full()
@@ -284,9 +295,8 @@ fn main() {
         session_store::spawn_restore(cfg, session_store.clone(), login_tx.clone());
     }
 
-    // Keep the receiver ends alive in the shell until #432 spawns the net
-    // task and consumes them.
-    let _pending = (cmd_rx, reset_rx, update_tx, join_tx, progress_tx);
+    // join retries and the progress channel stay parked until their units.
+    let _pending = (join_tx, progress_tx);
 
     Application::new().run(move |cx| {
         let bounds = Bounds::centered(None, gpui::size(gpui::px(1280.0), gpui::px(720.0)), cx);
@@ -299,6 +309,9 @@ fn main() {
         let deck_view = cx.new(|_| DeckScreen::new(1, 1, deck_tx.clone()));
         let weak_deck = deck_view.downgrade();
         let _ = deck_view.update(cx, |d, _| d.this = Some(weak_deck));
+        let battle_view = cx.new(|_| BattleScreen::new(cmd_tx.clone()));
+        let weak_battle = battle_view.downgrade();
+        let _ = battle_view.update(cx, |b, _| b.this = Some(weak_battle));
         let shell = cx.new(|_| Shell {
             screen: if dev_mode {
                 Screen::CharacterSelect
@@ -312,10 +325,18 @@ fn main() {
             player_character: None,
             deck_view,
             pending_join: None,
+            battle_view,
+            net_started: false,
+            session: None,
+            sso: sso.clone(),
+            session_store: session_store.clone(),
             cmd_tx,
-            update_rx,
+            update_rx: Some(update_rx),
             reset_tx,
             join_rx: Some(join_rx),
+            cmd_rx: Some(cmd_rx),
+            reset_rx: Some(reset_rx),
+            update_tx: Some(update_tx),
             progress_rx,
             addr,
             dev_mode,
@@ -327,7 +348,11 @@ fn main() {
         let mut login_rx = login_rx;
         let mut select_rx = select_rx;
         let mut deck_rx = deck_rx;
-        shell.update(cx, |_, cx| {
+        shell.update(cx, |shell, cx| {
+            // #432: take the snapshot channel and battle view out of the shell
+            // for the forwarding task.
+            let mut update_rx = shell.update_rx.take().expect("update_rx");
+            let battle_view = shell.battle_view.clone();
             // #430: a picked character advances to the world hub and retargets
             // the deck screen at that class.
             cx.spawn(async move |this: WeakEntity<Shell>, cx: &mut gpui::AsyncApp| {
@@ -343,7 +368,8 @@ fn main() {
                 }
             })
             .detach();
-            // #431: a confirmed deck becomes a join request and advances to Battle.
+            // #431/#432: a confirmed deck becomes a join request, starts the
+            // net task once, and advances to Battle.
             cx.spawn(async move |this: WeakEntity<Shell>, cx: &mut gpui::AsyncApp| {
                 while let Some(choice) = deck_rx.recv().await {
                     let _ = this.update(cx, move |shell: &mut Shell, cx: &mut Context<Shell>| {
@@ -352,21 +378,49 @@ fn main() {
                             declared_cards: choice.declared_cards,
                             spell_points: std::collections::HashMap::new(),
                         };
-                        // join_tx is consumed by #432's net task; stash the request.
                         shell.pending_join = Some(req);
+                        if !shell.net_started {
+                            shell.net_started = true;
+                            net::spawn_net_task(
+                                shell.addr.clone(),
+                                shell.session.clone(),
+                                shell.sso.clone(),
+                                shell.session_store.clone(),
+                                shell.pending_join.take(),
+                                shell.join_rx.take().expect("join_rx"),
+                                shell.cmd_rx.take().expect("cmd_rx"),
+                                shell.reset_rx.take().expect("reset_rx"),
+                                shell.update_tx.take().expect("update_tx"),
+                            );
+                        }
                         shell.screen = Screen::Battle;
                         cx.notify();
                     });
                 }
             })
             .detach();
+            // #432: forward world snapshots from the net task into the battle view.
+            cx.spawn(async move |this: WeakEntity<Shell>, cx: &mut gpui::AsyncApp| {
+                while let Some(upd) = update_rx.recv().await {
+                    if let ProjectionUpdate::Snapshot(world) = upd {
+                        let bv = battle_view.clone();
+                        let _ = this.update(cx, move |_shell: &mut Shell, cx: &mut Context<Shell>| {
+                            let _ = bv.update(cx, move |b: &mut BattleScreen, cx: &mut Context<BattleScreen>| {
+                                b.world = Some(world);
+                                cx.notify();
+                            });
+                        });
+                    }
+                }
+            })
+            .detach();
             cx.spawn(async move |this: WeakEntity<Shell>, cx: &mut gpui::AsyncApp| {
                 while let Some(res) = login_rx.recv().await {
-                    let outcome = res.map(|s| s.display_name).map_err(|e| e);
                     let _ = this.update(cx, move |shell: &mut Shell, cx: &mut Context<Shell>| {
-                        match outcome {
-                            Ok(_name) => {
+                        match res {
+                            Ok(session) => {
                                 shell.login_error = None;
+                                shell.session = Some(session);
                                 shell.screen = Screen::CharacterSelect;
                             }
                             Err(e) => {
