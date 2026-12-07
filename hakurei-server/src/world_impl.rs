@@ -376,6 +376,8 @@ pub(crate) fn rebuild_world_from_snapshot(snap: WorldSnapshot) -> core::World {
         entity.damage_dealt = e.damage_dealt;
         entity.damage_taken = e.damage_taken;
         entity.idle_ap_turns = e.idle_ap_turns;
+        entity.idle_ap_starved_turns = e.idle_ap_starved_turns;
+        entity.idle_ap_banked_turns = e.idle_ap_banked_turns;
     }
     // Restore AFTER the spawn loop: `spawn_entity` seeds `active_entity` with
     // the first id it inserts, which would otherwise clobber the snapshot's
@@ -441,6 +443,8 @@ fn snapshot_to_proto_entities(snap: &WorldSnapshot) -> Vec<EntityState> {
             damage_dealt: e.damage_dealt,
             damage_taken: e.damage_taken,
             idle_ap_turns: e.idle_ap_turns,
+            idle_ap_starved_turns: e.idle_ap_starved_turns,
+            idle_ap_banked_turns: e.idle_ap_banked_turns,
             spellcards: e
                 .spellcard_set
                 .iter()
