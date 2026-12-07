@@ -32,6 +32,18 @@
       url = "github:numtide/treefmt-nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+
+    wharf = {
+      url = "github:shikanime-labs/wharf";
+      inputs = {
+        devenv.follows = "devenv";
+        devlib.follows = "devlib";
+        flake-parts.follows = "flake-parts";
+        git-hooks.follows = "git-hooks";
+        nixpkgs.follows = "nixpkgs";
+        treefmt-nix.follows = "treefmt-nix";
+      };
+    };
   };
 
   nixConfig = {
@@ -185,7 +197,10 @@
           # closure: no Dockerfile, no dependency redeclaration. Runs
           # in-memory (no DATABASE_URL); persistence stays an env concern.
           # cacert covers OIDC discovery over TLS when SSO_* env is set.
-          hakurei-server-oci = pkgs.dockerTools.buildImage {
+          # Evaluated on every system (the derivation evals fine on darwin;
+          # only its build needs Linux). Machines convention: wharf builds
+          # and pushes `<name>-oci-image` to ghcr on every main push.
+          hakurei-server-oci-image = pkgs.dockerTools.buildImage {
             name = "hakurei-server";
             copyToRoot = pkgs.buildEnv {
               name = "hakurei-server-image-root";
@@ -218,7 +233,7 @@
               hakurei-agent
               hakurei-app
               hakurei-app-wrapped
-              hakurei-server-oci
+              hakurei-server-oci-image
               ;
           };
 
@@ -306,6 +321,46 @@
                 }
               )
             ];
+            # Container build/push pipeline (machines convention): wharf
+            # builds `<name>-oci-image` from the flake and pushes to ghcr.
+            # The generated Release workflow gains a skaffold job (needs
+            # nix) so images publish on every main push — tag-gating only
+            # the GitHub Release job. Referencing an absent
+            # CACHIX_AUTH_TOKEN secret renders empty: the required-secret
+            # check passes and nix/setup skips the cachix login.
+            github.settings.workflows = {
+              integration.jobs.skaffold = {
+                needs = [ "nix" ];
+                secrets = {
+                  CACHIX_AUTH_TOKEN = "\${{ secrets.CACHIX_AUTH_TOKEN }}";
+                  OPERATOR_PRIVATE_KEY = "\${{ secrets.OPERATOR_PRIVATE_KEY }}";
+                };
+              };
+              release.jobs.skaffold = {
+                needs = [ "nix" ];
+                secrets = {
+                  CACHIX_AUTH_TOKEN = "\${{ secrets.CACHIX_AUTH_TOKEN }}";
+                  OPERATOR_PRIVATE_KEY = "\${{ secrets.OPERATOR_PRIVATE_KEY }}";
+                };
+              };
+              # devlib's generator emits `with.otel-endpoint: ${{ inputs.otel-endpoint }}`
+              # unconditionally but never declares the workflow_call input —
+              # GitHub startup_failures on it (upstream devlib bug). Declare
+              # the input here; the empty default keeps OTLP off.
+              skaffold.on.workflow_call = {
+                inputs.otel-endpoint = {
+                  description = "OTLP collector endpoint for tracing";
+                  required = false;
+                  type = "string";
+                  default = "";
+                };
+                secrets.CACHIX_AUTH_TOKEN.required = true;
+              };
+            };
+            github.workflows.skaffold.settings.setup-nix = {
+              extra-platforms = "arm64";
+              cachix-auth-token = "\${{ secrets.CACHIX_AUTH_TOKEN }}";
+            };
             # protoc on PATH so tonic-build (hakurei-server build.rs) works
             # without a machine-local PROTOC env var.
             #
@@ -315,6 +370,7 @@
             #   udev     -> libudev-sys <- gilrs-core    <- bevy_gilrs
             packages = [
               pkgs.protobuf
+              inputs.wharf.packages.${pkgs.system}.default
             ]
             ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux (
               [
