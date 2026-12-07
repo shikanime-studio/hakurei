@@ -421,6 +421,22 @@ mod tests {
     }
 
     #[test]
+    fn zone_encounters_have_story() {
+        // Every zone encounter has a story beat, so a new zone cannot
+        // silently miss its intro/epilogue.
+        for z in ZONES {
+            if let Some(enc) = z.encounter {
+                assert!(
+                    scenario_story(enc).is_some(),
+                    "zone {} encounter {} has no story beat",
+                    z.id,
+                    enc
+                );
+            }
+        }
+    }
+
+    #[test]
     fn zone_encounters_resolve() {
         // Every referenced encounter exists in the registry (the fallback
         // would silently rename it to skirmish, so check membership).

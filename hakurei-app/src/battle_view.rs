@@ -15,7 +15,7 @@ use tokio::sync::mpsc;
 
 use crate::deck::{aoe_label, effect_label};
 use crate::net::{Command, ProjectionWorld};
-use hakurei_core::world::character::{spellcard_flavor, Spellcard};
+use hakurei_core::world::character::{PLAYER_FACTIONS, Spellcard, spellcard_flavor};
 
 /// Pixel size of one board cell (2:1 isometric diamond).
 const TILE_W: f32 = 64.0;
@@ -335,12 +335,7 @@ impl Render for BattleScreen {
                     .and_then(hakurei_content::scenarios::scenario_story)
                     .map(|(_, epi)| epi)
                     .unwrap_or("The battle is over.");
-                let won = by_pos
-                    .values()
-                    .find(|e| e.id == w)
-                    .map(|e| e.faction)
-                    .map(|f| f == 0 || f == 1)
-                    .unwrap_or(false);
+                let won = PLAYER_FACTIONS.contains(&w);
                 format!("{} — {epilogue}{offender}", if won { "Victory" } else { "Defeat" })
             }
 )
