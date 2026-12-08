@@ -105,6 +105,8 @@ impl World {
             damage_dealt: 0,
             damage_taken: 0,
             idle_ap_turns: 0,
+            idle_ap_starved_turns: 0,
+            idle_ap_banked_turns: 0,
         };
         self.entities.insert(id, entity);
         self.turn_order.push(id);
@@ -204,6 +206,14 @@ pub fn step_end_turn(mut world: World) -> (World, Vec<Event>) {
     if let Some(cur) = world.entities.get_mut(&world.active_entity) {
         if cur.alive && cur.ap > 0 && !cur.statuses.contains(&StatusKind::Frozen) {
             cur.idle_ap_turns += 1;
+            // #304: attribute the cause at increment time — spells are the
+            // only AP sink (Move costs MP), so AP below the cheapest card
+            // is starved; anything affordable left unspent was banked.
+            let cheapest = cur.spellcard_set.iter().map(|c| c.ap_cost).min();
+            match cheapest {
+                Some(cost) if cur.ap >= cost => cur.idle_ap_banked_turns += 1,
+                _ => cur.idle_ap_starved_turns += 1,
+            }
         }
     }
     let current_idx = world
@@ -873,6 +883,43 @@ mod postmortem_counters_tests {
             );
         }
         let _ = StatusKind::Frozen; // keep import used when branches skip
+    }
+
+    /// #304: ending a turn below the cheapest card's cost is starved;
+    /// ending it with an affordable card unspent is banked.
+    #[test]
+    fn idle_ap_turns_split_starved_vs_banked() {
+        let mut w = World::new(8, 8);
+        w.spawn_entity(0, 0, 0, Coord::new(1, 1));
+        w.spawn_entity(1, 1, 2, Coord::new(1, 3));
+        w.active_entity = 0;
+        let cheapest = w
+            .entities
+            .get(&0)
+            .unwrap()
+            .spellcard_set
+            .iter()
+            .map(|c| c.ap_cost)
+            .min()
+            .unwrap();
+        // Banked: full AP budget, cheapest card affordable, ends turn.
+        let (mut w2, _) = step_end_turn(w);
+        let e = w2.entities.get(&0).unwrap();
+        assert_eq!(e.idle_ap_turns, 1);
+        assert_eq!(e.idle_ap_banked_turns, 1, "affordable AP left unspent");
+        assert_eq!(e.idle_ap_starved_turns, 0);
+        // Starved: AP below the cheapest card — nothing castable.
+        w2.entities.get_mut(&0).unwrap().ap = cheapest - 1;
+        w2.active_entity = 0;
+        let (w3, _) = step_end_turn(w2);
+        let e = w3.entities.get(&0).unwrap();
+        assert_eq!(e.idle_ap_turns, 2);
+        assert_eq!(e.idle_ap_starved_turns, 1, "below cheapest card cost");
+        assert_eq!(
+            e.idle_ap_starved_turns + e.idle_ap_banked_turns,
+            e.idle_ap_turns,
+            "cause split sums to the idle total"
+        );
     }
 }
 

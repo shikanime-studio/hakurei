@@ -55,6 +55,9 @@ message EntityState {
   uint32 damage_dealt = 12;
   uint32 damage_taken = 13;
   uint32 idle_ap_turns = 14;
+  // #304 idle-cause split of idle_ap_turns (0 until relevant).
+  uint32 idle_ap_starved_turns = 15;
+  uint32 idle_ap_banked_turns = 16;
 }
 
 // Spellcard capability exposed to clients so a policy can pick a castable card

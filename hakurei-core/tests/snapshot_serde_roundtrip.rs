@@ -34,6 +34,8 @@ fn snapshot_serde_roundtrip_preserves_all_fields() {
                 damage_dealt: 120,
                 damage_taken: 45,
                 idle_ap_turns: 3,
+                idle_ap_starved_turns: 2,
+                idle_ap_banked_turns: 1,
             },
             EntitySnapshot {
                 id: 1,
@@ -51,6 +53,8 @@ fn snapshot_serde_roundtrip_preserves_all_fields() {
                 damage_dealt: 0,
                 damage_taken: 100,
                 idle_ap_turns: 9,
+                idle_ap_starved_turns: 4,
+                idle_ap_banked_turns: 5,
             },
         ],
     };
