@@ -89,6 +89,7 @@
           # LD_LIBRARY_PATH, so bind once.
           graphicsLibs = with pkgs; [
             libx11
+            libxcb
             libxcursor
             libxi
             libxkbcommon
@@ -168,10 +169,13 @@
               # shell out to pkg-config from build.rs; the devenv shell has
               # them on PATH but a package build needs them declared.
               nativeBuildInputs = commonRustArgs.nativeBuildInputs ++ [ workspacePkgs.pkg-config ];
-              buildInputs = lib.optionals workspacePkgs.stdenv.hostPlatform.isLinux [
-                workspacePkgs.alsa-lib
-                workspacePkgs.udev
-              ];
+              buildInputs = lib.optionals workspacePkgs.stdenv.hostPlatform.isLinux (
+                [
+                  workspacePkgs.alsa-lib
+                  workspacePkgs.udev
+                ]
+                ++ graphicsLibs
+              );
             }
           );
 
