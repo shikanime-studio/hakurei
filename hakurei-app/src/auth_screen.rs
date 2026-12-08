@@ -62,27 +62,28 @@ impl AuthScreen {
         self.status = "Signing in — complete the flow in your browser…".to_string();
         cx.notify();
         let tx = self.login_tx.clone();
-        cx.spawn(async move |this: WeakEntity<AuthScreen>, cx: &mut gpui::AsyncApp| {
-            let res = auth::login_with_opener(&cfg, |url| {
-                let _ = open::that(url);
-            })
-            .await;
-            let _ = tx.send(res);
-            let _ = this.update(cx, |screen: &mut AuthScreen, cx: &mut Context<AuthScreen>| {
-                screen.in_flight = false;
-                cx.notify();
-            });
-        })
+        cx.spawn(
+            async move |this: WeakEntity<AuthScreen>, cx: &mut gpui::AsyncApp| {
+                let res = auth::login_with_opener(&cfg, |url| {
+                    let _ = open::that(url);
+                })
+                .await;
+                let _ = tx.send(res);
+                let _ = this.update(
+                    cx,
+                    |screen: &mut AuthScreen, cx: &mut Context<AuthScreen>| {
+                        screen.in_flight = false;
+                        cx.notify();
+                    },
+                );
+            },
+        )
         .detach();
     }
 }
 
 impl Render for AuthScreen {
-    fn render(
-        &mut self,
-        _window: &mut gpui::Window,
-        _cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    fn render(&mut self, _window: &mut gpui::Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let this = self.this.clone();
         let button_label = if self.in_flight {
             "Signing in…"
@@ -99,7 +100,12 @@ impl Render for AuthScreen {
             .bg(gpui::rgb(0x191b1f))
             .text_color(gpui::rgb(0xf0f0f0))
             .child(gpui::div().text_2xl().child("Hakurei — sign in"))
-            .child(gpui::div().text_sm().text_color(gpui::rgb(0xaaaaaa)).child(self.status.clone()))
+            .child(
+                gpui::div()
+                    .text_sm()
+                    .text_color(gpui::rgb(0xaaaaaa))
+                    .child(self.status.clone()),
+            )
             .child(if let Some(err) = &self.error {
                 gpui::div()
                     .text_sm()

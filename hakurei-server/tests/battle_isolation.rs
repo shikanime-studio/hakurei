@@ -106,7 +106,7 @@ async fn lobby_joins_route_to_distinct_instances() {
         actor: svc.actor.clone(),
         registry: registry.clone(),
         progression: None,
-        
+
         positions: None,
         sheets: None,
     };
@@ -330,4 +330,3 @@ async fn lobby_validates_authored_spell_points() {
         .expect("valid authored build joins");
     assert!(resp.into_inner().battle_id.is_some());
 }
-

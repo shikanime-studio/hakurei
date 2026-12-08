@@ -9,7 +9,7 @@
 //! sim gate.
 
 use hakurei_agent::policy::RandomPolicy;
-use hakurei_agent::{AgentMode, BattleClient, run_agent};
+use hakurei_agent::{run_agent, AgentMode, BattleClient};
 
 #[tokio::test]
 async fn live_campaign_resolves_through_subscribe_bridge() {

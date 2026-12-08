@@ -9,11 +9,11 @@
 //! This is the essence of the reframe (issue #52): `hakurei-agent` is the
 //! autonomous driver, and its intelligence is a pluggable module.
 
-use rand::Rng;
 use rand::seq::SliceRandom;
+use rand::Rng;
 
 use crate::command::{Command, Coord, EntityId};
-use crate::view::{WorldView, enemies_of, is_enemy_of, simple_walk};
+use crate::view::{enemies_of, is_enemy_of, simple_walk, WorldView};
 
 /// A brain that, given the current view and the entity whose turn it is,
 /// returns the command to issue.

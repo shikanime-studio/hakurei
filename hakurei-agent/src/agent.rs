@@ -11,7 +11,7 @@ use std::time::Duration;
 use anyhow::Result;
 use tokio_stream::StreamExt;
 
-use crate::client::{BattleClient, is_ours};
+use crate::client::{is_ours, BattleClient};
 use crate::command::EntityId;
 use crate::policy::DecidePolicy;
 use crate::view::WorldView;

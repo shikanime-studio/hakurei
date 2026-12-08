@@ -100,11 +100,7 @@ pub struct Shell {
 }
 
 impl Render for Shell {
-    fn render(
-        &mut self,
-        _window: &mut gpui::Window,
-        _cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    fn render(&mut self, _window: &mut gpui::Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let next = self.screen.next();
         let this = self.this.clone();
         let this_help = this.clone();
@@ -193,33 +189,35 @@ impl Render for Shell {
             } else {
                 gpui::div().into_any_element()
             })
-            .child(if matches!(
-                self.screen,
-                Screen::Prelude | Screen::Login | Screen::CharacterSelect | Screen::World
-            ) {
-                // Login, character select, deck advance themselves.
-                gpui::div().into_any_element()
-            } else {
-                gpui::div()
-                    .id("advance-screen")
-                    .m_4()
-                    .px_4()
-                    .py_2()
-                    .border_1()
-                    .border_color(gpui::rgb(0x888888))
-                    .cursor_pointer()
-                    .child(if next == self.screen {
-                        "Enter battle".to_string()
-                    } else {
-                        format!("Continue → {:?}", next)
-                    })
-                    .on_click(move |_, _, cx| {
-                        if let Some(this) = this.clone() {
-                            let _ = this.update(cx, move |shell, _| shell.screen = next);
-                        }
-                    })
-                    .into_any_element()
-            })
+            .child(
+                if matches!(
+                    self.screen,
+                    Screen::Prelude | Screen::Login | Screen::CharacterSelect | Screen::World
+                ) {
+                    // Login, character select, deck advance themselves.
+                    gpui::div().into_any_element()
+                } else {
+                    gpui::div()
+                        .id("advance-screen")
+                        .m_4()
+                        .px_4()
+                        .py_2()
+                        .border_1()
+                        .border_color(gpui::rgb(0x888888))
+                        .cursor_pointer()
+                        .child(if next == self.screen {
+                            "Enter battle".to_string()
+                        } else {
+                            format!("Continue → {:?}", next)
+                        })
+                        .on_click(move |_, _, cx| {
+                            if let Some(this) = this.clone() {
+                                let _ = this.update(cx, move |shell, _| shell.screen = next);
+                            }
+                        })
+                        .into_any_element()
+                },
+            )
     }
 }
 

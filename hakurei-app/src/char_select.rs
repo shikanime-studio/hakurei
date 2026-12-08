@@ -5,8 +5,8 @@
 //! used to live in this file moves to the deck screen port (#431).
 
 use gpui::{
-    Context, InteractiveElement, IntoElement, ParentElement, Render,
-    StatefulInteractiveElement, Styled, WeakEntity,
+    Context, InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement,
+    Styled, WeakEntity,
 };
 use hakurei_core::world as core;
 use tokio::sync::mpsc;
@@ -38,11 +38,7 @@ impl CharSelect {
 }
 
 impl Render for CharSelect {
-    fn render(
-        &mut self,
-        _window: &mut gpui::Window,
-        _cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    fn render(&mut self, _window: &mut gpui::Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let this = self.this.clone();
         let buttons: Vec<gpui::AnyElement> = ROSTER
             .iter()
@@ -61,10 +57,7 @@ impl Render for CharSelect {
                         gpui::rgb(0x888888)
                     })
                     .cursor_pointer()
-                    .child(format!(
-                        "{name}{}",
-                        if selected { " ✓" } else { "" }
-                    ))
+                    .child(format!("{name}{}", if selected { " ✓" } else { "" }))
                     .on_click(move |_, _, cx| {
                         if let Some(this) = this.clone() {
                             let _ = this.update(cx, move |view, cx| {

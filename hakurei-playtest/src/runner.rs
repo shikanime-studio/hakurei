@@ -9,7 +9,7 @@
 use std::time::Instant;
 
 use anyhow::Result;
-use hakurei_agent::{AgentMode, BattleClient, DecidePolicy, EntityId, run_agent};
+use hakurei_agent::{run_agent, AgentMode, BattleClient, DecidePolicy, EntityId};
 use serde::Serialize;
 
 /// One observed turn in the trajectory.

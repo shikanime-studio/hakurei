@@ -387,8 +387,8 @@ mod tests {
 // ---------- #431: gpui deck declaration screen ----------
 
 use gpui::{
-    Context, InteractiveElement, IntoElement, ParentElement, Render,
-    StatefulInteractiveElement, Styled, WeakEntity,
+    Context, InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement,
+    Styled, WeakEntity,
 };
 use tokio::sync::mpsc;
 
@@ -431,11 +431,7 @@ impl DeckScreen {
 }
 
 impl Render for DeckScreen {
-    fn render(
-        &mut self,
-        _window: &mut gpui::Window,
-        _cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    fn render(&mut self, _window: &mut gpui::Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let this = self.this.clone();
         let table = spellcards_for_class(self.class);
         let cap = cap_for_level(self.class, self.level);
@@ -479,11 +475,7 @@ impl Render for DeckScreen {
                             } else {
                                 gpui::rgb(0xf0f0f0)
                             })
-                            .child(format!(
-                                "{}{}",
-                                card.name,
-                                if chosen { "  ✓" } else { "" }
-                            )),
+                            .child(format!("{}{}", card.name, if chosen { "  ✓" } else { "" })),
                     )
                     .child(
                         gpui::div()
@@ -493,11 +485,11 @@ impl Render for DeckScreen {
                             .text_xs()
                             .text_color(gpui::rgb(0xffd479))
                             .child(format!("{} AP", card.ap_cost))
-                            .child(
-                                gpui::div()
-                                    .text_color(gpui::rgb(0xa8c7a8))
-                                    .child(format!("range {} · {}", card.range, aoe_label(&card.aoe))),
-                            ),
+                            .child(gpui::div().text_color(gpui::rgb(0xa8c7a8)).child(format!(
+                                "range {} · {}",
+                                card.range,
+                                aoe_label(&card.aoe)
+                            ))),
                     )
                     .child(
                         gpui::div()
@@ -538,12 +530,9 @@ impl Render for DeckScreen {
                 "{} — declare your deck ({cap} cards)",
                 crate::char_select::character_name(self.class)
             )))
-            .child(
-                gpui::div()
-                    .text_sm()
-                    .text_color(gpui::rgb(0x8a8f98))
-                    .child("Click a card to add or remove it. Each card shows its AP cost, range, and effect."),
-            )
+            .child(gpui::div().text_sm().text_color(gpui::rgb(0x8a8f98)).child(
+                "Click a card to add or remove it. Each card shows its AP cost, range, and effect.",
+            ))
             .child(gpui::div().flex().flex_row().flex_wrap().children(cards))
             .child(gpui::div().text_sm().child(status))
             .child(
