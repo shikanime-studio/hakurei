@@ -15,7 +15,7 @@ use tokio::sync::mpsc;
 
 use crate::deck::{aoe_label, effect_label};
 use crate::net::{Command, ProjectionWorld};
-use hakurei_core::world::character::{spellcard_flavor, Spellcard};
+use hakurei_core::world::character::{PLAYER_FACTIONS, Spellcard, spellcard_flavor};
 
 /// Pixel size of one board cell (2:1 isometric diamond).
 const TILE_W: f32 = 64.0;
@@ -31,6 +31,11 @@ pub struct BattleScreen {
     pub spellcards: Vec<Spellcard>,
     /// Armed hand card (click a card, then a board cell to cast).
     selected: Option<usize>,
+    /// Story intro for the current zone's encounter (shown once per battle).
+    pub intro: Option<String>,
+    /// Scenario name behind the intro/epilogue.
+    pub scenario: Option<String>,
+    pub seen_intro: bool,
     /// Outgoing commands (move / cast / end turn).
     cmd_tx: mpsc::UnboundedSender<Command>,
     /// Battle reset ("Play Again").
@@ -49,6 +54,9 @@ impl BattleScreen {
             world: None,
             spellcards: Vec::new(),
             selected: None,
+            intro: None,
+            scenario: None,
+            seen_intro: false,
             cmd_tx,
             reset_tx,
             hover: None,
@@ -321,8 +329,16 @@ impl Render for BattleScreen {
                         )
                     })
                     .unwrap_or_default();
-                format!("winner: entity {w}{offender}")
+                let epilogue = self
+                    .scenario
+                    .as_deref()
+                    .and_then(hakurei_content::scenarios::scenario_story)
+                    .map(|(_, epi)| epi)
+                    .unwrap_or("The battle is over.");
+                let won = PLAYER_FACTIONS.contains(&w);
+                format!("{} — {epilogue}{offender}", if won { "Victory" } else { "Defeat" })
             }
+)
             None => format!("tick {} — active entity {}", world.tick, world.active_entity),
         };
         // Turn-order timeline (Dofus-style strip): alive entities, active one
@@ -541,6 +557,59 @@ impl Render for BattleScreen {
                             }),
                     ),
             )
+            .child(if !self.seen_intro {
+                if let Some(intro) = &self.intro {
+                    let this = self.this.clone();
+                    gpui::div()
+                        .absolute()
+                        .inset_0()
+                        .bg(gpui::rgba(0x000000cc))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            gpui::div()
+                                .w(gpui::px(520.0))
+                                .p_6()
+                                .border_1()
+                                .border_color(gpui::rgb(0xcc4444))
+                                .rounded_lg()
+                                .bg(gpui::rgb(0x1d2026))
+                                .flex()
+                                .flex_col()
+                                .gap_3()
+                                .child(
+                                    gpui::div()
+                                        .text_lg()
+                                        .text_color(gpui::rgb(0xe8e0d0))
+                                        .child(intro.clone()),
+                                )
+                                .child(
+                                    gpui::div()
+                                        .id("intro-fight")
+                                        .px_4()
+                                        .py_2()
+                                        .border_1()
+                                        .border_color(gpui::rgb(0xcc4444))
+                                        .cursor_pointer()
+                                        .child("Fight")
+                                        .on_click(move |_, _, cx| {
+                                            if let Some(this) = this.clone() {
+                                                let _ = this.update(cx, |b, cx| {
+                                                    b.seen_intro = true;
+                                                    cx.notify();
+                                                });
+                                            }
+                                        }),
+                                ),
+                        )
+                        .into_any_element()
+                } else {
+                    gpui::div().into_any_element()
+                }
+            } else {
+                gpui::div().into_any_element()
+            })
             .into_any_element()
     }
 }
