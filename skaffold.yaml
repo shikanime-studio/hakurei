@@ -5,12 +5,10 @@ metadata:
 build:
   artifacts:
     - custom:
-        buildCommand: nix run
-          github:shikanime-studio/nix-containers/29ee036601b500007fb1c30f542a51876536676c
-          -- skaffold build
-      # The image ref's last segment resolves the nix package attr
-      # (formatNixFlakePackage): .../hakurei-server-oci-image -> packages.<system>.hakurei-server-oci-image.
-      image: ghcr.io/shikanime-studio/hakurei-server-oci-image
+        buildCommand: wharf skaffold build --flake
+          .#hakurei-server-oci-image --option accept-flake-config=true
+      # wharf resolves the attr from --flake: packages.<system>.hakurei-server-oci-image.
+      image: ghcr.io/shikanime-studio/hakurei/hakurei-server
   tagPolicy:
     customTemplate:
       template: latest
