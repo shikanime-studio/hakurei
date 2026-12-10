@@ -173,6 +173,8 @@ mod tests {
                     damage_dealt: 0,
                     damage_taken: 0,
                     idle_ap_turns: 0,
+                    idle_ap_starved_turns: 0,
+                    idle_ap_banked_turns: 0,
                 },
                 hakurei_core::world::actor::EntitySnapshot {
                     id: 2,
@@ -190,6 +192,8 @@ mod tests {
                     damage_dealt: 0,
                     damage_taken: 0,
                     idle_ap_turns: 0,
+                    idle_ap_starved_turns: 0,
+                    idle_ap_banked_turns: 0,
                 },
             ],
         };

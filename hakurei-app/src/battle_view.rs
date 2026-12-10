@@ -279,7 +279,29 @@ impl Render for BattleScreen {
             .collect();
 
         let status = match world.winner {
-            Some(w) => format!("winner: entity {w}"),
+            Some(w) => {
+                // #304: postmortem offender + dominant idle cause (#298
+                // line, lost with the Bevy HUD in the gpui migration).
+                let offender = world
+                    .entities
+                    .iter()
+                    .filter(|e| e.idle_ap_turns > 0)
+                    .max_by_key(|e| e.idle_ap_turns)
+                    .map(|e| {
+                        format!(
+                            " — worst: entity {} ({} turns, mostly {})",
+                            e.id,
+                            e.idle_ap_turns,
+                            if e.idle_ap_banked_turns > e.idle_ap_starved_turns {
+                                "banked"
+                            } else {
+                                "starved"
+                            }
+                        )
+                    })
+                    .unwrap_or_default();
+                format!("winner: entity {w}{offender}")
+            }
             None => format!(
                 "tick {} — active entity {}",
                 world.tick, world.active_entity

@@ -4,6 +4,8 @@ permissions:
 "on":
   workflow_call:
     secrets:
+      CACHIX_AUTH_TOKEN:
+        required: false
       OPERATOR_PRIVATE_KEY:
         required: true
   workflow_dispatch: {}
@@ -28,3 +30,15 @@ jobs:
     uses: ./.github/workflows/app.yaml
     permissions:
       contents: read
+  skaffold:
+    uses: ./.github/workflows/skaffold.yaml
+    needs:
+      - nix
+    permissions:
+      contents: read
+      packages: write
+    secrets:
+      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      OPERATOR_PRIVATE_KEY: ${{ secrets.OPERATOR_PRIVATE_KEY }}
+    with:
+      push: false

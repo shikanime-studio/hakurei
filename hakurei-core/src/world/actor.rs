@@ -43,6 +43,12 @@ pub struct EntitySnapshot {
     pub damage_dealt: u32,
     pub damage_taken: u32,
     pub idle_ap_turns: u32,
+    /// #304: idle-cause split. `default` keeps pre-#304 checkpoints
+    /// deserializable (additive-field snapshot compat).
+    #[serde(default)]
+    pub idle_ap_starved_turns: u32,
+    #[serde(default)]
+    pub idle_ap_banked_turns: u32,
 }
 
 /// Snapshot of the world state for read-only RPCs.
@@ -332,6 +338,8 @@ impl WorldActor {
                 damage_dealt: e.damage_dealt,
                 damage_taken: e.damage_taken,
                 idle_ap_turns: e.idle_ap_turns,
+                idle_ap_starved_turns: e.idle_ap_starved_turns,
+                idle_ap_banked_turns: e.idle_ap_banked_turns,
                 spellcard_set: e
                     .spellcard_set
                     .iter()

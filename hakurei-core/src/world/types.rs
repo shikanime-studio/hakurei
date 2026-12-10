@@ -148,6 +148,11 @@ pub struct Entity {
     /// #282: turns this entity ended with unspent AP (wasted action economy
     /// — the postmortem's "you left AP on the table" line).
     pub idle_ap_turns: u32,
+    /// #304: idle turns split by cause — starved (AP below the cheapest
+    /// card's cost, nothing castable) vs banked (a card was affordable
+    /// but the turn ended anyway). Sum always equals `idle_ap_turns`.
+    pub idle_ap_starved_turns: u32,
+    pub idle_ap_banked_turns: u32,
 }
 
 impl Entity {

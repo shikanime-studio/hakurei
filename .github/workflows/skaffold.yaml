@@ -39,10 +39,11 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
           registry: ghcr.io
           username: ${{ github.actor }}
-      - uses: shikanime-labs/actions/nix/setup@v9
+      - uses: shikanime-labs/actions/nix/setup@79011c55aa7cf01345d9289e3248a9d91d79ac9b
         with:
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
           extra-platforms: arm64
+          purge-level: rampage
           github-token:
             ${{ steps.createGithubAppToken.outputs.token || secrets.GITHUB_TOKEN
             }}
