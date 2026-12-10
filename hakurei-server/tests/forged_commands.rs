@@ -188,10 +188,12 @@ async fn forged_client_commands_are_rejected_server_side() {
         "rejected casts must not drain AP further"
     );
 
-    // 6. Illegal subject: commanding an AI-owned entity is denied at the
-    //    authorization gate (PermissionDenied, not merely un-accepted).
+    // 6. Illegal subject: commanding an AI-owned entity (id 2, the Mountain
+    //    Cirno) is denied at the authorization gate (PermissionDenied, not
+    //    merely un-accepted). Entity 1 is Forest-faction and dev-owned like
+    //    entity 0, so it would pass the gate and fail only on turn order.
     let foreign = svc
-        .cast_spellcard(cast_req("dev", 1, 0, Coord { x: 0, y: 0 }))
+        .cast_spellcard(cast_req("dev", 2, 0, Coord { x: 0, y: 0 }))
         .await;
     assert!(
         matches!(foreign, Err(ref s) if s.code() == tonic::Code::PermissionDenied),
