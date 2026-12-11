@@ -24,7 +24,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-gnu
-      - name: Install protoc
-        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Install protoc and the mingw cross compiler
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler gcc-mingw-w64-x86-64
       - name: Check hakurei-app (gpui client) for windows-gnu
         run: cargo check -p hakurei-app --target x86_64-pc-windows-gnu
