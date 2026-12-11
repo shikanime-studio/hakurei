@@ -18,7 +18,7 @@ use std::sync::Mutex;
 
 use hakurei_client::vision::{FrameSource, VisionFrame};
 
-use crate::brain::{LLM_TIMEOUT, LlmClient, parse_command};
+use crate::brain::{parse_command, LlmClient, LLM_TIMEOUT};
 use crate::command::{Command, Coord, EntityId};
 use crate::policy::{DecidePolicy, ScriptedPolicy};
 use crate::view::WorldView;

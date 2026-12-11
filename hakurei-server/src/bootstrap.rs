@@ -84,9 +84,8 @@ pub async fn build_pair(service: WorldServiceImpl) -> Result<ServePair, String> 
     lobby_svc.sheets = Some(sheets);
     // Exploration: one shared positions map between overworld (travel) and
     // lobby (battle seeding from the current zone's encounter).
-    let positions: std::sync::Arc<
-        std::sync::Mutex<std::collections::HashMap<String, String>>,
-    > = Default::default();
+    let positions: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, String>>> =
+        Default::default();
     lobby_svc.positions = Some(positions.clone());
     let lobby = tonic::service::interceptor::InterceptedService::new(
         LobbyServiceServer::new(lobby_svc)

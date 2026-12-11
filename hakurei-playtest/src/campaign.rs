@@ -15,8 +15,8 @@ use anyhow::{Context, Result};
 use hakurei_agent::DecidePolicy;
 use serde::Serialize;
 
-use crate::critique::{Finding, critique, render_findings};
-use crate::runner::{MatchConfig, MatchReport, run_match};
+use crate::critique::{critique, render_findings, Finding};
+use crate::runner::{run_match, MatchConfig, MatchReport};
 
 /// Default scenarios for a full playtest campaign.
 pub const DEFAULT_SCENARIOS: &[&str] = &["skirmish", "misty_lake", "scarlet_devil_mansion"];

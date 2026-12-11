@@ -462,10 +462,8 @@ pub fn spawn_overworld_task(
                     return;
                 }
             };
-            let mut client = OverworldServiceClient::with_interceptor(
-                channel,
-                auth_interceptor(token_slot),
-            );
+            let mut client =
+                OverworldServiceClient::with_interceptor(channel, auth_interceptor(token_slot));
             // Report the starting zone.
             match client.get_location(GetLocationRequest {}).await {
                 Ok(resp) => {
@@ -474,9 +472,15 @@ pub fn spawn_overworld_task(
                 Err(e) => eprintln!("overworld: get_location failed: {e}"),
             }
             while let Some(target) = travel_rx.recv().await {
-                match client.travel(TravelRequest { target_zone: target }).await {
+                match client
+                    .travel(TravelRequest {
+                        target_zone: target,
+                    })
+                    .await
+                {
                     Ok(resp) => {
-                        let _ = update_tx.send(ProjectionUpdate::Location(resp.into_inner().zone_id));
+                        let _ =
+                            update_tx.send(ProjectionUpdate::Location(resp.into_inner().zone_id));
                     }
                     Err(e) => eprintln!("overworld: travel failed: {e}"),
                 }

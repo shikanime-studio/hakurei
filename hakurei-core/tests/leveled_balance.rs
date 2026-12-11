@@ -396,7 +396,11 @@ fn run_match(
                 // (placement/aggro reachability).
                 if w.entities.get(&active).is_some_and(|e| e.freeze_immune) {
                     ai_idle_freeze += 1;
-                } else if w.entities.get(&active).is_some_and(|e| e.ap == 0 && e.mp == 0) {
+                } else if w
+                    .entities
+                    .get(&active)
+                    .is_some_and(|e| e.ap == 0 && e.mp == 0)
+                {
                     ai_idle_starved += 1;
                 } else {
                     ai_idle_placement += 1;

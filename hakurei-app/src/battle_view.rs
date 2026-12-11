@@ -15,7 +15,7 @@ use tokio::sync::mpsc;
 
 use crate::deck::{aoe_label, effect_label};
 use crate::net::{Command, ProjectionWorld};
-use hakurei_core::world::character::{spellcard_flavor, Spellcard};
+use hakurei_core::world::character::{Spellcard, spellcard_flavor};
 
 /// Pixel size of one board cell (2:1 isometric diamond).
 const TILE_W: f32 = 64.0;
@@ -79,11 +79,7 @@ fn cell_center(x: i32, y: i32, board_w: f32) -> (f32, f32) {
 }
 
 impl Render for BattleScreen {
-    fn render(
-        &mut self,
-        _window: &mut gpui::Window,
-        _cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    fn render(&mut self, _window: &mut gpui::Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let Some(world) = &self.world else {
             return gpui::div()
                 .size_full()
@@ -135,18 +131,16 @@ impl Render for BattleScreen {
                 }
             }
         }
-        let mut aoe_cells: std::collections::HashSet<(i32, i32)> =
-            std::collections::HashSet::new();
+        let mut aoe_cells: std::collections::HashSet<(i32, i32)> = std::collections::HashSet::new();
         if let (Some(card), Some(h)) = (armed, self.hover) {
-            for c in card.aoe.cells(
-                hakurei_core::world::Coord { x: h.0, y: h.1 },
-                bounds,
-            ) {
+            for c in card
+                .aoe
+                .cells(hakurei_core::world::Coord { x: h.0, y: h.1 }, bounds)
+            {
                 aoe_cells.insert((c.x, c.y));
             }
         }
-        let mut reachable: std::collections::HashSet<(i32, i32)> =
-            std::collections::HashSet::new();
+        let mut reachable: std::collections::HashSet<(i32, i32)> = std::collections::HashSet::new();
         if let Some(ap) = active_pos {
             for y in 0..world.height as i32 {
                 for x in 0..world.width as i32 {
@@ -200,26 +194,11 @@ impl Render for BattleScreen {
                 // AoE of the armed card (hot orange) / its range (Dofus red) /
                 // move reachable (Dofus blue) / hover (white).
                 if is_aoe {
-                    cell = cell.child(
-                        gpui::div()
-                            .absolute()
-                            .inset_0()
-                            .bg(gpui::rgba(0xff5533cc)),
-                    );
+                    cell = cell.child(gpui::div().absolute().inset_0().bg(gpui::rgba(0xff5533cc)));
                 } else if is_range {
-                    cell = cell.child(
-                        gpui::div()
-                            .absolute()
-                            .inset_0()
-                            .bg(gpui::rgba(0xdd444488)),
-                    );
+                    cell = cell.child(gpui::div().absolute().inset_0().bg(gpui::rgba(0xdd444488)));
                 } else if is_reachable {
-                    cell = cell.child(
-                        gpui::div()
-                            .absolute()
-                            .inset_0()
-                            .bg(gpui::rgba(0x4488ff55)),
-                    );
+                    cell = cell.child(gpui::div().absolute().inset_0().bg(gpui::rgba(0x4488ff55)));
                 }
                 if is_hover {
                     cell = cell.child(
@@ -323,7 +302,10 @@ impl Render for BattleScreen {
                     .unwrap_or_default();
                 format!("winner: entity {w}{offender}")
             }
-            None => format!("tick {} — active entity {}", world.tick, world.active_entity),
+            None => format!(
+                "tick {} — active entity {}",
+                world.tick, world.active_entity
+            ),
         };
         // Turn-order timeline (Dofus-style strip): alive entities, active one
         // highlighted.
@@ -423,11 +405,11 @@ impl Render for BattleScreen {
                             .text_xs()
                             .text_color(gpui::rgb(0xffd479))
                             .child(format!("{} AP", card.ap_cost))
-                            .child(
-                                gpui::div()
-                                    .text_color(gpui::rgb(0xa8c7a8))
-                                    .child(format!("r{} · {}", card.range, aoe_label(&card.aoe))),
-                            ),
+                            .child(gpui::div().text_color(gpui::rgb(0xa8c7a8)).child(format!(
+                                "r{} · {}",
+                                card.range,
+                                aoe_label(&card.aoe)
+                            ))),
                     )
                     .child(
                         gpui::div()

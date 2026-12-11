@@ -37,7 +37,8 @@ pub struct LobbyServiceImpl {
     pub sheets: Option<crate::sheet::SheetStore>,
     /// Shared overworld positions: battles seed from the zone the player
     /// is standing in (exploration), falling back to the boot scenario.
-    pub positions: Option<std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>>,
+    pub positions:
+        Option<std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>>,
 }
 
 #[async_trait::async_trait]

@@ -10,6 +10,6 @@ pub mod campaign;
 pub mod critique;
 pub mod runner;
 
-pub use campaign::{CampaignConfig, CampaignReport, run_campaign};
-pub use critique::{Finding, Severity, critique, render_findings};
-pub use runner::{MatchConfig, MatchReport, TurnRecord, run_match};
+pub use campaign::{run_campaign, CampaignConfig, CampaignReport};
+pub use critique::{critique, render_findings, Finding, Severity};
+pub use runner::{run_match, MatchConfig, MatchReport, TurnRecord};

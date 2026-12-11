@@ -13,12 +13,12 @@
 use crate::command::Command;
 use anyhow::{Context, Result};
 use hakurei_client::world::{
-    CastRequest, EndTurnRequest, GetStateRequest, MoveRequest, SubscribeRequest, World,
-    battle_service_client::BattleServiceClient,
+    battle_service_client::BattleServiceClient, CastRequest, EndTurnRequest, GetStateRequest,
+    MoveRequest, SubscribeRequest, World,
 };
 use tokio_stream::StreamExt;
-use tonic::Request;
 use tonic::transport::Channel;
+use tonic::Request;
 
 /// A connected battle client. `subject` is the owner identity used to authorize
 /// mutations (matches the OIDC `sub` / `dev` subject the server expects).

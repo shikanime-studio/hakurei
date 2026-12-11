@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand};
 use hakurei_agent::policy::{DecidePolicy, RandomPolicy, ScriptedPolicy};
-use hakurei_playtest::campaign::{CampaignConfig, DEFAULT_SCENARIOS, run_campaign};
+use hakurei_playtest::campaign::{run_campaign, CampaignConfig, DEFAULT_SCENARIOS};
 
 #[derive(Parser)]
 #[command(
