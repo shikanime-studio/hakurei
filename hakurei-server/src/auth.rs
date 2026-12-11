@@ -225,7 +225,7 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn keypair() -> (EncodingKey, RsaPublicKey) {
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
         let priv_key = RsaPrivateKey::new(&mut rng, 2048).unwrap();
         let enc =
             EncodingKey::from_rsa_pem(priv_key.to_pkcs8_pem(LineEnding::LF).unwrap().as_bytes())
@@ -330,11 +330,11 @@ mod tests {
         let (key, pub_key) = keypair();
         let n = base64::Engine::encode(
             &base64::engine::general_purpose::URL_SAFE_NO_PAD,
-            pub_key.n().to_bytes_be(),
+            pub_key.n().to_be_bytes(),
         );
         let e = base64::Engine::encode(
             &base64::engine::general_purpose::URL_SAFE_NO_PAD,
-            pub_key.e().to_bytes_be(),
+            pub_key.e().to_be_bytes(),
         );
         let jwks = format!(
             r#"{{"keys":[{{"kty":"RSA","use":"sig","alg":"RS256","kid":"test-1","n":"{n}","e":"{e}"}}]}}"#
