@@ -189,6 +189,24 @@ fn main() {
             cx.spawn(async move |this: WeakEntity<Shell>, cx: &mut gpui::AsyncApp| {
                 while let Some(choice) = deck_rx.recv().await {
                     let _ = this.update(cx, move |shell: &mut Shell, cx: &mut Context<Shell>| {
+                        // Story beat for the zone we're standing in.
+                        let (intro, scenario) = shell
+                            .zone
+                            .as_deref()
+                            .and_then(hakurei_content::find_zone)
+                            .and_then(|z| z.encounter)
+                            .map(|name| {
+                                let intro = hakurei_content::scenarios::scenario_story(name)
+                                    .map(|(i, _)| i.to_string());
+                                (intro, Some(name.to_string()))
+                            })
+                            .unwrap_or((None, None));
+                        let bv = shell.battle_view.clone();
+                        let _ = bv.update(cx, move |b, _| {
+                            b.intro = intro;
+                            b.scenario = scenario;
+                            b.seen_intro = false;
+                        });
                         let req = net::JoinRequest {
                             class: choice.class,
                             declared_cards: choice.declared_cards,
