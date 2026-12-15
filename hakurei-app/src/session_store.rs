@@ -273,6 +273,24 @@ mod tests {
         assert_eq!(store.load().unwrap(), None, "stale credential removed");
     }
 
+    #[test]
+    fn persist_with_refresh_token_saves_the_credential() {
+        let store = MemStore::default();
+        let session = Session {
+            id_token: "id-tok".into(),
+            subject: "player-42".into(),
+            display_name: "reimu".into(),
+            refresh_token: Some("rt-login".into()),
+            expires_at: None,
+        };
+        persist(&store, &session);
+        assert_eq!(
+            store.load().unwrap(),
+            Some(stored("player-42", "rt-login")),
+            "successful login result is persisted for the next launch"
+        );
+    }
+
     fn b64url(bytes: &[u8]) -> String {
         base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
     }
