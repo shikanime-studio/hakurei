@@ -254,6 +254,7 @@ fn main() {
                         match res {
                             Ok(session) => {
                                 shell.login_error = None;
+                                session_store::persist(&*shell.session_store, &session);
                                 shell.session = Some(session);
                                 // Start the overworld task now that we have a session.
                                 if !shell.ow_started {
