@@ -11,7 +11,7 @@ build:
       image: ghcr.io/shikanime-studio/hakurei/hakurei-server
   tagPolicy:
     customTemplate:
-      template: latest
+      template: research-481-cleave
 manifests:
   kustomize:
     paths:
