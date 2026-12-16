@@ -56,10 +56,20 @@ jobs:
       - id: direnv
         uses: shikanime-labs/actions/direnv@v9
       - id: skaffold
+        if: ${{ inputs.push }}
         uses: shikanime-labs/actions/skaffold/integration@v9
         with:
-          platforms: ${{ inputs.push && '["linux/amd64","linux/arm64"]' || '["linux/amd64"]' }}
           push: ${{ inputs.push }}
+      - id: render
+        if: ${{ inputs.push == false }}
+        run: |
+          skaffold config set --global collect-metrics false
+          manifest="$(skaffold render)"
+          {
+            echo 'manifest<<EOF'
+            echo "$manifest"
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
       - name: Save manifest
         run: |
           mkdir -p artifacts
@@ -68,7 +78,7 @@ jobs:
           MANIFEST_EOF
         shell: bash
         env:
-          SKAFFOLD_MANIFEST: ${{ steps.skaffold.outputs.manifest }}
+          SKAFFOLD_MANIFEST: ${{ steps.skaffold.outputs.manifest || steps.render.outputs.manifest }}
       - uses: actions/upload-artifact@v4
         with:
           name: skaffold-manifest
