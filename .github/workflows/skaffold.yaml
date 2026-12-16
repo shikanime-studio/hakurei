@@ -13,7 +13,12 @@ permissions:
         required: true
       OPERATOR_PRIVATE_KEY:
         required: true
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      push:
+        type: boolean
+        default: true
+        description: Whether to push images during build
 jobs:
   build-render:
     name: Build & Render
@@ -36,22 +41,24 @@ jobs:
             }}
       - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f
         with:
+          logout: false
           password: ${{ secrets.GITHUB_TOKEN }}
           registry: ghcr.io
           username: ${{ github.actor }}
       - uses: shikanime-labs/actions/nix/setup@79011c55aa7cf01345d9289e3248a9d91d79ac9b
         with:
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          extra-platforms: arm64
-          purge-level: cleave
+          extra-platforms: ${{ inputs.push && 'arm64' || '' }}
           github-token:
             ${{ steps.createGithubAppToken.outputs.token || secrets.GITHUB_TOKEN
             }}
+          purge-level: cleave
       - id: direnv
         uses: shikanime-labs/actions/direnv@v9
       - id: skaffold
         uses: shikanime-labs/actions/skaffold/integration@v9
         with:
+          platforms: ${{ inputs.push && '["linux/amd64","linux/arm64"]' || '["linux/amd64"]' }}
           push: ${{ inputs.push }}
       - name: Save manifest
         run: |
