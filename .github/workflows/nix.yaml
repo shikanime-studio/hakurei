@@ -49,8 +49,6 @@ jobs:
           github-token:
             ${{ steps.createGithubAppToken.outputs.token || secrets.GITHUB_TOKEN
             }}
-      - id: direnv
-        uses: shikanime-labs/actions/direnv@v9
       - name: Run flake check
         run: nix flake check --accept-flake-config --no-pure-eval --system "${{
           matrix.system }}"
