@@ -10,9 +10,9 @@ faction-coloured primitives automatically** when a file is absent.
 - `hakurei-app/assets/tile_forest.png` — flat 2:1 isometric forest/grass
   tile (128x64), drawn scaled to 64x32 per board cell by the gpui battle
   view. Source: OpenGameArt "300 Isometric Overworld Tiles" pack
-  (https://opengameart.org/content/300-isometric-overworld-tiles), file
+  (<https://opengameart.org/content/300-isometric-overworld-tiles>), file
   `overworld_-_forest_-_flat_128x64.png`, license **CC0 1.0**
-  (https://creativecommons.org/publicdomain/zero/1.0/).
+  (<https://creativecommons.org/publicdomain/zero/1.0/>).
 
 ## Sources
 

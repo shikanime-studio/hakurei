@@ -315,7 +315,10 @@ impl Render for BattleScreen {
                     .map(|(_, epi)| epi)
                     .unwrap_or("The battle is over.");
                 let won = PLAYER_FACTIONS.contains(&w);
-                format!("{} — {epilogue}{offender}", if won { "Victory" } else { "Defeat" })
+                format!(
+                    "{} — {epilogue}{offender}",
+                    if won { "Victory" } else { "Defeat" }
+                )
             }
             None => format!(
                 "tick {} — active entity {}",
