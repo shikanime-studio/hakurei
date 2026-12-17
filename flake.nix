@@ -299,9 +299,6 @@
                   };
                 in
                 {
-                  # The dropped shikanime-studio import activated devlib's
-                  # github integration, which enabled the treefmt zizmor
-                  # program and its workflow includes; restore it here.
                   treefmt.config.programs.zizmor = {
                     enable = true;
                     includes = [
