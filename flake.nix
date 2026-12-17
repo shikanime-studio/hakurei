@@ -263,7 +263,6 @@
               # copies pinned to stale revs.
               devlib.devenvModules.skaffold
               devlib.devenvModules.shell
-              devlib.devenvModules.shikanime-studio
               # devlib's ghstack task installs a pre-commit hook into a hardcoded
               # `.git/hooks` path. Inside a git worktree `.git` is a *file*, so
               # that aborts `nix develop` before the toolchain is available.
