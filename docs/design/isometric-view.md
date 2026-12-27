@@ -1,9 +1,9 @@
 # Isometric View
 
 The tactical grid is a 2D integer lattice `(gx, gy)` where the server-side sim
-(ADR-002) uses Chebyshev distance. The gpui client (ADR-0008) currently renders
-the board as a flat retained-2D cell grid; the isometric projection below is
-the design target for a richer renderer.
+(ADR-002) uses Chebyshev distance. The gpui client (ADR-0008) draws it with the
+projection below: tile and character images, with highlights painted as diamonds
+between them. `hakurei-app/src/board.rs` holds the maths.
 
 ## Coordinate transform (grid → world)
 
@@ -12,27 +12,24 @@ world_x = (gx - gy) * TILE_W / 2
 world_y = (gx + gy) * TILE_H / 2
 ```
 
-Where `TILE_W = 64`, `TILE_H = 32` (2:1 isometric ratio). The projection is
-world-origin: no window offsets. The gpui client does not use this projection
-yet — `battle_view.rs` lays cells out row-major as 44 px divs and hit-tests
-clicks per cell, so no camera transform is applied. When the isometric
-renderer lands, screen positioning is the camera's job: a pan/zoom state
-applied to the projection. For a 10×10 grid the world span is x `-288..288`,
-y `0..288`, centered on `(0, 144)`.
+`TILE_W = 2 * TILE_H` (2:1 isometric ratio). `Board::fit` picks the largest tile
+up to 96 px that fits the window. Board pixels add an offset so that the
+leftmost cell starts at 0. There is no camera: the whole board is always in view.
 
 ## Inverse transform (world → grid)
 
-For mouse-click targeting:
+For mouse targeting (`Board::cell_at`), with `(0, 0)` at the top corner of cell
+`(0, 0)`:
 
 ```text
-# tw = TILE_W/2, th = TILE_H/2
-gx = round(world_x / tw + world_y / th) / 2
-gy = round(world_y / th - world_x / tw) / 2
+u = px / (TILE_W / 2)
+v = py / (TILE_H / 2)
+gx = floor((v + u) / 2)
+gy = floor((v - u) / 2)
 ```
 
-With an isometric camera, the client would map screen → world (accounting for
-pan and zoom) before applying this inverse; the current flat gpui grid skips
-the world step and hit-tests cells directly.
+The view must use this and not the bounding boxes of the tiles, which overlap
+their neighbours at every corner.
 
 ## Why isometric
 
