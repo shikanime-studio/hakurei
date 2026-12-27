@@ -26,11 +26,13 @@ mod battle_view;
 mod board;
 mod char_select;
 mod config;
+mod danmaku;
 mod deck;
 mod net;
 mod prelude;
 mod session_store;
 mod shell;
+mod theme;
 mod zone_map;
 
 use auth::{AuthConfig, Session};
@@ -101,6 +103,7 @@ fn main() {
     let _pending = (join_tx, progress_tx);
 
     Application::new().run(move |cx| {
+        theme::init(cx);
         let bounds = Bounds::centered(None, gpui::size(gpui::px(1280.0), gpui::px(720.0)), cx);
         let auth_view = cx.new(|_| AuthScreen::new(sso.clone(), login_tx.clone()));
         let weak_auth = auth_view.downgrade();

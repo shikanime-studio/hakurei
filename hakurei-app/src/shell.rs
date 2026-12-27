@@ -10,6 +10,7 @@ use crate::char_select::CharSelect;
 use crate::deck::DeckScreen;
 use crate::net::{Command, ProjectionUpdate};
 use crate::prelude::Prelude;
+use crate::theme;
 use crate::zone_map::ZoneMap;
 
 use gpui::{
@@ -76,7 +77,8 @@ pub struct Shell {
 }
 
 impl Render for Shell {
-    fn render(&mut self, _window: &mut gpui::Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut gpui::Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        crate::art::set_scale(window.scale_factor());
         let this = self.this.clone();
         let this_toggle = this.clone();
         let show_help = self.show_help;
@@ -90,7 +92,7 @@ impl Render for Shell {
                     gpui::div()
                         .p_2()
                         .text_sm()
-                        .text_color(gpui::rgb(0xff6666))
+                        .text_color(gpui::rgb(theme::FOE))
                         .child(format!("Session restore failed: {err}"))
                         .into_any_element()
                 } else {
@@ -121,31 +123,34 @@ impl Render for Shell {
             .size_full()
             .flex()
             .flex_col()
-            .bg(gpui::rgb(0x191b1f))
-            .text_color(gpui::rgb(0xf0f0f0))
+            .relative()
+            .font_family(theme::BODY)
+            .bg(gpui::rgb(theme::NIGHT))
+            .text_color(gpui::rgb(theme::TEXT))
             .child(body)
             .child(
-                // ? button, top-right, drawn over every screen.
+                // Last, so that it stays above every screen's backdrop.
                 gpui::div()
                     .id("help-toggle")
                     .occlude()
                     .absolute()
-                    .top_2()
-                    .right_2()
-                    .w(gpui::px(32.0))
-                    .h(gpui::px(32.0))
-                    .border_1()
-                    .border_color(gpui::rgb(0x888888))
+                    .top_3()
+                    .right_3()
+                    .size(gpui::px(34.0))
                     .rounded_full()
+                    .bg(gpui::rgb(theme::PAPER))
+                    .border_2()
+                    .border_color(gpui::rgb(theme::PAPER_EDGE))
+                    .hover(|s| s.border_color(gpui::rgb(theme::GOLD)))
+                    .text_color(gpui::rgb(theme::SUMI))
                     .flex()
                     .items_center()
                     .justify_center()
                     .cursor_pointer()
-                    .text_sm()
-                    .child("?")
+                    .child(theme::title("?"))
                     .on_click(move |_, _, cx| {
-                        if let Some(this) = this_toggle.clone() {
-                            let _ = this.update(cx, move |shell, cx| {
+                        if let Some(this) = &this_toggle {
+                            let _ = this.update(cx, |shell, cx| {
                                 shell.show_help = !shell.show_help;
                                 cx.notify();
                             });
@@ -162,69 +167,66 @@ impl Render for Shell {
 
 /// How-to-play overlay (shown by the ? button).
 fn help_overlay(this: Option<WeakEntity<Shell>>) -> gpui::AnyElement {
-    let lines: &[&str] = &[
-        "How to play",
-        "",
-        "1. Pick a character, then declare a deck of spellcards (click cards to add/remove).",
-        "2. In battle, the acting character is highlighted in the turn order on top.",
-        "3. MOVE: click a blue cell — your entity walks there (costs MP).",
-        "4. CAST: click a card in your hand at the bottom, then click a red cell — the spell fires there (costs AP). Orange cells are the blast area.",
-        "5. Click \"End turn\" when done. The server AI plays its turn.",
-        "6. Reduce the enemy entities to 0 HP to win. \"Play again\" restarts.",
+    const STEPS: &[(&str, &str)] = &[
+        (
+            "Declare",
+            "Pick a character, then the spell cards they may use in this duel.",
+        ),
+        (
+            "Move",
+            "On your turn, click a blue cell to walk there. Each step costs one MP.",
+        ),
+        (
+            "Cast",
+            "Click a card in your hand, then a red cell. Orange cells are the ones it will hit. \
+             Casting costs AP.",
+        ),
+        (
+            "End turn",
+            "AP and MP come back on your next turn, so spend what is useful.",
+        ),
+        ("Win", "Bring every opponent to 0 HP."),
     ];
-    let children: Vec<gpui::AnyElement> = lines
-        .iter()
-        .map(|l| {
-            gpui::div()
-                .text_sm()
-                .text_color(if l.is_empty() {
-                    gpui::rgb(0x191b1f)
-                } else {
-                    gpui::rgb(0xf0f0f0)
-                })
-                .child(l.to_string())
-                .into_any_element()
-        })
-        .collect();
+    let steps = STEPS.iter().map(|(name, text)| {
+        gpui::div()
+            .flex()
+            .gap_4()
+            .child(
+                theme::title(*name)
+                    .w(gpui::px(84.0))
+                    .flex_none()
+                    .text_color(gpui::rgb(theme::VERMILION)),
+            )
+            .child(gpui::div().flex_1().min_w_0().child(*text))
+    });
     gpui::div()
         .absolute()
         .inset_0()
         .occlude()
-        .bg(gpui::rgba(0x000000cc))
+        .bg(gpui::rgba(theme::NIGHT << 8 | 0xc8))
         .flex()
         .items_center()
         .justify_center()
         .child(
-            gpui::div()
-                .w(gpui::px(520.0))
-                .p_6()
-                .border_1()
-                .border_color(gpui::rgb(0x888888))
-                .rounded_lg()
-                .bg(gpui::rgb(0x1d2026))
+            theme::paper()
+                .border_color(gpui::rgb(theme::VERMILION))
+                .w(gpui::px(560.0))
+                .p_8()
                 .flex()
                 .flex_col()
-                .gap_1()
-                .children(children)
-                .child(
-                    gpui::div()
-                        .id("help-close")
-                        .mt_3()
-                        .px_4()
-                        .py_2()
-                        .border_1()
-                        .border_color(gpui::rgb(0x66ccff))
-                        .cursor_pointer()
-                        .child("Got it")
-                        .on_click(move |_, _, cx| {
-                            if let Some(this) = this.clone() {
-                                let _ = this.update(cx, move |shell, cx| {
-                                    shell.show_help = false;
-                                    cx.notify();
-                                });
-                            }
-                        }),
-                ),
+                .gap_4()
+                .child(theme::title("How to duel").text_3xl())
+                .children(steps)
+                .child(gpui::div().mt_2().flex().child(
+                    theme::primary("help-close", "Got it").on_click(move |_, _, cx| {
+                        if let Some(this) = &this {
+                            let _ = this.update(cx, |shell, cx| {
+                                shell.show_help = false;
+                                cx.notify();
+                            });
+                        }
+                    }),
+                )),
         )
         .into_any_element()
 }

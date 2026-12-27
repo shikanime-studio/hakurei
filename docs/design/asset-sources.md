@@ -2,19 +2,26 @@
 
 Reference for sourcing sprites and VFX for the Hakurei client. Touhou
 character art is copyrighted (ZUN fan-use policy: non-commercial fan works
-only), so the repo vendors only CC0 assets and original drawings.
+only), so the repo vendors only openly licensed assets and original drawings.
 
 ## Vendored assets
 
-- `hakurei-app/assets/tile_forest_{0,1,2}.png`: 2:1 isometric forest tiles
-  (128x64), cut from the sheet `overworld_-_forest_-_flat_128x64.png` and masked
-  to the diamond. Source: OpenGameArt "300 Isometric Overworld Tiles" pack
-  (<https://opengameart.org/content/300-isometric-overworld-tiles>), license
-  **CC0 1.0** (<https://creativecommons.org/publicdomain/zero/1.0/>).
-- `hakurei-app/assets/sprites/*.svg`: original fan drawings of Reimu, Marisa,
-  Cirno and Remilia made for this project (characters © ZUN / Team Shanghai
-  Alice, used under the fan-use policy below). The `.png` files next to them are
-  2x renders, and are what the client loads.
+Everything is original or openly licensed. Nothing comes from the games, their
+music, or other fan artists.
+
+- `hakurei-app/assets/figures/*.svg`: original fan drawings of the characters,
+  made for this project (characters © ZUN / Team Shanghai Alice, used under the
+  fan-work guidelines below). The SVGs are what the client loads.
+- `hakurei-app/assets/backdrops/*.svg`: original views of the zones and the
+  title screen, made for this project.
+- `hakurei-app/assets/fonts/ShipporiMincho-SemiBold.ttf`: Shippori Mincho
+  (<https://github.com/fontdasu/ShipporiMincho>), **SIL OFL 1.1**.
+- `hakurei-app/assets/fonts/ZenKakuGothicNew-*.ttf`: Zen Kaku Gothic New
+  (<https://github.com/googlefonts/zen-kakugothic>), **SIL OFL 1.1**.
+
+The font files hold Latin, kana, common symbols and only the kanji the client
+shows. To add kanji, cut the full font from Google Fonts again with
+`pyftsubset --unicodes=... --text=... --layout-features='*'`.
 
 ## Sources
 
@@ -30,8 +37,10 @@ only), so the repo vendors only CC0 assets and original drawings.
 
 ## Licensing guidance
 
-- **ZUN's fan-use policy:** Touhou Project is freeware for non-commercial
-  fan works; commercial use requires explicit permission from ZUN.
+- **Touhou fan-work guidelines** (<https://touhou-project.news/guideline/>):
+  say clearly that the game is a fan work, which the title and sign-in screens
+  do; take nothing out of the official games; don't use other fans' work without
+  their permission; don't look like an official title, so no copy of its logo.
 - **CC0:** no restriction, no attribution required (credited anyway above).
 - **CC-BY:** attribution required — record it here.
 
@@ -40,7 +49,7 @@ only), so the repo vendors only CC0 assets and original drawings.
 Art is compiled into the client by `hakurei-app/src/art.rs`, so an installed
 client needs no asset directory.
 
-1. Find a CC0 asset (or ZUN-permitted art for non-commercial use).
-2. Record the exact URL and license in this file before importing.
-3. Add the PNG under `hakurei-app/assets/` and to `art.rs`. A class without a
-   figure is drawn as a disc in its side's colour.
+1. Draw it, or find a CC0 asset. `art-direction.md` describes the style.
+2. Record the source and license in this file before importing.
+3. Add the SVG under `hakurei-app/assets/` and its name to `art.rs`. A class
+   without a figure is drawn as a disc in its side's colour.
