@@ -1,7 +1,7 @@
 # Contributing to Hakurei
 
 Thanks for helping with the Touhou tactical MMO. This repo follows the devlib
-conventions (`shikanime-studio/devlib`); read `AGENTS.md` and the `docs/agents/`
+conventions (`shikanime-labs/devlib`); read `AGENTS.md` and the `docs/agents/`
 pipeline before your first change.
 
 ## Environment

@@ -1,14 +1,47 @@
 name: Integration
 permissions:
   contents: read
-"on":
-  workflow_call:
+jobs:
+  app:
+    if: ${{ github.event_name == 'workflow_call' || github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/app.yaml
+  nix:
+    if: ${{ github.event_name == 'workflow_call' || github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false }}
+    permissions:
+      contents: read
+      packages: write
     secrets:
-      CACHIX_AUTH_TOKEN:
-        required: false
-      OPERATOR_PRIVATE_KEY:
-        required: true
-  workflow_dispatch: {}
+      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      OPERATOR_PRIVATE_KEY: ${{ secrets.OPERATOR_PRIVATE_KEY }}
+    uses: $/.github/workflows/nix.yaml
+    with:
+      cachix-name: shikanime-studio
+  # Pull requests only render the manifests: `skaffold build` needs a push,
+  # because it looks the tag up in a Docker daemon that wharf never feeds.
+  skaffold:
+    if: ${{ github.event_name == 'workflow_call' || github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false }}
+    needs:
+      - nix
+    permissions:
+      contents: read
+      packages: write
+    secrets:
+      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      OPERATOR_PRIVATE_KEY: ${{ secrets.OPERATOR_PRIVATE_KEY }}
+    uses: $/.github/workflows/skaffold.yaml
+    with:
+      push: false
+  test:
+    if: ${{ github.event_name == 'workflow_call' || github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/test.yaml
+"on":
+  merge_group:
+    types:
+      - checks_requested
   pull_request:
     branches:
       - main
@@ -18,27 +51,10 @@ permissions:
       - reopened
       - synchronize
       - ready_for_review
-jobs:
-  nix:
-    uses: ./.github/workflows/nix.yaml
-    permissions:
-      contents: read
-      packages: write
+  workflow_call:
     secrets:
-      OPERATOR_PRIVATE_KEY: ${{ secrets.OPERATOR_PRIVATE_KEY }}
-  app:
-    uses: ./.github/workflows/app.yaml
-    permissions:
-      contents: read
-  skaffold:
-    uses: ./.github/workflows/skaffold.yaml
-    needs:
-      - nix
-    permissions:
-      contents: read
-      packages: write
-    secrets:
-      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
-      OPERATOR_PRIVATE_KEY: ${{ secrets.OPERATOR_PRIVATE_KEY }}
-    with:
-      push: false
+      CACHIX_AUTH_TOKEN:
+        required: false
+      OPERATOR_PRIVATE_KEY:
+        required: true
+  workflow_dispatch: {}

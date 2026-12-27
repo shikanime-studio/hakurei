@@ -6,7 +6,7 @@
     };
 
     devlib = {
-      url = "github:shikanime-studio/devlib";
+      url = "github:shikanime-labs/devlib";
       inputs = {
         devenv.follows = "devenv";
         flake-parts.follows = "flake-parts";
@@ -256,36 +256,14 @@
               devlib.devenvModules.git
               devlib.devenvModules.nix
               devlib.devenvModules.rust
-              # #258: devlib-generated CI — skaffold profile enables
-              # github.workflows.skaffold (container build/push) and puts
-              # skaffold on PATH; all workflow YAML becomes generated
-              # (devlib:github:workflows:install) instead of hand-maintained
-              # copies pinned to stale revs.
               devlib.devenvModules.skaffold
               devlib.devenvModules.shell
-              # devlib's ghstack task installs a pre-commit hook into a hardcoded
-              # `.git/hooks` path. Inside a git worktree `.git` is a *file*, so
-              # that aborts `nix develop` before the toolchain is available.
-              # Resolve the worktree-aware hooks dir instead (points at the
-              # shared repo hooks).
-              ({ config, lib, ... }: {
-                tasks."devlib:ghstack:hooks:install".exec = lib.mkForce ''
-                  hooksDir=$(git rev-parse --git-path hooks)
-                  mkdir -p "$hooksDir"
-                  printf '#!/bin/sh\n%s run --from-ref "$1" --to-ref "$2"\n' ${lib.getExe config.git-hooks.package} > "$hooksDir/pre-ghstack"
-                  chmod +x "$hooksDir/pre-ghstack"
-                '';
-              })
               # clippy needs crates.io in the `nix flake check` sandbox and git-hooks'
               # `cargoDeps` can't vendor virtual-workspace member deps, so drop
               # clippy from the CI check only. Local clippy still runs via the
               # devShell `git-hooks` hook on every `git commit`/check-in.
               ({ lib, ... }: { git-hooks.hooks.clippy.enable = lib.mkForce false; })
-              # zizmor's self-repository audit suggests GitHub's `$/` uses:
-              # syntax, but actionlint (running in the same treefmt gate) does
-              # not parse it yet (rhysd/actionlint#711), so adopting it trades
-              # one finding for another. Regenerate devlib's zizmor config
-              # plus the rule disable and override the formatter options.
+              # Audit the workflows, minus the rules the org-wide copies break.
               (
                 { lib, pkgs, ... }:
                 let
@@ -294,7 +272,6 @@
                       artipacked.disable = true;
                       secrets-outside-env.disable = true;
                       unpinned-uses.disable = true;
-                      self-repository.disable = true;
                     };
                   };
                 in
@@ -313,6 +290,7 @@
                   treefmt.config.settings.formatter.zizmor.options = lib.mkForce [
                     "--config"
                     "${zizmorConfig}"
+                    "--offline"
                   ];
                 }
               )
@@ -335,46 +313,6 @@
                 }
               )
             ];
-            # Container build/push pipeline (machines convention): wharf
-            # builds `<name>-oci-image` from the flake and pushes to ghcr.
-            # The generated Release workflow gains a skaffold job (needs
-            # nix) so images publish on every main push — tag-gating only
-            # the GitHub Release job. Referencing an absent
-            # CACHIX_AUTH_TOKEN secret renders empty: the required-secret
-            # check passes and nix/setup skips the cachix login.
-            github.settings.workflows = {
-              integration.jobs.skaffold = {
-                needs = [ "nix" ];
-                secrets = {
-                  CACHIX_AUTH_TOKEN = "\${{ secrets.CACHIX_AUTH_TOKEN }}";
-                  OPERATOR_PRIVATE_KEY = "\${{ secrets.OPERATOR_PRIVATE_KEY }}";
-                };
-              };
-              release.jobs.skaffold = {
-                needs = [ "nix" ];
-                secrets = {
-                  CACHIX_AUTH_TOKEN = "\${{ secrets.CACHIX_AUTH_TOKEN }}";
-                  OPERATOR_PRIVATE_KEY = "\${{ secrets.OPERATOR_PRIVATE_KEY }}";
-                };
-              };
-              # devlib's generator emits `with.otel-endpoint: ${{ inputs.otel-endpoint }}`
-              # unconditionally but never declares the workflow_call input —
-              # GitHub startup_failures on it (upstream devlib bug). Declare
-              # the input here; the empty default keeps OTLP off.
-              skaffold.on.workflow_call = {
-                inputs.otel-endpoint = {
-                  description = "OTLP collector endpoint for tracing";
-                  required = false;
-                  type = "string";
-                  default = "";
-                };
-                secrets.CACHIX_AUTH_TOKEN.required = true;
-              };
-            };
-            github.workflows.skaffold.settings.setup-nix = {
-              extra-platforms = "arm64";
-              cachix-auth-token = "\${{ secrets.CACHIX_AUTH_TOKEN }}";
-            };
             # protoc on PATH so tonic-build (hakurei-server build.rs) works
             # without a machine-local PROTOC env var.
             #
