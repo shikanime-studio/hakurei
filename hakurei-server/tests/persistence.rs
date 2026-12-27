@@ -3,6 +3,7 @@
 
 mod common;
 
+use std::collections::HashMap;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
@@ -101,6 +102,35 @@ async fn unsaved_command_changes_nothing() {
     pool.close().await;
     assert_eq!(end_turn(&server, &player, id).await, Err(Code::Unavailable));
     assert_eq!(state(&server, id).await.tick, 0);
+}
+
+/// #317: a new build replaces the one for the same character only.
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn builds_are_kept_per_character() {
+    let pool = pool().await;
+    let player = player("builder");
+    let server = slow(&pool);
+    start(&server, &player, REIMU).await;
+    let build = |cards: &[(&str, u32)]| -> HashMap<String, u32> {
+        cards.iter().map(|(c, n)| (c.to_string(), *n)).collect()
+    };
+    let reimu = ["Dream Seal".to_string(), "Evil-Expelling".to_string()];
+    let marisa = ["Love Sign".to_string()];
+    for (cards, points) in [
+        (&reimu[..], build(&[("Dream Seal", 3)])),
+        (&marisa[..], build(&[("Love Sign", 2)])),
+        (&reimu[..], build(&[("Evil-Expelling", 1)])),
+    ] {
+        let saved = server.sheets.save_build(&player, cards, &points).await;
+        saved.unwrap();
+    }
+    let mut sheet = server.sheets.load(&player).await.unwrap();
+    sheet.losses = build(&[("skirmish", 2)]);
+    server.sheets.save(&player, &sheet).await.unwrap();
+    assert_eq!(server.sheets.load(&player).await.unwrap(), sheet);
+    let expected = build(&[("Love Sign", 2), ("Evil-Expelling", 1)]);
+    assert_eq!(sheet.spell_points, expected);
 }
 
 /// Issue #106: a damaged battle is an error, never a silently fresh one.
