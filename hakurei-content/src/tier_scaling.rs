@@ -12,13 +12,14 @@
 //! diff on landing) and the live join applies the same tables through
 //! `progression::enemy_tier_for_level`.
 //!
-//! `tier` is the gate's difficulty rung (1 / 3 / 7), NOT the kit tier —
+//! `tier` is the difficulty rung (1 / 3 / 5 / 7 / 9; the gate measures 1, 3 and
+//! 7), NOT the kit tier —
 //! kit tiers cap card WIDTH only; these rungs also scale enemy HP, budgets
 //! and phase depth.
 
 use hakurei_core::world::character::{
-    CIRNO, FACTION_FOREST, FACTION_HAKUREI, FACTION_SDM, Spellcard, budget_for_class,
-    spellcards_for_class,
+    CIRNO, FACTION_FOREST, FACTION_HAKUREI, FACTION_SDM, REMILIA, SpellEffect, Spellcard,
+    budget_for_class, spellcards_for_class,
 };
 use hakurei_core::world::grid::Coord;
 use hakurei_core::world::types::{KitSpec, World};
@@ -104,10 +105,13 @@ pub fn apply_enemy_tier_scaling(w: &mut World, tier: u32, scenario: &str) {
     // scenario's `hp_override` (Remilia's 220) is an authored design number
     // with phase thresholds tuned against it, so bosses scale by FACTOR and
     // mobs by the flat bulk table.
+    // Rung 5 has more HP than rung 7 because its mobs keep their level 1 kit.
     let (mob_bulk, boss_factor): (u32, u32) = match tier {
         0..=2 => (100, 100),
-        3..=6 => (125, 115),
-        _ => (140, 125),
+        3..=4 => (125, 115),
+        5..=6 => (150, 150),
+        7..=8 => (140, 125),
+        _ => (165, 150),
     };
     // SDM gatekeeper threat coupling (#389): after the mansion's one losable
     // cell vanished, the marquee raid had become the SAFEST named scenario —
@@ -118,8 +122,10 @@ pub fn apply_enemy_tier_scaling(w: &mut World, tier: u32, scenario: &str) {
     let is_sdm = scenario == "scarlet_devil_mansion";
     let sdm_boss_factor: u32 = match tier {
         0..=2 => 100,
-        3..=6 => 150,
-        _ => 180,
+        3..=4 => 150,
+        5..=6 => 165,
+        7..=8 => 220,
+        _ => 235,
     };
     let sdm_boss_budget: Option<(u32, u32)> = match tier {
         0..=2 => None,
@@ -191,7 +197,34 @@ pub fn apply_enemy_tier_scaling(w: &mut World, tier: u32, scenario: &str) {
         3..=6 => 3,
         _ => 4,
     };
+    // A Remilia without phases would have no card to dodge.
+    if !is_sdm {
+        for e in w.entities.values_mut().filter(|e| e.class == REMILIA) {
+            e.spellcard_set
+                .push(crate::boss_attachments::star_of_david());
+        }
+    }
     crate::attach_boss_phases(w, boss_phase_count);
+
+    // Players who leave the marked cells never pay for this, so it raises the
+    // price of ignoring declared cards rather than the length of the fight.
+    let declared_pct = match tier {
+        0..=4 => 100,
+        5..=6 => 125,
+        7..=8 => 150,
+        _ => 175,
+    };
+    let opening = w
+        .entities
+        .values_mut()
+        .filter(|e| !is_player_team(e.faction))
+        .flat_map(|e| &mut e.spellcard_set);
+    let phases = w.boss_phases.values_mut().flat_map(|b| &mut b.cards);
+    for card in opening.chain(phases.flatten()).filter(|c| c.declared) {
+        if let SpellEffect::Damage(damage) = &mut card.effect {
+            *damage = *damage * declared_pct / 100;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -291,8 +324,37 @@ mod tests {
         assert_eq!(enemy_tier_for_level(1), 1);
         assert_eq!(enemy_tier_for_level(2), 1);
         assert_eq!(enemy_tier_for_level(3), 3);
-        assert_eq!(enemy_tier_for_level(6), 3);
+        assert_eq!(enemy_tier_for_level(4), 3);
+        assert_eq!(enemy_tier_for_level(5), 5);
         assert_eq!(enemy_tier_for_level(7), 7);
-        assert_eq!(enemy_tier_for_level(59), 7);
+        assert_eq!(enemy_tier_for_level(8), 7);
+        assert_eq!(enemy_tier_for_level(59), 9);
+    }
+
+    /// The strongest declared card each rung puts in front of the party.
+    #[test]
+    fn declared_cards_hit_harder_on_higher_rungs() {
+        for scenario in ["bamboo_forest", "scarlet_devil_mansion"] {
+            let strongest = |tier| {
+                let w = scaled(scenario, tier);
+                let opening = w.entities.values().flat_map(|e| &e.spellcard_set);
+                let phases = w
+                    .boss_phases
+                    .values()
+                    .flat_map(|b| b.cards.iter().flatten());
+                opening
+                    .chain(phases)
+                    .filter(|c| c.declared && !c.name.contains("Final Spark"))
+                    .filter_map(|c| match c.effect {
+                        SpellEffect::Damage(d) => Some(d),
+                        _ => None,
+                    })
+                    .max()
+                    .expect("a boss has a declared card")
+            };
+            let ladder = [1, 3, 5, 7, 9].map(strongest);
+            assert!(ladder.is_sorted() && ladder[1] < ladder[2], "{ladder:?}");
+            assert!(ladder[4] < 100, "one card must not take a full health bar");
+        }
     }
 }
