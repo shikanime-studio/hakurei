@@ -50,6 +50,9 @@ up, and guards have 70% of the HP of other mobs.
   early in the fight, and from level 5 up their declared cards hit up to 75%
   harder. Over all legal decks at levels 5 to 9, a simulated strong player wins
   90% of boss fights when they leave the marked cells and 68% when they don't.
+  The default deck still won every one, with or without dodging, and the player
+  never uses Push, so part of that loss comes from decks it plays badly. A player
+  who takes one action per turn almost never beats a boss.
   Fights without a boss stay easy for that player.
 - A client has to draw the marked cells, or the player cannot see what to dodge.
 - Battles saved before this change still load.
