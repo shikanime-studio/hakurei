@@ -148,6 +148,7 @@ erDiagram
         text zone
         int x
         int y
+        bigint battle FK
         timestamptz seen
     }
     node {

@@ -8,7 +8,7 @@ use crate::auth_screen::AuthScreen;
 use crate::battle_view::BattleScreen;
 use crate::char_select::CharSelect;
 use crate::deck::{DeckChoice, DeckScreen};
-use crate::net::{Command, JoinRequest, ProjectionUpdate};
+use crate::net::{Command, Join, JoinRequest, ProjectionUpdate};
 use crate::prelude::Prelude;
 use crate::world_link::{WorldCommand, WorldUpdate};
 use crate::zone_map::ZoneMap;
@@ -30,6 +30,15 @@ pub enum Screen {
     /// Declaring the deck for the encounter the player challenges.
     Deck,
     Battle,
+}
+
+/// Giving up a battle takes two clicks and an answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GivingUp {
+    No,
+    Asked,
+    /// Until the server answers, its reports can still name the old battle.
+    Sent,
 }
 
 /// Root view: holds the per-screen views and moves between them. main.rs feeds
@@ -55,11 +64,14 @@ pub struct Shell {
     pub scenario: &'static str,
     /// Why the server refused the last deck.
     pub join_error: Option<String>,
+    /// The server does not answer.
+    pub offline: bool,
+    pub giving_up: GivingUp,
     /// Connects to the overworld. Taken once the player is signed in.
     pub enter_world: Option<Box<dyn FnOnce(Option<Session>)>>,
     pub session_store: std::sync::Arc<dyn crate::session_store::SessionStore>,
     pub world_tx: mpsc::UnboundedSender<WorldCommand>,
-    pub join_tx: mpsc::UnboundedSender<JoinRequest>,
+    pub join_tx: mpsc::UnboundedSender<Join>,
     pub cmd_tx: mpsc::UnboundedSender<Command>,
 }
 
@@ -91,13 +103,54 @@ impl Shell {
     }
 
     pub fn world_changed(&mut self, update: WorldUpdate, cx: &mut Context<Self>) {
-        if let WorldUpdate::Level(level) = update {
-            self.level = level;
+        let mut unfinished = None;
+        match &update {
+            WorldUpdate::Level(level) => self.level = *level,
+            WorldUpdate::Offline(_) => self.offline = true,
+            WorldUpdate::Arrived(_) | WorldUpdate::Refused(_)
+                if self.giving_up == GivingUp::Sent =>
+            {
+                self.giving_up = GivingUp::No;
+            }
+            WorldUpdate::Here(here) => {
+                if std::mem::take(&mut self.offline) {
+                    self.join_error = None;
+                }
+                unfinished = here.battle_id;
+            }
+            _ => {}
         }
         self.zone_view.update(cx, |z, cx| {
             z.apply(update);
             cx.notify();
         });
+        if let Some(battle) = unfinished
+            && matches!(self.screen, Screen::World | Screen::Deck)
+            && self.giving_up == GivingUp::No
+        {
+            let scenario = self.zone_view.read(cx).encounter().unwrap_or(self.scenario);
+            self.enter_battle(scenario, Join::Back(battle), cx);
+        }
+    }
+
+    fn enter_battle(&mut self, scenario: &'static str, join: Join, cx: &mut Context<Self>) {
+        self.scenario = scenario;
+        self.giving_up = GivingUp::No;
+        self.battle_view.update(cx, |b, _| b.open(scenario));
+        let _ = self.join_tx.send(join);
+        self.screen = Screen::Battle;
+    }
+
+    /// The first click asks, the second one gives up.
+    fn give_up(&mut self, cx: &mut Context<Self>) {
+        if self.giving_up == GivingUp::No {
+            self.giving_up = GivingUp::Asked;
+        } else {
+            let _ = self.world_tx.send(WorldCommand::GiveUp);
+            self.battle_left((), cx);
+            self.giving_up = GivingUp::Sent;
+        }
+        cx.notify();
     }
 
     /// The player challenges the encounter they stand at.
@@ -113,14 +166,12 @@ impl Shell {
     }
 
     pub fn deck_declared(&mut self, choice: DeckChoice, cx: &mut Context<Self>) {
-        let scenario = self.scenario;
-        self.battle_view.update(cx, |b, _| b.open(scenario));
-        let _ = self.join_tx.send(JoinRequest {
+        let join = JoinRequest {
             class: choice.class,
             declared_cards: choice.declared_cards,
             spell_points: std::collections::HashMap::new(),
-        });
-        self.screen = Screen::Battle;
+        };
+        self.enter_battle(self.scenario, Join::New(join), cx);
     }
 
     pub fn battle_changed(&mut self, update: ProjectionUpdate, cx: &mut Context<Self>) {
@@ -148,6 +199,7 @@ impl Shell {
 
     /// Back to the world, where the battle may have moved the player.
     pub fn battle_left(&mut self, (): (), _: &mut Context<Self>) {
+        self.giving_up = GivingUp::No;
         let _ = self.cmd_tx.send(Command::Leave);
         let _ = self.world_tx.send(WorldCommand::Return);
         self.screen = Screen::World;
@@ -218,7 +270,26 @@ impl Render for Shell {
                 .into_any_element(),
             Screen::Battle => gpui::div()
                 .size_full()
+                .relative()
                 .child(self.battle_view.clone())
+                .children(self.battle_view.read(cx).running().then(|| {
+                    gpui::div()
+                        .id("give-up")
+                        .occlude()
+                        .absolute()
+                        .top_4()
+                        .left_4()
+                        .px_4()
+                        .py_2()
+                        .border_1()
+                        .border_color(gpui::rgb(0x888888))
+                        .cursor_pointer()
+                        .child(match self.giving_up {
+                            GivingUp::Asked => "Really give up? You lose.",
+                            _ => "Give up",
+                        })
+                        .on_click(cx.listener(|shell, _, _, cx| shell.give_up(cx)))
+                }))
                 .into_any_element(),
             Screen::Prelude => gpui::div()
                 .size_full()
@@ -279,7 +350,7 @@ fn help_overlay(this: Option<WeakEntity<Shell>>) -> gpui::AnyElement {
         "4. MOVE: click a blue cell — your entity walks there (costs MP).",
         "5. CAST: click a card in your hand at the bottom, then click a red cell — the spell fires there (costs AP). Orange cells are the blast area.",
         "6. Click \"End turn\" when done. The server AI plays its turn.",
-        "7. Reduce the enemy entities to 0 HP to win. If you lose, you wake up at the shrine.",
+        "7. Reduce the enemy entities to 0 HP to win. If you lose or give up, you wake up at the shrine. If you close the game, the battle waits for you.",
     ];
     let children: Vec<gpui::AnyElement> = lines
         .iter()

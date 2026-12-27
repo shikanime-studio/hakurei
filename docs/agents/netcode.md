@@ -64,12 +64,19 @@ the caller's level does not allow is `INVALID_ARGUMENT`.
 | `GetLocation`   | Return the caller's zone, cell and the place they can use there     |
 | `Walk`          | Walk to a cell; walking to an exit leads to the zone behind it      |
 | `Travel`        | Walk to the exit to a linked zone and through it                    |
+| `GiveUp`        | Leave the unfinished battle and return to the shrine                |
 | `GetZoneRoster` | Return the caller's location and up to 200 other players near them  |
 
 New players start in the shrine. The server checks each walk against the zone's
 map in `hakurei-content`; the client has the same maps, so only positions are on
 the wire. A walk that is not possible is `FAILED_PRECONDITION`. Players show up
 in a roster for a minute after their own last request for one.
+
+A player who starts a battle at an encounter is tied to it: `Location` names it in
+`battle_id`, and walks, travels and new battles are refused until it ends or the
+player gives up. A client that signs in subscribes to that battle again. Practice
+battles, and friends who join a battle, are not tied. Neither is anyone on a
+server without a database.
 
 The server itself brings players back to the shrine when they lose a battle.
 Clients see that in the next roster.

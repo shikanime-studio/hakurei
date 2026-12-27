@@ -10,11 +10,11 @@ use hakurei_core::world::grid::Coord;
 use tonic::{Request, Response, Status};
 
 use crate::auth;
-use crate::locations::{LocationStore, Spot};
+use crate::locations::{LocationStore, Spot, Standing};
 use crate::world::overworld_service_server::OverworldService;
 use crate::world::{
-    self, GetLocationRequest, GetZoneRosterRequest, GetZoneRosterResponse, Location, Occupant,
-    TravelRequest, WalkRequest,
+    self, GetLocationRequest, GetZoneRosterRequest, GetZoneRosterResponse, GiveUpRequest, Location,
+    Occupant, TravelRequest, WalkRequest,
 };
 
 #[derive(Clone, Default)]
@@ -55,20 +55,25 @@ fn wire(cell: Coord) -> Option<world::Coord> {
     })
 }
 
-impl From<Spot> for Location {
-    fn from(spot: Spot) -> Self {
+impl From<Standing> for Location {
+    fn from(Standing { spot, battle }: Standing) -> Self {
         Self {
             zone_id: spot.zone.id.into(),
             cell: wire(spot.cell),
             place_id: spot.place().map(|p| p.id.into()).unwrap_or_default(),
+            battle_id: battle,
         }
     }
 }
 
 /// Where a walk from `from` to `target` ends. The way through an exit ends at
 /// the exit that leads back.
-fn walk(from: Spot, target: Coord) -> Result<Spot, Refused> {
+fn walk(from: Standing, target: Coord) -> Result<Spot, Refused> {
     let refused = |why: &str| Refused::Rules(Status::failed_precondition(why));
+    if from.battle.is_some() {
+        return Err(refused("finish your battle first"));
+    }
+    let from = from.spot;
     if from.zone.path(from.cell, target).is_none() {
         return Err(refused("there is no way to that cell"));
     }
@@ -111,7 +116,13 @@ impl OverworldService for OverworldServiceImpl {
             .locations
             .walk(&subject, |from| walk(from, target))
             .await?;
-        Ok(Response::new(spot.into()))
+        Ok(Response::new(Standing::from(spot).into()))
+    }
+
+    async fn give_up(&self, request: Request<GiveUpRequest>) -> Result<Response<Location>, Status> {
+        let subject = auth::require_subject(&request)?;
+        let there = self.locations.give_up(&subject).await;
+        Ok(Response::new(there.map_err(storage_failed)?.into()))
     }
 
     async fn travel(&self, request: Request<TravelRequest>) -> Result<Response<Location>, Status> {
@@ -122,15 +133,15 @@ impl OverworldService for OverworldServiceImpl {
         }
         let spot = self
             .locations
-            .walk(&subject, |from| match from.zone.exit_to(&target) {
+            .walk(&subject, |from| match from.spot.zone.exit_to(&target) {
                 Some(exit) => walk(from, exit.cell()),
                 None => Err(Refused::Rules(Status::failed_precondition(format!(
                     "{:?} is not adjacent to {target:?}",
-                    from.zone.id
+                    from.spot.zone.id
                 )))),
             })
             .await?;
-        Ok(Response::new(spot.into()))
+        Ok(Response::new(Standing::from(spot).into()))
     }
 
     async fn get_zone_roster(
@@ -149,7 +160,7 @@ impl OverworldService for OverworldServiceImpl {
             .map_err(storage_failed)?;
         let others = self
             .locations
-            .others(here.zone, &subject)
+            .others(here.spot.zone, &subject)
             .await
             .map_err(storage_failed)?;
         Ok(Response::new(GetZoneRosterResponse {

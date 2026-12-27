@@ -5,8 +5,12 @@ mod common;
 use common::*;
 use hakurei_server::ServerState;
 use hakurei_server::world::battle_service_server::BattleService;
+use hakurei_server::world::lobby_service_server::LobbyService;
 use hakurei_server::world::overworld_service_server::OverworldService;
-use hakurei_server::world::{EndTurnRequest, GetLocationRequest, GetZoneRosterRequest, Location};
+use hakurei_server::world::{
+    EndTurnRequest, GetLocationRequest, GetZoneRosterRequest, GiveUpRequest, Location,
+    SelectCharacterRequest,
+};
 use tonic::Code;
 
 async fn location(server: &ServerState, subject: &str) -> Location {
@@ -129,7 +133,52 @@ async fn defeat(server: ServerState) {
         assert!(turns < 20_000, "the battle does not end");
     }
     assert!(state(&server, battle_id).await.winner > Some(1), "a defeat");
-    assert_eq!(location(&server, &a).await.zone_id, "hakurei_shrine");
+    let after = location(&server, &a).await;
+    assert_eq!(after.zone_id, "hakurei_shrine");
+    assert_eq!(after.battle_id, None);
+    travel(&server, &a, "misty_lake").await.unwrap();
+}
+
+/// A player stays with the battle they started, also after a restart, until it
+/// ends or they give up.
+async fn one_battle_at_a_time(server: impl Fn() -> ServerState) {
+    let a = player("a");
+    walk_to(&server(), &a, "lake_ice").await;
+    let battle_id = start(&server(), &a, REIMU).await;
+
+    let restarted = server();
+    let there = location(&restarted, &a).await;
+    assert_eq!(there.battle_id, Some(battle_id));
+    assert_eq!(there.place_id, "lake_ice");
+    let (x, y) = cell(&there);
+    let refused = [
+        walk(&restarted, &a, (x, y)).await.unwrap_err(),
+        travel(&restarted, &a, "hakurei_shrine").await.unwrap_err(),
+        {
+            let class = REIMU;
+            let again = SelectCharacterRequest {
+                class,
+                ..Default::default()
+            };
+            let lobby = restarted.lobby_service();
+            lobby.select_character(req(&a, again)).await.unwrap_err()
+        },
+    ];
+    for refused in refused {
+        assert_eq!(refused.code(), Code::FailedPrecondition);
+        assert_eq!(refused.message(), "finish your battle first");
+    }
+
+    let give_up = || async {
+        let there = restarted.overworld_service();
+        let there = there.give_up(req(&a, GiveUpRequest {})).await;
+        there.unwrap().into_inner()
+    };
+    let shrine = give_up().await;
+    assert_eq!(shrine.zone_id, "hakurei_shrine");
+    assert_eq!(shrine.battle_id, None);
+    let lake = travel(&restarted, &a, "misty_lake").await.unwrap();
+    assert_eq!(give_up().await, lake, "there is nothing to give up");
 }
 
 #[tokio::test]
@@ -159,6 +208,7 @@ async fn the_database_agrees() {
     company(server()).await;
     moves_at_the_same_time(server()).await;
     defeat(server()).await;
+    one_battle_at_a_time(server).await;
 
     let a = player("a");
     walk_to(&server(), &a, "lake_ice").await;
