@@ -60,6 +60,12 @@ fn point_bonus(base: u32, pts: u32) -> u32 {
     (base * 7 * pts / 100).max(pts)
 }
 
+/// Spell points a player of `level` may spend on one character's deck: one per
+/// level gained. Without a limit, 3 points in every card cost nothing.
+pub fn spell_point_allowance(level: u32) -> u32 {
+    level.saturating_sub(1)
+}
+
 /// #183 slice 1: spell-point build overlay. `points` maps a kit card index
 /// to invested points (cap 5). Effects (#316-normalized):
 /// - Damage/Drain/Glyph: +7% per point (it33 panel rate cut; was +20%),
@@ -187,17 +193,18 @@ pub fn kit_tier_for_level(level: u32) -> usize {
     }
 }
 
-/// #364: the enemy-side difficulty rung a player level meets — the gate's
-/// L1/L3/L7 rungs. Lives beside `kit_tier_for_level` so the server spawn
-/// path and the leveled_balance gate always agree on which rung a level
-/// maps to: levels 1-2 fight the authored intro field, 3-6 the mid ladder,
-/// 7+ the endgame field (enemy bulk/boss factor/ambush tables in
-/// `hakurei_content::tier_scaling`).
+/// #364: the enemy-side difficulty rung a player level meets. Lives beside
+/// `kit_tier_for_level` so the server spawn path and the balance tests always
+/// agree on which rung a level maps to. Rungs 5 and 9 answer the player's third
+/// card and the level 9 milestone; the leveled_balance gate measures 1, 3 and 7.
+/// The tables are in `hakurei_content::tier_scaling`.
 pub fn enemy_tier_for_level(level: u32) -> u32 {
     match level {
         0..=2 => 1,
-        3..=6 => 3,
-        _ => 7,
+        3..=4 => 3,
+        5..=6 => 5,
+        7..=8 => 7,
+        _ => 9,
     }
 }
 
@@ -470,6 +477,14 @@ mod tests {
             16,
             "deep loss follows the capped win tail"
         );
+    }
+
+    #[test]
+    fn spell_points_come_from_levels() {
+        assert_eq!(spell_point_allowance(0), 0);
+        assert_eq!(spell_point_allowance(1), 0);
+        assert_eq!(spell_point_allowance(2), 1);
+        assert_eq!(spell_point_allowance(7), 6);
     }
 
     /// #184 slice 2: milestone bonuses are monotone and gated at L7/L9.
