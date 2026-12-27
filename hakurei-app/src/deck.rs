@@ -10,8 +10,7 @@
 use std::collections::HashMap;
 
 use hakurei_core::progression::{
-    apply_spell_points, kit_tier_for_level, resolve_declared_kit, spell_point_allowance,
-    tier_card_cap,
+    apply_spell_points, kit_tier_for_level, resolve_declared_kit, tier_card_cap,
 };
 use hakurei_core::world::character::{
     SpellEffect, Spellcard, spellcard_flavor, spellcards_for_class,
@@ -156,7 +155,7 @@ pub fn effective_kit(
     let tier = kit_tier_for_level(level);
     let kit = resolve_declared_kit(class, tier, &deck.declared_cards)
         .map_err(|e| format!("spellcard rules: {e}"))?;
-    let build = index_build(&deck, level, points)?;
+    let build = index_build(&deck, points)?;
     Ok(apply_spell_points(kit, &build).spellcards)
 }
 
@@ -170,14 +169,13 @@ pub fn wire_build(
     points: &HashMap<String, u32>,
 ) -> Result<HashMap<u32, u32>, String> {
     let deck = validate_declaration(class, level, chosen)?;
-    index_build(&deck, level, points)
+    index_build(&deck, points)
 }
 
 /// Name-keyed UI draft -> index-keyed wire build over a validated
 /// declaration (class-table order).
 fn index_build(
     deck: &DeckChoice,
-    level: u32,
     points: &HashMap<String, u32>,
 ) -> Result<HashMap<u32, u32>, String> {
     let mut build = HashMap::new();
@@ -188,12 +186,6 @@ fn index_build(
             }
             build.insert(idx as u32, *pts);
         }
-    }
-    let (spent, allowance) = (build.values().sum::<u32>(), spell_point_allowance(level));
-    if spent > allowance {
-        return Err(format!(
-            "{spent} spell points spent, level {level} has {allowance}"
-        ));
     }
     Ok(build)
 }
@@ -308,12 +300,12 @@ mod tests {
     #[test]
     fn effective_kit_matches_the_server_arithmetic() {
         let table = spellcards_for_class(REIMU);
-        // Level 10 has the 9 points this build spends.
+        // Full cap (level 5) so any 3-of-4 declaration resolves.
         let chosen: Vec<String> = table.iter().take(3).map(|c| c.name.to_string()).collect();
         let mut pts = HashMap::new();
         pts.insert(table[0].name.to_string(), 5); // Dream Seal: Damage(10) -> +5
         pts.insert(table[2].name.to_string(), 4); // Evil-Expelling: Damage(12) -> +4
-        let eff = effective_kit(REIMU, 10, &chosen, &pts).expect("valid deck+build");
+        let eff = effective_kit(REIMU, 5, &chosen, &pts).expect("valid deck+build");
         assert_eq!(eff.len(), 3);
         // 10 * 7 * 5 / 100 = 3 -> floor rule lifts to +5 flat; AP 3 + cap tax 2.
         assert_eq!(
@@ -350,10 +342,10 @@ mod tests {
         // Freeze (Cirno): points change nothing, and 5 points buy NO tax.
         let cirno = spellcards_for_class(hakurei_core::world::CIRNO);
         assert_eq!(cirno[0].effect, SpellEffect::Freeze);
-        let chosen_c: Vec<String> = cirno.iter().take(3).map(|c| c.name.to_string()).collect();
+        let chosen_c: Vec<String> = cirno.iter().take(2).map(|c| c.name.to_string()).collect();
         let mut pts_c = HashMap::new();
         pts_c.insert(cirno[0].name.to_string(), 5);
-        let eff_c = effective_kit(hakurei_core::world::CIRNO, 6, &chosen_c, &pts_c)
+        let eff_c = effective_kit(hakurei_core::world::CIRNO, 3, &chosen_c, &pts_c)
             .expect("valid deck+build");
         assert_eq!(
             eff_c[0].effect,
@@ -374,7 +366,7 @@ mod tests {
         ];
         let mut pts = HashMap::new();
         pts.insert(table[0].name.to_string(), 5); // investment follows the CARD
-        let build = wire_build(REIMU, 6, &chosen, &pts).expect("valid deck+build");
+        let build = wire_build(REIMU, 5, &chosen, &pts).expect("valid deck+build");
         // Declared deck normalizes to table order: table[0] is kit index 0,
         // so the 5 points MUST land on key 0 regardless of click order.
         assert_eq!(build.get(&0), Some(&5), "index follows class-table order");
@@ -390,9 +382,6 @@ mod tests {
         pts.insert(table[0].name.to_string(), 6);
         let err = wire_build(REIMU, 5, &chosen, &pts).unwrap_err();
         assert!(err.contains("capped at 5"), "over-cap draft: {err}");
-        pts.insert(table[0].name.to_string(), 5);
-        let err = wire_build(REIMU, 5, &chosen, &pts).unwrap_err();
-        assert!(err.contains("level 5 has 4"), "too many points: {err}");
     }
 }
 

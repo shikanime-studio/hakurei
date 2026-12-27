@@ -113,10 +113,8 @@ with.
 | XP to reach level n | `100 * (n - 1) * n / 2`, so 100, 300, 600 for L2, L3, L4 |
 | Win / loss / draw   | 100 / 60 / 30 on the first play; repeats pay less        |
 | Cards by level      | L1-2: one; L3-4: two; L5 and up: three                   |
-| Spell points        | One per level gained, for each character; 5 per card     |
-| Party               | Every player character has the kit of the player's level |
 | Milestones          | L7: +1 AP; L9: +2 AP and +1 MP                           |
-| Enemy tier          | Tiers 1, 3, 5, 7 and 9, each from that level up          |
+| Enemy tier          | L1-2: tier 1; L3-6: tier 3; L7 and up: tier 7            |
 
 The grants above come from `hakurei_core::progression`, the only XP rules.
 

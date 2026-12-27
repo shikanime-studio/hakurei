@@ -160,62 +160,29 @@ async fn declared_deck_is_validated() {
     assert_eq!(costs, declared);
 }
 
-/// The character nobody picked follows the same rules as the picked one.
-#[tokio::test]
-async fn whole_party_has_the_level_of_the_player() {
-    let server = server();
-    for (level, cards) in [(1, 1), (3, 2), (5, 3)] {
-        set_level(&server, "a", level).await;
-        let mut parties = Vec::new();
-        for picked in [REIMU, MARISA] {
-            let id = start(&server, "a", picked).await;
-            let world = state(&server, id).await;
-            for e in &world.entities[..2] {
-                assert_eq!(e.spellcards.len(), cards, "level {level}");
-            }
-            parties.push(world.entities);
-        }
-        assert_eq!(parties[0], parties[1], "picking changes nobody's strength");
-    }
-}
-
-/// #317: a build is taken as authored or refused, and remembered for the
-/// character it was made for.
+/// #317: a build is taken as authored or refused, and remembered.
 #[tokio::test]
 async fn spell_points_are_validated_and_remembered() {
     let server = server();
-    set_level(&server, "a", 4).await;
-    let with_points = |class, points: &[(u32, u32)]| SelectCharacterRequest {
-        class,
-        spell_points: points.iter().copied().collect(),
+    let with_points = |card, points| SelectCharacterRequest {
+        class: REIMU,
+        spell_points: [(card, points)].into(),
         ..Default::default()
     };
-    let refused_builds: [&[(u32, u32)]; 4] = [&[(0, 6)], &[(7, 2)], &[(0, 4)], &[(0, 2), (1, 2)]];
-    for build in refused_builds {
-        let refused = select(&server, "a", with_points(REIMU, build)).await;
+    for (card, points) in [(0, 6), (7, 2)] {
+        let refused = select(&server, "a", with_points(card, points)).await;
         let refused = refused.unwrap_err();
         assert_eq!(refused.code(), Code::InvalidArgument);
         assert!(refused.message().contains("spell_points"));
     }
     let plain = start(&server, "a", REIMU).await;
-    let built = select(&server, "a", with_points(REIMU, &[(0, 3)])).await;
-    let built = built.unwrap().battle_id;
-    select(&server, "a", with_points(MARISA, &[(1, 3)]))
-        .await
-        .unwrap();
+    let built = select(&server, "a", with_points(0, 3)).await.unwrap();
     let again = start(&server, "a", REIMU).await;
 
     let mut powers = Vec::new();
-    for id in [plain, built, again] {
-        let world = state(&server, id).await;
-        let power = |e: usize, card: usize| world.entities[e].spellcards[card].power;
-        powers.push((power(0, 0), power(1, 0), power(1, 1)));
+    for id in [plain, built.battle_id, again] {
+        powers.push(state(&server, id).await.entities[0].spellcards[0].power);
     }
-    let [plain, built, again] = powers[..] else {
-        unreachable!()
-    };
-    assert!(built.0 > plain.0, "points raise the card");
-    assert_eq!(again.0, built.0, "the next battle uses the same build");
-    assert_eq!(again.1, plain.1, "Reimu's points stay on Reimu's card");
-    assert!(again.2 > plain.2, "the companion uses her own saved build");
+    assert!(powers[1] > powers[0], "points raise the card");
+    assert_eq!(powers[2], powers[1], "the next battle uses the same build");
 }

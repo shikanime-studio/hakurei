@@ -45,11 +45,9 @@ up, and guards have 70% of the HP of other mobs.
 
 - `leveled_balance` still passes. It gives both sides one action per turn, so
   `live_pacing` now also checks fights at the pacing players meet.
-- Difficulty comes from declared cards, not from more casts: with two casts for
-  every enemy, a strong player lost most fights from level 3 up. Bosses declare
-  early in the fight, and from level 5 up their declared cards hit up to 75%
-  harder. Over all legal decks at levels 5 to 9, a simulated strong player wins
-  90% of boss fights when they leave the marked cells and 68% when they don't.
-  Fights without a boss stay easy for that player.
+- A player who aims well and keeps their distance still wins almost every
+  shipped fight (63 of 64 simulated setups). Letting enemies cast more overshot
+  in a trial: with two casts for every enemy, the same player lost most fights
+  from level 3 up.
 - A client has to draw the marked cells, or the player cannot see what to dodge.
 - Battles saved before this change still load.

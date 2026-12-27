@@ -18,9 +18,9 @@ pub struct CharacterSheet {
     /// #216: per-scenario play counts (the anti-farm decay state). Persisted
     /// so a restart cannot reset diminishing grants and reopen farm routes.
     pub plays: HashMap<String, u32>,
-    /// #183 slice 1: spell-point builds of all characters (card name ->
-    /// invested points). Persisted; empty map = uninvested default build.
-    pub spell_points: HashMap<String, u32>,
+    /// #183 slice 1: spell-point build (kit card index -> invested points,
+    /// cap 5). Persisted; empty map = uninvested default build.
+    pub spell_points: HashMap<u32, u32>,
 }
 
 impl Default for CharacterSheet {
@@ -81,7 +81,7 @@ type SheetRow = (
     i64,
     i64,
     Json<HashMap<String, u32>>,
-    Json<HashMap<String, u32>>,
+    Json<HashMap<u32, u32>>,
 );
 
 impl SheetStore {
@@ -120,33 +120,32 @@ impl SheetStore {
         }
     }
 
-    /// Replace the build of the character who owns `cards` and nothing else, so
-    /// that it cannot undo XP credited at the same time.
+    /// Replace the spell-point build and nothing else, so that it cannot undo
+    /// XP credited at the same time.
     pub async fn save_build(
         &self,
         subject: &str,
-        cards: &[String],
-        build: &HashMap<String, u32>,
+        build: &HashMap<u32, u32>,
     ) -> Result<(), sqlx::Error> {
         match &self.pool {
             Some(pool) => {
                 sqlx::query(
                     "INSERT INTO character_sheet (subject, spell_points) VALUES ($1, $2) \
                      ON CONFLICT (subject) DO UPDATE \
-                     SET spell_points = (character_sheet.spell_points - $3::text[]) \
-                         || EXCLUDED.spell_points, updated = now()",
+                     SET spell_points = EXCLUDED.spell_points, updated = now()",
                 )
                 .bind(subject)
                 .bind(Json(build))
-                .bind(cards)
                 .execute(pool)
                 .await?;
             }
             None => {
-                let mut mem = self.mem.lock().unwrap();
-                let saved = &mut mem.entry(subject.to_string()).or_default().spell_points;
-                saved.retain(|card, _| !cards.contains(card));
-                saved.extend(build.clone());
+                self.mem
+                    .lock()
+                    .unwrap()
+                    .entry(subject.to_string())
+                    .or_default()
+                    .spell_points = build.clone();
             }
         }
         Ok(())
@@ -270,8 +269,8 @@ mod tests {
     async fn new_build_keeps_the_xp() {
         let store = SheetStore::default();
         store.credit_in_memory("alice", &win());
-        let build = HashMap::from([("Dream Seal".to_string(), 3)]);
-        store.save_build("alice", &[], &build).await.unwrap();
+        let build = HashMap::from([(0, 3)]);
+        store.save_build("alice", &build).await.unwrap();
         let sheet = store.load("alice").await.unwrap();
         assert_eq!((sheet.xp, sheet.spell_points), (100, build));
     }
