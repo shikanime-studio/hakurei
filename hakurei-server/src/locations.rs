@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use hakurei_content::{Place, ZONE_SHRINE, Zone, find_zone};
+use hakurei_content::{Place, SHRINE_CELL, ZONE_SHRINE, Zone, find_zone};
 use hakurei_core::world::grid::Coord;
 use sqlx::{PgConnection, PgPool};
 
@@ -40,7 +40,7 @@ impl Spot {
         let zone = find_zone(LOGIN_ZONE).expect("the login zone exists");
         Self {
             zone,
-            cell: zone.entrance(),
+            cell: SHRINE_CELL,
         }
     }
 

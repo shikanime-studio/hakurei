@@ -516,7 +516,7 @@ impl Render for DeckScreen {
                     .into_any_element()
             })
             .collect();
-        let confirm_label = "Confirm deck & enter battle".to_string();
+        let confirm_label = "Declare the deck and fight".to_string();
         gpui::div()
             .size_full()
             .flex()

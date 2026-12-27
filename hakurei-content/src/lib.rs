@@ -24,5 +24,6 @@ pub use scenarios::{all_scenarios, find_scenario, scenario_story};
 pub use templates::{Boss, EncounterSpec, MapPreset, MobGroup, build_encounter, kit_overrides};
 pub use tier_scaling::apply_enemy_tier_scaling;
 pub use zones::{
-    Place, PlaceKind, Terrain, ZONE_SHRINE, ZONES, Zone, ZoneRole, find_place, find_zone,
+    Place, PlaceKind, SHRINE_CELL, Terrain, ZONE_SHRINE, ZONES, Zone, ZoneRole, find_place,
+    find_zone,
 };
