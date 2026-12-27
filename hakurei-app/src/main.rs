@@ -96,7 +96,7 @@ fn main() {
     let (deck_tx, deck_rx) = mpsc::unbounded_channel();
     let (join_tx, join_rx) = mpsc::unbounded_channel();
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
-    let (reset_tx, reset_rx) = mpsc::unbounded_channel();
+    let (again_tx, again_rx) = mpsc::unbounded_channel();
     let (leave_tx, leave_rx) = mpsc::unbounded_channel();
     let (update_tx, update_rx) = mpsc::unbounded_channel();
 
@@ -109,14 +109,7 @@ fn main() {
     // Both connections read the bearer token from here. The world link signs
     // in and keeps it fresh.
     let token: net::TokenSlot = Arc::new(RwLock::new(None));
-    net::spawn_net_task(
-        addr.clone(),
-        token.clone(),
-        join_rx,
-        cmd_rx,
-        reset_rx,
-        update_tx,
-    );
+    net::spawn_net_task(addr.clone(), token.clone(), join_rx, cmd_rx, update_tx);
     let (store, cfg) = (session_store.clone(), sso.clone());
     let mut enter_world: Option<Box<dyn FnOnce(Option<Session>)>> =
         Some(Box::new(move |session| {
@@ -135,7 +128,7 @@ fn main() {
         char_view.update(cx, |v, cx| v.this = Some(cx.weak_entity()));
         let deck_view = cx.new(|_| DeckScreen::new(hakurei_core::world::REIMU, 1, deck_tx));
         deck_view.update(cx, |v, cx| v.this = Some(cx.weak_entity()));
-        let battle_view = cx.new(|_| BattleScreen::new(cmd_tx.clone(), reset_tx, leave_tx));
+        let battle_view = cx.new(|_| BattleScreen::new(cmd_tx.clone(), again_tx, leave_tx));
         battle_view.update(cx, |v, cx| v.this = Some(cx.weak_entity()));
         let prelude_view = cx.new(|_| Prelude::new(prelude_tx));
         let zone_view = cx.new(|_| ZoneMap::new(world_tx.clone(), challenge_tx));
@@ -173,6 +166,7 @@ fn main() {
         forward(&shell, cx, challenge_rx, Shell::challenged);
         forward(&shell, cx, deck_rx, Shell::deck_declared);
         forward(&shell, cx, update_rx, Shell::battle_changed);
+        forward(&shell, cx, again_rx, Shell::fight_again);
         forward(&shell, cx, leave_rx, Shell::battle_left);
 
         let bounds = Bounds::centered(None, gpui::size(gpui::px(1280.0), gpui::px(720.0)), cx);

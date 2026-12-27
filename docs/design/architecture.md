@@ -135,7 +135,7 @@ database, a battle lives only in its actor.
 | ------------ | --------------------------------------------------------------- | -------------------- |
 | `Play`       | Checks the caller's seat, runs `step`, saves, publishes         | `BattleService`      |
 | `Claim`      | Gives a character to a subject before the first turn            | `SelectCharacter`    |
-| `Restart`    | Puts the battle back to its start; only the creator may         | `Reset` RPC          |
+| `Restart`    | Puts a practice battle back to its start; only the creator may | `Reset` RPC          |
 | `Seats`      | Returns who commands which character                            | `ListCharacters`     |
 | `ServerTurn` | Plays one `ai::decide` action and ends the turn of an AI entity | The actor, to itself |
 
@@ -254,8 +254,8 @@ sequenceDiagram
 
 The creator commands every player character until a friend takes one over.
 Battle ids are random; knowing one is the invitation to watch or to join.
-Enemies scale with the creator's level. "Play again" restarts with the same kit,
-so a level gained in a battle applies to the next `SelectCharacter`.
+Enemies scale with the creator's level. A level gained in a battle
+applies to the next `SelectCharacter`; `Reset` of a practice battle keeps the kit.
 
 ### Sign-in
 
