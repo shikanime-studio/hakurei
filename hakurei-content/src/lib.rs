@@ -17,17 +17,19 @@ pub mod scenarios;
 pub mod story;
 pub mod templates;
 pub mod tier_scaling;
+pub mod zones;
 
 pub use boss_attachments::{attach_boss_phases, remilia_sdm_phases};
 pub use campaign::{CHAPTERS, Chapter, Progress, available_chapters, complete, find_chapter};
 pub use meiling::{MEILING, meiling_kit, meiling_spellcards, sdm_front_garden};
 pub use netherworld::{YOUMU, YUYUKO};
-pub use scenarios::{
-    ZONE_SHRINE, ZONES, Zone, ZoneRole, all_scenarios, find_scenario, find_zone, scenario_story,
-};
+pub use scenarios::{all_scenarios, find_scenario, scenario_story};
 pub use story::{Line, Objective, STEPS, Step, current_step, find_step};
 pub use templates::{Boss, EncounterSpec, MapPreset, MobGroup, build_encounter, kit_overrides};
 pub use tier_scaling::apply_enemy_tier_scaling;
+pub use zones::{
+    Place, PlaceKind, Terrain, ZONE_SHRINE, ZONES, Zone, ZoneRole, find_place, find_zone,
+};
 
 use hakurei_core::world::character::{ClassId, budget_for_class, spellcards_for_class};
 use hakurei_core::world::types::{KitSpec, World};

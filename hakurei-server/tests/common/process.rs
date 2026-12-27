@@ -25,6 +25,7 @@ impl Process {
             .args(["--addr", addr])
             .env("DATABASE_URL", database)
             .env("HAKUREI_AI_PACE_MS", "20")
+            .env("HAKUREI_SCENARIO", "skirmish")
             .env("HAKUREI_DB_CONNECTIONS", "4")
             .env_remove("HAKUREI_NODE_URL")
             .stdout(Stdio::null());

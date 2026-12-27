@@ -2,7 +2,7 @@
 //!
 //! The steps and their text are content (`hakurei_content::story`), which the
 //! client has too. The server only decides when a step is finished: a talk when
-//! the player stands in its zone, a duel when they win it. Duels are credited
+//! the player stands at its place, a duel when they win it. Duels are credited
 //! by `BattleStore` together with the end of the battle.
 
 use std::collections::HashMap;
@@ -14,7 +14,7 @@ use sqlx::{PgConnection, PgPool};
 use tonic::{Request, Response, Status};
 
 use crate::auth;
-use crate::overworld::OverworldServiceImpl;
+use crate::locations::LocationStore;
 use crate::world::story_service_server::StoryService;
 use crate::world::{FinishTalkRequest, GetStoryRequest, StoryProgress};
 
@@ -115,7 +115,7 @@ impl StoryStore {
 #[derive(Clone)]
 pub struct StoryServiceImpl {
     pub story: StoryStore,
-    pub overworld: OverworldServiceImpl,
+    pub locations: LocationStore,
 }
 
 fn storage_failed(e: sqlx::Error) -> Status {
@@ -167,11 +167,15 @@ impl StoryService for StoryServiceImpl {
                 "{id:?} is finished by winning its duel"
             )));
         }
-        let zone = self.overworld.zone_of(&subject).await?;
-        if zone != step.zone {
+        let spot = self
+            .locations
+            .load(&subject)
+            .await
+            .map_err(storage_failed)?;
+        if spot.place().map(|p| p.id) != Some(step.place) {
             return Err(Status::failed_precondition(format!(
-                "{id:?} takes place in {:?}, not in {zone:?}",
-                step.zone
+                "{id:?} takes place at {:?}",
+                step.place
             )));
         }
         self.story

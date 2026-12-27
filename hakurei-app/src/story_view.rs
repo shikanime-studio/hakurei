@@ -52,10 +52,11 @@ impl Scene {
 struct Story {
     /// The last finished step, once the server has answered.
     finished: Option<Option<String>>,
-    zone: Option<String>,
+    /// The place the player can use.
+    place: Option<String>,
     scene: Option<Scene>,
-    /// A battle of the current step is being played.
-    dueling: bool,
+    /// The scenario of the story duel being played.
+    duel: Option<&'static str>,
 }
 
 impl Story {
@@ -66,7 +67,7 @@ impl Story {
     /// Whether the player is where the current step takes place.
     fn at_step(&self) -> bool {
         self.step()
-            .is_some_and(|s| Some(s.zone) == self.zone.as_deref())
+            .is_some_and(|s| Some(s.place) == self.place.as_deref())
     }
 
     /// The server's answer. A step that was just won has something more to say.
@@ -100,9 +101,9 @@ impl Story {
         let duel = self
             .finished
             .as_ref()
-            .zip(self.zone.as_deref())
-            .and_then(|(finished, zone)| story_fight(finished.as_deref(), zone));
-        self.dueling = duel.is_some();
+            .zip(self.place.as_deref())
+            .and_then(|(finished, place)| story_fight(finished.as_deref(), place));
+        self.duel = duel;
         if duel.is_some() {
             self.scene = self.step().map(|s| Scene::new(s.lines));
         }
@@ -111,9 +112,15 @@ impl Story {
 
     /// The battle ended. A win is told by the progress that follows it.
     fn battle_over(&mut self, won: bool, drawn: bool) {
-        if std::mem::take(&mut self.dueling) && !won {
+        if self.duel.is_some() && !self.duel_is_won() && !won {
             self.scene = Some(Scene::new(if drawn { DRAWN } else { LOST }));
         }
+    }
+
+    /// Whether the duel on screen has already moved the story on, so that
+    /// playing it again is only for fun.
+    fn duel_is_won(&self) -> bool {
+        self.step().map(|s| s.objective) != self.duel.map(Objective::Win)
     }
 
     /// Show the next line, or close the scene. Returns the talk this finished.
@@ -152,8 +159,9 @@ impl StoryView {
         cx.notify();
     }
 
-    pub fn moved_to(&mut self, zone: String, cx: &mut Context<Self>) {
-        self.story.zone = Some(zone);
+    /// The player now stands at `place`, or at none.
+    pub fn moved_to(&mut self, place: Option<String>, cx: &mut Context<Self>) {
+        self.story.place = place;
         cx.notify();
     }
 
@@ -177,15 +185,6 @@ impl StoryView {
                 .is_some_and(hakurei_core::world::character::is_player_faction);
             self.story.battle_over(won, drawn);
             let _ = self.cmd_tx.send(StoryCommand::Refresh);
-        } else {
-            // "Play again" repeats a duel that is still to be won.
-            let zone = self.story.zone.as_deref();
-            self.story.dueling = self
-                .story
-                .finished
-                .as_ref()
-                .zip(zone)
-                .is_some_and(|(f, z)| story_fight(f.as_deref(), z).is_some());
         }
         cx.notify();
     }
@@ -398,21 +397,21 @@ pub fn spawn_story_task(addr: String, session: Option<crate::auth::Session>, net
 mod tests {
     use super::*;
 
-    fn at(finished: Option<&str>, zone: &str) -> Story {
+    fn at(finished: Option<&str>, place: &str) -> Story {
         Story {
             finished: Some(finished.map(String::from)),
-            zone: Some(zone.into()),
+            place: Some(place.into()),
             ..Story::default()
         }
     }
 
     #[test]
     fn hearing_a_talk_out_finishes_it() {
-        let mut story = at(None, "misty_lake");
+        let mut story = at(None, "lake_shore");
         story.open_talk();
         assert_eq!(story.scene, None, "Reimu is at the shrine");
 
-        story.zone = Some("hakurei_shrine".into());
+        story.place = Some("shrine_reimu".into());
         story.open_talk();
         let lines = story.scene.unwrap().lines.len();
         for _ in 1..lines {
@@ -424,18 +423,16 @@ mod tests {
 
     #[test]
     fn a_duel_speaks_before_and_after() {
-        let mut story = at(Some("shrine_ledger"), "forest_of_magic");
+        let mut story = at(Some("shrine_ledger"), "forest_marisa");
         assert_eq!(story.open_duel(), Some("skirmish"));
         assert_eq!(story.close(), None, "only winning finishes a duel");
 
         story.battle_over(false, false);
         assert_eq!(story.scene.unwrap().lines, LOST);
-        story.dueling = true;
         story.battle_over(false, true);
         assert_eq!(story.scene.unwrap().lines, DRAWN);
 
         story.close();
-        story.dueling = true;
         story.battle_over(true, false);
         assert_eq!(story.scene, None);
         story.progress(Some("forest_double".into()));
@@ -453,7 +450,7 @@ mod tests {
 
     #[test]
     fn other_battles_stay_out_of_the_story() {
-        let mut story = at(Some("mansion_duel"), "misty_lake");
+        let mut story = at(Some("mansion_duel"), "lake_ice");
         assert_eq!(story.open_duel(), None);
         story.battle_over(false, false);
         assert_eq!(story.scene, None);

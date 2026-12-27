@@ -6,6 +6,8 @@
 
 use std::collections::HashMap;
 
+use hakurei_content::PlaceKind;
+use hakurei_content::story::story_fight;
 use hakurei_core::progression::{
     apply_spell_points, enemy_tier_for_level, milestone_budget_bonus, resolve_declared_kit,
 };
@@ -19,7 +21,7 @@ use crate::auth;
 use crate::battle::Battle;
 use crate::battles::Battles;
 use crate::cluster::{self, Cluster};
-use crate::overworld::OverworldServiceImpl;
+use crate::locations::LocationStore;
 use crate::sheet::{CharacterSheet, SheetStore};
 use crate::story::StoryStore;
 use crate::world::lobby_service_server::LobbyService;
@@ -40,12 +42,13 @@ pub struct LobbyServiceImpl {
     pub cluster: Cluster,
     pub sheets: SheetStore,
     pub accounts: AccountStore,
-    /// Battles take their scenario from the zone the player stands in.
-    pub overworld: OverworldServiceImpl,
+    /// Battles take their scenario from the encounter the player stands at.
+    pub locations: LocationStore,
     /// Unless the story asks for a certain duel there.
     pub story: StoryStore,
-    /// The scenario for zones without an encounter of their own.
-    pub default_scenario: String,
+    /// The scenario for players who stand anywhere else. Without one, battles
+    /// only start at encounters, so that towns are safe.
+    pub practice_scenario: Option<String>,
 }
 
 fn storage_failed(e: sqlx::Error) -> Status {
@@ -133,15 +136,24 @@ impl LobbyService for LobbyServiceImpl {
                 (entity, id)
             }
             None => {
-                let zone = self.overworld.zone_of(&subject).await?;
+                let spot = self
+                    .locations
+                    .load(&subject)
+                    .await
+                    .map_err(storage_failed)?;
                 let finished = self
                     .story
                     .finished(&subject)
                     .await
                     .map_err(storage_failed)?;
-                let scenario = hakurei_content::story::story_fight(finished.as_deref(), &zone)
-                    .or_else(|| hakurei_content::find_zone(&zone).and_then(|z| z.encounter))
-                    .unwrap_or(&self.default_scenario);
+                let place = spot.place();
+                let story_duel = place.and_then(|p| story_fight(finished.as_deref(), p.id));
+                let scenario = match (story_duel, place.map(|p| p.kind)) {
+                    (Some(scenario), _) | (_, Some(PlaceKind::Encounter { scenario })) => scenario,
+                    _ => self.practice_scenario.as_deref().ok_or_else(|| {
+                        Status::failed_precondition("there is nobody to fight here")
+                    })?,
+                };
                 let (scenario, world) = seed_world(scenario, sheet.level);
                 let (battle, entity) = Battle::new(scenario, world, &subject, req.class, kit)?;
                 (entity, self.battles.create(battle).await?)

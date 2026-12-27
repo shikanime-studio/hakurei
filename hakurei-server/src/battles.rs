@@ -314,6 +314,7 @@ fn store_failed(e: StoreError) -> BattleError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::locations::LocationStore;
     use crate::sheet::SheetStore;
     use crate::story::StoryStore;
     use hakurei_core::world::REIMU;
@@ -321,7 +322,12 @@ mod tests {
 
     #[tokio::test]
     async fn idle_battles_leave_memory_and_watched_ones_stay() {
-        let store = BattleStore::new(None, SheetStore::default(), StoryStore::default());
+        let store = BattleStore::new(
+            None,
+            SheetStore::default(),
+            StoryStore::default(),
+            LocationStore::default(),
+        );
         let battles = Battles::new(store, Duration::ZERO, Cluster::alone());
         let world = hakurei_content::find_scenario("skirmish").build().unwrap();
         let (battle, _) =

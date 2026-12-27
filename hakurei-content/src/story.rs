@@ -9,6 +9,7 @@
 //! had finished the story continue with them.
 
 use crate::campaign::{Chapter, find_chapter};
+use crate::zones::{Place, Zone, find_place};
 
 /// One thing said, and by whom. An empty speaker is narration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,7 +22,7 @@ pub struct Line {
 pub enum Objective {
     /// Hear the step's lines at its place.
     Talk,
-    /// Win this scenario in the step's zone. The lines come before the duel.
+    /// Win this scenario at the step's place. The lines come before the duel.
     Win(&'static str),
 }
 
@@ -31,8 +32,7 @@ pub struct Step {
     pub id: &'static str,
     /// The campaign chapter this step belongs to.
     pub chapter: &'static str,
-    pub zone: &'static str,
-    /// The place inside the zone.
+    /// The id of the place where it happens (`zones::find_place`).
     pub place: &'static str,
     pub objective: Objective,
     /// What the player should do now, for the quest line of the interface.
@@ -55,7 +55,6 @@ pub const STEPS: &[Step] = &[
     Step {
         id: "shrine_ledger",
         chapter: CH1,
-        zone: "hakurei_shrine",
         place: "shrine_reimu",
         objective: Objective::Talk,
         goal: "Speak to Reimu at the Hakurei Shrine.",
@@ -94,7 +93,6 @@ pub const STEPS: &[Step] = &[
     Step {
         id: "forest_double",
         chapter: CH1,
-        zone: "forest_of_magic",
         place: "forest_marisa",
         objective: Objective::Win("skirmish"),
         goal: "Find Marisa in the Forest of Magic and win the duel there.",
@@ -135,7 +133,6 @@ pub const STEPS: &[Step] = &[
     Step {
         id: "lake_market",
         chapter: CH1,
-        zone: "misty_lake",
         place: "lake_shore",
         objective: Objective::Win("misty_lake"),
         goal: "Stop the blank card trade on the shore of the Misty Lake.",
@@ -166,7 +163,6 @@ pub const STEPS: &[Step] = &[
     Step {
         id: "mansion_gate",
         chapter: CH1,
-        zone: "scarlet_devil_mansion",
         place: "mansion_gate",
         objective: Objective::Win("sdm_front_garden"),
         goal: "Get past the gatekeeper of the Scarlet Devil Mansion.",
@@ -195,7 +191,6 @@ pub const STEPS: &[Step] = &[
     Step {
         id: "mansion_library",
         chapter: CH1,
-        zone: "scarlet_devil_mansion",
         place: "mansion_library",
         objective: Objective::Talk,
         goal: "Ask Patchouli about the ink in the mansion's library.",
@@ -220,7 +215,7 @@ pub const STEPS: &[Step] = &[
             line("Marisa", "And Remilia?"),
             line(
                 "Patchouli",
-                "Remi just thinks an ownerless thing is hers. She is behind you, by the way.",
+                "Remi just thinks that an ownerless thing is hers. She is in the hall, practising her signature.",
             ),
         ],
         after: &[],
@@ -228,8 +223,7 @@ pub const STEPS: &[Step] = &[
     Step {
         id: "mansion_duel",
         chapter: CH1,
-        zone: "scarlet_devil_mansion",
-        place: "mansion_library",
+        place: "mansion_hall",
         objective: Objective::Win("scarlet_devil_mansion"),
         goal: "Win back the blank cards from Remilia Scarlet.",
         lines: &[
@@ -272,7 +266,6 @@ pub const STEPS: &[Step] = &[
     Step {
         id: "village_school",
         chapter: CH2,
-        zone: "human_village",
         place: "village_school",
         objective: Objective::Talk,
         goal: "Ask Keine at the village school who might be missing a name.",
@@ -300,7 +293,6 @@ pub const STEPS: &[Step] = &[
     Step {
         id: "village_archive",
         chapter: CH2,
-        zone: "human_village",
         place: "village_archive",
         objective: Objective::Talk,
         goal: "Look through the records of the Hieda house with Akyuu.",
@@ -336,7 +328,6 @@ pub const STEPS: &[Step] = &[
     Step {
         id: "bamboo_chase",
         chapter: CH2,
-        zone: "bamboo_forest",
         place: "bamboo_guide",
         objective: Objective::Win("bamboo_forest"),
         goal: "Meet Mokou in the Bamboo Forest of the Lost.",
@@ -374,7 +365,6 @@ pub const STEPS: &[Step] = &[
     Step {
         id: "netherworld_stairs",
         chapter: CH2,
-        zone: "netherworld",
         place: "netherworld_steps",
         objective: Objective::Win("netherworld_steps"),
         goal: "Climb the stairs of the Netherworld past Youmu.",
@@ -412,7 +402,6 @@ pub const STEPS: &[Step] = &[
     Step {
         id: "netherworld_feast",
         chapter: CH2,
-        zone: "netherworld",
         place: "netherworld_tree",
         objective: Objective::Win("netherworld_boss"),
         goal: "Face Yuyuko under the great cherry tree.",
@@ -477,7 +466,6 @@ pub const STEPS: &[Step] = &[
     Step {
         id: "village_names",
         chapter: CH2,
-        zone: "human_village",
         place: "village_archive",
         objective: Objective::Talk,
         goal: "Bring the ledger to Akyuu in the Human Village.",
@@ -510,7 +498,6 @@ pub const STEPS: &[Step] = &[
     Step {
         id: "shrine_epilogue",
         chapter: CH2,
-        zone: "hakurei_shrine",
         place: "shrine_reimu",
         objective: Objective::Talk,
         goal: "Return to Reimu at the Hakurei Shrine.",
@@ -589,14 +576,14 @@ pub fn step_won(finished: Finished, scenario: &str) -> Option<&'static Step> {
     current_step(finished).filter(|s| matches!(s.objective, Objective::Win(s) if s == scenario))
 }
 
-/// The scenario the story asks the player to fight in `zone` now, if any.
-pub fn story_fight(finished: Finished, zone: &str) -> Option<&'static str> {
+/// The scenario the story asks the player to fight at `place` now, if any.
+pub fn story_fight(finished: Finished, place: &str) -> Option<&'static str> {
     match current_step(finished)? {
         Step {
-            zone: at,
+            place: at,
             objective: Objective::Win(scenario),
             ..
-        } if *at == zone => Some(scenario),
+        } if *at == place => Some(scenario),
         _ => None,
     }
 }
@@ -615,13 +602,18 @@ impl Step {
     pub fn chapter(&self) -> &'static Chapter {
         find_chapter(self.chapter).expect("tested: every step names a chapter")
     }
+
+    /// Where the step happens.
+    pub fn at(&self) -> (&'static Zone, &'static Place) {
+        find_place(self.place).expect("tested: every step names a place")
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::campaign::{CHAPTERS, available_chapters};
-    use crate::scenarios::{all_scenarios, find_zone};
+    use crate::scenarios::all_scenarios;
     use std::collections::HashSet;
 
     #[test]
@@ -629,9 +621,9 @@ mod tests {
         let mut ids = HashSet::new();
         for s in STEPS {
             assert!(ids.insert(s.id), "duplicate step id {}", s.id);
-            assert!(find_zone(s.zone).is_some(), "{}: unknown zone", s.id);
+            assert!(find_place(s.place).is_some(), "{}: unknown place", s.id);
             assert!(!s.goal.is_empty() && !s.lines.is_empty(), "{}", s.id);
-            assert!(s.chapter().zone_path.contains(&s.zone), "{}", s.id);
+            assert!(s.chapter().zone_path.contains(&s.at().0.id), "{}", s.id);
             match s.objective {
                 Objective::Talk => assert!(s.after.is_empty(), "{}", s.id),
                 Objective::Win(scenario) => {
@@ -670,14 +662,15 @@ mod tests {
             let mut seen = HashSet::from([here]);
             let mut open = vec![here];
             while let Some(zone) = open.pop() {
-                for next in find_zone(zone).unwrap().links {
+                for next in crate::find_zone(zone).unwrap().links {
                     if seen.insert(next) {
                         open.push(next);
                     }
                 }
             }
-            assert!(seen.contains(s.zone), "{} -> {}", here, s.zone);
-            here = s.zone;
+            let zone = s.at().0.id;
+            assert!(seen.contains(zone), "{here} -> {zone}");
+            here = zone;
         }
     }
 
@@ -688,8 +681,8 @@ mod tests {
             assert_eq!(current_step(finished), Some(s));
             if let Objective::Win(scenario) = s.objective {
                 assert_eq!(step_won(finished, scenario), Some(s));
-                assert_eq!(story_fight(finished, s.zone), Some(scenario));
-                assert_eq!(story_fight(finished, "human_village"), None);
+                assert_eq!(story_fight(finished, s.place), Some(scenario));
+                assert_eq!(story_fight(finished, "village_well"), None);
             }
             assert_eq!(step_won(finished, "no_such_duel"), None);
             finished = Some(s.id);

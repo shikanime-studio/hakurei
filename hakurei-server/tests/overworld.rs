@@ -1,0 +1,167 @@
+//! Walking through Gensokyo: positions, exits, company and defeat.
+
+mod common;
+
+use common::*;
+use hakurei_server::ServerState;
+use hakurei_server::world::battle_service_server::BattleService;
+use hakurei_server::world::overworld_service_server::OverworldService;
+use hakurei_server::world::{EndTurnRequest, GetLocationRequest, GetZoneRosterRequest, Location};
+use tonic::Code;
+
+async fn location(server: &ServerState, subject: &str) -> Location {
+    let request = req(subject, GetLocationRequest {});
+    let there = server.overworld_service().get_location(request).await;
+    there.unwrap().into_inner()
+}
+
+fn cell(location: &Location) -> (i32, i32) {
+    let cell = location.cell.as_ref().unwrap();
+    (cell.x, cell.y)
+}
+
+async fn others(server: &ServerState, subject: &str) -> Vec<(String, (i32, i32))> {
+    let request = req(subject, GetZoneRosterRequest {});
+    let roster = server.overworld_service().get_zone_roster(request).await;
+    let others = roster.unwrap().into_inner().others;
+    let seen = |o: hakurei_server::world::Occupant| {
+        let cell = o.cell.unwrap();
+        (o.subject, (cell.x, cell.y))
+    };
+    others.into_iter().map(seen).collect()
+}
+
+#[tokio::test]
+async fn players_walk_on_open_ground_only() {
+    let server = server();
+    let start = location(&server, "a").await;
+    assert_eq!(start.zone_id, "hakurei_shrine");
+
+    let there = walk(&server, "a", (9, 9)).await.unwrap();
+    assert_eq!((cell(&there), there.place_id.as_str()), ((9, 9), ""));
+    let gate = walk(&server, "a", (10, 10)).await.unwrap();
+    assert_eq!(gate.place_id, "shrine_torii", "the gate is one step away");
+
+    for blocked in [(12, 6), (0, 0), (-1, 5), (400, 5), (i32::MAX, i32::MIN)] {
+        let refused = walk(&server, "a", blocked).await.unwrap_err();
+        assert_eq!(refused.code(), Code::FailedPrecondition, "{blocked:?}");
+    }
+    assert_eq!(cell(&location(&server, "a").await), (10, 10));
+}
+
+#[tokio::test]
+async fn an_exit_leads_to_the_exit_back() {
+    let server = server();
+    let lake = walk(&server, "a", (7, 0)).await.unwrap();
+    assert_eq!(lake.zone_id, "misty_lake");
+    assert_eq!(lake.place_id, "misty_lake_to_hakurei_shrine");
+    // They stand on the exit, and choose it again to go back.
+    let (x, y) = cell(&lake);
+    let shrine = walk(&server, "a", (x, y)).await.unwrap();
+    assert_eq!(shrine.place_id, "hakurei_shrine_to_misty_lake");
+}
+
+#[tokio::test]
+async fn players_travel_to_linked_zones_only() {
+    let server = server();
+    let far = travel(&server, "a", "scarlet_devil_mansion").await;
+    assert_eq!(far.unwrap_err().code(), Code::FailedPrecondition);
+    let nowhere = travel(&server, "a", "the_moon").await;
+    assert_eq!(nowhere.unwrap_err().code(), Code::InvalidArgument);
+    for zone in ["misty_lake", "scarlet_devil_mansion"] {
+        assert_eq!(travel(&server, "a", zone).await.unwrap().zone_id, zone);
+    }
+}
+
+async fn company(server: ServerState) {
+    let (a, b) = (player("a"), player("b"));
+    others(&server, &a).await;
+    walk(&server, &b, (9, 9)).await.unwrap();
+    let seen = others(&server, &a).await;
+    assert!(seen.contains(&(b.clone(), (9, 9))), "{seen:?}");
+    assert!(
+        seen.iter().all(|(name, _)| *name != a),
+        "nobody sees double"
+    );
+
+    travel(&server, &b, "misty_lake").await.unwrap();
+    assert!(others(&server, &a).await.iter().all(|(name, _)| *name != b));
+    assert!(others(&server, &b).await.iter().all(|(name, _)| *name != a));
+}
+
+/// Moves of one player that arrive together all start where the last ended:
+/// from the lake, nobody can still walk on the shrine's map.
+async fn moves_at_the_same_time(server: ServerState) {
+    let a = player("a");
+    let walks = (0..8).map(|i| {
+        let (server, a) = (server.clone(), a.clone());
+        tokio::spawn(async move {
+            match i % 2 {
+                0 => travel(&server, &a, "misty_lake").await,
+                _ => travel(&server, &a, "forest_of_magic").await,
+            }
+        })
+    });
+    let mut arrived = Vec::new();
+    for walk in walks.collect::<Vec<_>>() {
+        arrived.extend(walk.await.unwrap());
+    }
+    // Lake and forest are linked, so moves alternate between them; repeats of
+    // the zone the player is in are refused.
+    let last = location(&server, &a).await;
+    assert!(arrived.contains(&last), "{last:?} is not in {arrived:?}");
+    let count = |zone: &str| arrived.iter().filter(|l| l.zone_id == zone).count();
+    assert!(count("misty_lake").abs_diff(count("forest_of_magic")) <= 1);
+}
+
+/// #85: the loser wakes at the shrine, whatever the client says.
+async fn defeat(server: ServerState) {
+    let a = player("a");
+    walk_to(&server, &a, "mansion_hall").await;
+    let battle_id = start(&server, &a, REIMU).await;
+    // A party that never acts loses to the boss.
+    let mut turns = 0;
+    while state(&server, battle_id).await.winner.is_none() {
+        let end = req(&a, EndTurnRequest { battle_id });
+        let _ = server.battle_service().end_turn(end).await;
+        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        turns += 1;
+        assert!(turns < 20_000, "the battle does not end");
+    }
+    assert!(state(&server, battle_id).await.winner > Some(1), "a defeat");
+    assert_eq!(location(&server, &a).await.zone_id, "hakurei_shrine");
+}
+
+#[tokio::test]
+async fn players_see_each_other() {
+    company(server()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn moves_do_not_overlap() {
+    moves_at_the_same_time(server()).await;
+}
+
+#[tokio::test]
+async fn defeated_players_wake_at_the_shrine() {
+    defeat(server()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs DATABASE_URL"]
+async fn the_database_agrees() {
+    let pool = hakurei_server::db::connect().await.unwrap();
+    assert!(pool.is_some(), "DATABASE_URL is not set");
+    let server = || {
+        let alone = hakurei_server::cluster::Cluster::alone();
+        ServerState::new(pool.clone(), std::time::Duration::ZERO, alone)
+    };
+    company(server()).await;
+    moves_at_the_same_time(server()).await;
+    defeat(server()).await;
+
+    let a = player("a");
+    walk_to(&server(), &a, "lake_ice").await;
+    let restarted = server();
+    assert_eq!(location(&restarted, &a).await.place_id, "lake_ice");
+}

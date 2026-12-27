@@ -2,16 +2,14 @@
 
 mod common;
 
-use common::{REIMU, player, req, server, start};
+use common::{REIMU, player, req, server, start, walk_to};
 use hakurei_content::story::{Objective, STEPS, story_fight};
-use hakurei_content::{Zone, find_zone};
 use hakurei_core::progression::{BattleOutcome, Outcome};
 use hakurei_server::ServerState;
 use hakurei_server::battle_store::BattleStore;
-use hakurei_server::world::overworld_service_server::OverworldService;
 use hakurei_server::world::story_service_server::StoryService;
-use hakurei_server::world::{FinishTalkRequest, GetStoryRequest, StoryProgress, TravelRequest};
-use std::collections::{BTreeMap, VecDeque};
+use hakurei_server::world::{FinishTalkRequest, GetStoryRequest, StoryProgress};
+use std::collections::BTreeMap;
 use std::time::Duration;
 use tonic::Code;
 
@@ -32,41 +30,17 @@ async fn talk(server: &ServerState, subject: &str, step: &str) -> Result<StoryPr
     answer.map(|r| r.into_inner()).map_err(|e| e.code())
 }
 
-fn route(from: &'static Zone, to: &str) -> Vec<&'static str> {
-    let mut open = VecDeque::from([(from, vec![])]);
-    while let Some((zone, path)) = open.pop_front() {
-        if zone.id == to {
-            return path;
-        }
-        // The graph is small and connected, so long detours never matter.
-        for next in zone.links {
-            let path = path.iter().copied().chain([*next]).collect();
-            open.push_back((find_zone(next).unwrap(), path));
-        }
-    }
-    unreachable!("the zones are connected")
-}
-
-async fn travel(server: &ServerState, subject: &str, to: &str) {
-    let here = server.overworld.zone_of(subject).await.unwrap();
-    for zone in route(find_zone(&here).unwrap(), to) {
-        let request = TravelRequest {
-            target_zone: zone.into(),
-        };
-        server
-            .overworld
-            .travel(req(subject, request))
-            .await
-            .unwrap();
-    }
+async fn place(server: &ServerState, subject: &str) -> Option<&'static str> {
+    let spot = server.locations.load(subject).await.unwrap();
+    spot.place().map(|p| p.id)
 }
 
 /// End the battle as if the player had won or lost it, through the store that
 /// a real last blow goes through.
 async fn end(server: &ServerState, store: &BattleStore, subject: &str, outcome: Outcome) {
-    let zone = server.overworld.zone_of(subject).await.unwrap();
+    let place = place(server, subject).await.unwrap();
     let before = finished(server, subject).await;
-    let scenario = story_fight(before.as_deref(), &zone).expect("the story asks for a duel here");
+    let scenario = story_fight(before.as_deref(), place).expect("the story asks for a duel here");
     let id = start(server, subject, REIMU).await;
     let world = hakurei_content::find_scenario(scenario).build().unwrap();
     let seen = common::state(server, id).await;
@@ -94,8 +68,7 @@ async fn play_the_story(server: ServerState, store: BattleStore) {
     let mut last = None;
     for step in STEPS {
         // Being elsewhere, or skipping ahead, does not work.
-        let here = server.overworld.zone_of(&me).await.unwrap();
-        if step.objective == Objective::Talk && here != step.zone {
+        if step.objective == Objective::Talk && place(&server, &me).await != Some(step.place) {
             assert_eq!(
                 talk(&server, &me, step.id).await,
                 Err(Code::FailedPrecondition)
@@ -105,7 +78,7 @@ async fn play_the_story(server: ServerState, store: BattleStore) {
             let ahead = talk(&server, &me, "shrine_epilogue").await;
             assert_eq!(ahead, Err(Code::FailedPrecondition));
         }
-        travel(&server, &me, step.zone).await;
+        walk_to(&server, &me, step.place).await;
         match step.objective {
             Objective::Talk => {
                 let progress = talk(&server, &me, step.id).await.unwrap();
@@ -118,8 +91,11 @@ async fn play_the_story(server: ServerState, store: BattleStore) {
                     talk(&server, &me, step.id).await,
                     Err(Code::FailedPrecondition)
                 );
-                end(&server, &store, &me, Outcome::Loss).await;
-                assert_eq!(finished(&server, &me).await, last);
+                for other in [Outcome::Loss, Outcome::Draw] {
+                    end(&server, &store, &me, other).await;
+                    assert_eq!(finished(&server, &me).await, last);
+                    walk_to(&server, &me, step.place).await;
+                }
                 end(&server, &store, &me, Outcome::Win).await;
             }
         }
@@ -127,6 +103,7 @@ async fn play_the_story(server: ServerState, store: BattleStore) {
         assert_eq!(finished(&server, &me).await, last);
     }
     // The zones keep their own encounters afterwards.
+    walk_to(&server, &me, "lake_ice").await;
     start(&server, &me, REIMU).await;
     assert_eq!(finished(&server, &player("other")).await, None);
 }
@@ -134,7 +111,12 @@ async fn play_the_story(server: ServerState, store: BattleStore) {
 #[tokio::test]
 async fn the_story_plays_from_start_to_end() {
     let server = server();
-    let store = BattleStore::new(None, server.sheets.clone(), server.story.clone());
+    let store = BattleStore::new(
+        None,
+        server.sheets.clone(),
+        server.story.clone(),
+        server.locations.clone(),
+    );
     play_the_story(server, store).await;
 }
 
@@ -145,6 +127,11 @@ async fn the_story_is_saved() {
     assert!(pool.is_some(), "set DATABASE_URL to run this test");
     let cluster = hakurei_server::cluster::Cluster::alone();
     let server = ServerState::new(pool.clone(), Duration::ZERO, cluster);
-    let store = BattleStore::new(pool, server.sheets.clone(), server.story.clone());
+    let store = BattleStore::new(
+        pool,
+        server.sheets.clone(),
+        server.story.clone(),
+        server.locations.clone(),
+    );
     play_the_story(server, store).await;
 }

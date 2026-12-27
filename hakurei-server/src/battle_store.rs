@@ -2,11 +2,12 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use hakurei_core::progression::BattleOutcome;
+use hakurei_core::progression::{BattleOutcome, Outcome};
 use sqlx::PgPool;
 use sqlx::types::Json;
 
 use crate::battle::{Battle, BattleState};
+use crate::locations::LocationStore;
 use crate::sheet::SheetStore;
 use crate::story::StoryStore;
 use hakurei_core::world::World;
@@ -43,14 +44,21 @@ pub struct BattleStore {
     pool: Option<PgPool>,
     sheets: SheetStore,
     story: StoryStore,
+    locations: LocationStore,
 }
 
 impl BattleStore {
-    pub fn new(pool: Option<PgPool>, sheets: SheetStore, story: StoryStore) -> Self {
+    pub fn new(
+        pool: Option<PgPool>,
+        sheets: SheetStore,
+        story: StoryStore,
+        locations: LocationStore,
+    ) -> Self {
         Self {
             pool,
             sheets,
             story,
+            locations,
         }
     }
 
@@ -89,8 +97,8 @@ impl BattleStore {
     }
 
     /// Replace revision `revision` of a battle. When the save ends the battle,
-    /// `results` are credited in the same transaction, so a player is paid
-    /// exactly when the end of the battle is on record.
+    /// `results` are credited in the same transaction, so a player is paid,
+    /// and a defeated one wakes at the shrine, exactly when the end of the battle is on record.
     pub async fn save(
         &self,
         id: u64,
@@ -103,6 +111,9 @@ impl BattleStore {
             for (subject, outcome) in &results {
                 self.sheets.credit_in_memory(subject, outcome);
                 self.story.credit_in_memory(subject, outcome);
+                if outcome.outcome == Outcome::Loss {
+                    self.locations.retreat_in_memory(subject);
+                }
             }
             return Ok(());
         };
@@ -131,6 +142,9 @@ impl BattleStore {
         for (subject, outcome) in &results {
             SheetStore::credit(&mut tx, subject, outcome).await?;
             StoryStore::credit(&mut tx, subject, outcome).await?;
+            if outcome.outcome == Outcome::Loss {
+                LocationStore::retreat(&mut tx, subject).await?;
+            }
         }
         tx.commit().await?;
         Ok(())
