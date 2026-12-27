@@ -785,7 +785,7 @@ struct MatchResult {
     bb_other: u64,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Style {
     Aggro,
     Defensive,
@@ -808,7 +808,22 @@ impl Style {
 /// #359 it4: returns (command, idle_cause) — the cause tag is non-empty only
 /// when the command is EndTurn, so the gate can attribute dead air to a
 /// harness-policy decision (hold/kit/move/ai) instead of guessing.
+///
+/// Every style but Casual walks out of declared cards: ignoring the marked
+/// cells is exactly the mistake a casual player makes.
 fn player_decide(w: &World, me: EntityId, style: Style, seed: u32) -> (Command, &'static str) {
+    let (command, cause) = undodged_decide(w, me, style, seed);
+    if style == Style::Casual {
+        return (command, cause);
+    }
+    match ai::avoid_declared(w, me, command) {
+        Command::EndTurn if cause.is_empty() => (Command::EndTurn, "hold"),
+        Command::EndTurn => (Command::EndTurn, cause),
+        dodge => (dodge, ""),
+    }
+}
+
+fn undodged_decide(w: &World, me: EntityId, style: Style, seed: u32) -> (Command, &'static str) {
     match style {
         Style::Generalist => {
             let c = ai::decide(w, me);
@@ -860,7 +875,7 @@ fn generic_player(w: &World, me: EntityId, style: Style, seed: u32) -> (Command,
     // Freeze = 30 on an unfrozen target, Drain = amount + expected lifesteal.
     let mut best: Option<(u32, i64, Coord)> = None; // (card_index, score, target)
     for (i, card) in entity.spellcard_set.iter().enumerate() {
-        if entity.ap < card.ap_cost {
+        if w.ready_card(me, i as u32).is_none() {
             continue;
         }
         for &enemy in &enemies {

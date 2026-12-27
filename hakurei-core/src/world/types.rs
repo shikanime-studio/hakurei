@@ -37,8 +37,22 @@ pub struct Glyph {
     pub damage: u32,
     /// Turns remaining (decrements each elapsed turn; glyph expires at 0).
     pub remaining: u32,
-    /// Placing faction — the glyph does NOT damage its own faction.
+    /// Placing faction — the glyph only damages factions hostile to it.
     pub owner: FactionId,
+}
+
+/// A spellcard that its caster announced and that has not gone off yet.
+///
+/// Its cells are fixed when it is declared, so everyone else has one turn to
+/// leave them. It resolves when the caster's next turn starts, unless it is
+/// broken first (see [`World::declared`]).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct DeclaredCard {
+    pub caster: EntityId,
+    pub card: crate::world::character::Spellcard,
+    pub cells: Vec<Coord>,
+    /// Damage the caster can still take before the card breaks.
+    pub guard: u32,
 }
 
 /// Authoritative state of one battle.
@@ -61,6 +75,11 @@ pub struct World {
     /// #172 slice 2: active glyphs (zone denial). Decays by turn; damages
     /// turn-starting entities on enemy glyph cells.
     pub glyphs: Vec<Glyph>,
+    /// Declared spellcards waiting to go off, at most one per caster. One
+    /// breaks when its caster takes `guard` damage, is frozen, enters a new
+    /// boss phase or dies.
+    #[serde(default)]
+    pub declared: Vec<DeclaredCard>,
     /// Consecutive turns with no damage dealt. Drives the sudden-death
     /// escalation (issue #65) so a match can never tread water to the turn
     /// cap: once it passes `ESCALATION_THRESHOLD`, every entity takes chip
@@ -118,6 +137,14 @@ pub struct Entity {
     /// chain-lock (issue #63).
     pub freeze_immune: bool,
     pub spellcard_set: Vec<crate::world::character::Spellcard>,
+    /// Own turns left before a card can be cast again, by index into
+    /// `spellcard_set`. A card that is not listed is ready.
+    #[serde(default)]
+    pub cooldowns: BTreeMap<u32, u32>,
+    /// Near misses collected since this entity's last turn. Each one becomes
+    /// an extra AP when its next turn starts.
+    #[serde(default)]
+    pub graze: u32,
     /// This entity's own (ap, mp) refresh budget (#91). Turn start restores
     /// from HERE, not the class table — so injected/leveled kits keep their
     /// budgets across turns. `None` = legacy behavior (derive from class),
@@ -238,6 +265,14 @@ pub enum Event {
         phase: u32,
         hp_threshold: u32,
     },
+    /// `caster` announced a spellcard that goes off when its next turn starts.
+    CardDeclared { caster: EntityId, card: SpellcardId },
+    /// A declared spellcard went off.
+    CardUnleashed { caster: EntityId },
+    /// A declared spellcard was broken before it went off.
+    CardBroken { caster: EntityId },
+    /// An attack passed right next to `entity`, which earned graze.
+    Grazed { entity: EntityId },
 }
 
 /// Status effects that can be applied to entities.

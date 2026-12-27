@@ -35,13 +35,23 @@ fn in_bounds_check() {
 
 #[test]
 fn aoe_single_hits_one_cell() {
-    let cells = aoe_cells(Coord::new(5, 5), AoeShape::Single, (10, 10));
+    let cells = aoe_cells(
+        Coord::new(5, 5),
+        Coord::new(5, 5),
+        AoeShape::Single,
+        (10, 10),
+    );
     assert_eq!(cells, vec![Coord::new(5, 5)]);
 }
 
 #[test]
 fn aoe_cross_hits_five_cells() {
-    let cells = aoe_cells(Coord::new(5, 5), AoeShape::Cross, (10, 10));
+    let cells = aoe_cells(
+        Coord::new(5, 5),
+        Coord::new(5, 5),
+        AoeShape::Cross,
+        (10, 10),
+    );
     assert_eq!(cells.len(), 5);
     assert!(cells.contains(&Coord::new(5, 5)));
     assert!(cells.contains(&Coord::new(4, 5)));
@@ -52,7 +62,12 @@ fn aoe_cross_hits_five_cells() {
 
 #[test]
 fn aoe_radius_one_hits_nine_cells() {
-    let cells = aoe_cells(Coord::new(5, 5), AoeShape::Radius(1), (10, 10));
+    let cells = aoe_cells(
+        Coord::new(5, 5),
+        Coord::new(5, 5),
+        AoeShape::Radius(1),
+        (10, 10),
+    );
     assert_eq!(cells.len(), 9);
     // Center + 8 neighbours in 3x3 block.
     for dx in -1..=1 {
@@ -64,7 +79,12 @@ fn aoe_radius_one_hits_nine_cells() {
 
 #[test]
 fn aoe_cross_at_corner_clamps_to_bounds() {
-    let cells = aoe_cells(Coord::new(0, 0), AoeShape::Cross, (10, 10));
+    let cells = aoe_cells(
+        Coord::new(0, 0),
+        Coord::new(0, 0),
+        AoeShape::Cross,
+        (10, 10),
+    );
     // Corner has only 2 orthogonal neighbours + self = 3 cells.
     assert_eq!(cells.len(), 3);
     assert!(cells.contains(&Coord::new(0, 0)));
@@ -124,7 +144,7 @@ fn out_of_range_spellcard_rejected() {
 }
 
 #[test]
-fn marisa_master_spark_cross_aoe_hits_multiple() {
+fn marisa_master_spark_beam_hits_everyone_in_line() {
     let mut world = World::new(10, 10);
     // Marisa at (0,0); two enemies near target (5,0).
     world.spawn_entity(
@@ -138,7 +158,7 @@ fn marisa_master_spark_cross_aoe_hits_multiple() {
     let hp1 = world.entities.get(&1).unwrap().hp;
     let hp2 = world.entities.get(&2).unwrap().hp;
 
-    // Master Spark: range 6, Cross AoE, damage 15. Target (5,0).
+    // Master Spark: range 6, 8-cell beam, damage 15. Target (5,0).
     let (result, _events) = step(
         world,
         Command::ApplySpellcard {
