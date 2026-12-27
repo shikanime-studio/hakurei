@@ -1,9 +1,8 @@
-//! Encounter scenarios + the Gensokyo overworld zone graph (#77, #78).
+//! Encounter scenarios (#77).
 //!
 //! Scenarios are pure data applied to a fresh `World` via `Scenario::build`
-//! (seed validation lives with the type in core). The zone graph is the canon
-//! map (`lore.md` §2): adjacency + role per region, consumed by open-world
-//! travel.
+//! (seed validation lives with the type in core). `zones` says where in
+//! Gensokyo each one is fought.
 
 use hakurei_core::world::scenario::{Scenario, Spawn};
 use hakurei_core::world::{
@@ -227,127 +226,6 @@ pub fn scenario_story(name: &str) -> Option<(&'static str, &'static str)> {
     })
 }
 
-// ---------------------------------------------------------------------------
-// Overworld zone graph (#78 data layer — canon regions from lore.md §2)
-// ---------------------------------------------------------------------------
-
-/// Role a region plays in the open world.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ZoneRole {
-    /// Safe hub: login/return point, no combat.
-    Hub,
-    /// PvE locale: encounters available.
-    Pve,
-    /// Faction-contested territory.
-    Pvp,
-    /// Canon region whose chapter hasn't shipped yet (travelable, no combat).
-    Planned,
-}
-
-/// One region of Gensokyo. `encounter` names the scenario to instance when a
-/// battle starts here (None for hubs).
-pub struct Zone {
-    pub id: &'static str,
-    pub name: &'static str,
-    pub role: ZoneRole,
-    /// Canon source (game that established the region).
-    pub source: &'static str,
-    /// Adjacent zones (bidirectional travel).
-    pub links: &'static [&'static str],
-    pub encounter: Option<&'static str>,
-}
-
-/// The Gensokyo overworld: canon adjacency, TH01→TH15 spine
-/// (`lore.md` §2). Shrine is the hub everything hangs from.
-pub const ZONES: &[Zone] = &[
-    Zone {
-        id: "hakurei_shrine",
-        name: "Hakurei Shrine",
-        role: ZoneRole::Hub,
-        source: "TH01",
-        links: &[
-            "human_village",
-            "forest_of_magic",
-            "misty_lake",
-            "youkai_mountain",
-        ],
-        encounter: None,
-    },
-    Zone {
-        id: "human_village",
-        name: "Human Village",
-        role: ZoneRole::Hub,
-        source: "TH13",
-        links: &["hakurei_shrine", "bamboo_forest"],
-        encounter: None,
-    },
-    Zone {
-        id: "forest_of_magic",
-        name: "Forest of Magic",
-        role: ZoneRole::Pvp,
-        source: "stable-canon",
-        links: &["hakurei_shrine", "misty_lake"],
-        encounter: Some("skirmish"),
-    },
-    Zone {
-        id: "misty_lake",
-        name: "Misty Lake",
-        role: ZoneRole::Pve,
-        source: "TH06",
-        links: &["hakurei_shrine", "forest_of_magic", "scarlet_devil_mansion"],
-        encounter: Some("misty_lake"),
-    },
-    Zone {
-        id: "scarlet_devil_mansion",
-        name: "Scarlet Devil Mansion",
-        role: ZoneRole::Pve,
-        source: "TH06",
-        links: &["misty_lake"],
-        encounter: Some("scarlet_devil_mansion"),
-    },
-    Zone {
-        id: "youkai_mountain",
-        name: "Youkai Mountain",
-        role: ZoneRole::Pvp,
-        source: "TH10",
-        links: &["hakurei_shrine", "former_hell"],
-        encounter: None,
-    },
-    Zone {
-        id: "bamboo_forest",
-        name: "Bamboo Forest of the Lost",
-        role: ZoneRole::Planned,
-        source: "TH08",
-        links: &["human_village", "netherworld"],
-        encounter: None,
-    },
-    Zone {
-        id: "netherworld",
-        name: "Netherworld",
-        role: ZoneRole::Planned,
-        source: "TH07",
-        links: &["bamboo_forest"],
-        encounter: None,
-    },
-    Zone {
-        id: "former_hell",
-        name: "Former Hell",
-        role: ZoneRole::Planned,
-        source: "TH11",
-        links: &["youkai_mountain"],
-        encounter: None,
-    },
-];
-
-/// Login/return point (lore §6: crossing the barrier). Canonical id for
-/// Hakurei Shrine — matches `ZONES[0]`.
-pub const ZONE_SHRINE: &str = "hakurei_shrine";
-
-/// Look up a zone by id.
-pub fn find_zone(id: &str) -> Option<&'static Zone> {
-    ZONES.iter().find(|z| z.id == id)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -387,68 +265,5 @@ mod tests {
         let mut s = skirmish();
         s.spawns[1].pos = s.spawns[0].pos;
         assert!(s.build().is_err());
-    }
-
-    #[test]
-    fn zone_graph_is_consistent() {
-        // Every link is bidirectional and resolves to a real zone.
-        for z in ZONES {
-            for l in z.links {
-                let other =
-                    find_zone(l).unwrap_or_else(|| panic!("zone {} links to missing {}", z.id, l));
-                assert!(
-                    other.links.contains(&z.id),
-                    "{} -> {} not bidirectional",
-                    z.id,
-                    l
-                );
-            }
-            if let Some(enc) = z.encounter {
-                find_scenario(enc).name;
-                assert_ne!(find_scenario(enc).name, "__missing__");
-                assert!(
-                    all_scenarios().iter().any(|s| s.name == enc),
-                    "zone {} references missing encounter {}",
-                    z.id,
-                    enc
-                );
-            } else if z.role == ZoneRole::Pve {
-                panic!("pve zone {} has no encounter", z.id);
-            }
-        }
-        // The login hub exists.
-        assert!(find_zone("hakurei_shrine").is_some());
-    }
-
-    #[test]
-    fn zone_encounters_have_story() {
-        // Every zone encounter has a story beat, so a new zone cannot
-        // silently miss its intro/epilogue.
-        for z in ZONES {
-            if let Some(enc) = z.encounter {
-                assert!(
-                    scenario_story(enc).is_some(),
-                    "zone {} encounter {} has no story beat",
-                    z.id,
-                    enc
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn zone_encounters_resolve() {
-        // Every referenced encounter exists in the registry (the fallback
-        // would silently rename it to skirmish, so check membership).
-        for z in ZONES {
-            if let Some(enc) = z.encounter {
-                assert!(
-                    all_scenarios().iter().any(|s| s.name == enc),
-                    "zone {} references missing encounter {}",
-                    z.id,
-                    enc
-                );
-            }
-        }
     }
 }

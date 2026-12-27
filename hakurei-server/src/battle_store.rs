@@ -2,11 +2,12 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use hakurei_core::progression::BattleOutcome;
+use hakurei_core::progression::{BattleOutcome, Outcome};
 use sqlx::PgPool;
 use sqlx::types::Json;
 
 use crate::battle::{Battle, BattleState};
+use crate::locations::LocationStore;
 use crate::sheet::SheetStore;
 use hakurei_core::world::World;
 
@@ -41,11 +42,16 @@ impl From<sqlx::Error> for StoreError {
 pub struct BattleStore {
     pool: Option<PgPool>,
     sheets: SheetStore,
+    locations: LocationStore,
 }
 
 impl BattleStore {
-    pub fn new(pool: Option<PgPool>, sheets: SheetStore) -> Self {
-        Self { pool, sheets }
+    pub fn new(pool: Option<PgPool>, sheets: SheetStore, locations: LocationStore) -> Self {
+        Self {
+            pool,
+            sheets,
+            locations,
+        }
     }
 
     /// Save a new battle at revision 0, claimed by the caller.
@@ -83,8 +89,8 @@ impl BattleStore {
     }
 
     /// Replace revision `revision` of a battle. When the save ends the battle,
-    /// `results` are credited in the same transaction, so a player is paid
-    /// exactly when the end of the battle is on record.
+    /// `results` are credited in the same transaction, so a player is paid,
+    /// and a defeated one wakes at the shrine, exactly when the end of the battle is on record.
     pub async fn save(
         &self,
         id: u64,
@@ -96,6 +102,9 @@ impl BattleStore {
         let Some(pool) = &self.pool else {
             for (subject, outcome) in &results {
                 self.sheets.credit_in_memory(subject, outcome);
+                if outcome.outcome == Outcome::Loss {
+                    self.locations.retreat_in_memory(subject);
+                }
             }
             return Ok(());
         };
@@ -119,10 +128,13 @@ impl BattleStore {
         if save.execute(&mut *tx).await?.rows_affected() == 0 {
             return Err(StoreError::Conflict);
         }
-        // Ordered by subject, so two battles that end together lock the sheets
+        // Ordered by subject, so two battles that end together lock the rows
         // they share in the same order.
         for (subject, outcome) in &results {
             SheetStore::credit(&mut tx, subject, outcome).await?;
+            if outcome.outcome == Outcome::Loss {
+                LocationStore::retreat(&mut tx, subject).await?;
+            }
         }
         tx.commit().await?;
         Ok(())

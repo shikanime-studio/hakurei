@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 
+use hakurei_content::PlaceKind;
 use hakurei_core::progression::{
     apply_spell_points, enemy_tier_for_level, milestone_budget_bonus, resolve_declared_kit,
 };
@@ -19,7 +20,7 @@ use crate::auth;
 use crate::battle::Battle;
 use crate::battles::Battles;
 use crate::cluster::{self, Cluster};
-use crate::overworld::OverworldServiceImpl;
+use crate::locations::LocationStore;
 use crate::sheet::{CharacterSheet, SheetStore};
 use crate::world::lobby_service_server::LobbyService;
 use crate::world::{
@@ -39,10 +40,11 @@ pub struct LobbyServiceImpl {
     pub cluster: Cluster,
     pub sheets: SheetStore,
     pub accounts: AccountStore,
-    /// Battles take their scenario from the zone the player stands in.
-    pub overworld: OverworldServiceImpl,
-    /// The scenario for zones without an encounter of their own.
-    pub default_scenario: String,
+    /// Battles take their scenario from the encounter the player stands at.
+    pub locations: LocationStore,
+    /// The scenario for players who stand anywhere else. Without one, battles
+    /// only start at encounters, so that towns are safe.
+    pub practice_scenario: Option<String>,
 }
 
 fn storage_failed(e: sqlx::Error) -> Status {
@@ -130,10 +132,17 @@ impl LobbyService for LobbyServiceImpl {
                 (entity, id)
             }
             None => {
-                let zone = hakurei_content::find_zone(&self.overworld.zone_of(&subject).await?);
-                let scenario = zone
-                    .and_then(|z| z.encounter)
-                    .unwrap_or(&self.default_scenario);
+                let spot = self
+                    .locations
+                    .load(&subject)
+                    .await
+                    .map_err(storage_failed)?;
+                let scenario = match spot.place().map(|p| p.kind) {
+                    Some(PlaceKind::Encounter { scenario }) => scenario,
+                    _ => self.practice_scenario.as_deref().ok_or_else(|| {
+                        Status::failed_precondition("there is nobody to fight here")
+                    })?,
+                };
                 let (scenario, world) = seed_world(scenario, sheet.level);
                 let (battle, entity) = Battle::new(scenario, world, &subject, req.class, kit)?;
                 (entity, self.battles.create(battle).await?)
