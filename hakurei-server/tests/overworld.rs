@@ -60,7 +60,7 @@ async fn players_walk_on_open_ground_only() {
 
     let shrine = find_zone("hakurei_shrine").unwrap();
     let hall = shrine.cell((12, 6));
-    let far = find_zone("muenzuka").unwrap().entrance();
+    let far = find_zone("netherworld").unwrap().entrance();
     for blocked in [
         (hall.x, hall.y),
         (far.x, far.y),
