@@ -36,7 +36,7 @@ do not retell the games: each one is an incident of our own, some time later.
 - Original text only. Characters, places and the duel rules come from Touhou
   Project; plots, lines and new card names are ours. Copy nothing from the games
   or books, and nothing extracted from them. The
-  [guidelines for fan creators](https://touhou-project.news/guidelines_en/)
+  [guidelines for fan creators](https://touhou-project.news/guideline/) (Japanese)
   also ask that a work says it is a fan work, which the prelude does.
 - Nobody dies in a duel, and the one who loses it can come back.
 - One or two sentences for each line, at most seven lines for each scene.
