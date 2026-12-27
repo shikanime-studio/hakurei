@@ -40,6 +40,8 @@ pub struct AgentOutcome {
     pub last_tick: u64,
     /// Whether the battle reached a winner while we were watching.
     pub winner: Option<u32>,
+    /// The battle ended with nobody left alive.
+    pub draw: bool,
 }
 
 /// Decide whether to act on a world frame, given whose turns we control and
@@ -135,7 +137,10 @@ pub async fn run_agent(
         };
         outcome.last_tick = world.tick;
         outcome.winner = world.winner;
-        if world.winner.is_some() {
+        // A draw names no winner: sudden death took the last units together.
+        // Nothing follows it, so waiting for another frame would only time out.
+        outcome.draw = world.winner.is_none() && world.entities.iter().all(|e| !e.alive);
+        if world.winner.is_some() || outcome.draw {
             break;
         }
         // Materialize the local view once per frame (also used for decide).
