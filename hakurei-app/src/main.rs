@@ -239,9 +239,10 @@ fn main() {
                         bv.update(cx, move |b, cx| {
                             match upd {
                                 ProjectionUpdate::Snapshot(world) => b.set_world(world),
-                                ProjectionUpdate::JoinFailed(e) => b.set_notice(Some(format!(
-                                    "This battle could not start ({e}). Restart the game to try again."
-                                ))),
+                                // The server's reason is in the log.
+                                ProjectionUpdate::JoinFailed(_) => b.set_notice(Some(
+                                    "The server refused this battle. Restart the game to try again.".into(),
+                                )),
                                 _ => return,
                             }
                             cx.notify();
