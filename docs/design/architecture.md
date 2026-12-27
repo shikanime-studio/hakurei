@@ -137,7 +137,7 @@ database, a battle lives only in its actor.
 | `Claim`      | Gives a character to a subject before the first turn            | `SelectCharacter`    |
 | `Restart`    | Puts a practice battle back to its start; only the creator may | `Reset` RPC          |
 | `Seats`      | Returns who commands which character                            | `ListCharacters`     |
-| `ServerTurn` | Plays one `ai::decide` action and ends the turn of an AI entity | The actor, to itself |
+| `ServerTurn` | Plays the turn of an AI entity with `ai::play_turn`             | The actor, to itself |
 
 - **Save first.** The actor saves a command before it answers the caller or
   shows subscribers the new world. If the save fails, nothing has changed and
@@ -357,6 +357,7 @@ desktop client's own tests run only locally (see
 | [0009](../adr/0009-workspace-layering.md) layering     | Holds.                                                                                |
 | [0010](../adr/0010-per-battle-actors.md) battle actors | Holds.                                                                                |
 | [0011](../adr/0011-battle-ownership.md) ownership      | Holds.                                                                                |
+| [0012](../adr/0012-declared-spellcards.md) declared spellcards | Implemented. |
 
 ## 11. Known gaps
 

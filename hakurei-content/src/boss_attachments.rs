@@ -17,7 +17,57 @@ fn card(name: &'static str, ap: u32, range: u32, aoe: AoeShape, effect: SpellEff
         range,
         aoe,
         effect,
+        cooldown: 0,
+        declared: false,
     }
+}
+
+/// A card that can be cast once per turn.
+fn once(card: Spellcard) -> Spellcard {
+    Spellcard {
+        cooldown: 1,
+        ..card
+    }
+}
+
+/// A named card in the canon sense: announced one turn ahead, so the party can
+/// leave its cells or break it, then resting for two turns.
+fn declared(card: Spellcard) -> Spellcard {
+    Spellcard {
+        cooldown: 3,
+        declared: true,
+        ..card
+    }
+}
+
+fn star_of_david() -> Spellcard {
+    declared(card(
+        "Heaven's Punishment \"Star of David\"",
+        4,
+        6,
+        AoeShape::Radius(2),
+        SpellEffect::Damage(14),
+    ))
+}
+
+fn spear_the_gungnir() -> Spellcard {
+    declared(card(
+        "Divine Spear \"Spear the Gungnir\"",
+        4,
+        8,
+        AoeShape::Beam(12),
+        SpellEffect::Damage(20),
+    ))
+}
+
+fn scarlet_gensokyo() -> Spellcard {
+    declared(card(
+        "\"Scarlet Gensokyo\"",
+        5,
+        8,
+        AoeShape::Radius(3),
+        SpellEffect::Damage(18),
+    ))
 }
 
 /// Remilia Scarlet's SDM duel (TH06 chapter 1 finale) escalation.
@@ -30,7 +80,8 @@ fn card(name: &'static str, ap: u32, range: u32, aoe: AoeShape, effect: SpellEff
 pub fn remilia_sdm_phases(max_hp: u32, phase_count: u32) -> BossPhases {
     // Escalating kits: opener -> pressure -> (tier-gated) storm -> devil ender.
     // Each phase is a little harder than the last so the escalation reads as
-    // behaviour, not just a longer fight (#141).
+    // behaviour, not just a longer fight (#141). Every phase brings a declared
+    // card, the part of the fight that is won by moving.
     let kits: Vec<Vec<Spellcard>> = vec![
         // P0 opener: Fate Steal poke + Scarlet Needle (canon, as authored).
         // Drain kept modest so tier-scaled boss HP (#135) cannot recreate the
@@ -44,6 +95,7 @@ pub fn remilia_sdm_phases(max_hp: u32, phase_count: u32) -> BossPhases {
                 AoeShape::Single,
                 SpellEffect::Damage(13),
             ),
+            star_of_david(),
         ],
         // P1 pressure (#165/#160): melee bite window — the L1 finale stays a
         // readable engage check (boss must close). Ranged punishment starts at
@@ -56,13 +108,14 @@ pub fn remilia_sdm_phases(max_hp: u32, phase_count: u32) -> BossPhases {
                 AoeShape::Single,
                 SpellEffect::Damage(13),
             ),
-            card(
+            once(card(
                 "Vampire Bite",
                 5,
                 1,
                 AoeShape::Radius(1),
                 SpellEffect::Drain(3),
-            ),
+            )),
+            spear_the_gungnir(),
         ],
         // P2 pressure (tier 3+): ranged pressure escalates too — Scarlet Rave
         // reaches r5; melee Needle remains the payoff if players close.
@@ -79,13 +132,13 @@ pub fn remilia_sdm_phases(max_hp: u32, phase_count: u32) -> BossPhases {
                 AoeShape::Single,
                 SpellEffect::Damage(15),
             ),
-            card(
+            once(card(
                 "Demon Cradle",
                 4,
                 5,
                 AoeShape::Cross,
                 SpellEffect::Damage(9),
-            ),
+            )),
             card(
                 "Scarlet Rave",
                 4,
@@ -100,6 +153,7 @@ pub fn remilia_sdm_phases(max_hp: u32, phase_count: u32) -> BossPhases {
                 AoeShape::Single,
                 SpellEffect::Damage(13),
             ),
+            spear_the_gungnir(),
         ],
         // P3 devil ender (tier 7): biggest hits + ranged cross, NO lifesteal.
         vec![
@@ -117,13 +171,14 @@ pub fn remilia_sdm_phases(max_hp: u32, phase_count: u32) -> BossPhases {
                 AoeShape::Single,
                 SpellEffect::Damage(15),
             ),
-            card(
+            once(card(
                 "Midnight King",
                 5,
                 6,
                 AoeShape::Cross,
                 SpellEffect::Damage(12),
-            ),
+            )),
+            scarlet_gensokyo(),
         ],
     ];
     let n = phase_count.min(kits.len() as u32) as usize;

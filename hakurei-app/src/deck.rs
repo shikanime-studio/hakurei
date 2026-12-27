@@ -50,6 +50,7 @@ pub(crate) fn aoe_label(a: &AoeShape) -> String {
         AoeShape::Cross => "+ 4 adjacent cells".to_string(),
         AoeShape::Radius(1) => "3x3 area".to_string(),
         AoeShape::Radius(n) => format!("{n}-cell radius"),
+        AoeShape::Beam(n) => format!("{n}-cell beam"),
     }
 }
 

@@ -17,16 +17,17 @@ flowchart LR
 The row holds everything, so a loaded battle continues exactly where it stopped.
 The wire holds what a client draws:
 
-| Field                             | `World` and row | Wire                            |
-| --------------------------------- | --------------- | ------------------------------- |
-| Position, HP, AP, MP, alive       | yes             | yes                             |
-| Statuses                          | yes             | `frozen` only                   |
-| Spellcards                        | full            | cost, range, effect, power, AoE |
-| Winner                            | yes             | yes                             |
-| Turn order                        | yes             | no                              |
-| Per-entity AP/MP refill budget    | yes             | no                              |
-| Boss phases, cast streaks, glyphs | yes             | no                              |
-| Escalation counter, draw flag     | yes             | no                              |
+| Field                          | `World` and row | Wire          |
+| ------------------------------ | --------------- | ------------- |
+| Position, HP, AP, MP, alive    | yes             | yes           |
+| Statuses                       | yes             | `frozen` only |
+| Spellcards and their cooldowns | full            | yes           |
+| Declared cards, glyphs, graze  | yes             | yes           |
+| Winner                         | yes             | yes           |
+| Turn order                     | yes             | no            |
+| Per-entity AP/MP refill budget | yes             | no            |
+| Boss phases, cast streaks      | yes             | no            |
+| Escalation counter, draw flag  | yes             | no            |
 
 ## 2. Simulation types
 
@@ -40,6 +41,7 @@ struct World {
     height: i32,
     winner: Option<FactionId>,
     glyphs: Vec<Glyph>,           // damaging zones, with turns left
+    declared: Vec<DeclaredCard>,  // cards that go off on the caster's next turn
     escalation: u32,              // turns since the last damage
     boss_phases: BTreeMap<EntityId, BossPhases>,
     cast_streaks: BTreeMap<EntityId, (Coord, u32)>,
@@ -56,13 +58,13 @@ fn step(world: World, command: Command) -> (World, Vec<Event>);
 ```
 
 `Entity` holds identity (`id`, `class`, `faction`), position, HP, the current AP
-and MP, its refill `budget`, statuses, its spellcards and the post-battle
-counters.
+and MP, its refill `budget`, statuses, its spellcards with their `cooldowns`,
+`graze` and the post-battle counters.
 
 `Event` values are internal to the server: `Stepped`, `Rejected`, `Damage`,
 `Healed`, `Moved`, `SpellCast`, `StatusApplied`, `StatusEnded`, `Died`,
-`TurnEnded`, `TurnStarted`, `BattleEnded`, `Draw`, `Escalation` and
-`PhaseChanged`.
+`TurnEnded`, `TurnStarted`, `BattleEnded`, `Draw`, `Escalation`, `PhaseChanged`,
+`CardDeclared`, `CardUnleashed`, `CardBroken` and `Grazed`.
 
 ## 3. Spellcards and factions
 
@@ -71,15 +73,17 @@ struct Spellcard {
     name: Cow<'static, str>,
     ap_cost: u32,
     range: u32,          // Chebyshev distance
-    aoe: AoeShape,       // Single, Cross, Radius(n)
+    aoe: AoeShape,       // Single, Cross, Radius(n), Beam(n)
     effect: SpellEffect, // Damage, Freeze, Drain, Push, Pull, Glyph
+    cooldown: u32,       // own turns before the next cast, 0 for no limit
+    declared: bool,      // goes off at the start of the caster's next turn
 }
 ```
 
 | Id  | Class   | AP / MP | Cards |
 | --- | ------- | ------- | ----- |
 | 0   | Reimu   | 7 / 5   | 4     |
-| 1   | Marisa  | 8 / 4   | 3     |
+| 1   | Marisa  | 8 / 4   | 4     |
 | 2   | Cirno   | 7 / 6   | 3     |
 | 3   | Remilia | 8 / 4   | 4     |
 

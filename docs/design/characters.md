@@ -18,64 +18,60 @@ Reimu resolves incidents between them).
 
 ### Reimu Hakurei — class `Reimu`, faction `Hakurei`
 
-- **AP budget:** 10, **MP budget:** 6.
+- **AP budget:** 7, **MP budget:** 5.
 - **Spellcard set** (non-empty, within budget):
 
-| Spellcard       | AP cost | Range | AoE       | Effect |
-| --------------- | ------- | ----- | --------- | ------ |
-| Dream Seal      | 3       | 4     | Single    | damage |
-| Hakurei/Yin Orb | 4       | 2     | Radius(1) | damage |
-| Evil-Expelling  | 3       | 1     | Cross     | damage |
-
-Total AP if all cast: 10 (fits budget).
+| Spellcard           | AP cost | Range | AoE       | Effect    | Cooldown |
+| ------------------- | ------- | ----- | --------- | --------- | -------- |
+| Dream Seal          | 3       | 4     | Single    | 10 damage | none     |
+| Hakurei/Yin Orb     | 4       | 2     | Radius(1) | 8 damage  | 1        |
+| Evil-Expelling      | 3       | 1     | Cross     | 12 damage | 1        |
+| Fantasy Seal — Push | 3       | 3     | Single    | push 2    | 2        |
 
 ### Marisa Kirisame — class `Marisa`, faction `Forest of Magic`
 
-- **AP budget:** 11, **MP budget:** 5.
+- **AP budget:** 8, **MP budget:** 4.
 - **Spellcard set:**
 
-| Spellcard    | AP cost | Range | AoE       | Effect |
-| ------------ | ------- | ----- | --------- | ------ |
-| Master Spark | 5       | 6     | Cross     | damage |
-| Love Sign    | 3       | 3     | Single    | damage |
-| Stars        | 3       | 4     | Radius(1) | damage |
-
-Total AP: 11 (fits budget).
+| Spellcard    | AP cost | Range | AoE       | Effect              | Cooldown |
+| ------------ | ------- | ----- | --------- | ------------------- | -------- |
+| Master Spark | 5       | 6     | Beam(8)   | 15 damage           | 1        |
+| Love Sign    | 3       | 3     | Single    | 9 damage            | none     |
+| Stars        | 3       | 4     | Radius(1) | 7 damage            | 1        |
+| Final Spark  | 5       | 6     | Beam(12)  | 30 damage, declared | 3        |
 
 ### Cirno — class `Cirno`, faction `Youkai Mountain`
 
-- **AP budget:** 9, **MP budget:** 7.
+- **AP budget:** 7, **MP budget:** 6.
 - **Spellcard set:**
 
-| Spellcard      | AP cost | Range | AoE       | Effect |
-| -------------- | ------- | ----- | --------- | ------ |
-| Perfect Freeze | 4       | 3     | Radius(1) | freeze |
-| Icicle Fall    | 3       | 5     | Single    | damage |
-| Cold Sign      | 2       | 2     | Cross     | damage |
+| Spellcard      | AP cost | Range | AoE       | Effect   | Cooldown |
+| -------------- | ------- | ----- | --------- | -------- | -------- |
+| Perfect Freeze | 3       | 3     | Radius(1) | freeze   | 2        |
+| Icicle Fall    | 3       | 5     | Single    | 8 damage | none     |
+| Cold Sign      | 2       | 2     | Cross     | 6 damage | none     |
 
-Total AP: 9 (fits budget).
+A cooldown counts the caster's own turns: 1 is once per turn, 2 is every other
+turn. A deck holds at most three cards, so Reimu and Marisa choose which one to
+leave out.
 
-## 3. Spellcard catalog (flat)
+## 3. Boss cards
 
-| Spellcard       | Class  | AP  | Range | AoE       | Effect |
-| --------------- | ------ | --- | ----- | --------- | ------ |
-| Dream Seal      | Reimu  | 3   | 4     | Single    | damage |
-| Hakurei/Yin Orb | Reimu  | 4   | 2     | Radius(1) | damage |
-| Evil-Expelling  | Reimu  | 3   | 1     | Cross     | damage |
-| Master Spark    | Marisa | 5   | 6     | Cross     | damage |
-| Love Sign       | Marisa | 3   | 3     | Single    | damage |
-| Stars           | Marisa | 3   | 4     | Radius(1) | damage |
-| Perfect Freeze  | Cirno  | 4   | 3     | Radius(1) | freeze |
-| Icicle Fall     | Cirno  | 3   | 5     | Single    | damage |
-| Cold Sign       | Cirno  | 2   | 2     | Cross     | damage |
+Every phase of Remilia's fight brings one declared card, which rests for two
+turns after it. The rest of her kits is in
+`hakurei-content/src/boss_attachments.rs`.
 
-These are the concrete inputs for #4 range/AoE tests (in-range hits expected
-cells; out-of-range rejected).
+| Phase | Declared card                       | Area      | Damage |
+| ----- | ----------------------------------- | --------- | ------ |
+| 1     | Heaven's Punishment "Star of David" | Radius(2) | 14     |
+| 2, 3  | Divine Spear "Spear the Gungnir"    | Beam(12)  | 20     |
+| 4     | "Scarlet Gensokyo"                  | Radius(3) | 18     |
 
 ## 4. Design notes
 
-- Reskin-only: no mechanics beyond the Dofus loop (ADR-002).
-- `ponytail:` hardcoded 3 characters. Add a config file (e.g. YAML/ron) only
-  when a 4th+ character or balance tuning demands it.
-- Range metric: pick **Chebyshev** for all cards above (diagonal = 1), per
-  `data-model.md` §8 — switch per-card only if a later card needs Manhattan.
+- Cooldowns, beams and lingering zones come from the Dofus baseline (ADR-002).
+  Declared cards and graze come from Touhou (ADR-0012).
+- `ponytail:` hardcoded characters. Add a config file (e.g. YAML/ron) only when
+  balance tuning demands it.
+- Range metric: **Chebyshev** for all cards above (diagonal = 1), per
+  `data-model.md` §3.

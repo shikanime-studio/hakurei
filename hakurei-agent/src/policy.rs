@@ -13,7 +13,7 @@ use rand::Rng;
 use rand::seq::SliceRandom;
 
 use crate::command::{Command, Coord, EntityId};
-use crate::view::{WorldView, enemies_of, is_enemy_of, simple_walk};
+use crate::view::{WorldView, dodge, enemies_of, is_enemy_of, simple_walk};
 
 /// A brain that, given the current view and the entity whose turn it is,
 /// returns the command to issue.
@@ -38,8 +38,8 @@ pub trait DecidePolicy: Send + Sync {
 /// nothing productive exists (issue #49 contract preserved).
 pub struct ScriptedPolicy;
 
-/// Cells covered by an AoE of `shape`/`radius` centred on `cell`.
-fn blast_cells(shape: u32, radius: u32, cell: Coord) -> Vec<Coord> {
+/// Cells covered by an AoE of `shape`/`radius` cast from `origin` at `cell`.
+fn blast_cells(origin: Coord, shape: u32, radius: u32, cell: Coord) -> Vec<Coord> {
     match shape {
         // Cross: target + 4 orthogonal neighbours.
         1 => vec![
@@ -59,6 +59,19 @@ fn blast_cells(shape: u32, radius: u32, cell: Coord) -> Vec<Coord> {
                 }
             }
             cells
+        }
+        // Beam: `radius` cells from next to the caster through the target,
+        // rounded the way the server does.
+        3 => {
+            let (dx, dy) = (cell.x - origin.x, cell.y - origin.y);
+            let steps = dx.abs().max(dy.abs());
+            if steps == 0 {
+                return vec![];
+            }
+            let along = |d: i32, i: i32| (2 * d.abs() * i + steps) / (2 * steps) * d.signum();
+            (1..=radius as i32)
+                .map(|i| Coord::new(origin.x + along(dx, i), origin.y + along(dy, i)))
+                .collect()
         }
         _ => vec![cell],
     }
@@ -90,7 +103,7 @@ impl DecidePolicy for ScriptedPolicy {
         // Simulate every affordable (card, cell) candidate; keep the best EV.
         let mut best: Option<(i64, u32, Coord)> = None;
         for (idx, card) in me.spellcards.iter().enumerate() {
-            if card.ap_cost > me.ap {
+            if card.ap_cost > me.ap || !card.ready {
                 continue;
             }
             let mut cells: Vec<Coord> = Vec::new();
@@ -115,7 +128,7 @@ impl DecidePolicy for ScriptedPolicy {
                 }
             }
             for cell in cells {
-                let blast = blast_cells(card.aoe, card.aoe_radius, cell);
+                let blast = blast_cells(my_pos, card.aoe, card.aoe_radius, cell);
                 // Friendly-fire veto (#169): any ally in the blast kills the
                 // candidate — damage, drain, and freeze alike.
                 if allies
@@ -162,6 +175,10 @@ impl DecidePolicy for ScriptedPolicy {
                 card_index,
                 target,
             };
+        }
+
+        if let Some(way_out) = dodge(view, entity) {
+            return way_out;
         }
 
         // Nothing safe/affordable to cast: close on the lowest-HP enemy.
@@ -229,6 +246,7 @@ mod tests {
             power,
             aoe,
             aoe_radius: 0,
+            ready: true,
         }
     }
 
@@ -259,6 +277,7 @@ mod tests {
             height: 20,
             winner: None,
             entities,
+            declared: vec![],
         }
     }
 
@@ -280,7 +299,8 @@ mod tests {
         } = &cmd
         {
             let card = &me.spellcards[*card_index as usize];
-            let blast = super::blast_cells(card.aoe, card.aoe_radius, *target);
+            let blast =
+                super::blast_cells(Coord::new(me.x, me.y), card.aoe, card.aoe_radius, *target);
             assert!(
                 !blast.contains(&Coord::new(ally.x, ally.y)),
                 "issued cast {target:?} blasts ally at ({},{})",
@@ -306,6 +326,24 @@ mod tests {
             }
             other => panic!("expected a cast at the killable foe, got {other:?}"),
         }
+    }
+
+    /// With nothing to cast, the brain leaves the cells of a declared card by
+    /// the shortest way instead of closing in.
+    #[test]
+    fn walks_out_of_a_declared_card() {
+        let me = EntityView {
+            ap: 0,
+            ..unit(0, 0, 5, 5, 100)
+        };
+        let mut v = view(vec![me, unit(1, 2, 9, 5, 100)]);
+        let cells = blast_cells(Coord::new(9, 5), 2, 1, Coord::new(5, 5));
+        v.declared = vec![(1, cells.clone())];
+        let Command::Move { path, .. } = ScriptedPolicy.decide(&v, 0) else {
+            panic!("must walk out");
+        };
+        assert_eq!(path.len(), 2);
+        assert!(!cells.contains(path.last().unwrap()));
     }
 
     /// #169: after the weak enemy dies mid-battle, the SAME policy instance

@@ -79,6 +79,9 @@ fn mob_tier_kit(class: hakurei_core::world::character::ClassId, tier: u32) -> Ki
     }
 }
 
+/// HP of a boss's guards, as a share of what the same mob has without a boss.
+const GUARD_HP_PCT: u32 = 70;
+
 /// Apply the enemy-side difficulty rung to a built scenario world.
 ///
 /// Call on the freshly built scenario (before or after the player entity is
@@ -103,20 +106,20 @@ pub fn apply_enemy_tier_scaling(w: &mut World, tier: u32, scenario: &str) {
     // mobs by the flat bulk table.
     let (mob_bulk, boss_factor): (u32, u32) = match tier {
         0..=2 => (100, 100),
-        3..=6 => (145, 125),
-        _ => (180, 140),
+        3..=6 => (125, 115),
+        _ => (140, 125),
     };
     // SDM gatekeeper threat coupling (#389): after the mansion's one losable
     // cell vanished, the marquee raid had become the SAFEST named scenario —
     // inverting the EoSD final-stage identity. Tier-couple the authored boss
     // only: at the mid/top rungs Remilia's hp_override scales above the
-    // generic boss factor (185/230) with an aggression budget (+3ap/+2mp,
+    // generic boss factor with an aggression budget (+3ap/+2mp,
     // +4ap/+3mp), restoring genuinely losable mansions without touching L1.
     let is_sdm = scenario == "scarlet_devil_mansion";
     let sdm_boss_factor: u32 = match tier {
         0..=2 => 100,
-        3..=6 => 185,
-        _ => 230,
+        3..=6 => 150,
+        _ => 180,
     };
     let sdm_boss_budget: Option<(u32, u32)> = match tier {
         0..=2 => None,
@@ -129,6 +132,14 @@ pub fn apply_enemy_tier_scaling(w: &mut World, tier: u32, scenario: &str) {
         .filter(|(_, e)| !is_player_team(e.faction))
         .map(|(id, _)| *id)
         .collect();
+    // A boss and her guards fight as one side, so guards carry less of the HP
+    // than mobs that are the whole fight.
+    let has_boss = enemy_ids.iter().any(|id| w.entities[id].max_hp != 100);
+    let mob_hp = if has_boss {
+        mob_bulk * GUARD_HP_PCT / 100
+    } else {
+        mob_bulk
+    };
     for id in enemy_ids {
         // Bulk alone saturates (#370/#364): the ladder stretched duration
         // without moving the win split. Couple tier to enemy KIT power: at
@@ -153,8 +164,8 @@ pub fn apply_enemy_tier_scaling(w: &mut World, tier: u32, scenario: &str) {
                 }
             }
         } else {
-            e.max_hp = mob_bulk;
-            e.hp = mob_bulk;
+            e.max_hp = mob_hp;
+            e.hp = mob_hp;
         }
         if scale_enemy_kits {
             if is_boss_entity {
@@ -220,11 +231,11 @@ mod tests {
     fn mid_rung_scales_bulk_and_sdm_gatekeeper() {
         let w = scaled("scarlet_devil_mansion", 3);
         let boss = &w.entities[&2];
-        assert_eq!(boss.max_hp, 407, "220 * 185/100 — SDM tier-coupled factor");
+        assert_eq!(boss.max_hp, 330, "220 * 150/100 — SDM tier-coupled factor");
         for id in enemy_ids(&w) {
             let e = &w.entities[&id];
-            if e.max_hp != 407 {
-                assert_eq!(e.max_hp, 145, "mid-rung mob bulk");
+            if e.max_hp != 330 {
+                assert_eq!(e.max_hp, 87, "a guard has 70% of the mid-rung bulk");
             }
         }
         assert_eq!(w.boss_phases.get(&2).map(|p| p.cards.len()), Some(3));
@@ -244,17 +255,17 @@ mod tests {
             let authored = bamboo0.entities.get(&id).map(|e| e.max_hp).unwrap_or(100);
             let e = &bamboo.entities[&id];
             if authored == 100 {
-                assert_eq!(e.max_hp, 180, "top-rung mob bulk (ambush fairy included)");
+                assert_eq!(e.max_hp, 98, "guards have 70% of the top-rung bulk");
                 assert_eq!(
                     e.spellcard_set.len(),
                     3,
                     "#370: top-rung mobs earn the tier kit"
                 );
             } else {
-                // Bamboo's authored boss override is 150 hp — factor 140.
+                // Bamboo's authored boss override is 150 hp — factor 125.
                 assert_eq!(
                     e.max_hp,
-                    authored * 140 / 100,
+                    authored * 125 / 100,
                     "top-rung authored-boss factor"
                 );
             }
@@ -264,9 +275,9 @@ mod tests {
         for id in enemy_ids(&w) {
             let authored = skirmish0.entities[&id].max_hp;
             let expected = if authored == 100 {
-                180
+                140
             } else {
-                authored * 140 / 100
+                authored * 125 / 100
             };
             assert_eq!(
                 w.entities[&id].max_hp, expected,
