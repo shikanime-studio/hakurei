@@ -10,6 +10,7 @@ use crate::char_select::CharSelect;
 use crate::deck::DeckScreen;
 use crate::net::{Command, ProjectionUpdate};
 use crate::prelude::Prelude;
+use crate::story_view::StoryView;
 use crate::zone_map::ZoneMap;
 
 use gpui::{
@@ -60,6 +61,10 @@ pub struct Shell {
     pub prelude_view: gpui::Entity<Prelude>,
     /// The zone map view, shown on the world hub above the deck picker.
     pub zone_view: gpui::Entity<ZoneMap>,
+    /// The quest line on the world hub, and the dialogue over any screen.
+    pub story_view: gpui::Entity<StoryView>,
+    /// Channels of the story task (taken when it starts).
+    pub story_net: Option<crate::story_view::StoryNet>,
     /// Current zone id (from the overworld task).
     pub zone: Option<String>,
     /// Overworld task lifecycle + channels (taken when it starts).
@@ -98,7 +103,7 @@ pub struct Shell {
 }
 
 impl Render for Shell {
-    fn render(&mut self, _window: &mut gpui::Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
         let next = self.screen.next();
         let this = self.this.clone();
         let this_help = this.clone();
@@ -129,6 +134,7 @@ impl Render for Shell {
                 .size_full()
                 .flex()
                 .flex_col()
+                .child(crate::story_view::goal_line(&self.story_view, cx))
                 .child(self.zone_view.clone())
                 .child(self.deck_view.clone())
                 .into_any_element(),
@@ -182,6 +188,7 @@ impl Render for Shell {
                     }),
             )
             .child(body)
+            .child(self.story_view.clone())
             .child(if show_help {
                 help_overlay(this_help)
             } else {

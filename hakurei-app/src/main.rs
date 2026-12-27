@@ -8,6 +8,7 @@
 //! - `shell` — root view + screen state machine (Login → CharacterSelect →
 //!   World → Battle)
 //! - `auth_screen`, `char_select`, `deck`, `battle_view` — the per-screen UIs
+//! - `story_view` — the story: quest line, dialogue and its gRPC task
 //! - `net` — background gRPC task, framework-agnostic
 //! - `auth`, `session_store`, `config` — session/config plumbing
 //!
@@ -29,6 +30,7 @@ mod net;
 mod prelude;
 mod session_store;
 mod shell;
+mod story_view;
 mod zone_map;
 
 use auth::{AuthConfig, Session};
@@ -39,6 +41,7 @@ use deck::DeckScreen;
 use net::{Command, ProjectionUpdate};
 use prelude::Prelude;
 use shell::{Screen, Shell};
+use story_view::StoryView;
 use zone_map::ZoneMap;
 
 use gpui::{AppContext, Application, Bounds, Context, WeakEntity, WindowBounds, WindowOptions};
@@ -74,6 +77,10 @@ fn main() {
     // back through their own update channel.
     let (travel_tx, travel_rx) = mpsc::unbounded_channel::<String>();
     let (ow_tx, ow_rx) = mpsc::unbounded_channel::<ProjectionUpdate>();
+
+    // Story: finished talks to the server; the player's progress back.
+    let (story_cmd_tx, story_cmd_rx) = mpsc::unbounded_channel::<story_view::StoryCommand>();
+    let (story_tx, story_rx) = mpsc::unbounded_channel::<Option<String>>();
 
     // Dev mode (no SSO_ISSUER_URL): log in as a local guest and skip the
     // login screen — the offline demo keeps working without an IdP.
@@ -113,6 +120,7 @@ fn main() {
         let zone_view = cx.new(|_| ZoneMap::new(travel_tx.clone()));
         let weak_zone = zone_view.downgrade();
         let _ = zone_view.update(cx, |z, _| z.this = Some(weak_zone));
+        let story_view = cx.new(|_| StoryView::new(story_cmd_tx.clone()));
         let shell = cx.new(|_| Shell {
             screen: if dev_mode {
                 Screen::Prelude
@@ -123,6 +131,8 @@ fn main() {
             show_help: false,
             prelude_view,
             zone_view,
+            story_view,
+            story_net: Some((story_tx, story_cmd_rx)),
             zone: None,
             ow_started: false,
             travel_rx: Some(travel_rx),
@@ -158,6 +168,7 @@ fn main() {
         let mut deck_rx = deck_rx;
         let mut prelude_rx = prelude_rx;
         let mut ow_rx = ow_rx;
+        let mut story_rx = story_rx;
         shell.update(cx, |shell, cx| {
             // #432: take the snapshot channel and battle view out of the shell
             // for the forwarding task.
@@ -188,6 +199,9 @@ fn main() {
             cx.spawn(async move |this: WeakEntity<Shell>, cx: &mut gpui::AsyncApp| {
                 while let Some(choice) = deck_rx.recv().await {
                     let _ = this.update(cx, move |shell: &mut Shell, cx: &mut Context<Shell>| {
+                        let story_duel = shell
+                            .story_view
+                            .update(cx, |story, cx| story.open_duel(cx));
                         // Story beat for the zone we're standing in.
                         let (intro, scenario) = shell
                             .zone
@@ -200,6 +214,12 @@ fn main() {
                                 (intro, Some(name.to_string()))
                             })
                             .unwrap_or((None, None));
+                        // The duel of the current story step has its own
+                        // dialogue, shown over the battle.
+                        let (intro, scenario) = match story_duel {
+                            Some(duel) => (None, Some(duel.to_string())),
+                            None => (intro, scenario),
+                        };
                         let bv = shell.battle_view.clone();
                         let _ = bv.update(cx, move |b, _| {
                             b.intro = intro;
@@ -236,7 +256,10 @@ fn main() {
                 while let Some(upd) = update_rx.recv().await {
                     if let ProjectionUpdate::Snapshot(world) = upd {
                         let bv = battle_view.clone();
-                        let _ = this.update(cx, move |_shell: &mut Shell, cx: &mut Context<Shell>| {
+                        let _ = this.update(cx, move |shell: &mut Shell, cx: &mut Context<Shell>| {
+                            shell
+                                .story_view
+                                .update(cx, |story, cx| story.battle_changed(&world, cx));
                             let _ = bv.update(cx, move |b: &mut BattleScreen, cx: &mut Context<BattleScreen>| {
                                 b.world = Some(world);
                                 cx.notify();
@@ -263,6 +286,11 @@ fn main() {
                                         shell.ow_tx.take().expect("ow_tx"),
                                         shell.travel_rx.take().expect("travel_rx"),
                                     );
+                                    story_view::spawn_story_task(
+                                        shell.addr.clone(),
+                                        shell.session.clone(),
+                                        shell.story_net.take().expect("story_net"),
+                                    );
                                 }
                                 shell.screen = Screen::Prelude;
                             }
@@ -287,9 +315,27 @@ fn main() {
                         shell.ow_tx.take().expect("ow_tx"),
                         shell.travel_rx.take().expect("travel_rx"),
                     );
+                    story_view::spawn_story_task(
+                        shell.addr.clone(),
+                        None,
+                        shell.story_net.take().expect("story_net"),
+                    );
                 }
             });
         }
+        // Story progress → quest line and dialogue.
+        let weak_story = weak2.clone();
+        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
+            while let Some(finished) = story_rx.recv().await {
+                let _ = weak_story.update(cx, move |shell: &mut Shell, cx: &mut Context<Shell>| {
+                    shell
+                        .story_view
+                        .update(cx, |story, cx| story.progress(finished, cx));
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
         // Prelude "Begin" → character select.
         let weak_prelude = weak2.clone();
         let weak_ow = weak2.clone();
@@ -312,6 +358,10 @@ fn main() {
                 if let ProjectionUpdate::Location(zone) = upd {
                     let _ = this.update(cx, move |shell: &mut Shell, cx: &mut Context<Shell>| {
                         shell.zone = Some(zone.clone());
+                        let here = zone.clone();
+                        shell
+                            .story_view
+                            .update(cx, |story, cx| story.moved_to(here, cx));
                         let zv = shell.zone_view.clone();
                         let _ = zv.update(cx, move |z, _| z.current = Some(zone));
                         cx.notify();
