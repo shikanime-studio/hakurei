@@ -2,14 +2,6 @@ name: App
 "on":
   workflow_call: {}
   workflow_dispatch: {}
-  pull_request:
-    branches:
-      - main
-    types:
-      - opened
-      - reopened
-      - synchronize
-      - ready_for_review
 permissions:
   contents: read
 jobs:
@@ -20,7 +12,7 @@ jobs:
       CARGO_TARGET_DIR: /tmp/htarget
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-gnu

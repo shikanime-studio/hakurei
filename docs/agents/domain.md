@@ -8,7 +8,7 @@ Single-context repository: one Cargo workspace with seven crates.
   2021).
 - **Client UI:** gpui 0.2 in `hakurei-app` (ADR-0008; Bevy fully removed).
 - **Developer environment:** Nix flakes + devenv (bootstrapped from
-  `shikanime-studio/devlib`, `default` template).
+  `shikanime-labs/devlib`, `default` template).
 - **Build/format:** `nix fmt`, `nix flake check --no-pure-eval` (local verify).
 
 ## Architecture notes

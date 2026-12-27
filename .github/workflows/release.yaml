@@ -7,7 +7,7 @@ permissions:
       - main
       - release-[0-9]+.[0-9]+
     tags:
-      - v[0-9]+.[0-9]+.[0-9]+*
+      - v?[0-9]+.[0-9]+.[0-9]+*
   workflow_call:
     secrets:
       CACHIX_AUTH_TOKEN:
@@ -21,44 +21,44 @@ permissions:
         required: true
 jobs:
   nix:
-    uses: ./.github/workflows/nix.yaml
     permissions:
       contents: read
       packages: write
     secrets:
       CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
       OPERATOR_PRIVATE_KEY: ${{ secrets.OPERATOR_PRIVATE_KEY }}
+    uses: $/.github/workflows/nix.yaml
+    with:
+      cachix-name: shikanime-studio
   release:
-    if: (startsWith(github.ref, 'refs/tags/v')) || (github.event_name ==
-      'workflow_dispatch' && startsWith(github.event.inputs.ref_name, 'v'))
+    if: (startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && startsWith(github.event.inputs.ref_name, 'v'))
     needs:
-      - skaffold
       - nix
+      - skaffold
     permissions:
       contents: write
     runs-on: ubuntu-slim
     steps:
       - id: createGithubAppToken
         continue-on-error: true
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
         with:
-          app-id: ${{ vars.OPERATOR_APP_ID }}
+          client-id: ${{ vars.OPERATOR_APP_CLIENT_ID }}
           permission-contents: write
           permission-workflows: write
           private-key: ${{ secrets.OPERATOR_PRIVATE_KEY }}
-      - uses: shikanime-labs/actions/nix/setup@v9
+      - uses: shikanime-labs/actions/nix/setup@828331746add6a711dcf500185900c0b5547f273 # v10.0.0
         with:
           github-token: ${{ steps.createGithubAppToken.outputs.token }}
-      - uses: shikanime-labs/actions/checkout@v9
+      - uses: shikanime-labs/actions/checkout@828331746add6a711dcf500185900c0b5547f273 # v10.0.0
         with:
           github-token: ${{ steps.createGithubAppToken.outputs.token }}
-      - uses: shikanime-labs/actions/release@v9
+      - uses: shikanime-labs/actions/release@828331746add6a711dcf500185900c0b5547f273 # v10.0.0
         with:
           github-token: ${{ steps.createGithubAppToken.outputs.token }}
           ref: ${{ github.ref_name || github.event.inputs.ref_name }}
           repo: ${{ github.repository }}
   skaffold:
-    uses: ./.github/workflows/skaffold.yaml
     needs:
       - nix
     permissions:
@@ -67,3 +67,4 @@ jobs:
     secrets:
       CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
       OPERATOR_PRIVATE_KEY: ${{ secrets.OPERATOR_PRIVATE_KEY }}
+    uses: $/.github/workflows/skaffold.yaml

@@ -15,13 +15,13 @@
       "locked": {
         "lastModified": 1787514266,
         "narHash": "sha256-HHHMzsa4/qkOUTANn2tO06sEJCq2nPV9EpDhCGdR1Pg=",
-        "owner": "shikanime-studio",
+        "owner": "shikanime-labs",
         "repo": "automata",
         "rev": "c7bb96e0bb76ada063bb7d5e25c5cf0051d42a5c",
         "type": "github"
       },
       "original": {
-        "owner": "shikanime-studio",
+        "owner": "shikanime-labs",
         "repo": "automata",
         "type": "github"
       }
@@ -201,15 +201,15 @@
         ]
       },
       "locked": {
-        "lastModified": 1792236550,
-        "narHash": "sha256-JHwvmbY4i5AH0S35FB4r0QHC8iFaSDYG5m6A/OSTUkY=",
-        "owner": "shikanime-studio",
+        "lastModified": 1798116363,
+        "narHash": "sha256-yymNYUGjhEKp8heuDWKuzQL1pR3999yG+psHZBwPbVg=",
+        "owner": "shikanime-labs",
         "repo": "devlib",
-        "rev": "87aef11f6883dd8db209267a8b7c6005c6e14873",
+        "rev": "5e4adcf5cb8233d5c020f65984664304070ece3a",
         "type": "github"
       },
       "original": {
-        "owner": "shikanime-studio",
+        "owner": "shikanime-labs",
         "repo": "devlib",
         "type": "github"
       }
@@ -245,13 +245,13 @@
       "locked": {
         "lastModified": 1767742964,
         "narHash": "sha256-JDjQouLz99JsUhSCSbSLlVYDwCQuYbIJuZd3D32GPAc=",
-        "owner": "shikanime-studio",
+        "owner": "shikanime-labs",
         "repo": "devlib",
         "rev": "55e3b9ed9fad5cd881f3e02ffbc046cfe33441b5",
         "type": "github"
       },
       "original": {
-        "owner": "shikanime-studio",
+        "owner": "shikanime-labs",
         "repo": "devlib",
         "type": "github"
       }
@@ -826,11 +826,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796401956,
-        "narHash": "sha256-412xigw3RdQz7yTs02drHCb8OT1Pklbp4y/gpL98OXg=",
+        "lastModified": 1798050739,
+        "narHash": "sha256-uOCce71tMxvT062XrNzXsvcDsCkxTd8IXO7AfgCQ0hE=",
         "owner": "shikanime-labs",
         "repo": "wharf",
-        "rev": "5ec981725357715a9d9dd9821bc253774c8a635f",
+        "rev": "7317db342992d4a221474b8bb57e36925a5da99b",
         "type": "github"
       },
       "original": {
