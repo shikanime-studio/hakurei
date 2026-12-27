@@ -196,6 +196,8 @@ pub struct ZoneMap {
     hover: Option<Coord>,
     notice: Option<(String, Instant)>,
     offline: bool,
+    /// Where the player goes on to when the connection is back.
+    heading: Option<Coord>,
     /// Where the land was last painted.
     view: Rc<Cell<Option<View>>>,
     atlas: Arc<RenderImage>,
@@ -222,6 +224,7 @@ impl ZoneMap {
             hover: None,
             notice: None,
             offline: false,
+            heading: None,
             view: Rc::default(),
             atlas: atlas::draw(),
             atlas_large: false,
@@ -252,39 +255,55 @@ impl ZoneMap {
         let now = Instant::now();
         match update {
             WorldUpdate::Arrived(there) => {
-                self.offline = false;
                 self.unanswered = self.unanswered.saturating_sub(1);
-                if self.unanswered == 0 {
-                    self.settle(there, now);
-                }
+                self.hear(there, now);
             }
-            WorldUpdate::Here(here) => {
-                self.offline = false;
-                if self.unanswered == 0 {
-                    self.settle(here, now);
-                }
-            }
+            WorldUpdate::Here(here) => self.hear(here, now),
             WorldUpdate::Others(others) => self.meet(others, now),
             WorldUpdate::Level(_) => {}
             WorldUpdate::Refused(why) => {
                 self.unanswered = self.unanswered.saturating_sub(1);
                 self.notice = Some((why, now));
             }
+            WorldUpdate::Unanswered => self.unanswered = self.unanswered.saturating_sub(1),
             WorldUpdate::Offline(why) => {
+                if !self.offline && self.me.walking(now) {
+                    // Nobody saves the steps they take now.
+                    self.heading = Some(self.me.goal());
+                    self.me = Walker::at(self.me.next_cell(now), now);
+                    self.told = 0;
+                }
                 self.offline = true;
                 self.notice = Some((why, now));
             }
         }
     }
 
-    /// The server says where the player is.
+    /// The server is there and says where the player is.
+    fn hear(&mut self, there: Location, now: Instant) {
+        if self.offline {
+            self.offline = false;
+            self.notice = None;
+        }
+        if self.unanswered > 0 {
+            return;
+        }
+        let fighting = there.battle_id.is_some();
+        self.settle(there, now);
+        if let Some(goal) = self.heading.take().filter(|_| !fighting) {
+            self.walk_to(goal);
+        }
+    }
+
+    /// Put the player where the server says.
     fn settle(&mut self, there: Location, now: Instant) {
         let cell = there.cell.unwrap_or_default();
         let cell = Coord::new(cell.x, cell.y);
         if self.arrived && self.me.path[self.told] == cell {
             return;
         }
-        if self.arrived && cell == SHRINE_CELL {
+        // Somebody whose walk was cut off has not lost a battle.
+        if self.arrived && cell == SHRINE_CELL && self.heading.is_none() {
             self.notice = Some(("You wake up at the shrine.".into(), now));
         }
         self.arrived = true;
@@ -318,6 +337,10 @@ impl ZoneMap {
     fn walk_to(&mut self, cell: Coord) {
         let now = Instant::now();
         if !self.arrived {
+            return;
+        }
+        if self.offline {
+            self.heading = Some(cell);
             return;
         }
         let Some(route) = route(self.me.next_cell(now), cell) else {
@@ -390,7 +413,7 @@ impl ZoneMap {
             let (w, h) = zone.size();
             let middle = zone.cell((w / 2, h / 2));
             let (x, y) = atlas::spot((middle.x as f32, middle.y as f32), wide);
-            const LABEL: f32 = 104.0;
+            const LABEL: f32 = 76.0;
             div()
                 .id(zone.id)
                 .absolute()
@@ -726,6 +749,21 @@ mod tests {
         map.apply(WorldUpdate::Refused("no".into()));
         map.apply(WorldUpdate::Here(here(SHRINE_CELL)));
         assert_eq!(map.me.goal(), SHRINE_CELL, "the server has the say");
+    }
+
+    #[test]
+    fn a_walk_waits_for_a_lost_connection() {
+        let (mut map, mut sent) = map();
+        map.apply(WorldUpdate::Here(here(SHRINE_CELL)));
+        map.walk_to(step(0, 2));
+        assert!(sent.try_recv().is_ok());
+        map.apply(WorldUpdate::Unanswered);
+        map.apply(WorldUpdate::Offline("gone".into()));
+        assert!(!map.me.walking(Instant::now()), "they stop");
+        map.apply(WorldUpdate::Here(here(SHRINE_CELL)));
+        assert!(map.notice.is_none());
+        assert!(matches!(sent.try_recv(), Ok(WorldCommand::Walk(c)) if c == step(0, 2)));
+        assert_eq!(map.me.goal(), step(0, 2));
     }
 
     #[test]

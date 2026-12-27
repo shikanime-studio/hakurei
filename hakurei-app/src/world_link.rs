@@ -38,6 +38,8 @@ pub enum WorldUpdate {
     Level(u32),
     /// The server refused a walk. `Here` with the true position follows.
     Refused(String),
+    /// The server could not be reached with a walk.
+    Unanswered,
     Offline(String),
 }
 
@@ -104,6 +106,9 @@ pub fn spawn(
                     Some(Ok(there)) => {
                         let _ = updates.send(WorldUpdate::Arrived(there.into_inner()));
                         continue;
+                    }
+                    Some(Err(e)) if e.code() == tonic::Code::Unavailable => {
+                        let _ = updates.send(WorldUpdate::Unanswered);
                     }
                     Some(Err(e)) => {
                         let _ = updates.send(WorldUpdate::Refused(e.message().to_string()));

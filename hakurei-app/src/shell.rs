@@ -114,7 +114,7 @@ impl Shell {
                 self.level = *level;
             }
             WorldUpdate::Offline(_) => self.offline = true,
-            WorldUpdate::Arrived(_) | WorldUpdate::Refused(_)
+            WorldUpdate::Arrived(_) | WorldUpdate::Refused(_) | WorldUpdate::Unanswered
                 if self.giving_up == GivingUp::Sent =>
             {
                 self.giving_up = GivingUp::No;
@@ -332,6 +332,7 @@ impl Render for Shell {
                     .h(gpui::px(32.0))
                     .border_1()
                     .border_color(gpui::rgb(0x888888))
+                    .bg(gpui::rgba(0x15131be0))
                     .rounded_full()
                     .flex()
                     .items_center()
