@@ -147,7 +147,13 @@ impl Shell {
     fn enter_battle(&mut self, scenario: &'static str, join: Join, cx: &mut Context<Self>) {
         self.scenario = scenario;
         self.giving_up = GivingUp::No;
-        self.battle_view.update(cx, |b, _| b.open(scenario));
+        self.battle_view.update(cx, |b, _| {
+            b.open(scenario);
+            if matches!(join, Join::Back(_)) {
+                // Its opening was read before.
+                b.intro = None;
+            }
+        });
         let _ = self.join_tx.send(join);
         self.screen = Screen::Battle;
     }
