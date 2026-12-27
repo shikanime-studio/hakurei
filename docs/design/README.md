@@ -11,6 +11,8 @@ issues #2–#5. Companion to `docs/adr/` and `docs/agents/`.
   and what each form leaves out.
 - [characters.md](characters.md): Touhou character + faction data (reskin
   bible).
+- [story.md](story.md): the story of the game, its chapters, and how a step
+  works.
 - [lore.md](lore.md): Touhou lore: regions, characters, factions, spellcard
   canon, mapping to game.
 - [roadmap.md](roadmap.md): Milestone map of issues #1–#5, greyboxing gates, KPI

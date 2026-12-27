@@ -148,6 +148,11 @@ erDiagram
         text zone
         timestamptz seen
     }
+    story {
+        text subject PK
+        text finished
+        timestamptz updated
+    }
     node {
         text url PK
         timestamptz expires
@@ -181,6 +186,8 @@ erDiagram
   "Play again" returns to.
 - `node` lists the live servers. `location` has no row for a player who never
   left the shrine.
+- `story.finished` is the id of the last story step the player finished
+  ([story.md](story.md)).
 - A `character_sheet` row needs its `account` row first. `SelectCharacter`
   creates it.
 - No RPC reads or writes `inventory`, `recipe` or `market_order`.

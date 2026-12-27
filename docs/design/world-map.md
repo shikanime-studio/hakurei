@@ -57,7 +57,8 @@ population and force streaming/sharding into the sim — rejected for now (see
 Campaign order follows game release order, each chapter unlocking the next: TH06
 (live) → TH07 Netherworld → TH08 Bamboo Forest → TH10 Youkai Mountain → TH11
 Former Hell → TH15 Lunar raid. Zone `role` flips `Planned → Pve` as each
-chapter's encounters land in the content crate.
+chapter's encounters land in the content crate. The incident told in each
+chapter is our own: see [story.md](story.md).
 
 ## Traversal rules
 
