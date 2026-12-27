@@ -8,4 +8,7 @@ license.workspace = true
 [dependencies]
 hakurei-proto.workspace = true
 # TLS-aware client dialing, matching the server's provider choice (#211).
-tonic = { workspace = true, features = ["tls-ring"] }
+tonic = { workspace = true, features = ["tls-ring", "tls-webpki-roots"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "net", "rt", "io-util"] }

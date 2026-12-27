@@ -308,6 +308,11 @@ server. `skaffold.yaml` builds that image and renders the Kustomize overlays in
 `manifests/overlays/` (`local` and `nishir`). Each overlay runs one replica with
 TCP probes.
 
+Every push to `main` moves the server image's `latest` tag. The nishir cluster
+follows that tag from
+[shikanime-labs/manifests](https://github.com/shikanime-labs/manifests/tree/main/apps/hakurei),
+which holds the manifests that are deployed.
+
 CI runs `nix flake check` (pre-commit hooks and formatting), builds the Nix
 packages, runs `cargo check` on the app for Windows, and runs `cargo test`
 against Postgres for every other crate (`.github/workflows/test.yaml`). The
