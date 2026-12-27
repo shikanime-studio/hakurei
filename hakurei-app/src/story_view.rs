@@ -251,12 +251,13 @@ impl Render for StoryView {
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .child(
+                    // Narration has no speaker.
+                    .children((!line.who.is_empty()).then(|| {
                         gpui::div()
                             .text_sm()
                             .text_color(gpui::rgb(0xffd479))
-                            .child(line.who),
-                    )
+                            .child(line.who)
+                    }))
                     .child(
                         gpui::div()
                             .flex_1()
