@@ -202,6 +202,10 @@ thinking is worth. These targets are **Proposed**.
 Difficulty settings borrow the names Easy, Normal, Hard and Lunatic. Harder
 settings add marked cells and new cards before they add health.
 
+A fight already gets easier for a player who keeps losing it. From the second
+loss or draw, its enemies weaken a step each time, up to three steps, and a win
+takes one step back.
+
 ## Characters
 
 Each character answers danger in their own way, so a pair covers what one
@@ -239,7 +243,7 @@ one card, so their first duels hold no decision.
 | Deck size               | 2 cards at level 3, 3 at level 5                                  | 4 at level 3, 5 at level 5, 6 at level 9                           |
 | Cards per character     | 3 or 4                                                            | 8 to 10, so decks differ between players                           |
 | Points at higher levels | +1 AP at level 5, more AP at levels 7 and 9, and +1 MP at level 9 | Unchanged                                                          |
-| Spell points            | Free, up to 5 per card at level 1                                 | Earned one per level, and refunded at the shrine                   |
+| Spell points            | One per level gained for each character, up to 5 per card         | Unchanged, and refunded at the shrine                              |
 | Experience              | 100 for a win, 60 for a loss, falling with repeats                | Same shape, scaled by the fight's level and difficulty             |
 
 New cards come from people and events, never from random packs. Beating a boss
