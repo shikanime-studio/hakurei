@@ -45,6 +45,10 @@ const HAND_H: f32 = 158.0;
 /// How long End turn stays disabled when no snapshot answers it.
 const END_TURN_WAIT: Duration = Duration::from_secs(3);
 
+/// How long End turn stays disabled in any case. The answer can arrive between
+/// the clicks of a double click.
+const END_TURN_SETTLE: Duration = Duration::from_millis(600);
+
 pub struct BattleScreen {
     world: Option<ProjectionWorld>,
     /// Armed hand card (click a card, then a board cell to cast).
@@ -60,9 +64,9 @@ pub struct BattleScreen {
     reset_tx: mpsc::UnboundedSender<()>,
     /// Currently hovered cell.
     hover: Option<(i32, i32)>,
-    /// When End turn was sent. A second click before the next snapshot would
+    /// When End turn was sent, and whether a snapshot has answered it. A second click before the next snapshot would
     /// end the next character's turn too: the request names no character.
-    ending_turn: Option<Instant>,
+    ending_turn: Option<(Instant, bool)>,
     /// Trouble with the connection or the battle, in the player's words.
     notice: Option<String>,
     /// Window position of the board, written while it is laid out.
@@ -165,7 +169,9 @@ impl BattleScreen {
         if turn_changed {
             self.selected = None;
         }
-        self.ending_turn = None;
+        if let Some((_, answered)) = &mut self.ending_turn {
+            *answered = true;
+        }
         self.notice = None;
         self.world = Some(world);
     }
@@ -175,10 +181,16 @@ impl BattleScreen {
         self.notice = notice;
     }
 
-    /// End turn was sent and nothing has answered it yet.
+    /// End turn was just sent, or nothing has answered it yet.
     fn is_ending_turn(&self) -> bool {
-        self.ending_turn
-            .is_some_and(|sent| sent.elapsed() < END_TURN_WAIT)
+        self.ending_turn.is_some_and(|(sent, answered)| {
+            sent.elapsed()
+                < if answered {
+                    END_TURN_SETTLE
+                } else {
+                    END_TURN_WAIT
+                }
+        })
     }
 
     fn end_turn(&mut self, cx: &mut Context<Self>) {
@@ -188,13 +200,15 @@ impl BattleScreen {
             return;
         }
         self.selected = None;
-        self.ending_turn = Some(Instant::now());
+        self.ending_turn = Some((Instant::now(), false));
         let _ = self.cmd_tx.send(Command::EndTurn);
         cx.notify();
-        // Without an answer, redraw once the button works again.
+        // Redraw when the button works again.
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(END_TURN_WAIT).await;
-            let _ = this.update(cx, |_, cx| cx.notify());
+            for wait in [END_TURN_SETTLE, END_TURN_WAIT - END_TURN_SETTLE] {
+                cx.background_executor().timer(wait).await;
+                let _ = this.update(cx, |_, cx| cx.notify());
+            }
         })
         .detach();
     }
