@@ -92,7 +92,7 @@ async fn enemies_scale_with_the_level() {
     let enemies: Vec<_> = world.entities.iter().filter(|e| e.faction > 1).collect();
     assert!(!enemies.is_empty());
     for e in enemies {
-        assert_eq!(e.max_hp, 180, "a level-7 skirmish fields the top rung");
+        assert_eq!(e.max_hp, 140, "a level-7 skirmish fields the top rung");
     }
 }
 

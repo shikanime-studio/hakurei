@@ -284,7 +284,7 @@ impl BattleActor {
         if revision != self.args.revision || !state.server_acts() {
             return;
         }
-        if let Err(e) = self.commit(play_server_turn(state.world.clone())).await {
+        if let Err(e) = self.commit(ai::play_turn(state.world.clone())).await {
             tracing::warn!(battle = self.args.id, error = %e, "server turn not saved; will retry");
             self.schedule_server_turn(RETRY_DELAY);
         }
@@ -378,18 +378,6 @@ impl BattleActor {
     }
 }
 
-/// One action for the active entity, then the end of its turn.
-fn play_server_turn(mut world: World) -> World {
-    let actor = world.active_entity;
-    if world.entities.get(&actor).is_some_and(|e| e.alive) {
-        let command = ai::decide(&world, actor);
-        if command != Command::EndTurn {
-            world = step(world, command).0;
-        }
-    }
-    step(world, Command::EndTurn).0
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -454,6 +442,6 @@ mod tests {
         assert!(!state.server_acts());
         state.world.entities.get_mut(&0).unwrap().alive = false;
         assert!(state.server_acts());
-        assert_eq!(play_server_turn(state.world).active_entity, 1);
+        assert_eq!(ai::play_turn(state.world).active_entity, 1);
     }
 }

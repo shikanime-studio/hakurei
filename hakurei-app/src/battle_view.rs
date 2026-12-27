@@ -140,11 +140,12 @@ impl Render for BattleScreen {
             }
         }
         let mut aoe_cells: std::collections::HashSet<(i32, i32)> = std::collections::HashSet::new();
-        if let (Some(card), Some(h)) = (armed, self.hover) {
-            for c in card
-                .aoe
-                .cells(hakurei_core::world::Coord { x: h.0, y: h.1 }, bounds)
-            {
+        if let (Some(card), Some(from), Some(h)) = (armed, active_pos, self.hover) {
+            for c in card.aoe.cells(
+                hakurei_core::world::Coord::new(from.x, from.y),
+                hakurei_core::world::Coord::new(h.0, h.1),
+                bounds,
+            ) {
                 aoe_cells.insert((c.x, c.y));
             }
         }

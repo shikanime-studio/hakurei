@@ -55,6 +55,8 @@ Architecture decisions are recorded as individual files under `docs/adr/`:
   crates (recorded retroactively).
 - `docs/adr/0010-per-battle-actors.md` — ADR-0010: one world actor per battle
   (recorded retroactively).
+- `docs/adr/0012-declared-spellcards.md` — ADR-0012: declared spellcards, graze
+  and cooldowns
 
 Kameo, Tonic and sqlx are all in use. The early rule that kept them out until
 the simulation was proven no longer applies.

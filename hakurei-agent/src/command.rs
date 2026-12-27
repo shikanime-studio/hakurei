@@ -6,7 +6,7 @@
 //! standalone client (issue #52).
 
 /// Grid coordinate (owned by the agent; converted to `world::Coord` at the wire).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Coord {
     pub x: i32,
     pub y: i32,

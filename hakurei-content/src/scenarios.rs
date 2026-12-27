@@ -127,7 +127,7 @@ pub fn bamboo_forest() -> Scenario {
             Spawn {
                 id: 3,
                 class: CIRNO,
-                faction: FACTION_MOUNTAIN,
+                faction: FACTION_SDM,
                 pos: (7, 8),
                 hp_override: None,
             },
@@ -174,7 +174,7 @@ pub fn scarlet_devil_mansion() -> Scenario {
             Spawn {
                 id: 3,
                 class: CIRNO,
-                faction: FACTION_MOUNTAIN,
+                faction: FACTION_SDM,
                 pos: (5, 3),
                 hp_override: None,
             },
@@ -351,6 +351,22 @@ pub fn find_zone(id: &str) -> Option<&'static Zone> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn enemies_fight_on_one_side() {
+        use hakurei_core::world::character::{is_hostile, is_player_faction};
+        for scenario in all_scenarios() {
+            let foes: Vec<_> = scenario
+                .spawns
+                .iter()
+                .map(|s| s.faction)
+                .filter(|f| !is_player_faction(*f))
+                .collect();
+            for &foe in &foes {
+                assert!(!is_hostile(foes[0], foe), "{}", scenario.name);
+            }
+        }
+    }
 
     #[test]
     fn every_scenario_is_seed_valid() {

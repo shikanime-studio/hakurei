@@ -116,7 +116,7 @@ fn generic_player(w: &World, me: EntityId, style: PlayerStyle) -> Command {
         let reach = (w.entities[&me].pos.x - target.x)
             .abs()
             .max((w.entities[&me].pos.y - target.y).abs()) as u32;
-        if c.ap_cost <= entity.ap && reach <= c.range {
+        if w.ready_card(me, i as u32).is_some() && reach <= c.range {
             let eff = match c.effect {
                 hakurei_core::world::character::SpellEffect::Damage(_) => 0u32,
                 hakurei_core::world::character::SpellEffect::Freeze => 1u32,
