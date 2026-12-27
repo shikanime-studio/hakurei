@@ -141,6 +141,9 @@ impl LobbyService for LobbyServiceImpl {
                     .load(&subject)
                     .await
                     .map_err(storage_failed)?;
+                if standing.battle.is_some() {
+                    return Err(Status::failed_precondition("finish your battle first"));
+                }
                 let finished = self
                     .story
                     .finished(&subject)
@@ -148,9 +151,9 @@ impl LobbyService for LobbyServiceImpl {
                     .map_err(storage_failed)?;
                 let place = standing.spot.place();
                 let story_duel = place.and_then(|p| story_fight(finished.as_deref(), p.id));
-                let (scenario, engages) = match (story_duel, place.map(|p| p.kind)) {
+                let (scenario, at) = match (story_duel, place.map(|p| p.kind)) {
                     (Some(scenario), _) | (_, Some(PlaceKind::Encounter { scenario })) => {
-                        (scenario, Some(subject.as_str()))
+                        (scenario, Some(standing.spot))
                     }
                     _ => {
                         let practice = self.practice_scenario.as_deref().ok_or_else(|| {
@@ -164,7 +167,7 @@ impl LobbyService for LobbyServiceImpl {
                 battle.state.story_step = story_duel
                     .and(current_step(finished.as_deref()))
                     .map(|s| s.id.to_string());
-                (entity, self.battles.create(battle, engages).await?)
+                (entity, self.battles.create(battle, at).await?)
             }
         };
         // Remember an authored build for the next battle.

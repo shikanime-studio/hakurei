@@ -174,6 +174,11 @@ impl StoryView {
         cx.notify();
     }
 
+    /// The place the player stands at.
+    pub fn place(&self) -> Option<&'static Place> {
+        self.story.place
+    }
+
     /// The scenario of the current step, if its duel is fought at `place`.
     pub fn duel_at(&self, place: &Place) -> Option<&'static str> {
         story_fight(self.story.finished.as_ref()?.as_deref(), place.id)

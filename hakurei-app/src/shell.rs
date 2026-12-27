@@ -108,7 +108,14 @@ impl Shell {
     pub fn world_changed(&mut self, update: WorldUpdate, cx: &mut Context<Self>) {
         let mut unfinished = None;
         match &update {
-            WorldUpdate::Level(level) => self.level = *level,
+            WorldUpdate::Level(level) => {
+                // The last win can have widened the deck being declared.
+                if self.level != *level && self.screen == Screen::Deck {
+                    let class = self.class;
+                    self.deck_view.update(cx, |d, _| d.set_class(class, *level));
+                }
+                self.level = *level;
+            }
             WorldUpdate::Offline(_) => self.offline = true,
             WorldUpdate::Arrived(_) | WorldUpdate::Refused(_)
                 if self.giving_up == GivingUp::Sent =>
@@ -180,8 +187,25 @@ impl Shell {
         let scenario = match (self.story_view.read(cx).duel_at(place), place.kind) {
             (Some(duel), _) => duel,
             (None, PlaceKind::Encounter { scenario }) => scenario,
-            _ => return,
+            _ => {
+                let why = "There is nobody left to fight here.";
+                self.zone_view.update(cx, |z, _| z.notify(why.into()));
+                return;
+            }
         };
+        self.declare_for(scenario, cx);
+    }
+
+    /// The player finished a battle and challenges whoever is there now: a duel
+    /// of the story is fought only until it is won.
+    pub fn fight_again(&mut self, (): (), cx: &mut Context<Self>) {
+        self.battle_left((), cx);
+        if let Some(place) = self.story_view.read(cx).place() {
+            self.challenged(place, cx);
+        }
+    }
+
+    fn declare_for(&mut self, scenario: &'static str, cx: &mut Context<Self>) {
         self.scenario = scenario;
         self.join_error = None;
         let (class, level) = (self.class, self.level);
