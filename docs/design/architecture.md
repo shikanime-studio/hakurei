@@ -1,273 +1,367 @@
 # Technical Architecture
 
-> Authoritative world simulation for a single-universe Touhou MMO with
-> Dofus-like tactical combat. Derived from spec issue \#1, build-out
-> issues \#2–\#5, and ADRs \#001–\#006. Diagrams are Mermaid (render on
-> GitHub).
+> As-built description of the code at commit `4be2a5b` (2026-12-17), written
+> from the source rather than from the plan. Where the code and an ADR differ,
+> section 10 says so. Known gaps are in section 11, so the rest of this
+> document can be read as "what runs today".
 
 ## 1. Overview
 
-One shared Gensokyo (**ADR-001**: single authoritative world sim, no sharding)
-driven by a pure, deterministic core:
-`step(state, command) -> (state, Vec<Event>)`. Combat is a Dofus reskin
-(**ADR-002**): turn-based, isometric tactical grid, AP/MP economy, spellcards as
-abilities. Clients are thin viewers; the server owns all state. Telemetry
-(**obs.rs**) is wired as a first-class concern (see `observability.md`).
+Hakurei is a turn-based tactical game with an authoritative server. One pure
+function, `step(world, command) -> (world, events)`, holds all combat rules. A
+Kameo actor owns the live `World` and calls `step`. A Tonic server exposes that
+actor over gRPC. Clients send commands and render full snapshots; they never
+compute game state.
 
-## 2. Crate topology (schema)
+One server process hosts **one shared battle**. Every client joins the same
+`WorldActor`. The code for one actor per battle exists and is tested, but the
+server does not attach it yet (section 11, gap 1).
+
+## 2. Crates
+
+Seven workspace members. Arrows point from a crate to what it depends on.
 
 ```mermaid
-flowchart TB
-    subgraph WS["workspace"]
-        subgraph CORE["hakurei-core"]
-            SIM["world/sim.rs<br/>pure step() seam"]
-            AI["world/ai.rs<br/>pure decide() policy"]
-            ACTOR["world/actor.rs<br/>Kameo WorldActor + event broadcast"]
-            OWN["world/ownership.rs<br/>Owner registry (#15)"]
-        end
-        subgraph SRV["hakurei-server"]
-            WIMPL["world_impl.rs<br/>WorldService (tonic facade)"]
-            LOBBY["lobby.rs<br/>LobbyService (#20)"]
-            BOOT["bootstrap.rs<br/>serve() + AuthInterceptor (ADR-0006)"]
-            SAI["ai.rs<br/>server-side AI driver"]
-            AUTH["auth.rs<br/>JWKS validator"]
-            OBS["obs.rs<br/>tracing + OTel"]
-            PERS["persistence.rs<br/>sqlx/Postgres (deferred, ADR-004)"]
-        end
-        subgraph APP["hakurei-app (Bevy)"]
-            MAIN["main.rs<br/>states + app assembly"]
-            NET["net.rs<br/>bg tokio gRPC client"]
-            AUTHAPP["auth.rs<br/>OIDC + PKCE + refresh"]
-            UI["auth_screen.rs / char_select.rs"]
-            TOUCH["touch.rs<br/>touch -> board"]
-        end
-    end
-    SIM --> ACTOR
-    OWN --> ACTOR
-    AI --> SIM
-    ACTOR -->|"ActorRef"| WIMPL
-    ACTOR -->|"(tick, Event) broadcast"| SAI
-    WIMPL -->|"events"| OBS
-    BOOT -->|"interceptor"| WIMPL
-    BOOT --> LOBBY
-    WIMPL -->|"gRPC Watch/Apply/Lobby RPCs"| NET
-    NET -->|"projection deltas via channel"| MAIN
-    MAIN --> UI
-    MAIN --> TOUCH
-    AUTHAPP -->|"id_token"| NET
+flowchart BT
+    CORE["hakurei-core<br/>rules, AI policy, actor, progression"]
+    CONTENT["hakurei-content<br/>scenarios, zones, campaign, tier scaling"]
+    SERVER["hakurei-server<br/>gRPC, auth, AI driver, persistence"]
+    CLIENT["hakurei-client<br/>generated gRPC client, no UI"]
+    APP["hakurei-app<br/>gpui desktop client"]
+    AGENT["hakurei-agent<br/>autonomous player, JSON gateway"]
+    PLAY["hakurei-playtest<br/>match runner and critique"]
+
+    CONTENT --> CORE
+    SERVER --> CORE
+    SERVER --> CONTENT
+    APP --> CORE
+    APP --> CONTENT
+    APP --> CLIENT
+    AGENT --> CLIENT
+    PLAY --> AGENT
 ```
 
-Crates: `hakurei-core` (domain + actors), `hakurei-server` (Tonic gRPC,
-ADR-005), `hakurei-app` (Bevy thin client). The presence subsystem was cut in
-issue #16. Server modules reflect the post-#18 split; ownership and lobby are
-issues #15/#20; the auth interceptor is ADR-0006.
+| Crate              | Kind      | Depends on (runtime)  | Owns                                            |
+| ------------------ | --------- | --------------------- | ----------------------------------------------- |
+| `hakurei-core`     | library   | none in the workspace | `step`, `ai::decide`, `WorldActor`, XP rules    |
+| `hakurei-content`  | library   | core                  | Scenarios, zones, story text, boss phases       |
+| `hakurei-server`   | lib + bin | core, content         | gRPC services, OIDC, AI driver, Postgres        |
+| `hakurei-client`   | library   | none in the workspace | Generated client stubs, `WorldProjection`       |
+| `hakurei-app`      | binary    | core, content, client | Screens, sign-in, keyring session, net thread   |
+| `hakurei-agent`    | lib + bin | client                | Policies (scripted, random, LLM), stdio gateway |
+| `hakurei-playtest` | lib + bin | agent                 | Campaign runs against spawned servers           |
 
-## 3. Runtime — server model
+Three rules hold in the manifests today (ADR-0009):
+
+- `hakurei-core` depends on no other workspace crate at run time. It uses
+  `hakurei-content` as a dev-dependency only.
+- `hakurei-agent` never links the server or the core at run time, so it sees
+  only what a player sees.
+- The app uses `hakurei-core` for geometry and card data, not for simulation.
+
+## 3. Simulation core
+
+`hakurei-core/src/world/` holds the domain. `step` is the only function that
+changes a `World`.
+
+| Module         | Responsibility                                                     |
+| -------------- | ------------------------------------------------------------------ |
+| `types.rs`     | `World`, `Entity`, `Command`, `Event`, `BossPhases`, `Glyph`       |
+| `sim.rs`       | `step`: turns, movement, spellcards, escalation, boss phases       |
+| `grid.rs`      | Coordinates, Chebyshev range, AoE shapes, pathfinding              |
+| `character.rs` | Classes, spellcards, AP/MP budgets, factions                       |
+| `ai.rs`        | `decide(world, actor) -> Command`, a pure policy                   |
+| `actor.rs`     | `WorldActor`: messages, event broadcast, checkpoint hook, rollback |
+| `ownership.rs` | Which subject, or the AI, controls each entity                     |
+| `scenario.rs`  | Three built-in encounters used at boot                             |
+| `claims.rs`    | Claim ledger; nothing uses it outside its own tests                |
+
+### Commands and events
+
+There are three commands: `Move`, `ApplySpellcard` and `EndTurn`. An illegal
+command returns `[Event::Rejected]`. `tick` advances on every accepted command.
+
+### Rules that shape the design
+
+- **Turn order** is spawn order. Dead entities are skipped.
+- **Budgets** refill at turn start from the entity's own `budget`. A boss that
+  casts three times from the same cell gets no AP on its next turn.
+- **Freeze** costs one turn and then gives one turn of immunity, so an entity
+  cannot be locked forever.
+- **Escalation** ends stalemates. After 12 turns without damage, every living
+  entity loses 5 HP each turn.
+- **Victory** goes to the last side standing. Hakurei and Forest of Magic count
+  as one side. If escalation kills everyone at once the battle is a draw, with
+  `winner` unset.
+- **Boss phases** swap a boss's spellcards when its HP crosses a threshold. At
+  most one phase fires per HP change.
+
+### Actor messages
+
+| Message                 | Effect                                             | Used by          |
+| ----------------------- | -------------------------------------------------- | ---------------- |
+| `Apply`                 | Runs `step`, broadcasts events, saves a checkpoint | RPCs, AI driver  |
+| `Snapshot`              | Returns a `WorldSnapshot`                          | RPCs, AI driver  |
+| `Subscribe`             | Returns a broadcast receiver of `(tick, Event)`    | Streams, drivers |
+| `OwnerOf`, `SetOwner`   | Read and change entity ownership                   | Services, lobby  |
+| `Reset`                 | Replaces the world, reseeds ownership              | `Reset` RPC      |
+| `Rollback`, `Reconcile` | Rewind or replay within the last 64 transitions    | Tests only       |
+
+The broadcast channel holds 256 events.
+
+## 4. Server
 
 ```mermaid
 flowchart LR
-    subgraph SRV["hakurei-server process"]
-        GW["tonic Server<br/>(auth interceptor)"]
-        WS["WorldService"]
-        ACT["WorldActor<br/>(kameo)"]
-        BR["broadcast&lt;Event&gt;"]
-        AI_D["AI driver task"]
-        MET["obs::metrics()<br/>OTel counters"]
-        subgraph WS
-            KEEP["Keepalive"]
-            APPLY["Apply"]
-            WATCH["Watch (stream)"]
-            RESET["Reset"]
-        end
+    CL["clients"] -->|gRPC| INT["interceptor<br/>rate limit + OIDC"]
+    subgraph P["hakurei-server process"]
+        INT --> BS["BattleService<br/>world_impl.rs"]
+        INT --> LS["LobbyService<br/>lobby.rs"]
+        INT --> OS["OverworldService<br/>overworld.rs"]
+        BS -->|ask| ACT["WorldActor<br/>one per process"]
+        LS -->|ask| ACT
+        ACT -->|events| AI["AI driver task<br/>ai.rs"]
+        AI -->|Apply| ACT
+        ACT -->|events| PW["progression watcher"]
+        LS -.->|shared map| POS["zone positions<br/>in memory"]
+        OS --> POS
     end
-    CL["client"] -->|"Keepalive/Apply/Reset"| GW
-    CL -->|"Watch stream"| GW
-    GW --> WS
-    WS -->|"ask"| ACT
-    ACT -->|"events"| BR
-    AI_D -->|"subscribe + Apply"| ACT
-    WS -->|"spans"| MET
+    ACT -->|checkpoint| PG[("Postgres<br/>optional")]
+    PW -->|character sheets| PG
 ```
 
-- Authoritative state lives in the Kameo `WorldActor` inside `hakurei-core`
-  (ADR-003). The server holds `ActorRef<WorldActor>`; `ask(Snapshot)` for
-  read-only RPCs, `ask(Apply)` wraps a `Command` and returns `Event` deltas.
-- Deltas fan out via `broadcast::Sender<Event>`; each `Watch` subscriber gets a
-  snapshot then live events.
-- A background `spawn_ai_driver` task plays AI factions through the same `Apply`
-  seam as a human client.
+`bootstrap.rs` builds the three services, wraps each one in the same
+interceptor, and starts two background tasks:
 
-## 4. Runtime — client model
+- **AI driver** (`ai.rs`). It listens for `TurnStarted`. If the AI owns that
+  entity it waits `HAKUREI_AI_PACE_MS` (default 600), calls `ai::decide`,
+  applies the result, then ends the turn. The driver acts on a world rebuilt
+  from a snapshot. It stops when the battle ends or when `Reset` starts a newer
+  driver.
+- **Progression watcher** (`world_impl.rs`). It listens for `BattleEnded` or
+  `Draw`, grants XP to each subject that owns an entity, and saves the sheet.
 
-```mermaid
-flowchart LR
-    subgraph APP["hakurei-app"]
-        subgraph TK["bg tokio thread"]
-            NET["net.rs<br/>gRPC conn + reconnects"]
-        end
-        subgraph BEV["Bevy app"]
-            MAIN["systems<br/>(drain_updates, input)"]
-            PROJ["WorldProjection<br/>(read-only)"]
-            CAM["GameCamera"]
-            ST["AppState machine"]
-        end
-    end
-    SRV["hakurei-server"] -->|"Watch snapshot + events"| NET
-    NET -->|"ProjectionUpdate"| MAIN
-    NET <-->|"Apply (Move/Cast/EndTurn)"| SRV
-    MAIN --> PROJ
-    MAIN --> CAM
-    ST --> MAIN
-```
+The wire contract is in [netcode.md](../agents/netcode.md).
 
-- The client holds a **read-only projection** rebuilt from `Watch` deltas; it
-  never holds authoritative state. A background tokio runtime owns the gRPC
-  connection and talks to Bevy via channels (`NetCommands`, `NetUpdates`,
-  `ResetCommands`, `LoginRx/Tx`).
-- The net task is reused across instance re-entries (spawned once from
-  `PendingNet` on first battle entry; `Return to World` resets + reconnects).
+### Subscriptions
 
-### Client state machine
+A `Subscribe` stream sends the current snapshot, then a new full snapshot each
+time the actor broadcasts an event. Events within 16 ms collapse into one
+snapshot. Events themselves never cross the wire (ADR-0007).
+
+## 5. Desktop client
+
+`hakurei-app` is a gpui application (ADR-0008). `main.rs` creates the channels
+and views; `shell.rs` holds the current screen.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Login
-    Login --> CharacterSelect: sign-in / dev guest
-    CharacterSelect --> World: pick Reimu/Marisa
-    World --> Battle: Enter Battle (spawn net task)
-    Battle --> World: Return to World (reset + reconnect)
-    CharacterSelect --> CharacterSelect: (re-pick)
+    [*] --> Login: SSO configured
+    [*] --> Prelude: dev mode
+    Login --> Prelude: signed in or session restored
+    Prelude --> CharacterSelect
+    CharacterSelect --> World: pick Reimu or Marisa
+    World --> Battle: confirm deck
+    Battle --> Battle: play again
 ```
 
-`World` and battle panels are `StateScoped` (auto-despawn on state exit). Dev
-mode (`SSO_ISSUER_URL` unset) inserts `CharacterSelect` directly as a guest.
+The UI thread does no networking. Two OS threads each run their own Tokio
+runtime and talk to the UI through unbounded channels:
 
-## 5. The `step` seam (the only testable invariant)
+- `spawn_net_task` starts on the first battle. It calls `SelectCharacter`, opens
+  `Subscribe`, and forwards commands. It also calls `GetState` every 20 seconds
+  to detect a dead connection.
+- `spawn_overworld_task` starts once a session exists. It reads the current zone
+  and sends `Travel` requests.
 
-> `step(state, command) -> (state, Vec<Event>)`: pure data + a contract that is
-> deterministic (same input -> same output). No behavior beyond threading state
-> through.
+The board is drawn with gpui's own 2D elements in a 2:1 isometric projection.
+The refresh token is stored in the OS keyring, and the server address in
+`<config dir>/hakurei/config.json`.
 
-- Illegal command returns **unchanged state + `Event::Rejected`**.
-- Same `(seed, command)` always yields identical `(state, events)` (ADR-002
-  invariant, issue #1).
-- `ai::decide` is a pure policy over the same `World` type, so enemy behaviour
-  is unit-testable without a server.
+## 6. Agent and playtest
 
-## 6. Sequence — battle command round-trip
+`hakurei-agent run` connects like any player and drives the entities it is given
+through a `DecidePolicy`: `scripted`, `random` or `llm`. `hakurei-agent gateway`
+exposes the same client as line-delimited JSON on stdin and stdout, so another
+process can play.
+
+`hakurei-playtest` starts one server per scenario, runs agents against it, and
+writes a report. Balance itself is checked in process by
+`hakurei-core/tests/leveled_balance.rs`, without a server.
+
+## 7. Main flows
+
+### A command
 
 ```mermaid
 sequenceDiagram
-    participant U as User
-    participant B as Bevy (client)
-    participant N as net.rs (bg task)
-    participant S as WorldService (server)
-    participant A as WorldActor (kameo)
-    participant BR as broadcast
-    participant W as Watch stream
-    participant P as WorldProjection
+    participant UI as gpui view
+    participant N as net thread
+    participant S as BattleService
+    participant A as WorldActor
+    participant B as Subscribe bridge
 
-    U->>B: tap/click a reachable cell
-    B->>N: NetCommands::send(Move)
-    N->>S: Apply{command}
-    S->>A: ask(Apply)
-    A-->>S: Vec<Event> (Moved, ...)
-    S->>BR: broadcast events
-    A->>W: (live event pushed to subscriber)
-    W-->>N: WatchResponse::Event
-    N->>P: ProjectionUpdate::Event
-    P-->>B: move sprite, highlight clear
-    S-->>N: ApplyResponse
+    UI->>N: Command::Cast
+    N->>S: CastSpellcard
+    S->>A: OwnerOf(caster)
+    A-->>S: Subject
+    S->>A: Apply(command)
+    A->>A: step(world, command)
+    A-->>B: broadcast (tick, event)
+    A-->>S: events
+    S-->>N: accepted
+    B->>A: Snapshot
+    A-->>B: WorldSnapshot
+    B-->>N: World
+    N-->>UI: ProjectionUpdate::Snapshot
 ```
 
-The AI driver is a parallel subscriber/actor: it `Subscribe`s to events, and on
-an AI turn asks the actor for a snapshot, runs `ai::decide`, and applies the
-command via the same `Apply` seam.
-
-## 7. Sequence — OIDC sign-in (RFC 8252 loopback)
+### Joining a battle
 
 ```mermaid
 sequenceDiagram
-    participant U as User
-    participant C as Client auth.rs
-    participant IdP as IdP (dex)
-    participant B as Bevy Login screen
-    participant S as Server (JWKS gate)
+    participant C as Client
+    participant L as LobbyService
+    participant A as WorldActor
 
-    C->>IdP: GET /.well-known/openid-configuration
-    IdP-->>C: authorization + token endpoints
-    C->>C: PKCE verifier/challenge, state, nonce
-    C->>U: open browser at authorize URL
-    U->>IdP: authenticate + consent
-    IdP->>C: redirect 127.0.0.1:port/callback?code&state
-    C->>C: verify state (CSRF), read code
-    C->>IdP: POST /token (code + verifier)
-    IdP-->>C: id_token
-    C-->>B: AuthSession{id_token, sub, display_name}
-    B-->>U: Signed in as {name}
-    Note over C,S: every gRPC call attaches Bearer id_token
-    S->>S: verify signature against IdP JWKS
+    C->>L: SelectCharacter(class, deck, spell points)
+    L->>A: Snapshot, OwnerOf(entity)
+    alt another subject owns the entity
+        L-->>C: ALREADY_EXISTS
+    else
+        L->>A: SetOwner(entity, subject)
+        L-->>C: entity, no battle_id
+    end
 ```
 
-Dev mode (no `SSO_ISSUER_URL`) runs a local guest and skips this entirely.
+The deck, spell points, level scaling and zone encounter all apply only when a
+battle registry is attached. Without one, the request binds ownership and
+ignores them.
 
-## 8. Sequence — telemetry pipeline
+### Sign-in
 
-```mermaid
-sequenceDiagram
-    participant H as RPC handler / AI driver
-    participant T as tracing (subscriber)
-    participant F as fmt layer (console)
-    participant O as OTel layer
-    participant C as otel-collector
+The client runs the OIDC authorization-code flow with PKCE in the system
+browser and listens on `127.0.0.1` for the redirect. It checks `state` and
+`nonce`, then sends the ID token as a bearer token on every RPC. The server
+verifies the token against the issuer's JWKS, fetched once at start-up, and uses
+the `sub` claim as the subject.
 
-    H->>T: tracing::info_span! / event
-    T->>F: formatted log line (always)
-    T->>O: span/event (only if OTLP configured)
-    O->>C: OTLP export (gRPC, batch)
-    H->>T: metrics counter .add()
-    T->>O: periodic OTel metrics
-    O->>C: OTLP metrics
-```
+## 8. State and persistence
 
-Enabled by `OTEL_EXPORTER_OTLP_ENDPOINT` (see `observability.md`); without it
-the OTel layer is omitted and only console logging runs.
+`DATABASE_URL` turns Postgres on. Without it, everything is in memory.
 
-## 9. Input handling (touch + mouse)
+| State              | Lives in           | Survives restart | Table                  |
+| ------------------ | ------------------ | ---------------- | ---------------------- |
+| Battle world       | `WorldActor`       | Partly           | `world_checkpoint`     |
+| Entity ownership   | `WorldActor`       | No               | none                   |
+| Rollback history   | `WorldActor`       | No               | none                   |
+| Zone positions     | shared map         | No               | none                   |
+| XP, level, plays   | `ProgressionStore` | Yes              | `character_sheet`      |
+| Spell-point build  | `SheetStore`       | Yes              | `character_sheet`      |
+| Accounts           | `AccountStore`     | Yes              | `account`              |
+| Inventory, recipes | `InventoryStore`   | Not wired        | `inventory`, `recipe`  |
+| Market orders      | `MarketStore`      | No               | `market_order`, unused |
 
-```mermaid
-flowchart LR
-    IN["Bevy input"] --> M["mouse (ButtonInput)"]
-    IN --> T["touch (Touches)"]
-    M --> BOARD["mouse_and_highlights"]
-    T --> UI["ui_focus_system (buttons)"]
-    T -->|"tap"| TC["touch.rs TouchClicks"]
-    TC --> BOARD
-    T -->|"drag/pinch"| CAM["camera_input"]
-    BOARD -->|"Apply"| NET["net.rs"]
-```
+The checkpoint is one JSON row, replaced after each accepted command. It keeps
+position, HP, AP, MP and statuses. It does not keep turn order, custom kits and
+budgets, boss phases, glyphs or the escalation counter. A corrupt checkpoint
+stops the server at start-up on purpose.
 
-UI buttons react to touch natively (Bevy `ui_focus_system`); `touch.rs` bridges
-board taps into `mouse_and_highlights`, and `camera_input` handles one-finger
-pan + two-finger pinch. Winit's synthesized mouse clicks are suppressed while a
-touch is active (each tap fires once).
+## 9. Configuration, build and deployment
 
-## 10. ADR cross-reference
+### Server
 
-- **ADR-001:** Single authoritative world sim, no sharding — Accepted.
-- **ADR-002:** Dofus mechanical baseline — Accepted.
-- **ADR-003:** Authoritative sim = Kameo actor cluster — Accepted.
-- **ADR-004:** Persistence = Postgres via sqlx — Accepted, **deferred**.
-- **ADR-005:** Transport crates: Bevy + Tonic — Accepted.
-- **ADR-006:** OIDC (dex) as identity — see `docs/agents/domain.md`.
+| Variable or flag              | Default         | Effect                                        |
+| ----------------------------- | --------------- | --------------------------------------------- |
+| `--addr`                      | `0.0.0.0:50051` | Bind address                                  |
+| `--tls-cert`, `--tls-key`     | unset           | Serve TLS; both are required together         |
+| `--allow-insecure`            | off             | Allow a public bind in dev mode               |
+| `HAKUREI_SCENARIO`            | `skirmish`      | Boot encounter; unknown names use the default |
+| `HAKUREI_AI_PACE_MS`          | `600`           | Pause before each AI turn                     |
+| `HAKUREI_MAX_CONCURRENT`      | `1024`          | See [transport-tls.md](../transport-tls.md)   |
+| `HAKUREI_RATE_PER_SEC`        | `100000`        | Request rate limit for the whole process      |
+| `DATABASE_URL`                | unset           | Postgres; unset means in memory               |
+| `SSO_ISSUER_URL`              | unset           | OIDC issuer                                   |
+| `SSO_CLIENT_ID`               | unset           | Expected token audience                       |
+| `SSO_FAIL_CLOSED`             | unset           | `1` refuses to start if the JWKS cannot load  |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | unset           | Export traces and metrics                     |
 
-## Ceilings (`ponytail:`)
+For any server that others can reach, set `SSO_ISSUER_URL`, `SSO_CLIENT_ID` and
+`SSO_FAIL_CLOSED=1` together.
 
-- **Single `World` actor** (ADR-001). Upgrade: zone-based sharding.
-- **No persistence** (ADR-004 deferred). World resets on restart.
-- **No client prediction.** Spell resolution stays server-authoritative.
-- **Events rebuild the projection client-side.** `Moved`/`Damage`/
-  `TurnEnded`/`Stepped` applied; `SpellCast` renders an expanding VFX ring,
-  `StatusApplied::Frozen` tints blue, `Rejected` flashes red.
-- **Client OTLP export not wired** (server is the authoritative data path). Add
-  device-side traces when you want client crash/UX telemetry.
+### Client and agent
+
+| Variable                                        | Used by | Default                                      |
+| ----------------------------------------------- | ------- | -------------------------------------------- |
+| `HAKUREI_SERVER`                                | app     | saved address, then `http://127.0.0.1:50051` |
+| `SSO_REDIRECT_PORT`                             | app     | `48211`                                      |
+| `SSO_SCOPES`                                    | app     | `openid profile email`                       |
+| `HAKUREI_AGENT_API_KEY`                         | agent   | unset; required by the `llm` policy          |
+| `HAKUREI_AGENT_BASE_URL`, `HAKUREI_AGENT_MODEL` | agent   | see `brain.rs`                               |
+
+### Build and deploy
+
+The Nix flake packages the server, agent and app, plus an OCI image of the
+server. `skaffold.yaml` builds that image and renders the Kustomize overlays in
+`manifests/overlays/` (`local` and `nishir`). Each overlay runs one replica with
+TCP probes.
+
+CI runs `nix flake check` (pre-commit hooks and formatting), builds the Nix
+packages, and runs `cargo check` on the app for Windows. No automatic job runs
+`cargo test`; run the suites locally (see
+[getting-started.md](../getting-started.md)).
+
+## 10. ADRs compared with the code
+
+| ADR                                                    | State today                                                                           |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| [001](../adr/001-single-universe.md) single universe   | Holds: one world per process. ADR-0010 moves battles out of it.                       |
+| [002](../adr/002-dofus-baseline.md) Dofus baseline     | Holds. One rejected `Move` path breaks "state unchanged" (gap 9).                     |
+| [003](../adr/003-kameo-actors.md) Kameo cluster        | Partly. One local actor; no cluster, no remote actors.                                |
+| [004](../adr/004-postgres-sqlx.md) Postgres            | Implemented, although the ADR text still says deferred. Saved after each command.     |
+| [005](../adr/005-transport-crates.md) transport        | Tonic holds. The Bevy half is superseded by 0008.                                     |
+| [0006](../adr/0006-auth-interceptor.md) interceptor    | Holds. The service it calls `WorldService` is now `BattleService`.                    |
+| [0007](../adr/0007-battle-service-rpcs.md) state RPCs  | Holds.                                                                                |
+| [0008](../adr/0008-gpui-client.md) gpui                | Holds, except that the board uses gpui 2D elements instead of a custom wgpu renderer. |
+| [0009](../adr/0009-workspace-layering.md) layering     | Mostly holds. Scenarios still exist in both core and content (gap 4).                 |
+| [0010](../adr/0010-per-battle-actors.md) battle actors | Partly. The registry is built but not attached (gap 1).                               |
+
+## 11. Known gaps
+
+These are places where the code does not yet do what its design intends. They
+are listed so nobody mistakes them for features.
+
+1. **Private battles are not switched on.** `bootstrap.rs` never sets
+   `registry`, so `SelectCharacter` returns no `battle_id`, and zone encounters,
+   decks, spell points and level scaling have no effect. Attaching the registry
+   alone is not enough. A private battle has no AI driver or XP watcher, its
+   player entity still belongs to `dev`, its first id is 0 (which means "shared
+   battle"), its `Subscribe` stream switches to the shared battle after the
+   first frame, and choosing Marisa removes Reimu from the turn order.
+2. **Signed-in players cannot claim a character.** Player entities start out
+   owned by the `dev` subject, and `SelectCharacter` refuses an entity that
+   another subject owns.
+3. **The desktop client stops at the prelude.** `shell.rs` has no case that
+   draws the prelude view, and it hides the "Continue" button on that screen.
+4. **Scenarios are defined twice.** The server uses the copies in
+   `hakurei-core`; the balance gate uses those in `hakurei-content`. The Scarlet
+   Devil Mansion differs (one enemy against two), and `bamboo_forest` exists only
+   in content.
+5. **The AI driver sees an incomplete world.** It rebuilds the world from a
+   snapshot, which drops boss phases, cast streaks, custom kits and budgets. Live
+   bosses therefore skip their movement rules and can choose cards from the wrong
+   kit.
+6. **XP is granted once per server start.** `awarded_winner` is never cleared on
+   `Reset`.
+7. **A battle restored on an AI turn does not continue.** The driver reacts only
+   to `TurnStarted`, which was sent before the restart.
+8. **Longer moves are rejected.** The client highlights every cell within MP
+   range, but sends the clicked cell as a one-step path.
+9. **A rejected `Move` can change state.** `step_move` clears the cast streak
+   before it validates the command.
+10. **The Kubernetes overlays do not start.** The image binds a public address
+    and the overlays set neither SSO nor `--allow-insecure`, so the server exits.
+    The deployment also names a different image from the one Skaffold builds.
+11. **Some modules have no caller outside tests.** These are the economy stores,
+    campaign progress, encounter templates, Meiling, claims, rollback and
+    reconcile, and the vision policy.

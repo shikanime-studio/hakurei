@@ -1,10 +1,11 @@
 # Domain
 
-Single-context repository. No monorepo workspace.
+Single-context repository: one Cargo workspace with seven crates.
 
 ## Stack
 
-- **Language:** Rust (edition 2024), `project-hakurei` crate.
+- **Language:** Rust (edition 2024; `hakurei-agent` and `hakurei-playtest` use
+  2021).
 - **Client UI:** gpui 0.2 in `hakurei-app` (ADR-0008; Bevy fully removed).
 - **Developer environment:** Nix flakes + devenv (bootstrapped from
   `shikanime-studio/devlib`, `default` template).
@@ -12,8 +13,12 @@ Single-context repository. No monorepo workspace.
 
 ## Architecture notes
 
-- Minimal at bootstrap: `Cargo.toml` declares the package with no dependencies
-  yet. Treat this as greenfield.
+- The system as built is described in
+  [architecture.md](../design/architecture.md), with the types in
+  [data-model.md](../design/data-model.md) and the wire contract in
+  [netcode.md](netcode.md).
+- All combat rules go through `hakurei_core::world::step`. Do not change a
+  `World` anywhere else.
 
 ## Glossary
 
@@ -27,21 +32,29 @@ Single-context repository. No monorepo workspace.
 
 ## ADRs
 
-Architecture decisions are recorded as individual files under `doc/adr/`:
+Architecture decisions are recorded as individual files under `docs/adr/`:
 
-- `doc/adr/000-bootstrapping.md` — ADR-000: bootstrapped from devlib `default`,
+- `docs/adr/000-bootstrapping.md` — ADR-000: bootstrapped from devlib `default`,
   GitHub Issues tracker, Rust edition 2024.
-- `doc/adr/001-single-universe.md` — ADR-001: single authoritative world sim, no
+- `docs/adr/001-single-universe.md` — ADR-001: single authoritative world sim, no
   sharding.
-- `doc/adr/002-dofus-baseline.md` — ADR-002: Dofus as mechanical baseline.
-- `doc/adr/003-kameo-actors.md` — ADR-003: authoritative server = Kameo actor
+- `docs/adr/002-dofus-baseline.md` — ADR-002: Dofus as mechanical baseline.
+- `docs/adr/003-kameo-actors.md` — ADR-003: authoritative server = Kameo actor
   cluster.
-- `doc/adr/004-postgres-sqlx.md` — ADR-004: persistence = Postgres via sqlx
-  (deferred).
-- `doc/adr/005-transport-crates.md` — ADR-005: transport crates (Tonic server,
+- `docs/adr/004-postgres-sqlx.md` — ADR-004: persistence = Postgres via sqlx
+  (implemented; optional at run time).
+- `docs/adr/005-transport-crates.md` — ADR-005: transport crates (Tonic server,
   originally a Bevy app). Superseded by ADR-0008 for the app crate.
-- `doc/adr/0008-gpui-client.md` — ADR-0008: gpui as the `hakurei-app` UI
+- `docs/adr/0006-auth-interceptor.md` — ADR-0006: OIDC bearer interceptor on
+  every gRPC service.
+- `docs/adr/0007-battle-service-rpcs.md` — ADR-0007: state-oriented RPCs, full
+  snapshots instead of event deltas.
+- `docs/adr/0008-gpui-client.md` — ADR-0008: gpui as the `hakurei-app` UI
   framework; battle view as gpui retained 2D.
+- `docs/adr/0009-workspace-layering.md` — ADR-0009: content, client and agent
+  crates (recorded retroactively).
+- `docs/adr/0010-per-battle-actors.md` — ADR-0010: one world actor per battle
+  (recorded retroactively, partly implemented).
 
-Current phase: Greyboxing — validating mechanics, not shipping. sqlx/Kameo stay
-out until the sim seam (ADR-002 invariant) is proven in-process.
+Kameo, Tonic and sqlx are all in use. The early rule that kept them out until the
+simulation was proven no longer applies.

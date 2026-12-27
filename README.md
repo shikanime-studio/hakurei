@@ -2,7 +2,7 @@
 
 Single-universe Touhou MMO with Dofus-like tactical combat. A deterministic
 turn-based battle sim (`hakurei-core`), an authoritative gRPC server with an AI
-driver (`hakurei-server`), and a Bevy tactical-RPG client (`hakurei-app`).
+driver (`hakurei-server`), and a gpui desktop client (`hakurei-app`).
 
 ![status: playable 2v2 skirmish](https://img.shields.io/badge/status-playable%202v2%20skirmish-2ea44f)
 
@@ -16,9 +16,9 @@ driver (`hakurei-server`), and a Bevy tactical-RPG client (`hakurei-app`).
   single/cross/radius AoE; Reimu, Marisa, and Cirno kits.
 - **Authoritative server** — Kameo `WorldActor` behind Tonic gRPC, optional
   Postgres checkpoints (ADR-004), server-side AI for Youkai Mountain.
-- **Thin Bevy client** — read-only projection driven by Watch deltas (ADR-005):
-  pan/zoom/follow camera, unit panel, spellbook bar, turn strip, damage popups,
-  winner overlay, "Play Again".
+- **Thin gpui client** — renders full snapshots from the `Subscribe` stream
+  (ADR-0007, ADR-0008): zone map, deck picker, isometric board, turn strip,
+  battle hand, "Play again".
 
 ## Quick start
 
@@ -38,35 +38,44 @@ direnv allow   # or: nix develop --no-pure-eval
 
 ### Controls
 
-| Input                           | Action                                         |
-| ------------------------------- | ---------------------------------------------- |
-| Left-click                      | Move (BFS path) or cast the selected spellcard |
-| Right-click / `Esc` / `0`       | Deselect spellcard                             |
-| Spellbook buttons / `1` `2` `3` | Select spellcard                               |
-| `WASD` / arrow keys             | Pan camera                                     |
-| Mouse wheel                     | Zoom toward cursor                             |
-| `F`                             | Toggle camera follow of the active unit        |
-| `Space`                         | End turn                                       |
+| Input                           | Action                     |
+| ------------------------------- | -------------------------- |
+| Click a highlighted board cell  | Move the active unit there |
+| Click a card, then a board cell | Cast that spellcard        |
+| **End turn** button             | End the active unit's turn |
+| **?** button                    | Show the in-game help      |
+
+> [!WARNING]
+> The client currently stops at the prelude screen, and only one-cell moves are
+> accepted. See the
+> [known gaps](docs/design/architecture.md#11-known-gaps).
 
 You control Reimu + Marisa; the two Cirnos are played by the server AI. After a
 battle ends, click **Play Again** to restart the skirmish.
 
 ## Repo layout
 
-| Crate            | Role                                                    |
-| ---------------- | ------------------------------------------------------- |
-| `hakurei-core`   | Pure deterministic simulation library (no binary)       |
-| `hakurei-server` | Tonic gRPC server wrapping the `WorldActor` + AI driver |
-| `hakurei-app`    | Bevy 2D thin client                                     |
+| Crate              | Role                                                    |
+| ------------------ | ------------------------------------------------------- |
+| `hakurei-core`     | Pure deterministic simulation library (no binary)       |
+| `hakurei-content`  | Scenarios, zones, campaign and tier scaling data        |
+| `hakurei-server`   | Tonic gRPC server wrapping the `WorldActor` + AI driver |
+| `hakurei-client`   | Headless gRPC client shared by the app and the agent    |
+| `hakurei-app`      | gpui desktop client                                     |
+| `hakurei-agent`    | Autonomous player and stdin/stdout gateway              |
+| `hakurei-playtest` | Match runner and critique built on the agent            |
 
-Design docs live in `docs/design/` (architecture, data model, characters,
-roadmap, QA/KPIs). Agent workflow docs in `docs/agents/`.
+Start with [docs/design/architecture.md](docs/design/architecture.md), which
+describes the system as built. Other design docs live in `docs/design/` (data
+model, characters, roadmap, QA/KPIs), and decisions in `docs/adr/`.
+Agent workflow docs are in `docs/agents/`.
 
 ## Tests
 
 ```sh
 cargo test --workspace --exclude hakurei-server   # unit + integration
-cargo test -p hakurei-server --test e2e_watch     # e2e (needs a live server)
+HAKUREI_TEST_ADDR=http://127.0.0.1:50051 \
+  cargo test -p hakurei-server --test e2e_battle  # e2e (needs a live server)
 nix flake check --impure                          # flake checks + pre-commit
 ```
 

@@ -7,10 +7,10 @@ be running to develop.
 
 ## Signals
 
-| Signal           | Source                                                                  | Examples                                                                                                         |
-| ---------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Logs / traces    | `tracing` spans: `world.apply`, `world.watch`, `world.reset`, ai driver | apply latency, command mix, AI turns, failures                                                                   |
-| Business metrics | OTel counters from `obs::metrics()`                                     | `hakurei.commands{kind}`, `hakurei.battles_ended{winner_faction}`, `hakurei.watch_streams`, `hakurei.errors{op}` |
+| Signal           | Source                                                                         | Examples                                                                                                         |
+| ---------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| Logs / traces    | `tracing` spans: `battle.apply`, `battle.subscribe`, `battle.reset`, ai driver | apply latency, command mix, AI turns, failures                                                                   |
+| Business metrics | OTel counters from `obs::metrics()`                                            | `hakurei.commands{kind}`, `hakurei.battles_ended{winner_faction}`, `hakurei.watch_streams`, `hakurei.errors{op}` |
 
 ## Enabling OTLP export
 
@@ -42,9 +42,8 @@ server-side, not just in the terminal.
 - AI driver — debug events per turn, `battles_ended` counter on `BattleEnded`,
   error counters on actor failures
 
-The client (`hakurei-app`) logs through Bevy's tracing subscriber; OTLP export
-from the client is a follow-up (the server is the authoritative data path
-today).
+The client (`hakurei-app`) does not export OTLP; that is a follow-up (the
+server is the authoritative data path today).
 
 ## Local quick check
 
