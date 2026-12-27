@@ -1,7 +1,7 @@
 //! hakurei-server: Tonic gRPC surface over the authoritative world sim.
 //!
 //! Module layout (issue #18 refactor — pure structure, no behavior change):
-//! - `world` — the generated protobuf types (`include_proto!("world")`).
+//! - `world` — the generated protobuf types, from `hakurei-proto`.
 //! - `world_impl` — `WorldServiceImpl` + converters + the `WorldService` trait
 //!   impl (the four RPCs: `Keepalive`/`Apply`/`Watch`/`Reset`).
 //! - `ai` — the server-side AI driver + `ai_controlled` gate.
@@ -24,10 +24,7 @@ pub mod sheet;
 pub mod transport;
 pub mod world_impl;
 
-/// Generated protobuf types for the `world` package.
-pub mod world {
-    tonic::include_proto!("world");
-}
+pub use hakurei_proto::world;
 
 pub use bootstrap::serve;
 pub use bootstrap::serve_ephemeral;

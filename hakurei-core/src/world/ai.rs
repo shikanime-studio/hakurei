@@ -471,24 +471,6 @@ mod strafe_live_tests {
     use crate::world::types::Command;
 
     #[test]
-    fn sdm_scenario_boss_strafes_sometimes() {
-        let sc = crate::world::scenario::find("scarlet_devil_mansion");
-        let mut strafes = 0;
-        for tick in 0..60u64 {
-            let mut w = sc.build().expect("build sdm");
-            w.tick = tick;
-            w.active_entity = 2;
-            // Simulate the post-cast window: AP spent, MP remains.
-            w.entities.get_mut(&2u32).unwrap().ap = 0;
-            let cmd = decide(&w, 2);
-            if matches!(cmd, Command::Move { .. }) {
-                strafes += 1;
-            }
-        }
-        assert!(strafes > 0, "boss never strafed across 60 ticks");
-    }
-
-    #[test]
     fn boss_strafe_is_board_aware_not_arbitrary() {
         // #234: when the boss is starved (ap < min card cost) it repositions via
         // board-aware scoring — dodging adjacency and holding a mid-range firing

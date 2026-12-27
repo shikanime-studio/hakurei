@@ -22,7 +22,9 @@ pub mod command;
 pub mod gateway;
 pub mod policy;
 pub mod view;
+pub mod vision;
 pub mod vision_brain;
+pub mod vision_stubs;
 
 pub use agent::{AgentMode, AgentOutcome, run_agent};
 pub use brain::{AgentPolicy, LlmClient, LlmConfig, OpenAiCompatClient};

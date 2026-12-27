@@ -9,7 +9,7 @@ fn build_skirmish() -> World {
     // skirmish: 0=REIMU(Hakurei)@0,0 ; 1=MARISA(Forest)@1,0 ; 2=CIRNO(Mountain)@9,0 ; 3=CIRNO(Mountain)@8,0
     let _w = World::new(10, 10);
     // Re-use the scenario builder to match production exactly.
-    let s = hakurei_core::world::find_scenario("skirmish");
+    let s = hakurei_content::find_scenario("skirmish");
     s.build().expect("skirmish is valid")
 }
 

@@ -6,7 +6,7 @@
 //! the store exactly as `Reset`/reboot does, and assert level/XP/identity
 //! carry.
 
-use hakurei_content::BattleOutcome;
+use hakurei_core::progression::{BattleOutcome, Outcome};
 use hakurei_server::accounts::AccountStore;
 use hakurei_server::sheet::{CharacterSheet, SheetStore};
 
@@ -15,8 +15,12 @@ async fn sheet_and_account_survive_battle_reset() {
     // Durable layer: record two wins for the subject.
     let sheets = SheetStore::connect().await;
     let mut sheet = CharacterSheet::default();
-    sheet.record_battle(BattleOutcome::Win, 2, 1);
-    sheet.record_battle(BattleOutcome::Win, 2, 1);
+    let win = BattleOutcome {
+        outcome: Outcome::Win,
+        scenario: "skirmish".into(),
+    };
+    sheet.record_battle(&win);
+    sheet.record_battle(&win);
     sheets.save("player-reset", &sheet).await;
 
     // The reset path (Reset RPC): the world actor is rebuilt; the sheet
@@ -38,8 +42,5 @@ async fn sheet_and_account_survive_battle_reset() {
     assert!(!acct.display_name.is_empty());
 
     // Anti-farm state rides along (#216 contract, still true post-reset).
-    assert!(
-        plays.values().all(|&n| n >= 1),
-        "play counts carried: {plays:?}"
-    );
+    assert_eq!(plays["skirmish"], 2, "play counts carried: {plays:?}");
 }

@@ -6,7 +6,8 @@
 //! Layering note: the four launch-class kits stay in
 //! `hakurei-core::world::character` for historical parity; NEW classes (e.g.
 //! Meiling, #107) ship entirely here and reach the battlefield through kit
-//! injection (#88). Scenario/zone/campaign/XP content also lives here.
+//! injection (#88). Scenario/zone/campaign content also lives here.
+//! XP rules live in `hakurei_core::progression`.
 
 pub mod boss_attachments;
 pub mod campaign;
@@ -14,7 +15,6 @@ pub mod meiling;
 pub mod scenarios;
 pub mod templates;
 pub mod tier_scaling;
-pub mod xp;
 
 pub use boss_attachments::{attach_boss_phases, remilia_sdm_phases};
 pub use campaign::{CHAPTERS, Chapter, Progress, available_chapters, complete, find_chapter};
@@ -24,4 +24,3 @@ pub use scenarios::{
 };
 pub use templates::{Boss, EncounterSpec, MapPreset, MobGroup, build_encounter, kit_overrides};
 pub use tier_scaling::apply_enemy_tier_scaling;
-pub use xp::{BattleOutcome, XP_DRAW, XP_LOSS, XP_PER_SURVIVOR, XP_WIN, XpInput, award_xp};

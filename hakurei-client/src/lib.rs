@@ -7,7 +7,7 @@
 //! their own proto + regenerating a divergent client.
 //!
 //! Scope of this slice (slice 1/5 of #98):
-//! - generated `BattleServiceClient` (one vendored `world.proto`)
+//! - the generated `BattleServiceClient`, re-exported from `hakurei-proto`
 //! - `WorldProjection` (snapshot → read-only state, mirrors the Bevy resource)
 //! - `Command` queue types (Move / Cast / EndTurn)
 //! - `connect` / `subscribe` / `apply` headless helpers
@@ -15,12 +15,7 @@
 //! Deferred to later slices: OIDC session/auth (currently `hakurei-app/src/
 //! auth.rs`) and the session-state folding layer.
 
-pub mod vision;
-pub mod vision_stubs;
-pub mod world {
-    //! Generated gRPC types for the `world` package (ADR-0007).
-    tonic::include_proto!("world");
-}
+pub use hakurei_proto::world;
 
 use std::collections::HashMap;
 

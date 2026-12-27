@@ -467,7 +467,7 @@ mod tests {
     #[test]
     fn config_from_env_missing_key_names_variable() {
         // The test process must not have the key set (CI/local default).
-        std::env::remove_var("HAKUREI_AGENT_API_KEY");
+        unsafe { std::env::remove_var("HAKUREI_AGENT_API_KEY") };
         let err = LlmConfig::from_env().unwrap_err();
         assert!(err.contains("HAKUREI_AGENT_API_KEY"));
     }

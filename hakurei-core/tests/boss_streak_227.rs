@@ -14,7 +14,7 @@ use hakurei_core::world::types::{Command, World};
 
 #[test]
 fn boss_never_turret_sieges_sdm() {
-    let sc = hakurei_core::world::find_scenario("scarlet_devil_mansion");
+    let sc = hakurei_content::find_scenario("scarlet_devil_mansion");
     let mut w: World = sc.build().expect("build sdm");
     attach_boss_phases(&mut w, 3);
     assert!(
@@ -50,4 +50,17 @@ fn boss_never_turret_sieges_sdm() {
         worst_streak <= 3,
         "boss ran {worst_streak} consecutive casts from one tile; turret siege (#227)"
     );
+}
+
+#[test]
+fn sdm_boss_strafes_once_its_ap_is_spent() {
+    let sdm = hakurei_content::find_scenario("scarlet_devil_mansion");
+    let strafed = (0..60).any(|tick| {
+        let mut w = sdm.build().expect("build sdm");
+        w.tick = tick;
+        w.active_entity = 2;
+        w.entities.get_mut(&2).unwrap().ap = 0;
+        matches!(hakurei_core::world::ai::decide(&w, 2), Command::Move { .. })
+    });
+    assert!(strafed, "boss never strafed across 60 ticks");
 }

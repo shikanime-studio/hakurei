@@ -165,7 +165,7 @@ fn scenario_spawns_remain_valid_with_phases_field() {
     // build. (Content-crate coverage lives in its own tests; here we rebuild
     // the shipped scenarios via the core registry seam.)
     for name in ["skirmish", "misty_lake", "scarlet_devil_mansion"] {
-        let s = hakurei_core::world::find_scenario(name);
+        let s = hakurei_content::find_scenario(name);
         s.build()
             .unwrap_or_else(|e| panic!("{} invalid: {e}", s.name));
     }

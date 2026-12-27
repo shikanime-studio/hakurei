@@ -5,7 +5,7 @@
 //! the same Postgres as ADR-004 checkpoints, with an in-memory fallback when
 //! `DATABASE_URL` is unset so dev stays frictionless.
 
-use hakurei_content::{BattleOutcome, XpInput, award_xp};
+use hakurei_core::progression::{self, BattleOutcome};
 use sqlx::postgres::PgPoolOptions;
 
 /// One subject's progression state.
@@ -44,24 +44,20 @@ pub fn xp_for_level(level: u32) -> u64 {
 }
 
 impl CharacterSheet {
-    /// Record one battle result and return the levels gained.
-    pub fn record_battle(
-        &mut self,
-        outcome: BattleOutcome,
-        survivors: u32,
-        clear_count: u32,
-    ) -> u32 {
-        let gained = award_xp(XpInput {
-            outcome,
-            survivors,
-            clear_count,
-        }) as u64;
-        self.xp += gained;
-        let before = self.level;
-        while self.level < 60 && self.xp >= xp_for_level(self.level + 1) {
-            self.level += 1;
-        }
-        self.level - before
+    /// Record one battle result under the core XP rules. Returns the XP
+    /// granted and the levels gained.
+    pub fn record_battle(&mut self, outcome: &BattleOutcome) -> (u64, u32) {
+        let mut sheet = progression::CharacterSheet {
+            subject: String::new(),
+            xp: self.xp,
+            level: self.level,
+            scenario_plays: std::mem::take(&mut self.plays),
+        };
+        let gained = progression::record_battle(&mut sheet, outcome);
+        self.xp = sheet.xp;
+        self.level = sheet.level;
+        self.plays = sheet.scenario_plays;
+        gained
     }
 
     /// The effective kit tier for spawning: level gates which class cards are
@@ -207,6 +203,13 @@ impl SheetStore {
 mod tests {
     use super::*;
 
+    fn win() -> BattleOutcome {
+        BattleOutcome {
+            outcome: progression::Outcome::Win,
+            scenario: "skirmish".into(),
+        }
+    }
+
     #[test]
     fn level_curve_and_gains() {
         assert_eq!(xp_for_level(1), 0);
@@ -214,10 +217,9 @@ mod tests {
         assert_eq!(xp_for_level(3), 300);
 
         let mut s = CharacterSheet::default();
-        let gained = s.record_battle(BattleOutcome::Win, 2, 1);
-        assert_eq!(gained, 1, "first win (120 xp) crosses into L2");
+        assert_eq!(s.record_battle(&win()), (100, 1), "first win reaches L2");
         assert_eq!(s.level, 2);
-        assert_eq!(s.xp, 120);
+        assert_eq!(s.plays["skirmish"], 1);
     }
 
     /// #184 slice 1: the durable sheet curve and the core progression curve
@@ -248,7 +250,7 @@ mod tests {
         let store = SheetStore::connect().await; // no DATABASE_URL in tests
         let mut sheet = store.load("alice").await;
         assert_eq!(sheet.level, 1);
-        sheet.record_battle(BattleOutcome::Win, 0, 1);
+        sheet.record_battle(&win());
         store.save("alice", &sheet).await;
         let reloaded = store.load("alice").await;
         assert_eq!(reloaded, sheet);
@@ -267,7 +269,7 @@ mod tests {
         }
         let store = SheetStore::connect().await;
         let mut sheet = store.load("ci-subject").await;
-        sheet.record_battle(BattleOutcome::Win, 2, 1);
+        sheet.record_battle(&win());
         store.save("ci-subject", &sheet).await;
         drop(store);
 

@@ -10,10 +10,9 @@
 //! Windows/MSYS harness timing flakiness. Drives the sim through the same
 //! `step`/`step_end_turn` seam the live server uses.
 
+use hakurei_content::find_scenario;
 use hakurei_core::world::grid::Coord;
-use hakurei_core::world::{
-    Command, EntityId, Event, FactionId, World, ai, find_scenario, step, step_end_turn,
-};
+use hakurei_core::world::{Command, EntityId, Event, FactionId, World, ai, step, step_end_turn};
 
 use std::collections::BTreeMap;
 

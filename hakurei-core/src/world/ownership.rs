@@ -52,20 +52,18 @@ impl OwnershipRegistry {
     }
 }
 
-/// Seed the registry for a fresh 2v2: Mountain entities are AI; player-entity
-/// factions (Hakurei/Forest) bind to the dev subject until a real session
-/// selects them (issue #20).
-pub(crate) fn seed_registry(
-    entities: &[(EntityId, FactionId)],
-    ai_faction: FactionId,
-) -> OwnershipRegistry {
+/// Seed the registry for a fresh battle: player factions bind to the dev
+/// subject until a real session selects them (issue #20), and every other
+/// faction is AI.
+pub(crate) fn seed_registry(entities: &[(EntityId, FactionId)]) -> OwnershipRegistry {
     let mut reg = OwnershipRegistry::default();
     for &(entity, faction) in entities {
-        if faction == ai_faction {
-            reg.set(entity, Owner::Ai);
+        let owner = if crate::world::character::is_player_faction(faction) {
+            Owner::Subject("dev".to_string())
         } else {
-            reg.set(entity, Owner::Subject("dev".to_string()));
-        }
+            Owner::Ai
+        };
+        reg.set(entity, owner);
     }
     reg
 }

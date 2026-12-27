@@ -7,8 +7,9 @@
 //! id clobbers it and `ai::decide` sees `actor != active_entity`, returning
 //! `EndTurn` for every AI entity forever — a battle-wide stalemate.
 
+use hakurei_content::find_scenario;
 use hakurei_core::world::actor::{NoCheckpoint, Snapshot, WorldActor};
-use hakurei_core::world::{Command, World, ai::decide, find_scenario, grid::Coord};
+use hakurei_core::world::{Command, World, ai::decide, grid::Coord};
 use kameo::actor::{ActorRef, Spawn};
 
 async fn snapshot_of(world: &World) -> hakurei_core::world::actor::WorldSnapshot {

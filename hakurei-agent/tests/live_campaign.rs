@@ -13,11 +13,6 @@ use hakurei_agent::{AgentMode, BattleClient, run_agent};
 
 #[tokio::test]
 async fn live_campaign_resolves_through_subscribe_bridge() {
-    // Dev mode (no SSO_ISSUER_URL) => auth passes through; player entities are
-    // owned by the "dev" subject, so the client must claim that subject.
-    std::env::remove_var("SSO_ISSUER_URL");
-    std::env::remove_var("SSO_CLIENT_ID");
-
     let (addr, _handle) = match hakurei_server::serve_ephemeral().await {
         Ok(v) => v,
         Err(e) => {

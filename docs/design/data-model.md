@@ -2,7 +2,7 @@
 
 > As-built types at commit `4be2a5b`. The source is
 > `hakurei-core/src/world/types.rs` and `character.rs` for the simulation,
-> `hakurei-server/proto/world/world.proto` for the wire, and
+> `hakurei-proto/proto/world/world.proto` for the wire, and
 > `hakurei-server/migrations/` for storage.
 
 ## 1. Four shapes of the same battle
@@ -116,9 +116,7 @@ with.
 | Milestones          | L7: +1 AP; L9: +2 AP and +1 MP                           |
 | Enemy tier          | L1-2: tier 1; L3-6: tier 3; L7 and up: tier 7            |
 
-The grants above come from `hakurei_core::progression`, which the server uses.
-`hakurei_content::xp` holds a second table with different values. Only
-`sheet::CharacterSheet::record_battle` calls it, and only tests call that.
+The grants above come from `hakurei_core::progression`, the only XP rules.
 
 ## 5. Tables
 

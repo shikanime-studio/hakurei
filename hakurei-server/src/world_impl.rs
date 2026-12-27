@@ -406,7 +406,7 @@ pub(crate) fn seed_world_named() -> (String, core::World) {
 /// Seed a battle for a named scenario (zone encounters pass their zone's
 /// scenario here; unknown names fall back to `skirmish` in `find_scenario`).
 pub(crate) fn seed_world_for(name: &str) -> (String, core::World) {
-    let scenario = hakurei_core::world::find_scenario(name);
+    let scenario = hakurei_content::find_scenario(name);
     match scenario.build() {
         Ok(world) => {
             // #227 wiring gap: phase attachments (#165) and the boss-posture

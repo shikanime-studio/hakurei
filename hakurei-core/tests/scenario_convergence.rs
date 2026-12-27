@@ -4,7 +4,8 @@
 //! resolves to a winner well before the 200-turn cap and that freeze/stun dead
 //! air is eliminated.
 
-use hakurei_core::world::{Event, World, ai, find_scenario, step, step_end_turn};
+use hakurei_content::find_scenario;
+use hakurei_core::world::{Event, World, ai, step, step_end_turn};
 
 fn drive(mut w: World, cap: u64) -> (Option<u32>, u64, u64, u32) {
     let mut damage = 0u64;

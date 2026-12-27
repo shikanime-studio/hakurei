@@ -1,13 +1,14 @@
 [package]
 name = "hakurei-app"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
 build = "build.rs"
 
 [dependencies]
 # gpui is the UI framework; Bevy/winit/naga_oil left with #435.
 gpui = "0.2.2"
-tokio = { version = "1", features = [
+tokio = { workspace = true, features = [
   "macros",
   "rt-multi-thread",
   "sync",
@@ -26,28 +27,25 @@ keyring = { version = "4", default-features = false, features = [
   "apple-native-keyring-store",
   "linux-keyutils-keyring-store",
 ] }
-tonic = "0.13"
-reqwest = { version = "0.12", default-features = false, features = [
-  "rustls-tls",
-  "json",
-] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+tonic.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 url = "2"
-base64 = "0.22"
+base64.workspace = true
 sha2 = "0.10"
 rand = "0.8"
 open = "5"
 winresource = "0.1"
 
 # Domain types for rendering (grid math, factions, entity budgets).
-hakurei-core = { path = "../hakurei-core" }
+hakurei-core.workspace = true
 # Zone graph for the world hub (exploration).
-hakurei-content = { path = "../hakurei-content" }
+hakurei-content.workspace = true
 # Shared headless gRPC client: generated BattleService client + world
 # projection (issue #96/#98). Replaces the old hakurei-server wire-type link —
 # the desktop is now a true thin client that never compiles server internals.
-hakurei-client = { path = "../hakurei-client" }
+hakurei-client.workspace = true
 
 [dev-dependencies]
-tokio = { version = "1", features = ["time"] }
+tokio = { workspace = true, features = ["time"] }

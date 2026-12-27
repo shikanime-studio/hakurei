@@ -143,10 +143,9 @@ impl kameo::Actor for WorldActor {
 
     async fn on_start(args: Self::Args, _actor_ref: ActorRef<Self>) -> Result<Self, Self::Error> {
         let (world, checkpoint) = args;
-        let ai_faction = crate::world::FACTION_MOUNTAIN;
         let entities: Vec<(EntityId, FactionId)> =
             world.entities.values().map(|e| (e.id, e.faction)).collect();
-        let ownership = crate::world::ownership::seed_registry(&entities, ai_faction);
+        let ownership = crate::world::ownership::seed_registry(&entities);
         let (event_tx, _) = broadcast::channel(256);
         Ok(WorldActor {
             world,
@@ -417,14 +416,13 @@ impl WorldActor {
         // #182: a reset world has no predecessor — the rollback window from
         // the previous battle is meaningless and must not leak across.
         self.history.clear();
-        let ai_faction = crate::world::FACTION_MOUNTAIN;
         let entities: Vec<(EntityId, FactionId)> = self
             .world
             .entities
             .values()
             .map(|e| (e.id, e.faction))
             .collect();
-        self.ownership = crate::world::ownership::seed_registry(&entities, ai_faction);
+        self.ownership = crate::world::ownership::seed_registry(&entities);
         self.checkpoint.save(&self.snapshot());
     }
 }

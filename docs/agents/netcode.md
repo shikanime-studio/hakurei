@@ -1,8 +1,9 @@
 # Netcode
 
 The wire contract between the server and every client, as built. The schema is
-`hakurei-server/proto/world/world.proto`; `hakurei-client/proto/world.proto` is
-a second copy that must be changed with it. The design reasons are in ADR-0007.
+`hakurei-proto/proto/world/world.proto`, the only copy; the server and every
+client use the types that `hakurei-proto` generates from it. The design reasons
+are in ADR-0007.
 
 ## Transport
 

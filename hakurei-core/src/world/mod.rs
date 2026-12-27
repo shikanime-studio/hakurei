@@ -13,7 +13,6 @@
 pub mod actor;
 pub mod ai;
 pub mod character;
-pub mod claims;
 pub mod grid;
 pub mod ownership;
 pub mod scenario;
@@ -30,7 +29,7 @@ pub use grid::{
     AoeShape, Coord, aoe_cells, chebyshev, in_bounds, manhattan, pathfind, reachable_cells,
 };
 pub use ownership::{Owner, OwnershipRegistry};
-pub use scenario::{all as all_scenarios, find as find_scenario};
+pub use scenario::{Scenario, Spawn};
 pub use sim::{step, step_end_turn};
 pub use types::{
     Command, DrawCause, Entity, EntityId, Event, FactionId, KitSpec, SpellcardId, StatusKind, World,
