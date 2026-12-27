@@ -1,6 +1,6 @@
 # ADR-0012: Declared spellcards, graze and cooldowns
 
-Status: Proposed
+Status: Accepted
 
 Date: 2026-12-27
 
