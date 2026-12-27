@@ -68,7 +68,31 @@ impl Spot {
     }
 }
 
-/// Without a pool, positions live in memory.
+/// What is saved about a player in the overworld.
+#[derive(Clone, Copy)]
+pub struct Standing {
+    pub spot: Spot,
+    /// The unfinished battle they started at an encounter.
+    pub battle: Option<u64>,
+}
+
+impl Standing {
+    fn saved((zone, x, y, battle): Row) -> Self {
+        Self {
+            spot: Spot::saved(&zone, x, y),
+            battle: battle.map(|id| id as u64),
+        }
+    }
+}
+
+impl From<Spot> for Standing {
+    fn from(spot: Spot) -> Self {
+        Self { spot, battle: None }
+    }
+}
+
+/// Without a pool, positions live in memory, and nobody is tied to a battle: it
+/// would not outlive the server either.
 #[derive(Clone, Default)]
 pub struct LocationStore {
     /// Subject to position and last seen.
@@ -76,7 +100,7 @@ pub struct LocationStore {
     pool: Option<PgPool>,
 }
 
-type Row = (String, i32, i32);
+type Row = (String, i32, i32, Option<i64>);
 
 impl LocationStore {
     pub fn new(pool: Option<PgPool>) -> Self {
@@ -87,16 +111,20 @@ impl LocationStore {
     }
 
     /// Where a subject stands. New subjects start at the login zone.
-    pub async fn load(&self, subject: &str) -> Result<Spot, sqlx::Error> {
+    pub async fn load(&self, subject: &str) -> Result<Standing, sqlx::Error> {
         let Some(pool) = &self.pool else {
             let mem = self.mem.lock().unwrap();
-            return Ok(mem.get(subject).map_or_else(Spot::login, |(spot, _)| *spot));
+            return Ok(mem
+                .get(subject)
+                .map_or_else(Spot::login, |(spot, _)| *spot)
+                .into());
         };
-        let row: Option<Row> = sqlx::query_as("SELECT zone, x, y FROM location WHERE subject = $1")
-            .bind(subject)
-            .fetch_optional(pool)
-            .await?;
-        Ok(row.map_or_else(Spot::login, |(zone, x, y)| Spot::saved(&zone, x, y)))
+        let row: Option<Row> =
+            sqlx::query_as("SELECT zone, x, y, battle FROM location WHERE subject = $1")
+                .bind(subject)
+                .fetch_optional(pool)
+                .await?;
+        Ok(row.map_or_else(|| Spot::login().into(), Standing::saved))
     }
 
     /// Move a subject to `to`, if `allowed` agrees with where they stand now.
@@ -105,21 +133,21 @@ impl LocationStore {
     pub async fn walk<E: From<sqlx::Error>>(
         &self,
         subject: &str,
-        to: impl FnOnce(Spot) -> Result<Spot, E>,
+        to: impl FnOnce(Standing) -> Result<Spot, E>,
     ) -> Result<Spot, E> {
         let Some(pool) = &self.pool else {
             let mut mem = self.mem.lock().unwrap();
             let from = mem.get(subject).map_or_else(Spot::login, |(spot, _)| *spot);
-            let to = to(from)?;
+            let to = to(from.into())?;
             mem.insert(subject.to_string(), (to, Instant::now()));
             return Ok(to);
         };
         let mut tx = pool.begin().await?;
         // Make sure there is a row, and lock it.
         let login = Spot::login();
-        let (zone, x, y): Row = sqlx::query_as(
+        let from: Row = sqlx::query_as(
             "INSERT INTO location (subject, zone, x, y) VALUES ($1, $2, $3, $4) \
-             ON CONFLICT (subject) DO UPDATE SET seen = now() RETURNING zone, x, y",
+             ON CONFLICT (subject) DO UPDATE SET seen = now() RETURNING zone, x, y, battle",
         )
         .bind(subject)
         .bind(login.zone.id)
@@ -127,7 +155,7 @@ impl LocationStore {
         .bind(login.cell.y)
         .fetch_one(&mut *tx)
         .await?;
-        let to = to(Spot::saved(&zone, x, y))?;
+        let to = to(Standing::saved(from))?;
         Self::put(&mut tx, subject, to).await?;
         tx.commit().await?;
         Ok(to)
@@ -177,7 +205,7 @@ impl LocationStore {
             others.truncate(ROSTER_LIMIT);
             return Ok(others);
         };
-        let rows: Vec<Row> = sqlx::query_as(
+        let rows: Vec<(String, i32, i32)> = sqlx::query_as(
             "SELECT subject, x, y FROM location \
              WHERE zone = $1 AND seen > now() - make_interval(secs => $2) AND subject <> $3 \
              ORDER BY subject COLLATE \"C\" LIMIT $4",
@@ -192,6 +220,62 @@ impl LocationStore {
             .into_iter()
             .map(|(name, x, y)| (name, Spot::saved(zone.id, x, y).cell))
             .collect())
+    }
+
+    /// Tie a player to the battle they start, inside the caller's transaction.
+    /// False when they are in another one.
+    pub(crate) async fn engage(
+        tx: &mut PgConnection,
+        subject: &str,
+        battle: u64,
+    ) -> Result<bool, sqlx::Error> {
+        let login = Spot::login();
+        let done = sqlx::query(
+            "INSERT INTO location (subject, zone, x, y, battle) VALUES ($1, $2, $3, $4, $5) \
+             ON CONFLICT (subject) DO UPDATE SET battle = excluded.battle \
+             WHERE location.battle IS NULL",
+        )
+        .bind(subject)
+        .bind(login.zone.id)
+        .bind(login.cell.x)
+        .bind(login.cell.y)
+        .bind(battle as i64)
+        .execute(tx)
+        .await?;
+        Ok(done.rows_affected() == 1)
+    }
+
+    /// The battle has ended, inside the caller's transaction.
+    pub(crate) async fn release(
+        tx: &mut PgConnection,
+        subject: &str,
+        battle: u64,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE location SET battle = NULL WHERE subject = $1 AND battle = $2")
+            .bind(subject)
+            .bind(battle as i64)
+            .execute(tx)
+            .await?;
+        Ok(())
+    }
+
+    /// Leave an unfinished battle for the login zone. Returns where the player
+    /// stands then, which is where they were if they had no battle.
+    pub async fn give_up(&self, subject: &str) -> Result<Standing, sqlx::Error> {
+        if let Some(pool) = &self.pool {
+            let login = Spot::login();
+            sqlx::query(
+                "UPDATE location SET battle = NULL, zone = $2, x = $3, y = $4 \
+                 WHERE subject = $1 AND battle IS NOT NULL",
+            )
+            .bind(subject)
+            .bind(login.zone.id)
+            .bind(login.cell.x)
+            .bind(login.cell.y)
+            .execute(pool)
+            .await?;
+        }
+        self.load(subject).await
     }
 
     /// Bring a defeated player back to the login zone (#85: a lost duel is a

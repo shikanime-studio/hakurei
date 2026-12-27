@@ -88,15 +88,16 @@ impl Battles {
         Self { inner }
     }
 
-    /// Save and start a battle. Returns its id.
-    pub async fn create(&self, battle: Battle) -> Result<u64, BattleError> {
+    /// Save and start a battle. Returns its id. `engages` names the player who
+    /// cannot leave its place in the world before it ends.
+    pub async fn create(&self, battle: Battle, engages: Option<&str>) -> Result<u64, BattleError> {
         // Random, so that ids need no coordination between servers and knowing
         // one means being told. The top bit stays clear for Postgres.
         let id = rand::random_range(1..=i64::MAX as u64);
         let claim = rand::random();
         self.inner
             .store
-            .create(id, claim, &battle)
+            .create(id, claim, &battle, engages)
             .await
             .map_err(store_failed)?;
         // Another owner loads it with the first request.
@@ -312,6 +313,9 @@ async fn unload(inner: &Inner, matches: impl Fn(u64, &Running) -> bool) {
 }
 
 fn store_failed(e: StoreError) -> BattleError {
+    if matches!(e, StoreError::Engaged) {
+        return BattleError::Engaged;
+    }
     tracing::error!(error = %e, "battle store failed");
     BattleError::Unavailable("storage failed".into())
 }
@@ -337,8 +341,8 @@ mod tests {
         let world = hakurei_content::find_scenario("skirmish").build().unwrap();
         let (battle, _) =
             Battle::new("skirmish", world, "a", REIMU, kit_for_tier(REIMU, 1)).unwrap();
-        let watched = battles.create(battle.clone()).await.unwrap();
-        let idle = battles.create(battle).await.unwrap();
+        let watched = battles.create(battle.clone(), None).await.unwrap();
+        let idle = battles.create(battle, None).await.unwrap();
         let view = battles.view(watched).await.unwrap();
         assert!(battles.view(watched ^ idle).await.is_err());
         assert_eq!(battles.in_memory(), 2, "a failed lookup leaves nothing");

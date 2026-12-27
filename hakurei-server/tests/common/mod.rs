@@ -76,7 +76,7 @@ pub async fn travel(server: &ServerState, subject: &str, zone: &str) -> Result<L
 /// Bring a player to a place, zone by zone.
 pub async fn walk_to(server: &ServerState, subject: &str, place: &str) {
     let (goal, place) = find_place(place).expect("the place exists");
-    let here = server.locations.load(subject).await.unwrap().zone.id;
+    let here = server.locations.load(subject).await.unwrap().spot.zone.id;
     let mut routes = vec![vec![here]];
     let mut next = 0;
     while *routes[next].last().unwrap() != goal.id {

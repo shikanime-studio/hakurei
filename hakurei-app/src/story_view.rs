@@ -94,15 +94,20 @@ impl Story {
         }
     }
 
-    /// Open the dialogue before the duel of the current step, if the player is
-    /// there. Returns the scenario of that duel.
-    fn open_duel(&mut self) -> Option<&'static str> {
-        let duel = self
+    /// Go back to a battle that already began. Returns the scenario of the
+    /// current step, if its duel is fought where the player is.
+    fn resume_duel(&mut self) -> Option<&'static str> {
+        self.duel = self
             .finished
             .as_ref()
             .zip(self.place)
             .and_then(|(finished, place)| story_fight(finished.as_deref(), place.id));
-        self.duel = duel;
+        self.duel
+    }
+
+    /// Start that duel, with the dialogue before it.
+    fn open_duel(&mut self) -> Option<&'static str> {
+        let duel = self.resume_duel();
         if duel.is_some() {
             self.scene = self.step().map(|s| Scene::new(s.lines));
         }
@@ -179,6 +184,13 @@ impl StoryView {
         self.over = false;
         cx.notify();
         self.story.open_duel().is_some()
+    }
+
+    /// The player returns to a battle that already began. Returns the scenario
+    /// of the current step, if this is its duel.
+    pub fn resume_duel(&mut self) -> Option<&'static str> {
+        self.over = false;
+        self.story.resume_duel()
     }
 
     pub fn battle_changed(&mut self, world: &ProjectionWorld, cx: &mut Context<Self>) {
@@ -471,6 +483,15 @@ mod tests {
         story.progress(Some("forest_double".into()));
         let after = find_step("forest_double").unwrap().after;
         assert_eq!(story.scene.unwrap().lines, after);
+    }
+
+    #[test]
+    fn a_duel_resumes_without_its_opening() {
+        let mut story = at(Some("shrine_ledger"), "forest_marisa");
+        assert_eq!(story.resume_duel(), Some("skirmish"));
+        assert_eq!(story.scene, None);
+        story.battle_over(false, false);
+        assert_eq!(story.scene.unwrap().lines, LOST);
     }
 
     #[test]

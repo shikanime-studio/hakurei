@@ -376,7 +376,7 @@ are listed so nobody mistakes them for features.
    The deployment also names a different image from the one Skaffold builds.
 5. **Some modules have no caller outside tests.** These are the economy stores,
    campaign progress, encounter templates, Meiling and the vision policy.
-6. **Walking and fighting do not exclude each other.** A player can walk on while
-   their battle runs, and start another one.
+6. **Only the player who starts a battle is tied to it.** Friends who join by its
+   number can walk on, and do not find their way back after a restart.
 7. **Four zones have no fights yet.** These are Youkai Mountain, the Netherworld,
    Former Hell and Muenzuka.

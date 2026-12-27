@@ -31,8 +31,8 @@ async fn talk(server: &ServerState, subject: &str, step: &str) -> Result<StoryPr
 }
 
 async fn place(server: &ServerState, subject: &str) -> Option<&'static str> {
-    let spot = server.locations.load(subject).await.unwrap();
-    spot.place().map(|p| p.id)
+    let standing = server.locations.load(subject).await.unwrap();
+    standing.spot.place().map(|p| p.id)
 }
 
 /// Check that the duel of the current step starts here, then end it as if it had
@@ -49,6 +49,9 @@ async fn end(server: &ServerState, store: &BattleStore, subject: &str, outcome: 
     assert_eq!(classes, expected, "{scenario} starts");
     assert!(seen.entities.iter().all(|e| !e.spellcards.is_empty()));
 
+    // The battle below stands in for the one that ties the player here.
+    server.locations.give_up(subject).await.unwrap();
+    walk_to(server, subject, place).await;
     let step = current_step(before.as_deref()).map(|s| s.id);
     record(store, subject, scenario, step, outcome).await;
 }
@@ -68,7 +71,7 @@ async fn record(
         hakurei_server::battle::Battle::new(scenario, world, subject, REIMU, kit).unwrap();
     battle.state.story_step = story_step.map(String::from);
     let id = u64::from(rand::random::<u32>());
-    store.create(id, 0, &battle).await.unwrap();
+    store.create(id, 0, &battle, None).await.unwrap();
     let result = BattleOutcome {
         outcome,
         scenario: scenario.into(),

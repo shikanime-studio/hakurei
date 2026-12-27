@@ -25,13 +25,20 @@ use tokio::sync::mpsc;
 /// #401 (UI half): the declared-deck join request. The net task performs the
 /// `SelectCharacter` handshake before subscribing, which starts a private
 /// battle with the player's declared kit.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct JoinRequest {
     pub class: u32,
     pub declared_cards: Vec<String>,
     /// #317: the authored spell-point build (deck index -> points, cap 5).
     /// Empty = the stored sheet build applies.
     pub spell_points: std::collections::HashMap<u32, u32>,
+}
+
+/// Which battle to play.
+pub enum Join {
+    New(JoinRequest),
+    /// The unfinished battle the player left, by id.
+    Back(u64),
 }
 
 /// A command from the UI, already split by verb (ADR-0007: one RPC per verb
@@ -98,12 +105,12 @@ pub struct ProjectionWorld {
 }
 
 /// Plays battles on a thread of its own for as long as the app runs. Every
-/// `JoinRequest` starts one; it is followed until `Command::Leave`. The world
+/// `Join` starts or finds one; it is followed until `Command::Leave`. The world
 /// link keeps `token` fresh (issue #28).
 pub fn spawn_net_task(
     addr: String,
     token: TokenSlot,
-    mut join_rx: mpsc::UnboundedReceiver<JoinRequest>,
+    mut join_rx: mpsc::UnboundedReceiver<Join>,
     mut cmd_rx: mpsc::UnboundedReceiver<Command>,
     mut reset_rx: mpsc::UnboundedReceiver<()>,
     update_tx: mpsc::UnboundedSender<ProjectionUpdate>,
@@ -125,7 +132,10 @@ pub fn spawn_net_task(
                 while cmd_rx.try_recv().is_ok() || reset_rx.try_recv().is_ok() {}
                 // Later connections (Play Again, a lost connection) return to
                 // the same battle.
-                let mut joined_battle_id = None;
+                let (join, mut joined_battle_id) = match join {
+                    Join::New(join) => (join, None),
+                    Join::Back(id) => (JoinRequest::default(), Some(id)),
+                };
                 while net_main(
                     &addr,
                     &join,

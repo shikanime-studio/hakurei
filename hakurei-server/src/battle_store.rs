@@ -14,6 +14,8 @@ use hakurei_core::world::World;
 
 #[derive(Debug)]
 pub enum StoreError {
+    /// The player is in another battle.
+    Engaged,
     /// Another server has claimed or saved the battle since.
     Conflict,
     /// The database failed, or the row could not be read back (issue #106).
@@ -23,6 +25,7 @@ pub enum StoreError {
 impl std::fmt::Display for StoreError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Engaged => write!(f, "the player is in another battle"),
             Self::Conflict => write!(f, "another server owns the battle"),
             Self::Database(e) => write!(f, "{e}"),
         }
@@ -69,9 +72,17 @@ impl BattleStore {
         }
     }
 
-    /// Save a new battle at revision 0, claimed by the caller.
-    pub async fn create(&self, id: u64, claim: i64, battle: &Battle) -> Result<(), StoreError> {
+    /// Save a new battle at revision 0, claimed by the caller. `engages` names
+    /// the player it ties to its place in the world.
+    pub async fn create(
+        &self,
+        id: u64,
+        claim: i64,
+        battle: &Battle,
+        engages: Option<&str>,
+    ) -> Result<(), StoreError> {
         if let Some(pool) = &self.pool {
+            let mut tx = pool.begin().await?;
             sqlx::query(
                 "INSERT INTO battle (id, claim, revision, start, state) VALUES ($1, $2, 0, $3, $4)",
             )
@@ -79,8 +90,14 @@ impl BattleStore {
             .bind(claim)
             .bind(Json(&battle.start))
             .bind(Json(&battle.state))
-            .execute(pool)
+            .execute(&mut *tx)
             .await?;
+            if let Some(subject) = engages
+                && !LocationStore::engage(&mut tx, subject, id).await?
+            {
+                return Err(StoreError::Engaged);
+            }
+            tx.commit().await?;
         }
         Ok(())
     }
@@ -105,7 +122,8 @@ impl BattleStore {
 
     /// Replace revision `revision` of a battle. When the save ends the battle,
     /// `results` are credited in the same transaction, so a player is paid,
-    /// and a defeated one wakes at the shrine, exactly when the end of the battle is on record.
+    /// free to walk again, and at the shrine after a defeat, exactly when the end
+    /// of the battle is on record.
     pub async fn save(
         &self,
         id: u64,
@@ -156,6 +174,7 @@ impl BattleStore {
             if outcome.outcome == Outcome::Loss {
                 LocationStore::retreat(&mut tx, subject).await?;
             }
+            LocationStore::release(&mut tx, subject, id).await?;
         }
         tx.commit().await?;
         Ok(())

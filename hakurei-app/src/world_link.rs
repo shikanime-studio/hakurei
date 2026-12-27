@@ -8,7 +8,8 @@ use std::time::Duration;
 use hakurei_client::world::lobby_service_client::LobbyServiceClient;
 use hakurei_client::world::overworld_service_client::OverworldServiceClient;
 use hakurei_client::world::{
-    self, GetProgressRequest, GetZoneRosterRequest, Location, Occupant, TravelRequest, WalkRequest,
+    self, GetProgressRequest, GetZoneRosterRequest, GiveUpRequest, Location, Occupant,
+    TravelRequest, WalkRequest,
 };
 use hakurei_core::world::grid::Coord;
 use tokio::sync::mpsc;
@@ -24,13 +25,15 @@ pub enum WorldCommand {
     Walk(Coord),
     /// Take the exit to a linked zone, by id.
     Travel(String),
+    /// Give up the battle the player is in.
+    GiveUp,
     /// The player came back from a battle, which may have moved them and given
     /// them XP.
     Return,
 }
 
 pub enum WorldUpdate {
-    /// The answer to a walk.
+    /// The answer to a walk or to giving up.
     Arrived(Location),
     /// Where the player stands, from a regular look.
     Here(Location),
@@ -96,6 +99,7 @@ pub fn spawn(
                     Some(WorldCommand::Travel(target_zone)) => {
                         Some(overworld.travel(TravelRequest { target_zone }).await)
                     }
+                    Some(WorldCommand::GiveUp) => Some(overworld.give_up(GiveUpRequest {}).await),
                     Some(WorldCommand::Return) => {
                         ask_level = true;
                         None

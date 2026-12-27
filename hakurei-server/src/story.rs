@@ -161,12 +161,12 @@ impl StoryService for StoryServiceImpl {
                 "{id:?} is finished by winning its duel"
             )));
         }
-        let spot = self
+        let standing = self
             .locations
             .load(&subject)
             .await
             .map_err(storage_failed)?;
-        if spot.place().map(|p| p.id) != Some(step.place) {
+        if standing.spot.place().map(|p| p.id) != Some(step.place) {
             return Err(Status::failed_precondition(format!(
                 "{id:?} takes place at {:?}",
                 step.place

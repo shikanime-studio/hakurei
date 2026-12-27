@@ -136,7 +136,7 @@ impl LobbyService for LobbyServiceImpl {
                 (entity, id)
             }
             None => {
-                let spot = self
+                let standing = self
                     .locations
                     .load(&subject)
                     .await
@@ -146,20 +146,25 @@ impl LobbyService for LobbyServiceImpl {
                     .finished(&subject)
                     .await
                     .map_err(storage_failed)?;
-                let place = spot.place();
+                let place = standing.spot.place();
                 let story_duel = place.and_then(|p| story_fight(finished.as_deref(), p.id));
-                let scenario = match (story_duel, place.map(|p| p.kind)) {
-                    (Some(scenario), _) | (_, Some(PlaceKind::Encounter { scenario })) => scenario,
-                    _ => self.practice_scenario.as_deref().ok_or_else(|| {
-                        Status::failed_precondition("there is nobody to fight here")
-                    })?,
+                let (scenario, engages) = match (story_duel, place.map(|p| p.kind)) {
+                    (Some(scenario), _) | (_, Some(PlaceKind::Encounter { scenario })) => {
+                        (scenario, Some(subject.as_str()))
+                    }
+                    _ => {
+                        let practice = self.practice_scenario.as_deref().ok_or_else(|| {
+                            Status::failed_precondition("there is nobody to fight here")
+                        })?;
+                        (practice, None)
+                    }
                 };
                 let (scenario, world) = seed_world(scenario, sheet.level);
                 let (mut battle, entity) = Battle::new(scenario, world, &subject, req.class, kit)?;
                 battle.state.story_step = story_duel
                     .and(current_step(finished.as_deref()))
                     .map(|s| s.id.to_string());
-                (entity, self.battles.create(battle).await?)
+                (entity, self.battles.create(battle, engages).await?)
             }
         };
         // Remember an authored build for the next battle.

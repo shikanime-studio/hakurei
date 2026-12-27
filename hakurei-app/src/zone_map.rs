@@ -164,6 +164,14 @@ impl ZoneMap {
         self.notice = Some((text, Instant::now()));
     }
 
+    /// The scenario of the encounter the player stands at.
+    pub fn encounter(&self) -> Option<&'static str> {
+        match self.zone?.place_at(self.me.goal())?.kind {
+            PlaceKind::Encounter { scenario } => Some(scenario),
+            _ => None,
+        }
+    }
+
     pub fn apply(&mut self, update: WorldUpdate) {
         let now = Instant::now();
         match update {
@@ -598,6 +606,7 @@ mod tests {
             zone_id: zone.into(),
             cell: Some(hakurei_client::world::Coord { x, y }),
             place_id: String::new(),
+            battle_id: None,
         }
     }
 
