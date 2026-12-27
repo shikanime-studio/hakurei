@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package world;
 
-// Authoritative world state (Gensokyo). Mirrors hakurei_core::World.
+// Authoritative state of one battle, projected from hakurei_core::World.
 // This is the ONLY state type on the wire (ADR-0007): clients render
 // snapshots, they do not fold event deltas.
 message World {
@@ -81,8 +81,8 @@ message Coord {
 // Move an entity along an explicit path.
 message MoveRequest {
   uint32 actor = 1;
-  // #84 battle routing.
-  optional uint64 battle_id = 20;
+  // The battle to address, as returned by SelectCharacter.
+  uint64 battle_id = 20;
   repeated Coord path = 2;
 }
 
@@ -97,8 +97,8 @@ message CastRequest {
   uint32 caster = 1;
   uint32 card_index = 2;
   Coord target = 3;
-  // #84 battle routing.
-  optional uint64 battle_id = 20;
+  // The battle to address, as returned by SelectCharacter.
+  uint64 battle_id = 20;
 }
 
 message CastResult {
@@ -106,8 +106,8 @@ message CastResult {
 }
 
 message EndTurnRequest {
-  // #84: which battle instance to route to; absent/0 = legacy boot actor.
-  optional uint64 battle_id = 20;
+  // The battle to address, as returned by SelectCharacter.
+  uint64 battle_id = 20;
 }
 
 message EndTurnResult {
@@ -115,17 +115,17 @@ message EndTurnResult {
 }
 
 message GetStateRequest {
-  // #84: which battle instance to route to; absent/0 = legacy boot actor.
-  optional uint64 battle_id = 20;
+  // The battle to address, as returned by SelectCharacter.
+  uint64 battle_id = 20;
 }
 message ResetRequest {
-  // #84: which battle instance to route to; absent/0 = legacy boot actor.
-  optional uint64 battle_id = 20;
+  // The battle to address, as returned by SelectCharacter.
+  uint64 battle_id = 20;
 }
 message ResetResponse {}
 message SubscribeRequest {
-  // #84: which battle instance to route to; absent/0 = legacy boot actor.
-  optional uint64 battle_id = 20;
+  // The battle to address, as returned by SelectCharacter.
+  uint64 battle_id = 20;
 }
 
 // Authoritative sim over gRPC (ADR-005), state-oriented surface (ADR-0007).
@@ -140,13 +140,14 @@ service BattleService {
   // then a fresh snapshot whenever the world changes. Tick comparison on the
   // client replaces the old tick-gap resync machinery (#17 semantics).
   rpc Subscribe(SubscribeRequest) returns (stream World);
+  // Play the same battle again from its start. Only its creator may do this.
   rpc Reset(ResetRequest) returns (ResetResponse);
 }
 
 // Identity-aware session + roster RPCs (issue #20). Complements the ownership
 // registry (#15): GetSession surfaces the caller's subject, ListCharacters
-// drives the client roster from the server, and SelectCharacter binds the
-// caller's subject to a player entity so mutations can be authorized per-owner.
+// drives the client roster from the server, and SelectCharacter starts or joins
+// a battle and seats the caller in it, so mutations can be authorized per seat.
 service LobbyService {
   rpc GetSession(GetSessionRequest) returns (GetSessionResponse);
   rpc ListCharacters(ListCharactersRequest) returns (ListCharactersResponse);
@@ -162,13 +163,16 @@ message GetSessionResponse {
   string display_name = 2;
 }
 
-message ListCharactersRequest {}
+message ListCharactersRequest {
+  // Set to see which characters are taken in that battle. Absent: every
+  // character is free, because SelectCharacter starts a new battle.
+  optional uint64 battle_id = 20;
+}
 
 message CharacterInfo {
   uint32 class = 1;
   string name = 2;
-  // Whether another subject has already claimed this character. Set
-  // subject-aware by ListCharacters so a joining client sees the live roster
+  // Whether another player picked this character in the requested battle
   // (issue #104 second-client join flow).
   bool taken = 3;
 }
@@ -187,15 +191,19 @@ message SelectCharacterRequest {
   repeated string declared_cards = 2;
   // #317: the player-authored spell-point build. Keys index the RESOLVED
   // declared kit (class-table order), values are invested points (0-5).
-  // Empty = the stored sheet build (legacy joins unchanged). Values above
+  // Empty = the build saved on the caller's sheet. Values above
   // the cap or keys outside the resolved kit are InvalidArgument.
   map<uint32, uint32> spell_points = 3;
+  // Absent: start a private battle in the caller's zone. Set: take this
+  // character over in a battle that another player started and that has not
+  // had its first turn yet.
+  optional uint64 battle_id = 20;
 }
 
 message SelectCharacterResponse {
   uint32 entity = 1;
-  // #84: the battle instance this character joined; route BattleService calls here.
-  optional uint64 battle_id = 20;
+  // The battle this character plays in; send it with every BattleService call.
+  uint64 battle_id = 20;
 }
 
 // ---------------------------------------------------------------------------

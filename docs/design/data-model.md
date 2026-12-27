@@ -1,36 +1,32 @@
 # Data Model
 
-> As-built types at commit `4be2a5b`. The source is
-> `hakurei-core/src/world/types.rs` and `character.rs` for the simulation,
-> `hakurei-server/proto/world/world.proto` for the wire, and
-> `hakurei-server/migrations/` for storage.
+> As-built types. The source is `hakurei-core/src/world/types.rs` and
+> `character.rs` for the simulation, `hakurei-proto/proto/world/world.proto` for
+> the wire, and `hakurei-server/migrations/` for storage.
 
-## 1. Four shapes of the same battle
-
-A battle exists in four forms, and each one holds less than the one before it.
+## 1. Three shapes of the same battle
 
 ```mermaid
 flowchart LR
-    W["World<br/>complete state"] --> S["WorldSnapshot<br/>actor reply"]
-    S --> P["proto World<br/>on the wire"]
-    S --> J["world_checkpoint<br/>JSON row"]
+    W["World<br/>complete state"] --> J["battle row<br/>complete state as JSON"]
+    J --> W
+    W --> P["proto World<br/>on the wire"]
     P --> C["ProjectionWorld<br/>client view"]
 ```
 
-| Field                             | `World` | Snapshot and checkpoint         | Wire          |
-| --------------------------------- | ------- | ------------------------------- | ------------- |
-| Position, HP, AP, MP, alive       | yes     | yes                             | yes           |
-| Statuses                          | yes     | yes                             | `frozen` only |
-| Spellcards                        | full    | cost, range, effect, power, AoE | same          |
-| Spellcard names                   | yes     | no                              | no            |
-| Winner                            | yes     | yes                             | yes           |
-| Turn order                        | yes     | no                              | no            |
-| Per-entity AP/MP refill budget    | yes     | no                              | no            |
-| Boss phases, cast streaks, glyphs | yes     | no                              | no            |
-| Escalation counter, draw flag     | yes     | no                              | no            |
+The row holds everything, so a loaded battle continues exactly where it stopped.
+The wire holds what a client draws:
 
-A `World` rebuilt from a snapshot uses the default kit and budget of each class
-and has no boss phases. The AI driver and checkpoint loading both work this way.
+| Field                             | `World` and row | Wire                            |
+| --------------------------------- | --------------- | ------------------------------- |
+| Position, HP, AP, MP, alive       | yes             | yes                             |
+| Statuses                          | yes             | `frozen` only                   |
+| Spellcards                        | full            | cost, range, effect, power, AoE |
+| Winner                            | yes             | yes                             |
+| Turn order                        | yes             | no                              |
+| Per-entity AP/MP refill budget    | yes             | no                              |
+| Boss phases, cast streaks, glyphs | yes             | no                              |
+| Escalation counter, draw flag     | yes             | no                              |
 
 ## 2. Simulation types
 
@@ -72,7 +68,7 @@ counters.
 
 ```rust
 struct Spellcard {
-    name: &'static str,
+    name: Cow<'static, str>,
     ap_cost: u32,
     range: u32,          // Chebyshev distance
     aoe: AoeShape,       // Single, Cross, Radius(n)
@@ -97,8 +93,8 @@ three cards and adds 1 AP.
 | 2   | Youkai Mountain       | AI                                         |
 | 3   | Scarlet Devil Mansion | Enemy, in `hakurei-content` scenarios only |
 
-Only faction 2 is given to the AI when a battle starts. Every other faction,
-including 3, is bound to the `dev` subject.
+Factions 0 and 1 fight as one alliance and are the only ones players command.
+The server plays every other faction.
 
 Range and movement use Chebyshev distance on an integer grid. The isometric view
 is a client concern (see [isometric-view.md](isometric-view.md)).
@@ -116,9 +112,7 @@ with.
 | Milestones          | L7: +1 AP; L9: +2 AP and +1 MP                           |
 | Enemy tier          | L1-2: tier 1; L3-6: tier 3; L7 and up: tier 7            |
 
-The grants above come from `hakurei_core::progression`, which the server uses.
-`hakurei_content::xp` holds a second table with different values. Only
-`sheet::CharacterSheet::record_battle` calls it, and only tests call that.
+The grants above come from `hakurei_core::progression`, the only XP rules.
 
 ## 5. Tables
 
@@ -136,15 +130,16 @@ erDiagram
         text subject PK
         bigint level
         bigint xp
-        jsonb unlocks
         jsonb plays
         jsonb spell_points
         timestamptz updated
     }
-    world_checkpoint {
-        smallint id PK
-        jsonb snapshot
-        bigint tick
+    battle {
+        bigint id PK
+        bigint revision
+        jsonb start
+        jsonb state
+        timestamptz created
         timestamptz updated
     }
     inventory {
@@ -169,7 +164,9 @@ erDiagram
     }
 ```
 
-- `world_checkpoint` only ever has the row `id = 0`.
-- A `character_sheet` row needs its `account` row first. Saving a sheet without
-  one fails, and the server ignores that failure.
+- `battle.id` is random. `revision` counts saves; a save succeeds only if the
+  revision is still the one it read. `state` holds the scenario, the creator,
+  the seats and the world, and `start` the world that "Play again" returns to.
+- A `character_sheet` row needs its `account` row first. `SelectCharacter`
+  creates it.
 - No RPC reads or writes `inventory`, `recipe` or `market_order`.

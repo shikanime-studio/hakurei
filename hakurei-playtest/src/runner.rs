@@ -74,14 +74,13 @@ pub struct MatchConfig {
 /// Run one match: spawn `agent_count` agents (each its own client + policy),
 /// accumulate their outcomes into a single [`MatchReport`].
 ///
-/// Note: in v1 the agents drive *player* entities (`Owner::Subject`) via the
-/// existing lobby/SelectCharacter flow; `owner::Ai` mobs stay on the in-process
-/// `ai::decide` and are critiqued, not replaced (see issue #45 / #47).
+/// The agents drive the player side through the same lobby flow as any client;
+/// the server plays the mobs, which are critiqued, not replaced (see issues #45
+/// and #47).
 pub async fn run_match(cfg: &MatchConfig, policy: &dyn DecidePolicy) -> Result<MatchReport> {
     let start = Instant::now();
     let mut client = BattleClient::connect(&cfg.addr, "dev").await?;
-    // Prime: read one state to confirm the server is live before the match.
-    let _boot = client.get_state().await?;
+    client.start_battle(0).await?;
 
     let mut ai_commands = 0u32;
     let mut ai_accepted = 0u32;
@@ -91,7 +90,7 @@ pub async fn run_match(cfg: &MatchConfig, policy: &dyn DecidePolicy) -> Result<M
     let ours = cfg.ours.clone();
 
     for _ in 0..cfg.agent_count.max(1) {
-        let mut c = BattleClient::connect(&cfg.addr, "dev").await?;
+        let mut c = client.clone();
         let out = run_agent(
             &mut c,
             policy,

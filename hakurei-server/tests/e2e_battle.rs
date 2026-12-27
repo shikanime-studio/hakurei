@@ -1,128 +1,94 @@
-//! E2E integration test: BattleService snapshot stream + verb roundtrip.
-//!
-//! Verifies the ADR-0007 thin-client data path:
-//! 1. Subscribe() sends a full World snapshot immediately
-//! 2. Move() mutates state; a fresh snapshot arrives on the stream
-//! 3. CastSpellcard() is accepted and reflected server-side (tick advances)
-//! 4. GetState() serves as the liveness probe (replaces Keepalive)
-//! 5. Reset() restarts the battle (tick returns to 0, winner clears)
-//!
-//! Run: start server on 127.0.0.1:50099, then `cargo test -p hakurei-server --test e2e_battle`
+//! The thin client's data path over real gRPC (ADR-0007): subscribe, act, see
+//! the result on the stream, play again.
+
+mod common;
 
 use std::time::Duration;
 
+use common::{REIMU, server};
+use hakurei_server::serve_ephemeral;
 use hakurei_server::world::battle_service_client::BattleServiceClient;
-use hakurei_server::world::{Coord, GetStateRequest, MoveRequest, ResetRequest, SubscribeRequest};
+use hakurei_server::world::lobby_service_client::LobbyServiceClient;
+use hakurei_server::world::{
+    CastRequest, Coord, GetStateRequest, MoveRequest, ResetRequest, SelectCharacterRequest,
+    SubscribeRequest, World,
+};
 use tokio_stream::StreamExt;
+use tonic::{Code, Streaming};
+
+async fn next(stream: &mut Streaming<World>) -> World {
+    tokio::time::timeout(Duration::from_secs(5), stream.next())
+        .await
+        .expect("snapshot in time")
+        .expect("stream open")
+        .expect("snapshot")
+}
 
 #[tokio::test]
-async fn subscribe_delivers_snapshots_and_verbs_roundtrip() {
-    let addr =
-        std::env::var("HAKUREI_TEST_ADDR").unwrap_or_else(|_| "http://127.0.0.1:50051".into());
-    let client = match BattleServiceClient::connect(addr.clone()).await {
-        Ok(c) => c,
-        Err(_) => {
-            eprintln!("e2e_battle: no server at {addr} (set HAKUREI_TEST_ADDR); skipping");
-            return;
-        }
+async fn subscribe_act_and_play_again() {
+    let (addr, _task) = serve_ephemeral(&server()).await.expect("server");
+    let url = format!("http://{addr}");
+    let mut client = BattleServiceClient::connect(url.clone()).await.unwrap();
+    let mut lobby = LobbyServiceClient::connect(url).await.unwrap();
+
+    let nowhere = SubscribeRequest { battle_id: 0 };
+    let refused = client.subscribe(nowhere).await.unwrap_err();
+    assert_eq!(refused.code(), Code::NotFound);
+
+    // Another battle, to show that its changes stay out of our stream.
+    let select = SelectCharacterRequest {
+        class: REIMU,
+        ..Default::default()
     };
-    let mut client = client;
+    let other = lobby.select_character(select.clone()).await.unwrap();
+    let other = other.into_inner().battle_id;
+    let battle_id = lobby.select_character(select).await.unwrap();
+    let battle_id = battle_id.into_inner().battle_id;
 
-    // 1. Subscribe — first message must be a full snapshot with entity data.
     let mut stream = client
-        .subscribe(SubscribeRequest { battle_id: None })
+        .subscribe(SubscribeRequest { battle_id })
         .await
-        .expect("subscribe RPC")
+        .unwrap()
         .into_inner();
+    let first = next(&mut stream).await;
+    assert_eq!((first.tick, first.entities.len()), (0, 4));
+    let e0 = &first.entities[0];
+    assert!(e0.hp > 0 && e0.ap > 0 && e0.mp > 0 && e0.pos.is_some());
 
-    let world = tokio::time::timeout(Duration::from_secs(5), stream.next())
-        .await
-        .expect("snapshot timeout")
-        .expect("stream ended")
-        .expect("grpc error");
+    let step = |battle_id, x, y| MoveRequest {
+        battle_id,
+        actor: 0,
+        path: vec![Coord { x, y }],
+    };
+    let there = client.r#move(step(other, 0, 1)).await.unwrap();
+    let here = client.r#move(step(battle_id, 1, 0)).await.unwrap();
+    assert!(there.into_inner().accepted && here.into_inner().accepted);
 
-    assert!(!world.entities.is_empty(), "snapshot must have entities");
-    let e0 = &world.entities[0];
-    assert!(e0.hp > 0, "entity hp must be populated");
-    assert!(e0.ap > 0, "entity ap must be populated");
-    assert!(e0.mp > 0, "entity mp must be populated");
-    assert!(e0.pos.is_some(), "entity position must be populated");
+    let moved = next(&mut stream).await;
+    assert_eq!(moved.tick, 1);
+    assert_eq!(moved.entities[0].pos, Some(Coord { x: 1, y: 0 }));
 
-    let initial_tick = world.tick;
-
-    // 2. GetState — liveness probe returns a consistent tick.
-    let state = client
-        .get_state(GetStateRequest { battle_id: None })
-        .await
-        .expect("get_state")
-        .into_inner();
-    assert_eq!(state.tick, initial_tick);
-
-    // 3. Move entity 0 one cell; the mutation must be accepted.
-    let mv = client
-        .r#move(MoveRequest {
-            battle_id: None,
-            actor: 0,
-            path: vec![Coord { x: 1, y: 0 }],
-        })
-        .await
-        .expect("move RPC")
-        .into_inner();
-    assert!(mv.accepted, "legal move must be accepted");
-
-    // 4. A fresh snapshot arrives on the stream reflecting the move.
-    let after_move = tokio::time::timeout(Duration::from_secs(5), stream.next())
-        .await
-        .expect("post-move snapshot timeout")
-        .expect("stream ended")
-        .expect("grpc error");
+    let cast = CastRequest {
+        battle_id,
+        caster: 0,
+        card_index: 0,
+        target: Some(Coord { x: 2, y: 0 }),
+    };
     assert!(
-        after_move.tick > initial_tick,
-        "tick must advance after an accepted mutation"
+        client
+            .cast_spellcard(cast)
+            .await
+            .unwrap()
+            .into_inner()
+            .accepted
     );
-    let moved = after_move
-        .entities
-        .iter()
-        .find(|e| e.id == 0)
-        .expect("entity 0 present");
-    assert_eq!(
-        moved.pos.as_ref().map(|p| (p.x, p.y)),
-        Some((1, 0)),
-        "entity 0 must sit at the moved-to cell"
-    );
+    assert_eq!(next(&mut stream).await.tick, 2);
 
-    // 5. CastSpellcard — Reimu card 0 at an in-range target; accepted.
-    let cast = client
-        .cast_spellcard(hakurei_server::world::CastRequest {
-            battle_id: None,
-            caster: 0,
-            card_index: 0,
-            target: Some(Coord { x: 2, y: 0 }),
-        })
-        .await
-        .expect("cast RPC")
-        .into_inner();
-    assert!(
-        cast.accepted,
-        "in-range cast with enough AP must be accepted"
-    );
-
-    // 6. Reset — battle restarts; tick returns to 0 and the winner clears.
-    client
-        .reset(ResetRequest { battle_id: None })
-        .await
-        .expect("reset RPC")
-        .into_inner();
-    let state2 = client
-        .get_state(GetStateRequest { battle_id: None })
-        .await
-        .expect("get_state after reset")
-        .into_inner();
-    assert_eq!(state2.tick, 0, "reset must restart the world from tick 0");
-    assert_eq!(state2.winner, None, "winner must clear after reset");
-    assert_eq!(
-        state2.entities.len(),
-        world.entities.len(),
-        "fresh skirmish"
-    );
+    client.reset(ResetRequest { battle_id }).await.unwrap();
+    let again = next(&mut stream).await;
+    assert_eq!(again.entities, first.entities, "back to the start");
+    let state = client.get_state(GetStateRequest { battle_id }).await;
+    let state = state.unwrap().into_inner();
+    assert_eq!((state.tick, state.winner), (0, None));
+    assert_eq!(state.progress.expect("progress").level, 1);
 }

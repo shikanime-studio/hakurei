@@ -83,8 +83,8 @@ output, not hand-written. Current pin: `shikanime-labs/actions@v9` (rev
 - **Release**: on `vX.Y.Z` tags, cuts a GitHub Release whose notes enumerate the
   milestone's merged issues.
 - **Nix / Integration / Triage / Cleanup / Update / Commands**: standard devlib
-  jobs. `persistence.yaml` is the ONLY hand-maintained workflow (custom hook)
-  and is intentionally excluded from regeneration.
+  jobs. `app.yaml` and `test.yaml` are hand-maintained and intentionally
+  excluded from regeneration.
 
 **Known external blocker (2026-08-26):** hakurei CI fails at job-start with
 _"recent account payments have failed or your spending limit needs to be

@@ -65,7 +65,7 @@ fn spellcard_sets_are_distinct_across_classes() {
     let names_of = |cards: &[hakurei_core::world::Spellcard]| {
         cards
             .iter()
-            .map(|c| c.name)
+            .map(|c| c.name.clone())
             .collect::<std::collections::HashSet<_>>()
     };
     let r = names_of(&reimu);

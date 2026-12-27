@@ -55,7 +55,7 @@ pub fn manhattan(a: Coord, b: Coord) -> u32 {
 }
 
 /// AoE shape for a spellcard (`data-model.md` §6).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum AoeShape {
     /// Hits only the target cell.
     Single,

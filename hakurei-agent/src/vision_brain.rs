@@ -2,7 +2,7 @@
 //!
 //! `VisionBrain` is a third `DecidePolicy` variant alongside
 //! `ScriptedPolicy` (rules) and `AgentPolicy` (text-LLM). It consumes a
-//! captured [`VisionFrame`](hakurei_client::vision::VisionFrame) from a
+//! captured [`VisionFrame`](crate::vision::VisionFrame) from a
 //! `FrameSource` — exactly what a human player would see — and asks an
 //! `LlmClient` for a command. The frame is observed (its presence is asserted
 //! by the owned-boundary pull) so the brain never touches privileged server
@@ -16,7 +16,7 @@
 
 use std::sync::Mutex;
 
-use hakurei_client::vision::{FrameSource, VisionFrame};
+use crate::vision::{FrameSource, VisionFrame};
 
 use crate::brain::{LLM_TIMEOUT, LlmClient, parse_command};
 use crate::command::{Command, Coord, EntityId};
@@ -162,7 +162,7 @@ No prose. One line only.";
 mod tests {
     use super::*;
     use crate::view::{EntityView, SpellcardView};
-    use hakurei_client::vision_stubs::ColorFrameSource;
+    use crate::vision_stubs::ColorFrameSource;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn entity(id: EntityId, faction: u32, x: i32, y: i32) -> EntityView {

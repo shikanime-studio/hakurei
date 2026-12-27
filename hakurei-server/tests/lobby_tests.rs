@@ -1,234 +1,188 @@
-//! In-process test for #104: second-client join flow (lobby + char select).
-//!
-//! Boots a real `WorldServiceImpl` (in-memory, no Postgres) and a
-//! `LobbyServiceImpl` sharing the authoritative actor. Drives `SelectCharacter`
-//! / `ListCharacters` RPCs with hand-inserted subject extensions (bypassing the
-//! OIDC interceptor) so two distinct players are observable without a full IdP.
-//!
-//! Acceptance (issue #104):
-//! - Player A claims a character; the live roster marks it taken for others.
-//! - Player B cannot double-claim A's character (AlreadyExists).
-//! - Player B claims the remaining character; both bindings persist.
+//! Starting and joining battles through the lobby (#20, #104, #364, #401, #317).
 
-use hakurei_core::world::actor::{OwnerOf, SetOwner, Snapshot};
-use hakurei_core::world::ownership::Owner;
-use hakurei_core::world::{MARISA, REIMU};
-use hakurei_server::lobby::LobbyServiceImpl;
+mod common;
+
+use common::{MARISA, REIMU, req, server, start, state};
+use hakurei_core::world::character::spellcards_for_class;
+use hakurei_server::ServerState;
+use hakurei_server::sheet::CharacterSheet;
 use hakurei_server::world::lobby_service_server::LobbyService;
-use hakurei_server::world::{ListCharactersRequest, SelectCharacterRequest};
-use hakurei_server::world_impl::WorldServiceImpl;
-use tonic::{Request, Status};
+use hakurei_server::world::overworld_service_server::OverworldService;
+use hakurei_server::world::{
+    ListCharactersRequest, SelectCharacterRequest, SelectCharacterResponse, TravelRequest,
+};
+use tonic::{Code, Status};
 
-fn lobby_req<T>(inner: T, subject: &str) -> Request<T> {
-    let mut req = Request::new(inner);
-    req.extensions_mut().insert(subject.to_string());
-    req
+async fn select(
+    server: &ServerState,
+    subject: &str,
+    request: SelectCharacterRequest,
+) -> Result<SelectCharacterResponse, Status> {
+    server
+        .lobby_service()
+        .select_character(req(subject, request))
+        .await
+        .map(|r| r.into_inner())
+}
+
+fn join(battle_id: u64, class: u32) -> SelectCharacterRequest {
+    SelectCharacterRequest {
+        class,
+        battle_id: Some(battle_id),
+        ..Default::default()
+    }
+}
+
+async fn set_level(server: &ServerState, subject: &str, level: u32) {
+    let sheet = CharacterSheet {
+        level,
+        ..Default::default()
+    };
+    server.sheets.save(subject, &sheet).await.unwrap();
 }
 
 #[tokio::test]
-async fn second_client_join_flow_rejects_double_claim() {
-    // In-memory, no Postgres; instant AI pacing.
-    unsafe {
-        std::env::remove_var("DATABASE_URL");
-        std::env::set_var("HAKUREI_AI_PACE_MS", "0");
-    }
-
-    let svc = WorldServiceImpl::new().await;
-    let lobby = LobbyServiceImpl {
-        actor: svc.actor.clone(),
-        registry: None,
-        progression: None,
-
-        positions: None,
-        sheets: None,
-    };
-
-    // Release the seeded "dev" ownership on both player entities so the join
-    // flow starts from a clean roster (the production seed binds player
-    // entities to the dev subject; here we simulate an empty lobby).
-    let snap0 = svc
-        .actor
-        .ask(hakurei_core::world::actor::Snapshot)
-        .await
-        .expect("snapshot");
-    for e in &snap0.entities {
-        if e.class == REIMU || e.class == MARISA {
-            svc.actor
-                .ask(SetOwner {
-                    entity: e.id,
-                    owner: Owner::Ai,
-                })
-                .await
-                .expect("release");
-        }
-    }
-
-    // 1. Player A claims Reimu.
-    let a_claim: Result<_, Status> = lobby
-        .select_character(lobby_req(
-            SelectCharacterRequest {
-                class: REIMU,
-                declared_cards: Vec::new(),
-                spell_points: Default::default(),
-            },
-            "player-a",
-        ))
-        .await;
-    assert!(
-        a_claim.is_ok(),
-        "player-a should claim Reimu, got {a_claim:?}"
-    );
-
-    // 2. Player B lists characters: Reimu taken, Marisa free.
-    let listed: Result<_, Status> = lobby
-        .list_characters(lobby_req(ListCharactersRequest {}, "player-b"))
-        .await;
-    let chars = listed.expect("list_characters").into_inner();
-    let reimu = chars
-        .characters
-        .iter()
-        .find(|c| c.class == REIMU)
-        .expect("reimu in roster");
-    let marisa = chars
-        .characters
-        .iter()
-        .find(|c| c.class == MARISA)
-        .expect("marisa in roster");
-    assert!(reimu.taken, "Reimu must be marked taken for player-b");
-    assert!(!marisa.taken, "Marisa must be free for player-b");
-
-    // 3. Player B cannot double-claim Reimu.
-    let b_double: Result<_, Status> = lobby
-        .select_character(lobby_req(
-            SelectCharacterRequest {
-                class: REIMU,
-                declared_cards: Vec::new(),
-                spell_points: Default::default(),
-            },
-            "player-b",
-        ))
-        .await;
-    assert!(
-        matches!(b_double, Err(ref s) if s.code() == tonic::Code::AlreadyExists),
-        "player-b double-claim of Reimu must be AlreadyExists, got {b_double:?}"
-    );
-
-    // 4. Player B claims Marisa (from the remainder).
-    let b_claim: Result<_, Status> = lobby
-        .select_character(lobby_req(
-            SelectCharacterRequest {
-                class: MARISA,
-                declared_cards: Vec::new(),
-                spell_points: Default::default(),
-            },
-            "player-b",
-        ))
-        .await;
-    assert!(
-        b_claim.is_ok(),
-        "player-b should claim Marisa, got {b_claim:?}"
-    );
-
-    // 5. Both bindings persist: A owns Reimu's entity, B owns Marisa's entity.
-    // Resolve actual owners from the actor's ownership registry.
-    let snap = svc
-        .actor
-        .ask(hakurei_core::world::actor::Snapshot)
-        .await
-        .expect("snapshot");
-    let reimu_id = snap.entities.iter().find(|e| e.class == REIMU).unwrap().id;
-    let marisa_id = snap.entities.iter().find(|e| e.class == MARISA).unwrap().id;
-
-    let reimu_owner = svc
-        .actor
-        .ask(OwnerOf { entity: reimu_id })
-        .await
-        .expect("ownerof");
-    let marisa_owner = svc
-        .actor
-        .ask(OwnerOf { entity: marisa_id })
-        .await
-        .expect("ownerof");
-
-    assert_eq!(reimu_owner, Owner::Subject("player-a".to_string()));
-    assert_eq!(marisa_owner, Owner::Subject("player-b".to_string()));
+async fn every_player_gets_their_own_battle() {
+    let server = server();
+    let a = start(&server, "a", REIMU).await;
+    let b = start(&server, "b", REIMU).await;
+    assert_ne!(a, b);
+    assert!(a != 0 && b != 0, "0 means no battle");
 }
 
-/// #364: the private-battle join path must apply the shared enemy-tier
-/// scaling — a level-7 player meets the gate's top-rung field (mob bulk
-/// 180, authored-boss factor 140), not the authored intro field. This is
-/// the parity contract between `hakurei_content::tier_scaling` and the
-/// live spawn path; the gate delegates to the identical function.
 #[tokio::test]
-async fn join_applies_enemy_tier_scaling_by_level() {
-    unsafe {
-        std::env::remove_var("DATABASE_URL");
-        std::env::set_var("HAKUREI_AI_PACE_MS", "0");
-    }
-    let svc = WorldServiceImpl::new().await;
-    // Release the seeded "dev" ownership on the player entity so the join
-    // flow starts from a clean roster (same setup as the #104 flow above).
-    let snap0 = svc
-        .actor
-        .ask(hakurei_core::world::actor::Snapshot)
-        .await
-        .expect("snapshot");
-    for e in &snap0.entities {
-        if e.class == REIMU {
-            svc.actor
-                .ask(SetOwner {
-                    entity: e.id,
-                    owner: Owner::Ai,
-                })
-                .await
-                .expect("release");
-        }
-    }
-    // Seed a level-7 sheet so the join resolves to the top difficulty rung.
-    let store = svc.sheets.clone();
-    let mut sheet = hakurei_server::sheet::CharacterSheet::default();
-    sheet.level = 7;
-    store.save("player-l7", &sheet).await;
-    let registry = hakurei_server::battle_registry::BattleRegistry::new();
-    let lobby = LobbyServiceImpl {
-        actor: svc.actor.clone(),
-        registry: Some(registry.clone()),
-        progression: None,
+async fn friend_joins_with_the_character_nobody_picked() {
+    let server = server();
+    let id = start(&server, "a", REIMU).await;
 
-        positions: None,
-        sheets: Some(store),
+    let list = ListCharactersRequest {
+        battle_id: Some(id),
     };
-    let claim = lobby
-        .select_character(lobby_req(
-            SelectCharacterRequest {
-                class: REIMU,
-                declared_cards: Vec::new(),
-                spell_points: Default::default(),
-            },
-            "player-l7",
-        ))
+    let taken: Vec<_> = server
+        .lobby_service()
+        .list_characters(req("b", list))
         .await
-        .expect("level-7 join");
-    let battle_id = claim.into_inner().battle_id.expect("private battle id");
-    let battle = registry.get(battle_id).expect("private battle registered");
-    let snap = battle.actor.ask(Snapshot).await.expect("battle snapshot");
-    // Skirmish mobs are authored at max_hp 100; the top rung scales them to
-    // the 180 bulk table entry. Any surviving authored-override entity would
-    // carry the 140 boss factor instead — both prove scaling ran.
-    let enemies: Vec<_> = snap
-        .entities
-        .iter()
-        .filter(|e| {
-            e.faction != hakurei_core::world::FACTION_HAKUREI
-                && e.faction != hakurei_core::world::FACTION_FOREST
-        })
+        .unwrap()
+        .into_inner()
+        .characters
+        .into_iter()
+        .map(|c| (c.class, c.taken))
         .collect();
-    assert!(!enemies.is_empty(), "skirmish must field enemy entities");
+    assert_eq!(taken, [(REIMU, true), (MARISA, false)]);
+
+    let refused = select(&server, "b", join(id, REIMU)).await.unwrap_err();
+    assert_eq!(refused.code(), Code::AlreadyExists);
+
+    let joined = select(&server, "b", join(id, MARISA)).await.unwrap();
+    assert_eq!((joined.battle_id, joined.entity), (id, 1));
+
+    let refused = select(&server, "c", join(id, MARISA)).await.unwrap_err();
+    assert_eq!(refused.code(), Code::AlreadyExists);
+    let missing = select(&server, "b", join(id ^ 1, MARISA)).await;
+    assert_eq!(missing.unwrap_err().code(), Code::NotFound);
+}
+
+/// #364: enemies meet the player's level.
+#[tokio::test]
+async fn enemies_scale_with_the_level() {
+    let server = server();
+    set_level(&server, "veteran", 7).await;
+    let id = start(&server, "veteran", REIMU).await;
+    let world = state(&server, id).await;
+    let enemies: Vec<_> = world.entities.iter().filter(|e| e.faction > 1).collect();
+    assert!(!enemies.is_empty());
     for e in enemies {
-        assert!(
-            e.max_hp == 180 || e.max_hp == 140,
-            "enemy max_hp {} is unscaled (authored 100 or 220 expected without #364 scaling)",
-            e.max_hp
-        );
+        assert_eq!(e.max_hp, 180, "a level-7 skirmish fields the top rung");
     }
+}
+
+#[tokio::test]
+async fn battle_takes_place_where_the_player_stands() {
+    let server = server();
+    for zone in ["misty_lake", "scarlet_devil_mansion"] {
+        let travel = TravelRequest {
+            target_zone: zone.into(),
+        };
+        server.overworld.travel(req("a", travel)).await.unwrap();
+    }
+    let id = start(&server, "a", MARISA).await;
+    let world = state(&server, id).await;
+    assert_eq!((world.width, world.height), (10, 12), "the mansion's map");
+    assert_eq!(world.entities.len(), 4, "the boss has her guard (#342)");
+    let marisa = &world.entities[1];
+    assert_eq!(marisa.faction, 1, "Marisa keeps her own faction");
+}
+
+/// #401: a declared deck is taken as declared or refused.
+#[tokio::test]
+async fn declared_deck_is_validated() {
+    let server = server();
+    set_level(&server, "a", 5).await;
+    let table = spellcards_for_class(REIMU);
+    let deck: Vec<String> = table[1..].iter().map(|c| c.name.to_string()).collect();
+    assert_eq!(deck.len(), 3, "level 5 allows three cards");
+
+    let mut foreign = deck.clone();
+    foreign[0] = "Master Spark".into();
+    let refused = select(
+        &server,
+        "a",
+        SelectCharacterRequest {
+            declared_cards: foreign,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refused.code(), Code::InvalidArgument);
+    assert!(
+        refused.message().contains("Dream Seal"),
+        "names the full kit"
+    );
+
+    let joined = select(
+        &server,
+        "a",
+        SelectCharacterRequest {
+            declared_cards: deck,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let world = state(&server, joined.battle_id).await;
+    let costs: Vec<_> = world.entities[0]
+        .spellcards
+        .iter()
+        .map(|c| c.ap_cost)
+        .collect();
+    let declared: Vec<_> = table[1..].iter().map(|c| c.ap_cost).collect();
+    assert_eq!(costs, declared);
+}
+
+/// #317: a build is taken as authored or refused, and remembered.
+#[tokio::test]
+async fn spell_points_are_validated_and_remembered() {
+    let server = server();
+    let with_points = |card, points| SelectCharacterRequest {
+        class: REIMU,
+        spell_points: [(card, points)].into(),
+        ..Default::default()
+    };
+    for (card, points) in [(0, 6), (7, 2)] {
+        let refused = select(&server, "a", with_points(card, points)).await;
+        let refused = refused.unwrap_err();
+        assert_eq!(refused.code(), Code::InvalidArgument);
+        assert!(refused.message().contains("spell_points"));
+    }
+    let plain = start(&server, "a", REIMU).await;
+    let built = select(&server, "a", with_points(0, 3)).await.unwrap();
+    let again = start(&server, "a", REIMU).await;
+
+    let mut powers = Vec::new();
+    for id in [plain, built.battle_id, again] {
+        powers.push(state(&server, id).await.entities[0].spellcards[0].power);
+    }
+    assert!(powers[1] > powers[0], "points raise the card");
+    assert_eq!(powers[2], powers[1], "the next battle uses the same build");
 }

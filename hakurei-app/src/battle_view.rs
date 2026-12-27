@@ -387,7 +387,7 @@ impl Render for BattleScreen {
                 let affordable = card.ap_cost <= active_ap;
                 let is_sel = self.selected == Some(i);
                 let ap_cost = card.ap_cost;
-                let (desc, quote) = spellcard_flavor(card.name).unwrap_or(("", ""));
+                let (desc, quote) = spellcard_flavor(&card.name).unwrap_or(("", ""));
                 gpui::div()
                     .id(i)
                     .w(gpui::px(170.0))
@@ -413,7 +413,7 @@ impl Render for BattleScreen {
                         gpui::div()
                             .text_xs()
                             .text_color(gpui::rgb(0xf0f0f0))
-                            .child(card.name),
+                            .child(card.name.to_string()),
                     )
                     .child(
                         gpui::div()

@@ -1,7 +1,9 @@
 [package]
 name = "hakurei-content"
-version = "0.1.0"
-edition = "2024"
+description = "Scenarios, zones, campaigns and classes as data"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
 
 [dependencies]
-hakurei-core = { path = "../hakurei-core" }
+hakurei-core.workspace = true

@@ -5,7 +5,7 @@ This project is bootstrapped from
 `default` template. It uses Nix flakes with devenv for a reproducible developer
 environment.
 
-**Language:** Nix (plus any project-specific languages)
+**Language:** Rust (Nix for the dev shell and packaging)
 
 ## Environment
 
@@ -57,7 +57,8 @@ Agent workflow configuration lives in `docs/agents/`:
 
 - Wire contract is `BattleService` (ADR-0007): GetState / Move / CastSpellcard /
   EndTurn / Subscribe / Reset. No event stream on the wire.
-- Encounter selection: `HAKUREI_SCENARIO` env (skirmish | misty_lake |
-  scarlet_devil_mansion). Default skirmish; unknown falls back.
-- e2e: start a server, then
-  `HAKUREI_TEST_ADDR=http://127.0.0.1:<port> cargo test -p hakurei-server --test e2e_battle`.
+- A battle starts with `LobbyService.SelectCharacter`, which returns the
+  `battle_id` every `BattleService` call needs. Its encounter is the one of the
+  player's zone, or `HAKUREI_SCENARIO` (default skirmish) where a zone has none.
+- Tests start their own server. The Postgres ones need `DATABASE_URL` and
+  `cargo test -p hakurei-server -- --include-ignored`.

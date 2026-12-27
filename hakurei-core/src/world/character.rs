@@ -3,6 +3,8 @@
 //! All data is hardcoded (2-3 characters per `characters.md §4`). Canon basis
 //! lives in `lore.md`.
 
+use std::borrow::Cow;
+
 use crate::world::grid::AoeShape;
 use crate::world::types::FactionId;
 
@@ -39,7 +41,7 @@ pub fn is_player_faction(f: FactionId) -> bool {
 }
 
 /// Effect a spellcard inflicts on its targets.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SpellEffect {
     Damage(u32),
     Freeze,
@@ -60,9 +62,10 @@ pub enum SpellEffect {
 }
 
 /// An equippable ability — the Dofus "spell" reskin (`data-model.md` §6).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Spellcard {
-    pub name: &'static str,
+    /// Borrowed from the class table, or owned when loaded from a saved battle.
+    pub name: Cow<'static, str>,
     pub ap_cost: u32,
     pub range: u32,
     pub aoe: AoeShape,
@@ -150,21 +153,21 @@ pub fn is_hostile(a: FactionId, b: FactionId) -> bool {
 pub fn reimu_spellcards() -> Vec<Spellcard> {
     vec![
         Spellcard {
-            name: "Dream Seal",
+            name: "Dream Seal".into(),
             ap_cost: 3,
             range: 4,
             aoe: AoeShape::Single,
             effect: SpellEffect::Damage(10),
         },
         Spellcard {
-            name: "Hakurei/Yin Orb",
+            name: "Hakurei/Yin Orb".into(),
             ap_cost: 4,
             range: 2,
             aoe: AoeShape::Radius(1),
             effect: SpellEffect::Damage(8),
         },
         Spellcard {
-            name: "Evil-Expelling",
+            name: "Evil-Expelling".into(),
             ap_cost: 3,
             range: 1,
             aoe: AoeShape::Cross,
@@ -173,7 +176,7 @@ pub fn reimu_spellcards() -> Vec<Spellcard> {
         // #172: displacement card — pushes targets 2 cells away from Reimu.
         // Pure positioning utility; gives the full kit a spatial control answer.
         Spellcard {
-            name: "Fantasy Seal — Push",
+            name: "Fantasy Seal — Push".into(),
             ap_cost: 3,
             range: 3,
             aoe: AoeShape::Single,
@@ -186,21 +189,21 @@ pub fn reimu_spellcards() -> Vec<Spellcard> {
 pub fn marisa_spellcards() -> Vec<Spellcard> {
     vec![
         Spellcard {
-            name: "Master Spark",
+            name: "Master Spark".into(),
             ap_cost: 5,
             range: 6,
             aoe: AoeShape::Cross,
             effect: SpellEffect::Damage(15),
         },
         Spellcard {
-            name: "Love Sign",
+            name: "Love Sign".into(),
             ap_cost: 3,
             range: 3,
             aoe: AoeShape::Single,
             effect: SpellEffect::Damage(9),
         },
         Spellcard {
-            name: "Stars",
+            name: "Stars".into(),
             ap_cost: 3,
             range: 4,
             aoe: AoeShape::Radius(1),
@@ -217,21 +220,21 @@ pub fn cirno_spellcards() -> Vec<Spellcard> {
             // the flagship CC card dead (critic panel consensus). At 3 AP,
             // freeze + Icicle Fall fits one turn: denial becomes setup for
             // damage, not a whole-turn tax.
-            name: "Perfect Freeze",
+            name: "Perfect Freeze".into(),
             ap_cost: 3,
             range: 3,
             aoe: AoeShape::Radius(1),
             effect: SpellEffect::Freeze,
         },
         Spellcard {
-            name: "Icicle Fall",
+            name: "Icicle Fall".into(),
             ap_cost: 3,
             range: 5,
             aoe: AoeShape::Single,
             effect: SpellEffect::Damage(8),
         },
         Spellcard {
-            name: "Cold Sign",
+            name: "Cold Sign".into(),
             ap_cost: 2,
             range: 2,
             aoe: AoeShape::Cross,
@@ -245,21 +248,21 @@ pub fn cirno_spellcards() -> Vec<Spellcard> {
 pub fn remilia_spellcards() -> Vec<Spellcard> {
     vec![
         Spellcard {
-            name: "Fate Steal",
+            name: "Fate Steal".into(),
             ap_cost: 3,
             range: 6,
             aoe: AoeShape::Single,
             effect: SpellEffect::Drain(4),
         },
         Spellcard {
-            name: "Scarlet Needle",
+            name: "Scarlet Needle".into(),
             ap_cost: 3,
             range: 1,
             aoe: AoeShape::Single,
             effect: SpellEffect::Damage(13),
         },
         Spellcard {
-            name: "Vampire Bite",
+            name: "Vampire Bite".into(),
             ap_cost: 5,
             range: 1,
             aoe: AoeShape::Radius(1),
@@ -268,7 +271,7 @@ pub fn remilia_spellcards() -> Vec<Spellcard> {
         // #172 slice 2: zone denial — the vampire claims ground. Cheap, weak
         // per tick, but it compounds every turn the enemy loiters.
         Spellcard {
-            name: "Scarlet Mist",
+            name: "Scarlet Mist".into(),
             ap_cost: 2,
             range: 5,
             aoe: AoeShape::Radius(1),

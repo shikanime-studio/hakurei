@@ -1,11 +1,42 @@
 [workspace]
 members = [
-  "hakurei-app",
-  "hakurei-server",
-  "hakurei-core",
-  "hakurei-content",
   "hakurei-agent",
-  "hakurei-playtest",
+  "hakurei-app",
   "hakurei-client",
+  "hakurei-content",
+  "hakurei-core",
+  "hakurei-playtest",
+  "hakurei-proto",
+  "hakurei-server",
 ]
 resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "LicenseRef-BSL-1.1"
+
+[workspace.dependencies]
+anyhow = "1"
+async-trait = "0.1"
+base64 = "0.22"
+clap = { version = "4", features = ["derive"] }
+futures = "0.3"
+kameo = "0.22"
+prost = "0.13"
+reqwest = { version = "0.12", default-features = false, features = [
+  "json",
+  "rustls-tls",
+] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = "1"
+tokio-stream = "0.1"
+tonic = "0.13"
+tonic-build = "0.13"
+hakurei-agent = { path = "hakurei-agent" }
+hakurei-client = { path = "hakurei-client" }
+hakurei-content = { path = "hakurei-content" }
+hakurei-core = { path = "hakurei-core" }
+hakurei-proto = { path = "hakurei-proto" }
+hakurei-server = { path = "hakurei-server" }

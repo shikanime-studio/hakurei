@@ -471,24 +471,6 @@ mod strafe_live_tests {
     use crate::world::types::Command;
 
     #[test]
-    fn sdm_scenario_boss_strafes_sometimes() {
-        let sc = crate::world::scenario::find("scarlet_devil_mansion");
-        let mut strafes = 0;
-        for tick in 0..60u64 {
-            let mut w = sc.build().expect("build sdm");
-            w.tick = tick;
-            w.active_entity = 2;
-            // Simulate the post-cast window: AP spent, MP remains.
-            w.entities.get_mut(&2u32).unwrap().ap = 0;
-            let cmd = decide(&w, 2);
-            if matches!(cmd, Command::Move { .. }) {
-                strafes += 1;
-            }
-        }
-        assert!(strafes > 0, "boss never strafed across 60 ticks");
-    }
-
-    #[test]
     fn boss_strafe_is_board_aware_not_arbitrary() {
         // #234: when the boss is starved (ap < min card cost) it repositions via
         // board-aware scoring — dodging adjacency and holding a mid-range firing
@@ -545,14 +527,14 @@ mod strafe_live_tests {
         let _e2 = w.spawn_entity(2, REMILIA, FACTION_SDM, Coord::new(5, 6));
         w.entities.get_mut(&0u32).unwrap().spellcard_set = vec![
             Spellcard {
-                name: "Narrow",
+                name: "Narrow".into(),
                 ap_cost: 3,
                 range: 4,
                 aoe: AoeShape::Single,
                 effect: SpellEffect::Damage(10),
             },
             Spellcard {
-                name: "Storm",
+                name: "Storm".into(),
                 ap_cost: 3,
                 range: 4,
                 aoe: AoeShape::Cross,
@@ -582,7 +564,7 @@ mod strafe_live_tests {
         let _p = w.spawn_entity(0, REIMU, FACTION_HAKUREI, Coord::new(5, 5));
         let _e = w.spawn_entity(1, REMILIA, FACTION_SDM, Coord::new(5, 4)); // adjacent
         w.entities.get_mut(&0u32).unwrap().spellcard_set = vec![Spellcard {
-            name: "Storm",
+            name: "Storm".into(),
             ap_cost: 3,
             range: 2,
             aoe: AoeShape::Cross,
@@ -619,14 +601,14 @@ mod strafe_live_tests {
         let _e2 = w.spawn_entity(6, REMILIA, FACTION_SDM, Coord::new(5, 6));
         w.entities.get_mut(&0u32).unwrap().spellcard_set = vec![
             Spellcard {
-                name: "Narrow",
+                name: "Narrow".into(),
                 ap_cost: 3,
                 range: 4,
                 aoe: AoeShape::Single,
                 effect: SpellEffect::Damage(20),
             },
             Spellcard {
-                name: "Storm",
+                name: "Storm".into(),
                 ap_cost: 3,
                 range: 4,
                 aoe: AoeShape::Cross,

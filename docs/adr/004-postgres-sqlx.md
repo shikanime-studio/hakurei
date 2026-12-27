@@ -10,12 +10,13 @@ Actor state is hot data in memory; it needs a durable checkpoint store.
 
 ## Decision
 
-Use Postgres via sqlx as the checkpoint store for Kameo actor state. Checkpoint
-cadence is TBD.
+Use Postgres via sqlx as the checkpoint store for Kameo actor state. A battle is
+saved after every accepted command, before the caller gets an answer.
 
 ## Consequences
 
-- Postgres is a hard dependency (deferred to post-greyboxing).
-- Greyboxing note: do not pull sqlx until the sim seam is proven in-process. The
-  world currently resets on restart; snapshot or append the command log to
-  Postgres later — `step` does not change.
+- Each battle is one row that holds its complete state (ADR-0010).
+- Postgres is optional in development. Without `DATABASE_URL` nothing outlives
+  the process.
+- If `DATABASE_URL` is set and the database is unreachable, the server does not
+  start, because running from memory would lose progress.

@@ -6,23 +6,18 @@
 
 ## Load model today
 
-One server process = one authoritative `WorldActor` (ADR-001/003). Every
-mutation is an actor ask (`Apply`); every subscriber gets full-snapshot pushes
-on a coalesced event broadcast (ADR-0007 bridge). Persistence is fire-and-
-forget checkpoints (ADR-004).
-
-This is ideal for **one battle at a time**. It is not yet an MMO shape.
+One server process runs many battles, each in its own actor (ADR-0010). Every
+accepted command is one short Postgres transaction, and every subscriber then
+gets a full snapshot (ADR-0007). Any server can load any battle from its row.
 
 ## Constraint ladder (in order of first failure)
 
-### 1. Single-actor serialization — breaks ~2 concurrent battles
+### 1. One owner per battle — breaks with a second server
 
-All commands in Gensokyo funnel through one actor mailbox. Two simultaneous
-battles halve each other's turn latency; ten make the game unplayable. **Fix
-direction:** battle-scoped actors — one `WorldActor` per instanced encounter
-(the zone graph already instances battles), with the overworld living outside
-any sim. This is the single highest-leverage change and it is compatible with
-determinism: each battle keeps its own deterministic seam.
+Two servers can load the same battle. Revisions stop them from overwriting each
+other, but players connected to different servers do not see each other's
+commands. **Fix direction:** give each battle one owning server and forward
+requests to it (issue #275). Until then, run one replica.
 
 ### 2. Full-snapshot fan-out — breaks ~50–100 watchers per battle
 
@@ -33,27 +28,24 @@ interest management (subscribers only get entities in their zone/battle). The
 ADR-0007 "events never cross the wire" rule stays; only the snapshot payload
 shrinks.
 
-### 3. In-memory world — breaks on process restart
+### 3. In-memory zone positions — break on process restart
 
-No checkpoint = total state loss (ADR-004 seam exists but is untested; #73).
-**Fix direction:** land #73, then checkpoint per battle instance rather than one
-global blob; overworld position becomes a small per-subject row.
+Battles and progression are saved. The zone a player stands in is not, and it is
+separate on each server. **Fix direction:** one small row per subject.
 
-### 4. Turn-based AI pacing — breaks under many mobs
+### 4. Turn-based AI pacing — slows wide encounters
 
-The server AI driver sleeps 600ms/turn by default (`HAKUREI_AI_PACE_MS`) and
-processes one entity at a time. Wide encounters (3+ mobs) already stress the
-live harness on Windows (issue #75-class timing races). **Fix direction:** batch
-AI decisions per tick inside the battle actor (pure `ai::decide` is already
-side-effect free), keep pacing as a presentation-layer concern in clients
-instead of server sleep.
+The server waits 600ms before each AI turn by default (`HAKUREI_AI_PACE_MS`), so
+an encounter with many enemies has long pauses. The wait holds up only its own
+battle. **Fix direction:** keep pacing as a presentation-layer concern in
+clients instead of a server delay.
 
 ### 5. Single process — breaks on host failure / region scale
 
 One boxed deployment means one blast radius and one geography. **Fix
-direction:** horizontal sharding by battle instance behind a gateway (natural
-once #1 lands); zones don't shard — they're data. Cross-server presence is a
-later, separate problem (ADR needed before building).
+direction:** horizontal sharding by battle instance (natural once #1 lands);
+zones don't shard — they're data. Cross-server presence is a later, separate
+problem (ADR needed before building).
 
 ## What does NOT need scaling work
 
@@ -64,17 +56,14 @@ later, separate problem (ADR needed before building).
 
 ## Sequenced plan
 
-| Step | Change                                   | Unblocks                    | Effort |
-| ---- | ---------------------------------------- | --------------------------- | ------ |
-| S1   | Per-battle `WorldActor` instances        | concurrent battles (2→N)    | M      |
-| S2   | Overworld presence service (no sim)      | hubs/social                 | M      |
-| S3   | Delta snapshots for big battles          | 100+ watcher raids          | M-L    |
-| S4   | #73 persistence + per-battle checkpoints | restarts, progression (#79) | M      |
-| S5   | Batched AI decisions                     | wide PvE, harness stability | S      |
-| S6   | Gateway + multi-process sharding         | regions, HA                 | L      |
-
-S1+S2 are prerequisites for calling anything here an "MMO" in good conscience;
-both slot cleanly into #78's open-world slice rather than after it.
+| Step | Change                                       | Unblocks                 | State |
+| ---- | -------------------------------------------- | ------------------------ | ----- |
+| S1   | One actor per battle                         | concurrent battles (2→N) | Done  |
+| S2   | Overworld presence service (no sim)          | hubs/social              | Open  |
+| S3   | Delta snapshots for big battles              | 100+ watcher raids       | Open  |
+| S4   | One saved row per battle                     | restarts, progression    | Done  |
+| S5   | AI decisions inside the battle actor         | wide PvE                 | Done  |
+| S6   | One owning server per battle, many processes | regions, HA              | Open  |
 
 ## Honest limits of this assessment
 

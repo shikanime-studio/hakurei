@@ -2,25 +2,20 @@
 //!
 //! This crate is the single home for the gRPC `BattleService` client and the
 //! read-only world projection every consumer needs. It deliberately contains
-//! **no rendering, no winit, no GPU** — `hakurei-desktop` (Bevy) and
+//! **no rendering, no winit, no GPU** — `hakurei-app` (gpui) and
 //! `hakurei-agent` (brains) both build on top of it instead of each vendoring
 //! their own proto + regenerating a divergent client.
 //!
 //! Scope of this slice (slice 1/5 of #98):
-//! - generated `BattleServiceClient` (one vendored `world.proto`)
-//! - `WorldProjection` (snapshot → read-only state, mirrors the Bevy resource)
+//! - the generated `BattleServiceClient`, re-exported from `hakurei-proto`
+//! - `WorldProjection` (snapshot → read-only state, a plain value)
 //! - `Command` queue types (Move / Cast / EndTurn)
 //! - `connect` / `subscribe` / `apply` headless helpers
 //!
 //! Deferred to later slices: OIDC session/auth (currently `hakurei-app/src/
 //! auth.rs`) and the session-state folding layer.
 
-pub mod vision;
-pub mod vision_stubs;
-pub mod world {
-    //! Generated gRPC types for the `world` package (ADR-0007).
-    tonic::include_proto!("world");
-}
+pub use hakurei_proto::world;
 
 use std::collections::HashMap;
 
@@ -41,7 +36,7 @@ pub enum Command {
 }
 
 /// The read-only world projection held by a consumer, replaced wholesale by
-/// each incoming snapshot (no local folding — ADR-0007). Mirrors the Bevy
+/// each incoming snapshot (no local folding — ADR-0007). Mirrors the client's
 /// `WorldProjection` resource so desktop and agent share one shape.
 #[derive(Debug, Clone, Default)]
 pub struct WorldProjection {

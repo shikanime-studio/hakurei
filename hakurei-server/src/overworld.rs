@@ -8,7 +8,6 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use tonic::service::interceptor::InterceptedService;
 use tonic::{Request, Response, Status};
 
 use crate::auth;
@@ -33,14 +32,6 @@ pub struct OverworldServiceImpl {
 impl OverworldServiceImpl {
     pub fn new() -> Self {
         Self::default()
-    }
-
-    /// Build with a shared positions map so the lobby can seed battles from
-    /// the zone the player is standing in.
-    pub fn with_shared_positions(
-        positions: std::sync::Arc<Mutex<HashMap<String, String>>>,
-    ) -> Self {
-        Self { positions }
     }
 
     /// Current zone for a subject, defaulting to the login hub without
@@ -175,37 +166,6 @@ impl OverworldService for OverworldServiceImpl {
             occupants,
         }))
     }
-}
-
-/// Wire the service into the server's ServePair. `OverworldServiceServerWrap`
-/// is a type alias keeping the intercepted server type nameable in bootstrap.
-pub type OverworldServiceServerWrap =
-    crate::world::overworld_service_server::OverworldServiceServer<OverworldServiceImpl>;
-
-pub fn build(
-    service: OverworldServiceImpl,
-    interceptor: crate::bootstrap::AuthInterceptor,
-) -> InterceptedService<OverworldServiceServerWrap, crate::bootstrap::AuthInterceptor> {
-    tonic::service::interceptor::InterceptedService::new(
-        crate::world::overworld_service_server::OverworldServiceServer::new(service),
-        interceptor,
-    )
-}
-
-/// #211: like [`build`], but with explicit message-size bounds set on the
-/// generated server before interceptor wrapping.
-pub fn build_bounded(
-    service: OverworldServiceImpl,
-    interceptor: crate::bootstrap::AuthInterceptor,
-    decode: usize,
-    encode: usize,
-) -> InterceptedService<OverworldServiceServerWrap, crate::bootstrap::AuthInterceptor> {
-    tonic::service::interceptor::InterceptedService::new(
-        crate::world::overworld_service_server::OverworldServiceServer::new(service)
-            .max_decoding_message_size(decode)
-            .max_encoding_message_size(encode),
-        interceptor,
-    )
 }
 
 #[cfg(test)]

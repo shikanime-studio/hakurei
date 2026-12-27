@@ -76,8 +76,6 @@ pub struct Shell {
     pub player_character: Option<u32>,
     /// The gpui deck declaration view, shown while `screen == World`.
     pub deck_view: gpui::Entity<DeckScreen>,
-    /// Confirmed deck waiting for the net task to join with.
-    pub pending_join: Option<crate::net::JoinRequest>,
     /// The gpui battle view, shown while `screen == Battle`.
     pub battle_view: gpui::Entity<BattleScreen>,
     /// Net task lifecycle + connection inputs (consumed on entering Battle).

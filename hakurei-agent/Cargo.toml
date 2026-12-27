@@ -1,38 +1,26 @@
 [package]
 name = "hakurei-agent"
-version = "0.1.0"
-edition = "2021"
-license = "LicenseRef-BSL-1.1"
+description = "Autonomous entity driver that plays over gRPC like any client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
 
-# hakurei-agent is a STANDALONE autonomous entity-driver package. It connects to
-# hakurei-server over gRPC as a real client and infuses life into the world. It
-# depends only on tonic/prost + the shared `hakurei-client` crate (which owns the
-# single vendored `world.proto`) — never on hakurei-server or hakurei-core (see
-# issue #52) in its RUNTIME graph. The one sanctioned exception is `hakurei-server`
-# as a *dev-dependency* for the in-process live regression test
-# (tests/live_campaign.rs, #110): it boots an ephemeral server and drives it
-# through the real gRPC bridge. Dev-deps never reach the shipped binary, so the
-# standalone-agent contract holds.
+# This crate talks to the server only over gRPC (issue #52). hakurei-server is a
+# dev-dependency so tests can boot one in-process.
 
 [dependencies]
-tokio = { version = "1", features = ["full"] }
-tokio-stream = "0.1"
-tonic = "0.13"
-prost = "0.13"
-prost-types = "0.13"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-clap = { version = "4", features = ["derive"] }
-anyhow = "1"
+anyhow.workspace = true
+clap.workspace = true
+hakurei-client.workspace = true
+prost.workspace = true
 rand = "0.8"
-reqwest = { version = "0.12", default-features = false, features = [
-  "json",
-  "rustls-tls",
-] }
-# Shared headless client: generated BattleService client + world projection
-# (issue #96/#98). One vendored proto for the whole project.
-hakurei-client = { path = "../hakurei-client" }
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["full"] }
+tokio-stream.workspace = true
+tonic.workspace = true
 
 [dev-dependencies]
-tokio = { version = "1", features = ["full", "test-util"] }
-hakurei-server = { path = "../hakurei-server" }
+hakurei-server.workspace = true
+tokio = { workspace = true, features = ["test-util"] }

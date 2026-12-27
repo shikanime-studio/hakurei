@@ -1,0 +1,13 @@
+[package]
+name = "hakurei-proto"
+description = "Generated gRPC types shared by the server and every client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+prost.workspace = true
+tonic.workspace = true
+
+[build-dependencies]
+tonic-build.workspace = true

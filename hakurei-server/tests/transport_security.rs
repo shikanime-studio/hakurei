@@ -5,7 +5,9 @@
 //! 2. Transport guard sheds over concurrency cap / empty token bucket.
 //! 3. Message-size bounds are explicit (compile-level; asserted as constants).
 //!
-//! Run: cargo test -p hakurei-server --test transport_security --target x86_64-pc-windows-gnu
+//! Run: cargo test -p hakurei-server --test transport_security
+
+mod common;
 
 use hakurei_server::transport::{MESSAGE_SIZE_BOUNDS, TransportGuard};
 
@@ -35,16 +37,23 @@ async fn guard_sheds_when_rate_exhausted_then_recovers() {
 }
 
 /// TLS roundtrip (acceptance #1): a server started with a self-signed identity
-/// must accept a client that trusts the cert's CA. Gated on HAKUREI_TLS_TEST
-/// because it binds a real socket and needs cert fixtures.
+/// accepts a client that trusts that certificate.
 #[tokio::test]
-async fn tls_roundtrip_when_enabled() {
-    let Some((cert, key, ca)) = test_tls_fixtures() else {
-        eprintln!("tls_roundtrip: no HAKUREI_TLS_TEST fixtures; skipping");
-        return;
-    };
+async fn tls_roundtrip() {
+    let made = rcgen::generate_simple_self_signed(vec!["localhost".into()]).expect("certificate");
+    let ca = made.cert.pem();
+    let dir = std::env::temp_dir().join(format!("hakurei-tls-{}", rand::random::<u64>()));
+    std::fs::create_dir(&dir).unwrap();
+    let file = |name: &str| dir.join(name).to_str().unwrap().to_string();
+    let (cert, key) = (file("cert.pem"), file("key.pem"));
+    std::fs::write(&cert, &ca).unwrap();
+    std::fs::write(&key, made.signing_key.serialize_pem()).unwrap();
+
     let tls = hakurei_server::transport::load_server_tls(&cert, &key).expect("tls config");
-    let pair = hakurei_server::serve().await.expect("serve pair");
+    std::fs::remove_dir_all(&dir).unwrap();
+    let state = hakurei_server::ServerState::new(None, std::time::Duration::ZERO);
+    let battle_id = common::start(&state, "dev", common::REIMU).await;
+    let services = hakurei_server::services(&state).await.expect("services");
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind");
@@ -53,9 +62,9 @@ async fn tls_roundtrip_when_enabled() {
         let _ = tonic::transport::Server::builder()
             .tls_config(tls)
             .expect("tls")
-            .add_service(pair.world)
-            .add_service(pair.lobby)
-            .add_service(pair.overworld)
+            .add_service(services.battle)
+            .add_service(services.lobby)
+            .add_service(services.overworld)
             .serve_with_incoming(tokio_stream::wrappers::TcpListenerStream::new(listener))
             .await;
     });
@@ -66,21 +75,9 @@ async fn tls_roundtrip_when_enabled() {
             .expect("tls client connect");
     let mut client = client;
     let state = client
-        .get_state(hakurei_client::world::GetStateRequest { battle_id: None })
+        .get_state(hakurei_client::world::GetStateRequest { battle_id })
         .await
         .expect("get_state over TLS");
     assert!(state.into_inner().entities.len() > 0);
     handle.abort();
-}
-
-/// Fixture paths from env: HAKUREI_TLS_CERT / HAKUREI_TLS_KEY / HAKUREI_TLS_CA.
-/// Absent -> None (test skips).
-fn test_tls_fixtures() -> Option<(String, String, String)> {
-    if std::env::var("HAKUREI_TLS_TEST").is_err() {
-        return None;
-    }
-    let cert = std::env::var("HAKUREI_TLS_CERT").ok()?;
-    let key = std::env::var("HAKUREI_TLS_KEY").ok()?;
-    let ca = std::env::var("HAKUREI_TLS_CA").ok()?;
-    Some((cert, key, ca))
 }

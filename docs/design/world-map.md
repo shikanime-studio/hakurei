@@ -10,8 +10,8 @@ The overworld is a **zone graph**, not one giant grid:
 
 - Travel = a cheap server-authoritative state change ("player P is now in zone
   Z"), no tactical sim involved.
-- Encounters instance a `Scenario` battle on the existing authoritative
-  `WorldActor` seam; on resolution the party returns to the zone it left.
+- Encounters instance a `Scenario` battle in an actor of its own (ADR-0010); on
+  resolution the party returns to the zone it left.
 - Rationale: preserves ADR-001 determinism (the battle sim never mixes with
   traversal), keeps zones cheap to add (pure data), and matches how canon
   presents Gensokyo — named regions connected by travel routes, not a continuous

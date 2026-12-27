@@ -5,16 +5,16 @@
 //! graceful: it returns `Err` (no panic) when no server is reachable (PR #46
 //! skip discipline) rather than panicking.
 //!
-//! The gRPC types now come from the shared `hakurei-client` crate (issue #96/
-//! #98) — one vendored `world.proto` for the whole project, not a per-crate
-//! copy. `hakurei-agent` still carries no dependency on `hakurei-server` /
+//! The gRPC types come from the shared `hakurei-client` crate (issues #96 and
+//! #98). `hakurei-agent` still carries no dependency on `hakurei-server` /
 //! `hakurei-core`.
 
-use crate::command::Command;
+use crate::command::{Command, EntityId};
 use anyhow::{Context, Result};
 use hakurei_client::world::{
-    CastRequest, EndTurnRequest, GetStateRequest, MoveRequest, SubscribeRequest, World,
-    battle_service_client::BattleServiceClient,
+    CastRequest, EndTurnRequest, GetStateRequest, MoveRequest, SelectCharacterRequest,
+    SubscribeRequest, World, battle_service_client::BattleServiceClient,
+    lobby_service_client::LobbyServiceClient,
 };
 use tokio_stream::StreamExt;
 use tonic::Request;
@@ -25,10 +25,11 @@ use tonic::transport::Channel;
 #[derive(Clone)]
 pub struct BattleClient {
     inner: BattleServiceClient<Channel>,
+    lobby: LobbyServiceClient<Channel>,
     pub subject: String,
-    /// #84: which battle instance this client talks to; None = legacy
-    /// shared-world path (boot actor).
-    pub battle_id: Option<u64>,
+    /// The battle this client plays in. No battle has id 0, so requests fail
+    /// with NotFound until it starts, joins or is given one.
+    pub battle_id: u64,
 }
 
 impl BattleClient {
@@ -47,16 +48,40 @@ impl BattleClient {
             .await
             .with_context(|| format!("no server at {uri}"))?;
         Ok(BattleClient {
-            inner: BattleServiceClient::new(channel),
+            inner: BattleServiceClient::new(channel.clone()),
+            lobby: LobbyServiceClient::new(channel),
             subject: subject.to_string(),
-            battle_id: None,
+            battle_id: 0,
         })
     }
 
-    /// Bind this client to a specific battle instance (#84): subsequent
-    /// BattleService calls route to that battle's actor.
-    pub fn set_battle(&mut self, battle_id: u64) {
-        self.battle_id = Some(battle_id);
+    /// Start a private battle as the character of `class` and play in it.
+    /// Returns that character's entity; the rest of the player side is this
+    /// client's to command as well, until another player joins.
+    pub async fn start_battle(&mut self, class: u32) -> Result<EntityId> {
+        self.select_character(class, None).await
+    }
+
+    /// Take over the character of `class` in a battle another player started.
+    /// Returns that character's entity.
+    pub async fn join_battle(&mut self, battle_id: u64, class: u32) -> Result<EntityId> {
+        self.select_character(class, Some(battle_id)).await
+    }
+
+    async fn select_character(&mut self, class: u32, battle_id: Option<u64>) -> Result<EntityId> {
+        let request = self.authed(SelectCharacterRequest {
+            class,
+            battle_id,
+            ..Default::default()
+        });
+        let joined = self
+            .lobby
+            .select_character(request)
+            .await
+            .context("select_character RPC")?
+            .into_inner();
+        self.battle_id = joined.battle_id;
+        Ok(joined.entity)
     }
 
     /// Subscribe to the full-world snapshot stream.

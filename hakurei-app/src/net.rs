@@ -22,17 +22,15 @@ use hakurei_client::world::{
 };
 use tokio::sync::mpsc;
 
-/// #401 (UI half): the declared-deck join request. When present, the net task
-/// performs the `SelectCharacter` handshake BEFORE subscribing, so the server
-/// spawns the player entity with the player's declared kit in their private
-/// battle (when the registry is attached) instead of the client silently
-/// riding the legacy boot actor.
+/// #401 (UI half): the declared-deck join request. The net task performs the
+/// `SelectCharacter` handshake before subscribing, which starts a private
+/// battle with the player's declared kit.
 #[derive(Debug, Clone)]
 pub struct JoinRequest {
     pub class: u32,
     pub declared_cards: Vec<String>,
     /// #317: the authored spell-point build (deck index -> points, cap 5).
-    /// Empty = the stored sheet build applies (legacy joins unchanged).
+    /// Empty = the stored sheet build applies.
     pub spell_points: std::collections::HashMap<u32, u32>,
 }
 
@@ -70,10 +68,9 @@ pub(crate) struct ProgressionInfo {
 /// net task → UI: a fresh authoritative snapshot replaces the projection.
 pub enum ProjectionUpdate {
     Snapshot(ProjectionWorld),
-    /// #401: the SelectCharacter join handshake succeeded; `Some(battle_id)`
-    /// routes every subsequent request to the private battle instance
-    /// (registry-backed server), `None` means the legacy shared field.
-    Joined(Option<u64>),
+    /// #401: the SelectCharacter join handshake succeeded. Every later request
+    /// carries this battle id.
+    Joined(u64),
     /// #401: the join handshake was rejected (bad declaration, subject
     /// missing, character claimed). The player stays on the world hub and
     /// may fix the deck and retry.
@@ -109,7 +106,7 @@ pub fn spawn_net_task(
     session: Option<crate::auth::Session>,
     auth_cfg: Option<crate::auth::AuthConfig>,
     store: std::sync::Arc<dyn crate::session_store::SessionStore>,
-    join: Option<JoinRequest>,
+    join: JoinRequest,
     mut join_retry_rx: mpsc::UnboundedReceiver<JoinRequest>,
     mut cmd_rx: mpsc::UnboundedReceiver<Command>,
     mut reset_rx: mpsc::UnboundedReceiver<()>,
@@ -132,8 +129,7 @@ pub fn spawn_net_task(
         rt.block_on(async move {
             let mut current = session.clone();
             // #401: once a join handshake succeeds, later reconnects (Play
-            // Again) re-subscribe to the SAME private battle instead of
-            // spawning a fresh instance per reset.
+            // Again, a lost connection) return to the same battle.
             let mut joined_battle_id: Option<u64> = None;
             loop {
                 // Proactive refresh (#28): rotate the bearer when expiry is
@@ -223,7 +219,7 @@ pub(crate) fn auth_interceptor(
 /// (post-reset), false on shutdown.
 async fn net_main(
     addr: String,
-    join: Option<JoinRequest>,
+    join: JoinRequest,
     joined_battle_id: &mut Option<u64>,
     join_retry_rx: &mut mpsc::UnboundedReceiver<JoinRequest>,
     cmd_rx: &mut mpsc::UnboundedReceiver<Command>,
@@ -242,20 +238,18 @@ async fn net_main(
         Ok(ch) => ch,
         Err(e) => {
             eprintln!("net: connect to {addr} failed: {e}");
-            return false;
+            return resume(*joined_battle_id).await;
         }
     };
 
-    // #401: the deck-declaration join handshake. The declared kit only
-    // materializes in a registry-backed server's private battle; a rejection
-    // (InvalidArgument naming the full class kit, unauthenticated subject,
-    // claimed character) goes to the world-hub status line and the player
-    // may fix the deck and retry. The battle_id the server returns routes
-    // EVERY subsequent request to the player's own instance. Reconnects
-    // after a reset skip the handshake and reuse the established battle.
-    let mut battle_id: Option<u64> = None;
-    if let Some(mut join_req) = join {
-        if joined_battle_id.is_none() {
+    // #401: the deck-declaration join handshake. A rejection (InvalidArgument
+    // naming the full class kit, unauthenticated subject) goes to the world-hub
+    // status line and the player may fix the deck and retry. A reconnect skips
+    // the handshake and returns to the same battle.
+    let battle_id = match *joined_battle_id {
+        Some(id) => id,
+        None => {
+            let mut join_req = join;
             loop {
                 let mut lobby = LobbyServiceClient::with_interceptor(
                     channel.clone(),
@@ -266,14 +260,15 @@ async fn net_main(
                         class: join_req.class,
                         declared_cards: join_req.declared_cards.clone(),
                         spell_points: join_req.spell_points.clone(),
+                        battle_id: None,
                     })
                     .await
                 {
                     Ok(resp) => {
-                        battle_id = resp.into_inner().battle_id;
-                        *joined_battle_id = battle_id;
-                        let _ = update_tx.send(ProjectionUpdate::Joined(battle_id));
-                        break;
+                        let id = resp.into_inner().battle_id;
+                        *joined_battle_id = Some(id);
+                        let _ = update_tx.send(ProjectionUpdate::Joined(id));
+                        break id;
                     }
                     Err(status) => {
                         let msg = format!("join failed: {status}");
@@ -288,10 +283,8 @@ async fn net_main(
                     }
                 }
             }
-        } else {
-            battle_id = *joined_battle_id;
         }
-    }
+    };
 
     let mut subscribe_client = BattleServiceClient::with_interceptor(
         channel.clone(),
@@ -304,7 +297,7 @@ async fn net_main(
         Ok(s) => s.into_inner(),
         Err(e) => {
             eprintln!("net: subscribe failed: {e}");
-            return false;
+            return e.code() != tonic::Code::NotFound && resume(*joined_battle_id).await;
         }
     };
 
@@ -334,7 +327,7 @@ async fn net_main(
 
     loop {
         tokio::select! {
-            // Incoming server → Bevy: full snapshots only.
+            // Incoming server → UI: full snapshots only.
             msg = stream.message() => {
                 match msg {
                     Ok(Some(world)) => {
@@ -342,15 +335,15 @@ async fn net_main(
                     }
                     Ok(None) => {
                         eprintln!("net: subscribe stream closed by server");
-                        return false;
+                        return resume(*joined_battle_id).await;
                     }
                     Err(e) => {
                         eprintln!("net: subscribe stream error: {e}");
-                        return false;
+                        return resume(*joined_battle_id).await;
                     }
                 }
             }
-            // Outgoing Bevy → server: verb RPCs.
+            // Outgoing UI → server: verb RPCs.
             cmd = cmd_rx.recv() => {
                 match cmd {
                     Some(Command::Move { actor, path }) => {
@@ -371,7 +364,7 @@ async fn net_main(
                         }
                     }
                     Some(Command::EndTurn) => {
-                        if let Err(e) = turn_client.end_turn(EndTurnRequest { battle_id,}).await {
+                        if let Err(e) = turn_client.end_turn(EndTurnRequest { battle_id }).await {
                             eprintln!("net: end_turn failed: {e}");
                         }
                     }
@@ -381,11 +374,11 @@ async fn net_main(
                     }
                 }
             }
-            // Outgoing Bevy → server: battle reset.
+            // Outgoing UI → server: battle reset.
             reset = reset_rx.recv() => {
                 match reset {
                     Some(()) => {
-                        if let Err(e) = reset_client.reset(ResetRequest { battle_id,}).await {
+                        if let Err(e) = reset_client.reset(ResetRequest { battle_id }).await {
                             eprintln!("net: reset failed: {e}");
                         }
                         return true; // reconnect for a fresh Subscribe stream
@@ -399,13 +392,22 @@ async fn net_main(
             // Liveness: cheap unary GetState keeps intermediaries happy and
             // detects a dead connection even when no snapshots are flowing.
             _ = keepalive.tick() => {
-                if let Err(e) = state_client.get_state(GetStateRequest { battle_id,}).await {
+                if let Err(e) = state_client.get_state(GetStateRequest { battle_id }).await {
                     eprintln!("net: liveness get_state failed: {e}");
                     return true; // reconnect
                 }
             }
         }
     }
+}
+
+/// Whether to reconnect after losing the server. The server saves every battle,
+/// so a joined one is still there once a server answers again.
+async fn resume(joined_battle_id: Option<u64>) -> bool {
+    if joined_battle_id.is_some() {
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    }
+    joined_battle_id.is_some()
 }
 
 fn handle_snapshot(world: World, update_tx: &mpsc::UnboundedSender<ProjectionUpdate>) {

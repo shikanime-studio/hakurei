@@ -88,45 +88,12 @@ pub struct InventoryStore {
 }
 
 impl InventoryStore {
-    /// Open against `DATABASE_URL` if set, else in-memory.
-    pub async fn connect() -> Self {
-        match std::env::var("DATABASE_URL") {
-            Ok(url) if !url.is_empty() => {
-                match sqlx::postgres::PgPoolOptions::new()
-                    .max_connections(2)
-                    .connect(&url)
-                    .await
-                {
-                    Ok(p) => {
-                        if let Err(e) = sqlx::migrate!("./migrations").run(&p).await {
-                            tracing::warn!(error = %e, "economy migrate failed; memory fallback");
-                            return Self {
-                                mem: Default::default(),
-                                craft_lock: Default::default(),
-                                pool: None,
-                            };
-                        }
-                        Self {
-                            mem: Default::default(),
-                            craft_lock: Default::default(),
-                            pool: Some(p),
-                        }
-                    }
-                    Err(e) => {
-                        tracing::warn!(error = %e, "economy connect failed; memory fallback");
-                        Self {
-                            mem: Default::default(),
-                            craft_lock: Default::default(),
-                            pool: None,
-                        }
-                    }
-                }
-            }
-            _ => Self {
-                mem: Default::default(),
-                craft_lock: Default::default(),
-                pool: None,
-            },
+    /// Items in Postgres, or in memory when there is no pool.
+    pub fn new(pool: Option<PgPool>) -> Self {
+        Self {
+            mem: Arc::default(),
+            craft_lock: Arc::default(),
+            pool,
         }
     }
 
@@ -247,35 +214,14 @@ impl InventoryStore {
         }
         Ok(())
     }
-
-    async fn consume_exact(&self, subject: &str, item: &str, amount: u32) {
-        if let Some(p) = &self.pool {
-            let _ = sqlx::query(
-                "UPDATE inventory SET qty = qty - $3 \
-                 WHERE subject = $1 AND item_id = $2 AND qty >= $3",
-            )
-            .bind(subject)
-            .bind(item)
-            .bind(amount as i64)
-            .execute(p)
-            .await;
-        }
-        let mut mem = self.mem.lock().unwrap();
-        let key = (subject.to_string(), item.to_string());
-        if let Some(q) = mem.get_mut(&key) {
-            *q = q.saturating_sub(amount);
-        }
-    }
 }
 
 /// Market stub: resting orders only — place, list, cancel. No matching
 /// engine; that lands with kourindou-grade exchange work after #182
 /// anti-cheat (never run an exchange on unvalidated clients).
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct MarketStore {
     mem: Arc<Mutex<Vec<MarketOrder>>>,
-    #[allow(dead_code)]
-    pool: Option<PgPool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -289,23 +235,6 @@ pub struct MarketOrder {
 }
 
 impl MarketStore {
-    pub async fn connect() -> Self {
-        // Market stub ignores Postgres for now: orders are session-scoped
-        // until the matching engine exists (documented limitation).
-        let pool = match std::env::var("DATABASE_URL") {
-            Ok(url) if !url.is_empty() => sqlx::postgres::PgPoolOptions::new()
-                .max_connections(1)
-                .connect(&url)
-                .await
-                .ok(),
-            _ => None,
-        };
-        Self {
-            mem: Default::default(),
-            pool,
-        }
-    }
-
     pub async fn place(&self, mut order: MarketOrder) -> u64 {
         let mut mem = self.mem.lock().unwrap();
         order.id = mem.iter().map(|o| o.id).max().unwrap_or(0) + 1;
@@ -338,7 +267,7 @@ mod tests {
 
     #[tokio::test]
     async fn craft_consumes_inputs_and_produces_output() {
-        let inv = InventoryStore::connect().await;
+        let inv = InventoryStore::new(None);
         inv.add("crafter-1", "yinlignium", 10).await;
         inv.add("crafter-1", "youkaifiber", 10).await;
         let recipe = &recipe_book()[0];
@@ -349,7 +278,7 @@ mod tests {
         assert_eq!(inv.qty("crafter-1", "youkaifiber").await, 8);
 
         // Insufficient inputs: all-or-nothing, no partial consumption.
-        let broke = InventoryStore::connect().await;
+        let broke = InventoryStore::new(None);
         broke.add("crafter-2", "yinlignium", 3).await; // missing fiber
         assert!(broke.craft("crafter-2", recipe, 1).await.is_err());
         assert_eq!(broke.qty("crafter-2", "yinlignium").await, 3, "no dupe");
@@ -357,7 +286,7 @@ mod tests {
 
     #[tokio::test]
     async fn market_orders_round_trip() {
-        let m = MarketStore::connect().await;
+        let m = MarketStore::default();
         let id = m
             .place(MarketOrder {
                 id: 0,

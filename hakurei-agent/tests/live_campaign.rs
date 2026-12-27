@@ -1,38 +1,24 @@
 //! Real-gRPC regression test for #110: a live campaign driven through the
 //! Subscribe bridge must resolve end-to-end (not false-stall at tick 1-4).
 //!
-//! Boots an ephemeral hakurei-server in-process, connects a `BattleClient`,
-//! drives BOTH player entities (0=Reimu, 1=Marisa — both seeded under the
-//! "dev" subject; the server-side AI only plays the Mountain faction) with a
-//! random policy through the agent loop, and asserts the battle reaches a
-//! winner. This is the authoritative live-path complement to the in-process
-//! sim gate.
+//! Boots a hakurei-server in-process, drives both characters of the player side
+//! (0=Reimu, 1=Marisa) with a random policy through the agent loop, and asserts
+//! that the battle reaches a winner.
 
 use hakurei_agent::policy::RandomPolicy;
 use hakurei_agent::{AgentMode, BattleClient, run_agent};
 
 #[tokio::test]
 async fn live_campaign_resolves_through_subscribe_bridge() {
-    // Dev mode (no SSO_ISSUER_URL) => auth passes through; player entities are
-    // owned by the "dev" subject, so the client must claim that subject.
-    std::env::remove_var("SSO_ISSUER_URL");
-    std::env::remove_var("SSO_CLIENT_ID");
-
-    let (addr, _handle) = match hakurei_server::serve_ephemeral().await {
-        Ok(v) => v,
-        Err(e) => {
-            eprintln!("live_campaign: server boot failed ({e}); skipping");
-            return;
-        }
-    };
-
-    let mut client = match BattleClient::connect(&addr.to_string(), "dev").await {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("live_campaign: connect failed ({e}); skipping");
-            return;
-        }
-    };
+    // Without a database, and with enemies that act at once.
+    let server = hakurei_server::ServerState::new(None, std::time::Duration::ZERO);
+    let (addr, _task) = hakurei_server::serve_ephemeral(&server)
+        .await
+        .expect("server");
+    let mut client = BattleClient::connect(&addr.to_string(), "dev")
+        .await
+        .expect("connect");
+    client.start_battle(0).await.expect("battle starts");
 
     let policy = RandomPolicy;
     // Drive both player entities so neither is orphaned; the battle resolves

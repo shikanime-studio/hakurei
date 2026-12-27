@@ -116,6 +116,21 @@ impl World {
         self.entities.get_mut(&id).unwrap()
     }
 
+    /// Whether the battle has ended, by victory or by a draw.
+    pub fn is_over(&self) -> bool {
+        self.winner.is_some() || self.mutual_elimination
+    }
+
+    /// Give an entity on the board a new kit with full budgets. Its place in
+    /// the turn order, faction, position and health stay as they are.
+    pub fn equip(&mut self, id: EntityId, kit: KitSpec) {
+        if let Some(e) = self.entities.get_mut(&id) {
+            (e.ap, e.mp) = kit.budgets;
+            e.budget = Some(kit.budgets);
+            e.spellcard_set = kit.spellcards;
+        }
+    }
+
     /// Returns the grid bounds as (width, height).
     fn bounds(&self) -> (i32, i32) {
         (self.width, self.height)
@@ -169,7 +184,7 @@ impl World {
 /// Deterministic: `step(seed, cmd)` always yields identical `(state, events)`.
 /// Illegal command: `(state, vec![Event::Rejected])`.
 pub fn step(world: World, command: Command) -> (World, Vec<Event>) {
-    if world.winner.is_some() {
+    if world.is_over() {
         return reject(world);
     }
     match command {
@@ -387,9 +402,6 @@ pub fn step_end_turn(mut world: World) -> (World, Vec<Event>) {
 
 fn step_move(mut world: World, actor: EntityId, path: Vec<Coord>) -> (World, Vec<Event>) {
     // Validate: actor exists, alive, unfrozen, and it's their turn.
-
-    // #227: moving breaks any positional cast-streak.
-    world.cast_streaks.remove(&actor);
     let Some(entity) = world.entities.get(&actor) else {
         return reject(world);
     };
@@ -434,6 +446,8 @@ fn step_move(mut world: World, actor: EntityId, path: Vec<Coord>) -> (World, Vec
     let entity = world.entities.get_mut(&actor).unwrap();
     entity.mp -= cost;
     entity.pos = *path.last().unwrap();
+    // #227: moving breaks any positional cast-streak.
+    world.cast_streaks.remove(&actor);
     world.tick += 1;
     (
         world,
@@ -940,7 +954,7 @@ mod displacement_tests {
         w.active_entity = 0;
         // Give Reimu a push-2 card as her only card.
         w.entities.get_mut(&0).unwrap().spellcard_set = vec![crate::world::character::Spellcard {
-            name: "Wind Blast",
+            name: "Wind Blast".into(),
             ap_cost: 3,
             range: 4,
             aoe: crate::world::grid::AoeShape::Single,
@@ -983,7 +997,7 @@ mod displacement_tests {
         w.spawn_entity(1, 1, 2, Coord::new(7, 4));
         w.active_entity = 0;
         w.entities.get_mut(&0).unwrap().spellcard_set = vec![crate::world::character::Spellcard {
-            name: "Chain Yank",
+            name: "Chain Yank".into(),
             ap_cost: 3,
             range: 5,
             aoe: crate::world::grid::AoeShape::Single,
@@ -1013,7 +1027,7 @@ mod displacement_tests {
         w.spawn_entity(1, 1, 2, Coord::new(5, 4));
         w.active_entity = 0;
         w.entities.get_mut(&0).unwrap().spellcard_set = vec![crate::world::character::Spellcard {
-            name: "Wind Blast",
+            name: "Wind Blast".into(),
             ap_cost: 3,
             range: 4,
             aoe: crate::world::grid::AoeShape::Single,
@@ -1059,7 +1073,7 @@ mod displacement_tests {
         w.active_entity = 0;
         let victim_hp = w.entities[&1].hp;
         w.entities.get_mut(&0).unwrap().spellcard_set = vec![crate::world::character::Spellcard {
-            name: "Binding Laser",
+            name: "Binding Laser".into(),
             ap_cost: 3,
             range: 4,
             aoe: crate::world::grid::AoeShape::Single,
@@ -1106,7 +1120,7 @@ mod glyph_tests {
         w.active_entity = 0;
         // Reimu casts a glyph (damage 5, duration 2) centered on the mob.
         w.entities.get_mut(&0).unwrap().spellcard_set = vec![crate::world::character::Spellcard {
-            name: "Gap Sign — Zone",
+            name: "Gap Sign — Zone".into(),
             ap_cost: 3,
             range: 4,
             aoe: crate::world::grid::AoeShape::Single,

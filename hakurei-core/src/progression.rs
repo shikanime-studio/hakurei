@@ -1,7 +1,7 @@
 //! Account-level progression (#79): XP, levels, and unlock slots per class.
 //!
 //! Pure data + deterministic rules — no actor, transport, or storage
-//! coupling. The server owns a `ProgressionStore`; the sim never sees sheets
+//! coupling. The server stores the sheets; the sim never sees them
 //! (progression is pre-battle configuration, ADR-001 invariant).
 //!
 //! Grant rules (slice 1 + #230): win 100 / loss 60, with a -25% diminishing
@@ -14,7 +14,7 @@ use std::collections::HashMap;
 
 /// #184 slice 1: THE single source of truth for the level curve — cumulative
 /// XP required to attain `level` from the L1 baseline (L2@100, L3@300,
-/// L4@600). Every consumer — the live progression store, the durable sheet,
+/// L4@600). Every consumer — the stored sheet,
 /// HUD unlock callouts, future prestige/milestone systems — must derive from
 /// this function. Duplicate curve definitions are what let the live store
 /// level at half the HUD's advertised pace (#292 root cause).
@@ -277,7 +277,7 @@ pub fn resolve_declared_kit(
     Ok(crate::world::types::KitSpec {
         spellcards: table
             .into_iter()
-            .filter(|c| seen.contains(&c.name))
+            .filter(|c| seen.contains(&c.name.as_ref()))
             .collect(),
         budgets,
     })
@@ -363,59 +363,6 @@ pub fn record_battle(sheet: &mut CharacterSheet, outcome: &BattleOutcome) -> (u6
     *plays += 1;
     let levels = sheet.apply_xp(grant);
     (grant, levels)
-}
-
-/// In-memory progression store keyed by subject. The Postgres-backed store
-/// wraps this same map with load/save through the checkpoint pool.
-#[derive(Default)]
-pub struct ProgressionStore {
-    sheets: HashMap<String, CharacterSheet>,
-}
-
-impl ProgressionStore {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn get(&self, subject: &str) -> Option<&CharacterSheet> {
-        self.sheets.get(subject)
-    }
-
-    pub fn get_or_create(&mut self, subject: &str) -> &mut CharacterSheet {
-        self.sheets
-            .entry(subject.to_string())
-            .or_insert_with(|| CharacterSheet::new(subject))
-    }
-
-    /// Record a resolved battle for `subject`; returns (xp, levels gained).
-    pub fn record(&mut self, subject: &str, outcome: &BattleOutcome) -> (u64, u32) {
-        let sheet = self.get_or_create(subject);
-        record_battle(sheet, outcome)
-    }
-
-    /// #216: rehydrate from durable storage at boot. Takes an iterator of
-    /// (subject, sheet snapshot) and seeds the live store so XP, level, and
-    /// per-scenario play counters survive a restart. Existing live sheets
-    /// win (rehydration runs before any battle activity, so this is just a
-    /// bulk insert with overwrite semantics).
-    pub fn rehydrate<I, S>(&mut self, sheets: I)
-    where
-        I: IntoIterator<Item = (S, u64, u32, HashMap<String, u32>)>,
-        S: Into<String>,
-    {
-        for (subject, xp, level, plays) in sheets {
-            let subject = subject.into();
-            self.sheets.insert(
-                subject.clone(),
-                CharacterSheet {
-                    subject,
-                    xp,
-                    level,
-                    scenario_plays: plays,
-                },
-            );
-        }
-    }
 }
 
 #[cfg(test)]
@@ -536,72 +483,6 @@ mod tests {
         assert_eq!(milestone_label(7), Some("+1 AP milestone"));
         assert_eq!(milestone_label(9), Some("+2 AP · +1 MP milestone"));
         assert_eq!(milestone_label(6), None);
-    }
-
-    #[test]
-    fn store_records_per_subject() {
-        let mut store = ProgressionStore::new();
-        let o = BattleOutcome {
-            outcome: Outcome::Win,
-            scenario: "sdm".into(),
-        };
-        let (a, _) = store.record("x", &o);
-        let (b, _) = store.record("y", &o);
-        assert_eq!(a, b, "fresh subjects get identical grants");
-        let (c, _) = store.record("x", &o);
-        assert!(c < a, "repeat grant diminishes for x only");
-    }
-
-    /// #216: rehydration restores XP, level, and play counters so a restart
-    /// cannot reset diminishing grants (anti-farm state must persist).
-    #[test]
-    fn rehydrate_restores_plays_and_xp() {
-        let mut store = ProgressionStore::new();
-        store.rehydrate([(
-            "reborn-player",
-            450u64,
-            3u32,
-            [("skirmish".to_string(), 4u32)].into_iter().collect(),
-        )]);
-
-        // The sheet is visible and carries the restored state.
-        let sheet = store.get("reborn-player").expect("rehydrated");
-        assert_eq!(sheet.xp, 450);
-        assert_eq!(sheet.level, 3);
-        assert_eq!(sheet.scenario_plays["skirmish"], 4);
-
-        // Anti-farm decay continues from the restored counter, NOT from zero:
-        // win grants for a 4-times-played scenario are the decayed tail.
-        let (xp, _) = store.record(
-            "reborn-player",
-            &BattleOutcome {
-                outcome: Outcome::Win,
-                scenario: "skirmish".into(),
-            },
-        );
-        assert_eq!(
-            xp,
-            grant_for(Outcome::Win, 4),
-            "restart must NOT reset the repeat counter (anti-farm decay continues)"
-        );
-    }
-
-    /// #216: rehydrating the same subject twice is a no-op (boot runs once,
-    /// but the bulk insert must not corrupt live state if it ever reruns).
-    #[test]
-    fn rehydrate_is_idempotent_per_subject() {
-        let mut store = ProgressionStore::new();
-        let rows = [(
-            "p",
-            200u64,
-            2u32,
-            [("sdm".to_string(), 1u32)].into_iter().collect(),
-        )];
-        store.rehydrate(rows.iter().cloned());
-        store.rehydrate(rows);
-        let sheet = store.get("p").expect("present");
-        assert_eq!(sheet.xp, 200);
-        assert_eq!(sheet.scenario_plays["sdm"], 1);
     }
 
     /// #268 acceptance: the draw economy makes turtling-to-escalation

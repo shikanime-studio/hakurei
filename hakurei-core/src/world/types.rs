@@ -21,38 +21,15 @@ pub type FactionId = u32;
 ///
 /// Data-only so scenarios, progression, or tests can construct kits without
 /// touching the class table. The sim never mutates a KitSpec after spawn.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct KitSpec {
     pub spellcards: Vec<crate::world::character::Spellcard>,
     pub budgets: (u32, u32),
 }
 
-/// Serializable projection of a spellcard's cast capability, used to populate
-/// client-facing snapshots (issue #49) so a standalone agent can pick a
-/// castable card without depending on the full `character::Spellcard`.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct SpellcardCap {
-    pub ap_cost: u32,
-    pub range: u32,
-    /// `SpellEffect` discriminant: 0=Damage, 1=Freeze, 2=Drain.
-    pub effect: u32,
-    /// #169 blast simulation: Damage/Drain amount (0 for Freeze).
-    pub power: u32,
-    /// Blast shape discriminant: 0=Single, 1=Cross, 2=Radius(n).
-    pub aoe: u32,
-    /// Blast radius when `aoe == 2`.
-    pub aoe_radius: u32,
-}
-
-/// Authoritative Gensokyo world state — the single shared universe (ADR-001).
-///
-/// `tick` is a monotonic revision that advances on every successful `step`.
-/// `entities` maps each combatant/prop to its state. `turn_order` defines the
-/// sequence in which entities act; `active_entity` is whose turn it is.
-/// `winner` is set once a battle is decided; further commands are rejected.
 /// #172 slice 2: a placed glyph — a stateful zone that damages entities
 /// whose turn starts on it. Battle-transient; decays by remaining turns.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Glyph {
     /// Cells covered by this glyph (already bounds-checked at placement).
     pub cells: Vec<Coord>,
@@ -64,7 +41,15 @@ pub struct Glyph {
     pub owner: FactionId,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Authoritative state of one battle.
+///
+/// `tick` is a monotonic revision that advances on every successful `step`.
+/// `entities` maps each combatant/prop to its state. `turn_order` defines the
+/// sequence in which entities act; `active_entity` is whose turn it is.
+/// `winner` is set once a battle is decided; further commands are rejected.
+/// Serializes completely: a battle loaded from storage continues exactly as
+/// the original would have.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct World {
     pub tick: u64,
     pub entities: BTreeMap<EntityId, Entity>,
@@ -88,18 +73,17 @@ pub struct World {
     /// danmaku phases of canon boss duels (lore §5).
     pub boss_phases: BTreeMap<EntityId, BossPhases>,
     /// #227 AI-posture state: per-entity (tile, consecutive-casts-there).
-    /// Decision support only — never part of snapshots or authoritative state.
+    /// The turn engine also reads it to stop a boss that never moves.
     pub cast_streaks: BTreeMap<EntityId, (Coord, u32)>,
     /// #262: set when the sudden-death escalation chip kills the last living
     /// members of every faction in one pass (mutual annihilation). Terminal
     /// draw — `winner` stays `None` but the battle is OVER, distinct from an
-    /// ongoing fight. Decision support only — never part of snapshots or
-    /// authoritative state.
+    /// ongoing fight.
     pub mutual_elimination: bool,
 }
 
 /// Escalating spellcard phases for a boss-grade entity (#80/#94).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BossPhases {
     /// Descending HP thresholds. When current HP first drops to/below a
     /// threshold whose index is the next untriggered phase, the kit swaps.
@@ -117,7 +101,7 @@ pub struct BossPhases {
 /// that reset at the start of each turn (#3). `alive` is false once HP reaches
 /// zero; dead entities are skipped by the turn engine. `statuses` holds
 /// active status effects (e.g. Frozen) until they expire at turn start.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Entity {
     pub id: EntityId,
     pub class: crate::world::character::ClassId,
@@ -172,7 +156,7 @@ impl Entity {
 /// Illegal commands (insufficient AP/MP, out-of-range target, wrong actor's
 /// turn, occupied cell, dead/frozen actor, battle already decided) produce
 /// `Event::Rejected` and leave state unchanged.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Command {
     /// Cast a spellcard from `caster` targeting `target` cell.
     ApplySpellcard {
