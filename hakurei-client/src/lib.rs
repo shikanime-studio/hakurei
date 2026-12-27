@@ -87,6 +87,12 @@ impl WorldProjection {
     }
 }
 
+/// The endpoint at `addr`. An `https://` address uses TLS and trusts the public
+/// certificate authorities; `Endpoint::from_shared` alone would refuse it.
+pub fn endpoint(addr: &str) -> Result<tonic::transport::Endpoint, tonic::transport::Error> {
+    tonic::transport::Endpoint::new(addr.to_string())
+}
+
 /// Connect to a hakurei-server at `addr` and return a `BattleServiceClient`.
 pub async fn connect(
     addr: &str,
@@ -133,4 +139,28 @@ pub async fn connect_tls(
         .max_decoding_message_size(decode)
         .max_encoding_message_size(encode);
     Ok(client)
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::io::AsyncReadExt;
+
+    /// First byte that a client sends to a server at `scheme://`.
+    async fn first_byte(scheme: &str) -> u8 {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = format!("{scheme}://{}", listener.local_addr().unwrap());
+        let endpoint = super::endpoint(&addr).unwrap();
+        let client = tokio::spawn(async move { endpoint.connect().await });
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let byte = socket.read_u8().await.unwrap();
+        client.abort();
+        byte
+    }
+
+    #[tokio::test]
+    async fn https_addresses_use_tls() {
+        const TLS_HANDSHAKE: u8 = 0x16;
+        assert_eq!(first_byte("https").await, TLS_HANDSHAKE);
+        assert_eq!(first_byte("http").await, b'P'); // HTTP/2 preface
+    }
 }

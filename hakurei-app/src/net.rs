@@ -227,7 +227,7 @@ async fn net_main(
     update_tx: &mpsc::UnboundedSender<ProjectionUpdate>,
     token_slot: &TokenSlot,
 ) -> bool {
-    let channel = match tonic::transport::Channel::from_shared(addr.clone()) {
+    let channel = match hakurei_client::endpoint(&addr) {
         Ok(ch) => ch,
         Err(e) => {
             eprintln!("net: bad address {addr}: {e}");
@@ -451,7 +451,7 @@ pub fn spawn_overworld_task(
         rt.block_on(async move {
             use hakurei_client::world::overworld_service_client::OverworldServiceClient;
             use hakurei_client::world::{GetLocationRequest, TravelRequest};
-            let channel = match tonic::transport::Channel::from_shared(addr.clone()) {
+            let channel = match hakurei_client::endpoint(&addr) {
                 Ok(c) => match c.connect().await {
                     Ok(conn) => conn,
                     Err(e) => {

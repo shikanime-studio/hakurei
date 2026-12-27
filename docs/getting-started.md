@@ -48,7 +48,8 @@ board grid, entity markers, HP labels, and the AP/MP HUD.
 cargo run -p hakurei-app
 ```
 
-- `HAKUREI_SERVER` — server gRPC endpoint (default `http://127.0.0.1:50051`)
+- `HAKUREI_SERVER` — server gRPC endpoint (default `http://127.0.0.1:50051`). An
+  `https://` address uses TLS and needs a certificate from a public authority.
 
 **Controls** (player controls Hakurei + Forest of Magic entities; Youkai
 Mountain entities are driven by the server AI):
