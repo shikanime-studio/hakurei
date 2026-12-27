@@ -45,6 +45,10 @@ const HAND_H: f32 = 158.0;
 /// How long End turn stays disabled when no snapshot answers it.
 const END_TURN_WAIT: Duration = Duration::from_secs(3);
 
+/// How long End turn stays disabled in any case. The answer can arrive between
+/// the clicks of a double click.
+const END_TURN_SETTLE: Duration = Duration::from_millis(600);
+
 pub struct BattleScreen {
     world: Option<ProjectionWorld>,
     /// Armed hand card (click a card, then a board cell to cast).
@@ -62,9 +66,11 @@ pub struct BattleScreen {
     leave_tx: mpsc::UnboundedSender<()>,
     /// Currently hovered cell.
     hover: Option<(i32, i32)>,
-    /// When End turn was sent. A second click before the next snapshot would
+    /// When End turn was sent, and whether a snapshot has answered it. A second click before the next snapshot would
     /// end the next character's turn too: the request names no character.
-    ending_turn: Option<Instant>,
+    ending_turn: Option<(Instant, bool)>,
+    /// Trouble with the connection or the battle, in the player's words.
+    notice: Option<String>,
     /// Window position of the board, written while it is laid out.
     board_origin: Rc<Cell<Point<Pixels>>>,
     pub(crate) this: Option<WeakEntity<BattleScreen>>,
@@ -152,6 +158,7 @@ impl BattleScreen {
             leave_tx,
             hover: None,
             ending_turn: None,
+            notice: None,
             board_origin: Rc::default(),
             this: None,
         }
@@ -162,6 +169,8 @@ impl BattleScreen {
         self.world = None;
         self.selected = None;
         self.hover = None;
+        self.ending_turn = None;
+        self.notice = None;
         self.intro = hakurei_content::scenario_story(scenario).map(|(intro, _)| intro.into());
         self.scenario = Some(scenario.into());
         self.seen_intro = false;
@@ -176,8 +185,48 @@ impl BattleScreen {
         if turn_changed {
             self.selected = None;
         }
-        self.ending_turn = None;
+        if let Some((_, answered)) = &mut self.ending_turn {
+            *answered = true;
+        }
+        self.notice = None;
         self.world = Some(world);
+    }
+
+    /// Tell the player about a problem until the next snapshot arrives.
+    pub fn set_notice(&mut self, notice: Option<String>) {
+        self.notice = notice;
+    }
+
+    /// End turn was just sent, or nothing has answered it yet.
+    fn is_ending_turn(&self) -> bool {
+        self.ending_turn.is_some_and(|(sent, answered)| {
+            sent.elapsed()
+                < if answered {
+                    END_TURN_SETTLE
+                } else {
+                    END_TURN_WAIT
+                }
+        })
+    }
+
+    fn end_turn(&mut self, cx: &mut Context<Self>) {
+        // Checked here and not only when the button is drawn: several clicks
+        // can arrive before the next frame.
+        if self.is_ending_turn() {
+            return;
+        }
+        self.selected = None;
+        self.ending_turn = Some((Instant::now(), false));
+        let _ = self.cmd_tx.send(Command::EndTurn);
+        cx.notify();
+        // Redraw when the button works again.
+        cx.spawn(async move |this, cx| {
+            for wait in [END_TURN_SETTLE, END_TURN_WAIT - END_TURN_SETTLE] {
+                cx.background_executor().timer(wait).await;
+                let _ = this.update(cx, |_, cx| cx.notify());
+            }
+        })
+        .detach();
     }
 
     fn cell_under(&self, board: &Board, position: Point<Pixels>) -> Option<(i32, i32)> {
@@ -342,7 +391,11 @@ impl Render for BattleScreen {
                 .justify_center()
                 .bg(rgb(BG))
                 .text_color(rgb(TEXT))
-                .child("Connecting to battle…")
+                .child(
+                    self.notice
+                        .clone()
+                        .unwrap_or_else(|| "Connecting to battle…".into()),
+                )
                 .into_any_element();
         };
         let turn = Turn::new(world, self.selected);
@@ -374,6 +427,23 @@ impl Render for BattleScreen {
                     .child(self.board(world, &turn, board)),
             )
             .child(self.bottom_bar(&turn))
+            .children(self.notice.clone().map(|text| {
+                div()
+                    .absolute()
+                    .top(px(TOP_H))
+                    .left_0()
+                    .right_0()
+                    .flex()
+                    .justify_center()
+                    .child(
+                        div()
+                            .px_4()
+                            .py_2()
+                            .rounded_md()
+                            .bg(rgb(0x8a2a2a))
+                            .child(text),
+                    )
+            }))
             .children(ended.map(|o| self.result(world, o)))
             .children(
                 self.intro
@@ -611,10 +681,7 @@ impl BattleScreen {
             .iter()
             .enumerate()
             .map(|(i, card)| self.card(i, card, e.ap));
-        let waiting = self
-            .ending_turn
-            .is_some_and(|sent| sent.elapsed() < END_TURN_WAIT);
-        let can_end = turn.mine && !waiting;
+        let can_end = turn.mine && !self.is_ending_turn();
         let this = self.this.clone();
         bar.child(
             div()
@@ -665,12 +732,7 @@ impl BattleScreen {
                         .child("End turn")
                         .on_click(move |_, _, cx| {
                             if let Some(this) = this.as_ref().filter(|_| can_end) {
-                                let _ = this.update(cx, |b, cx| {
-                                    b.selected = None;
-                                    b.ending_turn = Some(Instant::now());
-                                    let _ = b.cmd_tx.send(Command::EndTurn);
-                                    cx.notify();
-                                });
+                                let _ = this.update(cx, |b, cx| b.end_turn(cx));
                             }
                         }),
                 ),

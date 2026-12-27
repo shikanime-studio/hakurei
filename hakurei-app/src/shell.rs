@@ -130,6 +130,10 @@ impl Shell {
                 cx.notify();
             }),
             ProjectionUpdate::Joined(_) => {}
+            ProjectionUpdate::Offline => self.battle_view.update(cx, |b, cx| {
+                b.set_notice(Some("Connection lost. Trying again…".into()));
+                cx.notify();
+            }),
             ProjectionUpdate::Lost => {
                 self.battle_left((), cx);
                 let why = "The server lost this battle.";
@@ -229,9 +233,10 @@ impl Render for Shell {
             .text_color(gpui::rgb(0xf0f0f0))
             .child(body)
             .child(
-                // ? button, top-right, always available.
+                // ? button, top-right, drawn over every screen.
                 gpui::div()
                     .id("help-toggle")
+                    .occlude()
                     .absolute()
                     .top_2()
                     .right_2()
@@ -270,7 +275,7 @@ fn help_overlay(this: Option<WeakEntity<Shell>>) -> gpui::AnyElement {
         "",
         "1. WALK: click the ground, a person or a glowing exit. The map of Gensokyo takes you to the next zone.",
         "2. FIGHT: walk up to somebody on a red cell, challenge them, and declare your deck.",
-        "3. In battle, your entity is highlighted in the turn timeline on top.",
+        "3. In battle, the acting character is highlighted in the turn order on top.",
         "4. MOVE: click a blue cell — your entity walks there (costs MP).",
         "5. CAST: click a card in your hand at the bottom, then click a red cell — the spell fires there (costs AP). Orange cells are the blast area.",
         "6. Click \"End turn\" when done. The server AI plays its turn.",
@@ -293,6 +298,7 @@ fn help_overlay(this: Option<WeakEntity<Shell>>) -> gpui::AnyElement {
     gpui::div()
         .absolute()
         .inset_0()
+        .occlude()
         .bg(gpui::rgba(0x000000cc))
         .flex()
         .items_center()

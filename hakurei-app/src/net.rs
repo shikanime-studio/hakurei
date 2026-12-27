@@ -77,6 +77,8 @@ pub enum ProjectionUpdate {
     /// missing, nobody to fight). The player returns to the deck screen and
     /// may fix the deck and retry.
     JoinFailed(String),
+    /// The connection broke. A snapshot follows once it is back.
+    Offline,
     /// The server no longer has the battle.
     Lost,
 }
@@ -215,7 +217,7 @@ async fn net_main(
                 let msg = "the server does not answer".to_string();
                 let _ = update_tx.send(ProjectionUpdate::JoinFailed(msg));
             }
-            return resume(*joined_battle_id).await;
+            return resume(*joined_battle_id, update_tx).await;
         }
     };
 
@@ -270,7 +272,7 @@ async fn net_main(
                 let _ = update_tx.send(ProjectionUpdate::Lost);
                 return false;
             }
-            return resume(*joined_battle_id).await;
+            return resume(*joined_battle_id, update_tx).await;
         }
     };
     // Clicks made without a connection were meant for a board that has changed
@@ -316,11 +318,11 @@ async fn net_main(
                     }
                     Ok(None) => {
                         eprintln!("net: subscribe stream closed by server");
-                        return resume(*joined_battle_id).await;
+                        return resume(*joined_battle_id, update_tx).await;
                     }
                     Err(e) => {
                         eprintln!("net: subscribe stream error: {e}");
-                        return resume(*joined_battle_id).await;
+                        return resume(*joined_battle_id, update_tx).await;
                     }
                 }
             }
@@ -385,8 +387,12 @@ async fn net_main(
 
 /// Whether to reconnect after losing the server. The server saves every battle,
 /// so a joined one is still there once a server answers again.
-async fn resume(joined_battle_id: Option<u64>) -> bool {
+async fn resume(
+    joined_battle_id: Option<u64>,
+    update_tx: &mpsc::UnboundedSender<ProjectionUpdate>,
+) -> bool {
     if joined_battle_id.is_some() {
+        let _ = update_tx.send(ProjectionUpdate::Offline);
         tokio::time::sleep(std::time::Duration::from_secs(2)).await;
     }
     joined_battle_id.is_some()
