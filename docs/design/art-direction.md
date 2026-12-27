@@ -24,6 +24,16 @@ look at.
   feet at the bottom centre. Backdrops have no outline, so figures stand out.
   Bands of mist, as on painted screens, tie the backdrops together.
 
+## World map
+
+- **The land is dusk, the people are not.** `zone_art.rs` dims every ground
+  colour towards the night, so that figures, exits and names stand out.
+- **Gold leads somewhere, a red ring starts a duel.** Exits and the player's own
+  cell are gold. Nothing else on the map uses either colour as a mark.
+- **Other players are travellers** in a straw hat and a robe of their own colour,
+  so that nobody is taken for a character of the story.
+- The view behind the land is the zone's backdrop, the same one as in battle.
+
 ## Danmaku
 
 A caster is known by the shape of the bullets first and their colour second, so

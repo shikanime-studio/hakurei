@@ -12,9 +12,8 @@ use std::time::{Duration, Instant};
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AnyElement, Context, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement,
-    PathBuilder, Pixels, Point, Render, StatefulInteractiveElement, Styled, div, point, px, rgb,
-    rgba,
+    AnyElement, Context, InteractiveElement, IntoElement, MouseButton, ParentElement, PathBuilder,
+    Pixels, Point, Render, StatefulInteractiveElement, Styled, div, point, px, rgb, rgba,
 };
 use hakurei_client::world::{Location, Occupant};
 use hakurei_content::{Place, PlaceKind, ZONE_SHRINE, ZONES, Zone, find_zone};
@@ -23,12 +22,7 @@ use tokio::sync::mpsc;
 
 use crate::world_link::{WorldCommand, WorldUpdate};
 use crate::zone_art::{self, Figure, Look, View};
-
-const PANEL: u32 = 0x15131be0;
-const LINE: u32 = 0x4a4454;
-const TEXT: u32 = 0xf0f0f0;
-const MUTED: u32 = 0xa8a4b0;
-const GOLD: u32 = 0xffd479;
+use crate::{art, theme};
 
 /// How long one step takes.
 const STEP: Duration = Duration::from_millis(150);
@@ -63,6 +57,11 @@ impl Walker {
 
     fn walking(&self, now: Instant) -> bool {
         self.step(now).0 + 1 < self.path.len()
+    }
+
+    /// How far the step they are on lifts them off the ground.
+    fn hop(&self, now: Instant) -> f32 {
+        (self.step(now).1 * std::f32::consts::PI).sin() * 4.0
     }
 
     fn position(&self, now: Instant) -> (f32, f32) {
@@ -303,14 +302,14 @@ impl ZoneMap {
             .left_4()
             .top_4()
             .w(px(290.0))
+            .child(theme::title(zone.name).text_2xl())
             .child(
                 div()
-                    .text_xl()
-                    .font_weight(FontWeight::BOLD)
-                    .child(zone.name),
+                    .text_sm()
+                    .text_color(rgb(theme::MUTED))
+                    .child(zone.about),
             )
-            .child(div().text_sm().text_color(rgb(MUTED)).child(zone.about))
-            .child(div().text_sm().text_color(rgb(0xa9d4ff)).child(company))
+            .child(div().text_sm().text_color(rgb(theme::ALLY)).child(company))
             .into_any_element()
     }
 
@@ -339,7 +338,10 @@ impl ZoneMap {
                         path.move_to(end(zone));
                         path.line_to(end(link));
                         if let Ok(path) = path.build() {
-                            window.paint_path(path, rgb(if open { GOLD } else { LINE }));
+                            window.paint_path(
+                                path,
+                                rgb(if open { theme::GOLD } else { theme::LINE }),
+                            );
                         }
                     }
                 }
@@ -352,11 +354,11 @@ impl ZoneMap {
             let is_here = zone.id == here.id;
             let linked = here.links.contains(&zone.id);
             let color = if is_here {
-                GOLD
+                theme::GOLD
             } else if linked {
-                TEXT
+                theme::TEXT
             } else {
-                0x77727f
+                0x8f87a8
             };
             const LABEL: f32 = 104.0;
             div()
@@ -375,7 +377,7 @@ impl ZoneMap {
                         .rounded_full()
                         .bg(rgb(color))
                         .border_2()
-                        .border_color(rgb(0x15131b)),
+                        .border_color(rgb(theme::NIGHT)),
                 )
                 .child(
                     div()
@@ -387,7 +389,7 @@ impl ZoneMap {
                 .when(linked, |label| {
                     label
                         .cursor_pointer()
-                        .hover(|style| style.text_color(rgb(GOLD)))
+                        .hover(|style| style.text_color(rgb(theme::GOLD)))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.travel_to(zone.id);
                             cx.notify();
@@ -415,31 +417,27 @@ impl ZoneMap {
             PlaceKind::Exit { .. } => Some("Go"),
             PlaceKind::Person | PlaceKind::Landmark => None,
         };
-        panel()
+        theme::paper()
+            .border_color(rgb(theme::VERMILION))
+            .absolute()
+            .occlude()
             .left_4()
             .bottom_4()
             .w(px(360.0))
-            .border_color(rgb(GOLD))
+            .p_4()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(theme::title(place.name).text_xl())
             .child(
                 div()
-                    .text_lg()
-                    .font_weight(FontWeight::BOLD)
-                    .child(place.name),
+                    .text_sm()
+                    .text_color(rgb(theme::SUMI_SOFT))
+                    .child(place.about),
             )
-            .child(div().text_sm().child(place.about))
             .children(action.map(|label| {
-                div()
-                    .id("place-action")
-                    .mt_1()
-                    .px_4()
-                    .py_2()
-                    .rounded_md()
-                    .bg(rgb(0xb8323a))
-                    .hover(|style| style.bg(rgb(0xd0434b)))
-                    .cursor_pointer()
-                    .text_center()
-                    .child(label)
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                theme::primary("place-action", label).on_click(cx.listener(
+                    move |this, _, _, cx| {
                         match place.kind {
                             PlaceKind::Encounter { .. } => {
                                 let _ = this.challenge.send(place);
@@ -447,7 +445,8 @@ impl ZoneMap {
                             _ => this.walk_to(place.cell()),
                         }
                         cx.notify();
-                    }))
+                    },
+                ))
             }))
             .into_any_element()
     }
@@ -461,10 +460,10 @@ fn panel() -> gpui::Div {
         .flex()
         .flex_col()
         .gap_1()
-        .rounded_lg()
+        .rounded_sm()
         .border_1()
-        .border_color(rgb(LINE))
-        .bg(rgba(PANEL))
+        .border_color(rgb(theme::LINE))
+        .bg(rgba(theme::NIGHT << 8 | 0xd8))
 }
 
 impl Render for ZoneMap {
@@ -478,8 +477,8 @@ impl Render for ZoneMap {
         let screen = div()
             .size_full()
             .relative()
-            .bg(rgb(0x17151e))
-            .text_color(rgb(TEXT));
+            .bg(rgb(theme::NIGHT))
+            .text_color(rgb(theme::TEXT));
         let Some(zone) = self.zone else {
             let status = match &self.notice {
                 Some((why, _)) => format!("Cannot reach Gensokyo: {why}. Trying again…"),
@@ -489,7 +488,9 @@ impl Render for ZoneMap {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(status)
+                .children(art::backdrop_layer("title"))
+                .child(theme::shade(0.0, 0x90, 0x90))
+                .child(theme::title(status).text_xl())
                 .into_any_element();
         };
         let walking = self.me.walking(now);
@@ -499,12 +500,14 @@ impl Render for ZoneMap {
 
         let mut figures = vec![Figure {
             at: self.me.position(now),
+            hop: self.me.hop(now),
             look: self.look,
             name: None,
             own: true,
         }];
         figures.extend(self.others.iter().map(|(name, walker)| Figure {
             at: walker.position(now),
+            hop: walker.hop(now),
             look: Look::of_player(name),
             name: Some(name.clone().into()),
             own: false,
@@ -567,13 +570,16 @@ impl Render for ZoneMap {
                     div()
                         .px_4()
                         .py_2()
-                        .rounded_md()
-                        .bg(rgba(PANEL))
+                        .rounded_sm()
+                        .bg(rgba(theme::NIGHT << 8 | 0xd8))
                         .text_sm()
                         .child(text),
                 )
         });
         screen
+            .children(art::backdrop_layer(zone.id))
+            // The land has to stand out from the view behind it.
+            .child(theme::shade(0.0, 0x70, 0xc0))
             .child(map)
             .child(self.zone_panel(zone))
             .child(self.world_panel(zone, cx))
