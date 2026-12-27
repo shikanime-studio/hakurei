@@ -46,11 +46,6 @@ direnv allow   # or: nix develop --no-pure-eval
 | **End turn** button             | End the active unit's turn |
 | **?** button                    | Show the in-game help      |
 
-> [!WARNING]
-> The client currently stops at the prelude screen, and only one-cell moves are
-> accepted. See the
-> [known gaps](docs/design/architecture.md#11-known-gaps).
-
 You control Reimu + Marisa; the two Cirnos are played by the server AI. After a
 battle ends, click **Play Again** to restart the skirmish.
 

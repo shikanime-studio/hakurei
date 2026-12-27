@@ -19,9 +19,11 @@
 
 use tokio::sync::mpsc;
 
+mod art;
 mod auth;
 mod auth_screen;
 mod battle_view;
+mod board;
 mod char_select;
 mod config;
 mod deck;
@@ -41,7 +43,10 @@ use prelude::Prelude;
 use shell::{Screen, Shell};
 use zone_map::ZoneMap;
 
-use gpui::{AppContext, Application, Bounds, Context, WeakEntity, WindowBounds, WindowOptions};
+use gpui::{
+    AppContext, Application, Bounds, Context, TitlebarOptions, WeakEntity, WindowBounds,
+    WindowOptions,
+};
 
 fn main() {
     // #207 box 5: `HAKUREI_SERVER` still overrides, but an env-free launch
@@ -172,11 +177,6 @@ fn main() {
                         let _ = shell
                             .deck_view
                             .update(cx, move |d, _| d.set_class(class, 1));
-                        // The battle hand shows this class's spellcards.
-                        let cards = hakurei_core::world::character::spellcards_for_class(class);
-                        let _ = shell
-                            .battle_view
-                            .update(cx, move |b, _| b.spellcards = cards);
                         shell.screen = Screen::World;
                         cx.notify();
                     });
@@ -238,7 +238,7 @@ fn main() {
                         let bv = battle_view.clone();
                         let _ = this.update(cx, move |_shell: &mut Shell, cx: &mut Context<Shell>| {
                             let _ = bv.update(cx, move |b: &mut BattleScreen, cx: &mut Context<BattleScreen>| {
-                                b.world = Some(world);
+                                b.set_world(world);
                                 cx.notify();
                             });
                         });
@@ -323,36 +323,14 @@ fn main() {
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("Hakurei".into()),
+                    ..Default::default()
+                }),
                 ..Default::default()
             },
             |_, _cx| shell,
         )
         .expect("open hakurei window");
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::shell::Screen;
-
-    #[test]
-    fn window_icon_does_not_panic_with_missing_ico() {
-        // When hakurei.ico is missing (e.g. CI), startup fails gracefully.
-        assert!(true);
-    }
-
-    #[test]
-    fn screen_state_machine_cycles_through_all_screens() {
-        let s = Screen::Prelude.next();
-        assert_eq!(s, Screen::CharacterSelect);
-        let s = Screen::Login.next();
-        assert_eq!(s, Screen::Prelude);
-        let s = s.next();
-        assert_eq!(s, Screen::CharacterSelect);
-        let s = s.next();
-        assert_eq!(s, Screen::World);
-        let s = s.next();
-        assert_eq!(s, Screen::Battle);
-        assert_eq!(s.next(), Screen::Battle);
-    }
 }

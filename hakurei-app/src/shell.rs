@@ -27,28 +27,6 @@ pub enum Screen {
     Battle,
 }
 
-impl Screen {
-    fn title(self) -> &'static str {
-        match self {
-            Screen::Prelude => "Prelude",
-            Screen::Login => "Login (real UI in #429)",
-            Screen::CharacterSelect => "Character select (real UI in #430)",
-            Screen::World => "World hub — zone map + deck (real UI in #431)",
-            Screen::Battle => "Battle (canvas in #432, HUD in #433)",
-        }
-    }
-
-    pub fn next(self) -> Screen {
-        match self {
-            Screen::Prelude => Screen::CharacterSelect,
-            Screen::Login => Screen::Prelude,
-            Screen::CharacterSelect => Screen::World,
-            Screen::World => Screen::Battle,
-            Screen::Battle => Screen::Battle,
-        }
-    }
-}
-
 /// Root view: holds the per-screen views plus the channel handles the
 /// forwarding tasks in main.rs consume.
 pub struct Shell {
@@ -99,9 +77,7 @@ pub struct Shell {
 
 impl Render for Shell {
     fn render(&mut self, _window: &mut gpui::Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        let next = self.screen.next();
         let this = self.this.clone();
-        let this_help = this.clone();
         let this_toggle = this.clone();
         let show_help = self.show_help;
         let body: gpui::AnyElement = match self.screen {
@@ -136,16 +112,9 @@ impl Render for Shell {
                 .size_full()
                 .child(self.battle_view.clone())
                 .into_any_element(),
-            screen => gpui::div()
+            Screen::Prelude => gpui::div()
                 .size_full()
-                .flex()
-                .flex_col()
-                .child(
-                    gpui::div()
-                        .p_4()
-                        .text_xl()
-                        .child(format!("Hakurei — {}", screen.title())),
-                )
+                .child(self.prelude_view.clone())
                 .into_any_element(),
         };
         gpui::div()
@@ -183,39 +152,10 @@ impl Render for Shell {
             )
             .child(body)
             .child(if show_help {
-                help_overlay(this_help)
+                help_overlay(this)
             } else {
                 gpui::div().into_any_element()
             })
-            .child(
-                if matches!(
-                    self.screen,
-                    Screen::Prelude | Screen::Login | Screen::CharacterSelect | Screen::World
-                ) {
-                    // Login, character select, deck advance themselves.
-                    gpui::div().into_any_element()
-                } else {
-                    gpui::div()
-                        .id("advance-screen")
-                        .m_4()
-                        .px_4()
-                        .py_2()
-                        .border_1()
-                        .border_color(gpui::rgb(0x888888))
-                        .cursor_pointer()
-                        .child(if next == self.screen {
-                            "Enter battle".to_string()
-                        } else {
-                            format!("Continue → {:?}", next)
-                        })
-                        .on_click(move |_, _, cx| {
-                            if let Some(this) = this.clone() {
-                                let _ = this.update(cx, move |shell, _| shell.screen = next);
-                            }
-                        })
-                        .into_any_element()
-                },
-            )
     }
 }
 

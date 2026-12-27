@@ -339,18 +339,14 @@ desktop client's own tests run only locally (see
 These are places where the code does not yet do what its design intends. They
 are listed so nobody mistakes them for features.
 
-1. **The desktop client stops at the prelude.** `shell.rs` has no case that
-   draws the prelude view, and it hides the "Continue" button on that screen.
-2. **The desktop client cannot invite or join a friend.** The server and the
+1. **The desktop client cannot invite or join a friend.** The server and the
    agent support it (`--battle`); the client has no screen for it.
-3. **Longer moves are rejected.** The client highlights every cell within MP
-   range, but sends the clicked cell as a one-step path.
-4. **Zone positions are lost on a restart** and are separate on each server.
-5. **Two servers can hold the same battle.** Revisions keep that safe, but
+2. **Zone positions are lost on a restart** and are separate on each server.
+3. **Two servers can hold the same battle.** Revisions keep that safe, but
    subscribers on one server do not see commands sent through the other. Run one
    replica until battles have one owner across servers (issue #275).
-6. **The Kubernetes overlays do not start.** The image binds a public address
+4. **The Kubernetes overlays do not start.** The image binds a public address
    and the overlays set neither SSO nor `--allow-insecure`, so the server exits.
    The deployment also names a different image from the one Skaffold builds.
-7. **Some modules have no caller outside tests.** These are the economy stores,
+5. **Some modules have no caller outside tests.** These are the economy stores,
    campaign progress, encounter templates, Meiling and the vision policy.

@@ -266,6 +266,8 @@ async fn net_main(
                 {
                     Ok(resp) => {
                         let id = resp.into_inner().battle_id;
+                        // A friend or an agent joins with this number.
+                        eprintln!("net: joined battle {id}");
                         *joined_battle_id = Some(id);
                         let _ = update_tx.send(ProjectionUpdate::Joined(id));
                         break id;
