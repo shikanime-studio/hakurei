@@ -30,8 +30,9 @@ enum Command_ {
     Gateway(GatewayArgs),
 }
 
+/// Where to play, and as whom.
 #[derive(Args)]
-struct GatewayArgs {
+struct BattleArgs {
     /// Server address (host:port or http://host:port).
     #[arg(short = 'a', long, default_value = "http://127.0.0.1:50051")]
     addr: String,
@@ -39,18 +40,40 @@ struct GatewayArgs {
     /// or OIDC sub must be provided so ownership checks succeed).
     #[arg(short = 's', long, default_value = "dev")]
     subject: String,
+    /// Class to play: 0 is Reimu, 1 is Marisa.
+    #[arg(long, default_value_t = 0)]
+    class: u32,
+    /// Join this battle instead of starting one.
+    #[arg(long)]
+    battle: Option<u64>,
+}
+
+impl BattleArgs {
+    async fn enter(&self) -> Result<hakurei_agent::BattleClient> {
+        let mut client = hakurei_agent::BattleClient::connect(&self.addr, &self.subject)
+            .await
+            .with_context(|| format!("connect {} as {}", self.addr, self.subject))?;
+        let entity = match self.battle {
+            Some(id) => client.join_battle(id, self.class).await?,
+            None => client.start_battle(self.class).await?,
+        };
+        // Stdout belongs to the gateway protocol.
+        eprintln!("battle {}: playing entity {entity}", client.battle_id);
+        Ok(client)
+    }
+}
+
+#[derive(Args)]
+struct GatewayArgs {
+    #[command(flatten)]
+    battle: BattleArgs,
 }
 #[derive(Args)]
 struct RunArgs {
-    /// Server address (host:port or http://host:port).
-    #[arg(short = 'a', long, default_value = "http://127.0.0.1:50051")]
-    addr: String,
-    /// Subject extension used for auth (default: "dev"; for prod, a user ID
-    /// or OIDC sub must be provided so ownership checks succeed).
-    #[arg(short = 's', long, default_value = "dev")]
-    subject: String,
+    #[command(flatten)]
+    battle: BattleArgs,
     /// Entity ids this agent controls (comma-separated). e.g. `0,1`.
-    #[arg(short = 'e', long, default_value = "0", value_delimiter = ',')]
+    #[arg(short = 'e', long, default_value = "0,1", value_delimiter = ',')]
     entities: Vec<EntityId>,
 
     /// Brain: scripted | random.
@@ -96,9 +119,7 @@ async fn run_agent_cmd(a: RunArgs) -> Result<()> {
     } else {
         hakurei_agent::AgentMode::Bounded { cap: a.turn_cap }
     };
-    let mut client = hakurei_agent::BattleClient::connect(&a.addr, &a.subject)
-        .await
-        .with_context(|| format!("connect {}", a.addr))?;
+    let mut client = a.battle.enter().await?;
     let outcome =
         hakurei_agent::run_agent(&mut client, policy.as_ref(), &a.entities, mode, a.pace_ms)
             .await?;
@@ -111,9 +132,7 @@ async fn run_agent_cmd(a: RunArgs) -> Result<()> {
 }
 
 async fn run_gateway_cmd(a: GatewayArgs) -> Result<()> {
-    let client = hakurei_agent::BattleClient::connect(&a.addr, &a.subject)
-        .await
-        .with_context(|| format!("connect {} as {}", a.addr, a.subject))?;
+    let client = a.battle.enter().await?;
     // Bridge stdin/stdout to the shared client. The external process drives
     // the battle through line-delimited JSON (see gateway::run_gateway).
     hakurei_agent::gateway::run_gateway(client, tokio::io::stdin(), tokio::io::stdout())

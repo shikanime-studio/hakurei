@@ -1,31 +1,27 @@
-//! hakurei-server: Tonic gRPC surface over the authoritative world sim.
+//! hakurei-server: the authoritative game server.
 //!
-//! Module layout (issue #18 refactor — pure structure, no behavior change):
-//! - `world` — the generated protobuf types, from `hakurei-proto`.
-//! - `world_impl` — `WorldServiceImpl` + converters + the `WorldService` trait
-//!   impl (the four RPCs: `Keepalive`/`Apply`/`Watch`/`Reset`).
-//! - `ai` — the server-side AI driver + `ai_controlled` gate.
-//! - `bootstrap` — `serve()` wiring the service into the OIDC interceptor.
-//! - `auth` — OIDC bearer-token validation (issue #9).
-//! - `obs` — metrics/telemetry.
-//! - `persistence` — Postgres checkpoint backend (ADR-004).
+//! - `battle` — one actor per battle: rules, server turns, results
+//! - `battles` — which battles are in memory, and how to reach the others
+//! - `battle_store`, `sheet`, `accounts`, `economy` — what is saved, over `db`
+//! - `battle_service`, `lobby`, `overworld` — the gRPC services
+//! - `bootstrap` — wires the services together
+//! - `auth`, `transport`, `obs` — bearer tokens, TLS and limits, telemetry
 
 pub mod accounts;
-pub mod ai;
 pub mod auth;
-pub mod battle_registry;
+pub mod battle;
+pub mod battle_service;
+pub mod battle_store;
+pub mod battles;
 pub mod bootstrap;
+pub mod db;
 pub mod economy;
 pub mod lobby;
 pub mod obs;
 pub mod overworld;
-pub mod persistence;
 pub mod sheet;
 pub mod transport;
-pub mod world_impl;
 
+pub use bootstrap::{ServerState, serve, serve_ephemeral, services};
+/// The generated wire types.
 pub use hakurei_proto::world;
-
-pub use bootstrap::serve;
-pub use bootstrap::serve_ephemeral;
-pub use world_impl::WorldServiceImpl;

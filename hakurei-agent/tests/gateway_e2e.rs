@@ -51,20 +51,15 @@ fn decide_json(view: &WorldView, me: EntityId) -> Option<String> {
 
 #[tokio::test]
 async fn external_gateway_driver_completes_battle() {
-    // Boot an ephemeral server (in-memory, AI driver armed, instant pace).
-    unsafe {
-        std::env::remove_var("DATABASE_URL");
-        std::env::set_var("HAKUREI_AI_PACE_MS", "0");
-    }
-    let (addr, _handle) = hakurei_server::bootstrap::serve_ephemeral()
+    // Without a database, and with enemies that act at once.
+    let server = hakurei_server::ServerState::new(None, std::time::Duration::ZERO);
+    let (addr, _task) = hakurei_server::serve_ephemeral(&server)
         .await
-        .expect("serve_ephemeral");
-
-    // Connect a gateway client to the server with subject "dev" (the seeded
-    // player-entity owner) so the gateway can own and drive entity 0.
-    let client = hakurei_agent::BattleClient::connect(&addr.to_string(), "dev")
+        .expect("server");
+    let mut client = hakurei_agent::BattleClient::connect(&addr.to_string(), "dev")
         .await
         .expect("connect as dev");
+    client.start_battle(0).await.expect("battle starts");
 
     // Pipe pair: driver writes requests -> gateway reads; gateway writes
     // responses -> driver reads.
@@ -81,8 +76,8 @@ async fn external_gateway_driver_completes_battle() {
         r
     });
 
-    // Drive as the external process: we control entities 0 and 1 (both
-    // "dev"-owned player entities).
+    // Drive as the external process: we control entities 0 and 1 (the
+    // whole player side).
     let mut writer = driver_tx;
     let ours: Vec<EntityId> = vec![0, 1];
 

@@ -1,18 +1,87 @@
-//! Server bootstrap: build the `WorldService` + `LobbyService` and wrap both
-//! in the OIDC interceptor (ADR-006).
+//! Server bootstrap: open the stores, build the gRPC services and wrap them in
+//! the OIDC interceptor (ADR-006).
 
+use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
+use sqlx::PgPool;
 use tonic::service::interceptor::{InterceptedService, Interceptor};
 use tonic::{Request, Status};
 
-use crate::WorldServiceImpl;
-use crate::ai::spawn_ai_driver;
+use crate::accounts::AccountStore;
 use crate::auth::Auth;
-use crate::lobby;
-use crate::overworld;
+use crate::battle_service::BattleServiceImpl;
+use crate::battle_store::BattleStore;
+use crate::battles::Battles;
+use crate::lobby::LobbyServiceImpl;
+use crate::overworld::OverworldServiceImpl;
+use crate::sheet::SheetStore;
 use crate::world::battle_service_server::BattleServiceServer;
 use crate::world::lobby_service_server::LobbyServiceServer;
+use crate::world::overworld_service_server::OverworldServiceServer;
+
+/// Pause before the server plays a turn, unless `HAKUREI_AI_PACE_MS` is set.
+const DEFAULT_AI_PACE: Duration = Duration::from_millis(600);
+
+/// What the services share. Everything a player keeps is in the stores.
+#[derive(Clone)]
+pub struct ServerState {
+    pub battles: Battles,
+    pub sheets: SheetStore,
+    pub accounts: AccountStore,
+    pub overworld: OverworldServiceImpl,
+    pub default_scenario: String,
+}
+
+impl ServerState {
+    /// Read the environment and connect to the database, if there is one.
+    pub async fn from_env() -> Result<Self, String> {
+        let ai_pace = match std::env::var("HAKUREI_AI_PACE_MS") {
+            Ok(ms) => Duration::from_millis(
+                ms.parse()
+                    .map_err(|e| format!("HAKUREI_AI_PACE_MS={ms}: {e}"))?,
+            ),
+            Err(_) => DEFAULT_AI_PACE,
+        };
+        let mut state = Self::new(crate::db::connect().await?, ai_pace);
+        if let Ok(scenario) = std::env::var("HAKUREI_SCENARIO") {
+            state.default_scenario = scenario;
+        }
+        Ok(state)
+    }
+
+    /// Must run inside a Tokio runtime. Without a pool, nothing outlives the
+    /// process.
+    pub fn new(pool: Option<PgPool>, ai_pace: Duration) -> Self {
+        let sheets = SheetStore::new(pool.clone());
+        let store = BattleStore::new(pool.clone(), sheets.clone());
+        Self {
+            battles: Battles::new(store, ai_pace),
+            sheets,
+            accounts: AccountStore::new(pool),
+            overworld: OverworldServiceImpl::new(),
+            default_scenario: "skirmish".into(),
+        }
+    }
+
+    pub fn battle_service(&self) -> BattleServiceImpl {
+        BattleServiceImpl {
+            battles: self.battles.clone(),
+            sheets: self.sheets.clone(),
+        }
+    }
+
+    pub fn lobby_service(&self) -> LobbyServiceImpl {
+        LobbyServiceImpl {
+            battles: self.battles.clone(),
+            sheets: self.sheets.clone(),
+            accounts: self.accounts.clone(),
+            overworld: self.overworld.clone(),
+            default_scenario: self.default_scenario.clone(),
+        }
+    }
+}
 
 /// Concrete interceptor type so the served services can be stored in a struct
 /// (a bare `impl Trait` closure is not a valid field type).
@@ -27,35 +96,25 @@ impl Interceptor for AuthInterceptor {
     }
 }
 
+type Guarded<S> = InterceptedService<S, AuthInterceptor>;
+
 /// All gRPC services, each wrapped in the shared OIDC interceptor.
-pub struct ServePair {
-    pub world: InterceptedService<BattleServiceServer<WorldServiceImpl>, AuthInterceptor>,
-    pub lobby: InterceptedService<LobbyServiceServer<lobby::LobbyServiceImpl>, AuthInterceptor>,
-    pub overworld: InterceptedService<overworld::OverworldServiceServerWrap, AuthInterceptor>,
+pub struct Services {
+    pub battle: Guarded<BattleServiceServer<BattleServiceImpl>>,
+    pub lobby: Guarded<LobbyServiceServer<LobbyServiceImpl>>,
+    pub overworld: Guarded<OverworldServiceServer<OverworldServiceImpl>>,
 }
 
-/// Build the battle + lobby + overworld services, arm the AI driver for the
-/// non-player faction, and wrap all in the OIDC interceptor. Mutations and
-/// Subscribe require a bearer token when `SSO_ISSUER_URL` is configured; dev
-/// mode passes everything through. The lobby service shares the authoritative
-/// actor so `SelectCharacter` can bind entities to a session subject
-/// (issues #15/#20). The overworld service is sim-free (#78/#83).
-pub async fn serve() -> Result<ServePair, String> {
-    let service = WorldServiceImpl::new().await;
-    build_pair(service).await
+/// Build the services from the environment.
+pub async fn serve() -> Result<Services, String> {
+    services(&ServerState::from_env().await?).await
 }
 
-/// Assemble the gRPC service pair around a CALLER-OWNED `WorldServiceImpl`
-/// (test seam: lets an integration test drive one shared instance and inspect
-/// its progression store after resolution).
-pub async fn build_pair(service: WorldServiceImpl) -> Result<ServePair, String> {
-    // AI plays the non-player faction on the same authoritative actor.
-    spawn_ai_driver(service.actor.clone(), service.epoch.clone());
-    // OIDC gate (ADR-006): Apply/Watch/Reset require a bearer token when
-    // SSO_ISSUER_URL is configured; dev mode passes everything through.
-    let auth_mw = Auth::from_env().await.map_err(|e| {
+/// Build the services over `state`. They require a bearer token when
+/// `SSO_ISSUER_URL` is configured; dev mode passes everything through.
+pub async fn services(state: &ServerState) -> Result<Services, String> {
+    let auth = Auth::from_env().await.inspect_err(|e| {
         tracing::error!(error = %e, "auth init failed (SSO_FAIL_CLOSED)");
-        e
     })?;
     // #211: transport guard (concurrency cap + token-bucket rate) shared by
     // every service; sheds with ResourceExhausted when exceeded.
@@ -63,64 +122,49 @@ pub async fn build_pair(service: WorldServiceImpl) -> Result<ServePair, String> 
     let interceptor = AuthInterceptor {
         inner: Arc::new(move |req| {
             let _slot = guard.acquire()?;
-            auth_mw.interceptor()(req)
+            auth.interceptor()(req)
         }),
     };
-    service.spawn_progression_watcher();
-    let lobby_actor = service.actor.clone();
-    let progression = service.progression.clone();
-    let sheets = service.sheets.clone();
-    // #211: explicit message-size bounds on every generated server, applied
-    // BEFORE interceptor wrapping (InterceptedService does not re-expose them).
+    // #211: message-size bounds go on before the interceptor wraps the server,
+    // because the wrapper does not expose them.
     let (decode, encode) = crate::transport::MESSAGE_SIZE_BOUNDS;
-    let world = tonic::service::interceptor::InterceptedService::new(
-        BattleServiceServer::new(service)
-            .max_decoding_message_size(decode)
-            .max_encoding_message_size(encode),
-        interceptor.clone(),
-    );
-    let mut lobby_svc = lobby::build(lobby_actor);
-    lobby_svc.progression = Some(progression);
-    lobby_svc.sheets = Some(sheets);
-    // Exploration: one shared positions map between overworld (travel) and
-    // lobby (battle seeding from the current zone's encounter).
-    let positions: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, String>>> =
-        Default::default();
-    lobby_svc.positions = Some(positions.clone());
-    let lobby = tonic::service::interceptor::InterceptedService::new(
-        LobbyServiceServer::new(lobby_svc)
-            .max_decoding_message_size(decode)
-            .max_encoding_message_size(encode),
-        interceptor.clone(),
-    );
-    let overworld = overworld::build_bounded(
-        overworld::OverworldServiceImpl::with_shared_positions(positions),
-        interceptor,
-        decode,
-        encode,
-    );
-    Ok(ServePair {
-        world,
-        lobby,
-        overworld,
+    Ok(Services {
+        battle: InterceptedService::new(
+            BattleServiceServer::new(state.battle_service())
+                .max_decoding_message_size(decode)
+                .max_encoding_message_size(encode),
+            interceptor.clone(),
+        ),
+        lobby: InterceptedService::new(
+            LobbyServiceServer::new(state.lobby_service())
+                .max_decoding_message_size(decode)
+                .max_encoding_message_size(encode),
+            interceptor.clone(),
+        ),
+        overworld: InterceptedService::new(
+            OverworldServiceServer::new(state.overworld.clone())
+                .max_decoding_message_size(decode)
+                .max_encoding_message_size(encode),
+            interceptor,
+        ),
     })
 }
 
-/// Bind all services on an OS-assigned ephemeral port and return the bound
-/// address. Used by real-gRPC integration tests (e.g. hakurei-agent's #110
-/// regression: a live campaign must resolve through the Subscribe bridge).
-pub async fn serve_ephemeral() -> Result<(std::net::SocketAddr, tokio::task::JoinHandle<()>), String>
-{
-    let pair = serve().await?;
+/// Serve `state` on a free local port, for tests that need a real server.
+/// Returns its address and the task that runs it.
+pub async fn serve_ephemeral(
+    state: &ServerState,
+) -> Result<(SocketAddr, tokio::task::JoinHandle<()>), String> {
+    let services = services(state).await?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .map_err(|e| format!("bind failed: {e}"))?;
-    let addr = listener.local_addr().unwrap();
+    let addr = listener.local_addr().map_err(|e| e.to_string())?;
     let handle = tokio::spawn(async move {
         if let Err(e) = tonic::transport::Server::builder()
-            .add_service(pair.world)
-            .add_service(pair.lobby)
-            .add_service(pair.overworld)
+            .add_service(services.battle)
+            .add_service(services.lobby)
+            .add_service(services.overworld)
             .serve_with_incoming(tokio_stream::wrappers::TcpListenerStream::new(listener))
             .await
         {

@@ -36,7 +36,6 @@ base64.workspace = true
 sha2 = "0.10"
 rand = "0.8"
 open = "5"
-winresource = "0.1"
 
 # Domain types for rendering (grid math, factions, entity budgets).
 hakurei-core.workspace = true

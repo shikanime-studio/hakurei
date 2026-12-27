@@ -16,7 +16,7 @@ use hakurei_core::world::{CIRNO, FACTION_HAKUREI, FACTION_MOUNTAIN, REIMU, REMIL
 
 fn card(name: &'static str, dmg: u32) -> Spellcard {
     Spellcard {
-        name,
+        name: name.into(),
         ap_cost: 3,
         range: 6,
         aoe: AoeShape::Single,

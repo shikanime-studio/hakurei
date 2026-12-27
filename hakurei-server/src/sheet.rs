@@ -1,26 +1,26 @@
 //! Character sheets (#79/#90): account-level progression per session subject.
 //!
 //! The sheet (level, xp, unlocked spellcards) configures how a subject's
-//! entities spawn; it is NOT part of the authoritative sim. Persistence rides
-//! the same Postgres as ADR-004 checkpoints, with an in-memory fallback when
-//! `DATABASE_URL` is unset so dev stays frictionless.
+//! entities spawn; it is NOT part of the authoritative sim. Sheets live in
+//! Postgres, or in memory when the server runs without a database.
 
 use hakurei_core::progression::{self, BattleOutcome};
-use sqlx::postgres::PgPoolOptions;
+use sqlx::types::Json;
+use sqlx::{PgConnection, PgPool};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 /// One subject's progression state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CharacterSheet {
     pub level: u32,
     pub xp: u64,
-    /// Spellcard names unlocked beyond the class baseline (empty at L1).
-    pub unlocks: Vec<String>,
     /// #216: per-scenario play counts (the anti-farm decay state). Persisted
     /// so a restart cannot reset diminishing grants and reopen farm routes.
-    pub plays: std::collections::HashMap<String, u32>,
+    pub plays: HashMap<String, u32>,
     /// #183 slice 1: spell-point build (kit card index -> invested points,
     /// cap 5). Persisted; empty map = uninvested default build.
-    pub spell_points: std::collections::HashMap<u32, u32>,
+    pub spell_points: HashMap<u32, u32>,
 }
 
 impl Default for CharacterSheet {
@@ -28,9 +28,8 @@ impl Default for CharacterSheet {
         Self {
             level: 1,
             xp: 0,
-            unlocks: Vec::new(),
-            plays: std::collections::HashMap::new(),
-            spell_points: std::collections::HashMap::new(),
+            plays: HashMap::new(),
+            spell_points: HashMap::new(),
         }
     }
 }
@@ -70,132 +69,153 @@ impl CharacterSheet {
     }
 }
 
-/// Storage backends. Postgres when configured, in-memory otherwise.
+/// Sheets by subject. A sheet row needs its account row first, which joining a
+/// battle creates.
 #[derive(Clone, Default)]
 pub struct SheetStore {
-    mem: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, CharacterSheet>>>,
-    pool: Option<sqlx::PgPool>,
+    mem: Arc<Mutex<HashMap<String, CharacterSheet>>>,
+    pool: Option<PgPool>,
 }
 
+type SheetRow = (
+    i64,
+    i64,
+    Json<HashMap<String, u32>>,
+    Json<HashMap<u32, u32>>,
+);
+
 impl SheetStore {
-    /// Shared handle: clones share the same backing map (the durable view
-    /// the reset path reads through).
-    pub fn clone_store(&self) -> Self {
-        self.clone()
-    }
-
-    /// Open against `DATABASE_URL` if set (migrations run via sqlx), else
-    /// in-memory.
-    pub async fn connect() -> Self {
-        match std::env::var("DATABASE_URL") {
-            Ok(url) if !url.is_empty() => {
-                match PgPoolOptions::new().max_connections(2).connect(&url).await {
-                    Ok(pool) => {
-                        let _ = sqlx::migrate!("./migrations").run(&pool).await;
-                        Self {
-                            mem: Default::default(),
-                            pool: Some(pool),
-                        }
-                    }
-                    // A broken DB must not kill boot; degrade to memory.
-                    Err(_) => Self::default(),
-                }
-            }
-            _ => Self::default(),
+    pub fn new(pool: Option<PgPool>) -> Self {
+        Self {
+            mem: Arc::default(),
+            pool,
         }
     }
 
-    /// Load a sheet (defaults for unknown subjects).
-    pub async fn load(&self, subject: &str) -> CharacterSheet {
-        if let Some(pool) = &self.pool {
-            if let Ok(row) = sqlx::query_as::<_, (i64, i64, serde_json::Value, serde_json::Value, serde_json::Value)>(
-                "SELECT level, xp, unlocks, plays, spell_points FROM character_sheet WHERE subject = $1",
-            )
-            .bind(subject)
-            .fetch_one(pool)
-            .await
-            {
-                let unlocks = serde_json::from_value(row.2).unwrap_or_default();
-                let plays = serde_json::from_value(row.3).unwrap_or_default();
-                let spell_points = serde_json::from_value(row.4).unwrap_or_default();
-                return CharacterSheet {
-                    level: row.0.max(1) as u32,
-                    xp: row.1.max(0) as u64,
-                    unlocks,
-                    plays,
-                    spell_points,
-                };
-            }
-            return CharacterSheet::default();
+    /// The subject's sheet, or a fresh one for a new subject.
+    pub async fn load(&self, subject: &str) -> Result<CharacterSheet, sqlx::Error> {
+        match &self.pool {
+            Some(pool) => Self::read(&mut *pool.acquire().await?, subject).await,
+            None => Ok(self
+                .mem
+                .lock()
+                .unwrap()
+                .get(subject)
+                .cloned()
+                .unwrap_or_default()),
         }
+    }
+
+    /// Replace the whole sheet.
+    pub async fn save(&self, subject: &str, sheet: &CharacterSheet) -> Result<(), sqlx::Error> {
+        match &self.pool {
+            Some(pool) => Self::write(&mut *pool.acquire().await?, subject, sheet).await,
+            None => {
+                self.mem
+                    .lock()
+                    .unwrap()
+                    .insert(subject.to_string(), sheet.clone());
+                Ok(())
+            }
+        }
+    }
+
+    /// Replace the spell-point build and nothing else, so that it cannot undo
+    /// XP credited at the same time.
+    pub async fn save_build(
+        &self,
+        subject: &str,
+        build: &HashMap<u32, u32>,
+    ) -> Result<(), sqlx::Error> {
+        match &self.pool {
+            Some(pool) => {
+                sqlx::query(
+                    "INSERT INTO character_sheet (subject, spell_points) VALUES ($1, $2) \
+                     ON CONFLICT (subject) DO UPDATE \
+                     SET spell_points = EXCLUDED.spell_points, updated = now()",
+                )
+                .bind(subject)
+                .bind(Json(build))
+                .execute(pool)
+                .await?;
+            }
+            None => {
+                self.mem
+                    .lock()
+                    .unwrap()
+                    .entry(subject.to_string())
+                    .or_default()
+                    .spell_points = build.clone();
+            }
+        }
+        Ok(())
+    }
+
+    /// Credit a battle result inside the caller's transaction.
+    pub(crate) async fn credit(
+        tx: &mut PgConnection,
+        subject: &str,
+        outcome: &BattleOutcome,
+    ) -> Result<(), sqlx::Error> {
+        // Make sure there is a row to lock before reading it.
+        sqlx::query(
+            "INSERT INTO character_sheet (subject) VALUES ($1) \
+             ON CONFLICT (subject) DO UPDATE SET updated = now()",
+        )
+        .bind(subject)
+        .execute(&mut *tx)
+        .await?;
+        let mut sheet = Self::read(tx, subject).await?;
+        sheet.record_battle(outcome);
+        Self::write(tx, subject, &sheet).await
+    }
+
+    pub(crate) fn credit_in_memory(&self, subject: &str, outcome: &BattleOutcome) {
         self.mem
             .lock()
             .unwrap()
-            .get(subject)
-            .cloned()
-            .unwrap_or_default()
+            .entry(subject.to_string())
+            .or_default()
+            .record_battle(outcome);
     }
 
-    /// #216: every durable sheet, for boot-time rehydration of the live
-    /// progression store. Postgres-backed when configured; memory otherwise.
-    pub async fn all(&self) -> Vec<(String, u64, u32, std::collections::HashMap<String, u32>)> {
-        if let Some(pool) = &self.pool {
-            match sqlx::query_as::<_, (String, i64, i64, serde_json::Value, serde_json::Value)>(
-                "SELECT subject, xp, level, unlocks, plays FROM character_sheet",
-            )
-            .fetch_all(pool)
-            .await
-            {
-                Ok(rows) => rows
-                    .into_iter()
-                    .map(|(subject, xp, level, _, plays)| {
-                        (
-                            subject,
-                            xp.max(0) as u64,
-                            level.max(1) as u32,
-                            serde_json::from_value(plays).unwrap_or_default(),
-                        )
-                    })
-                    .collect(),
-                Err(_) => Vec::new(),
-            }
-        } else {
-            self.mem
-                .lock()
-                .unwrap()
-                .iter()
-                .map(|(s, sheet)| (s.clone(), sheet.xp, sheet.level, sheet.plays.clone()))
-                .collect()
-        }
+    async fn read(db: &mut PgConnection, subject: &str) -> Result<CharacterSheet, sqlx::Error> {
+        let row: Option<SheetRow> = sqlx::query_as(
+            "SELECT level, xp, plays, spell_points FROM character_sheet WHERE subject = $1",
+        )
+        .bind(subject)
+        .fetch_optional(db)
+        .await?;
+        Ok(
+            row.map_or_else(CharacterSheet::default, |row| CharacterSheet {
+                level: row.0 as u32,
+                xp: row.1 as u64,
+                plays: row.2.0,
+                spell_points: row.3.0,
+            }),
+        )
     }
 
-    /// Persist a sheet (upsert).
-    pub async fn save(&self, subject: &str, sheet: &CharacterSheet) {
-        if let Some(pool) = &self.pool {
-            let unlocks = serde_json::to_value(&sheet.unlocks).unwrap_or_default();
-            let plays = serde_json::to_value(&sheet.plays).unwrap_or_default();
-            let _ = sqlx::query(
-                "INSERT INTO character_sheet (subject, level, xp, unlocks, plays, spell_points, updated) \
-                 VALUES ($1, $2, $3, $4, $5, $6, now()) \
-                 ON CONFLICT (subject) DO UPDATE \
-                 SET level = EXCLUDED.level, xp = EXCLUDED.xp, \
-                     unlocks = EXCLUDED.unlocks, plays = EXCLUDED.plays, \
-                     spell_points = EXCLUDED.spell_points, updated = now()",
-            )
-            .bind(subject)
-            .bind(sheet.level as i64)
-            .bind(sheet.xp as i64)
-            .bind(unlocks)
-            .bind(plays)
-            .bind(serde_json::to_value(&sheet.spell_points).unwrap_or_default())
-            .execute(pool)
-            .await;
-        } else {
-            self.mem
-                .lock()
-                .unwrap()
-                .insert(subject.to_string(), sheet.clone());
-        }
+    async fn write(
+        db: &mut PgConnection,
+        subject: &str,
+        sheet: &CharacterSheet,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT INTO character_sheet (subject, level, xp, plays, spell_points) \
+             VALUES ($1, $2, $3, $4, $5) \
+             ON CONFLICT (subject) DO UPDATE \
+             SET level = EXCLUDED.level, xp = EXCLUDED.xp, plays = EXCLUDED.plays, \
+                 spell_points = EXCLUDED.spell_points, updated = now()",
+        )
+        .bind(subject)
+        .bind(i64::from(sheet.level))
+        .bind(sheet.xp as i64)
+        .bind(Json(&sheet.plays))
+        .bind(Json(&sheet.spell_points))
+        .execute(db)
+        .await?;
+        Ok(())
     }
 }
 
@@ -246,36 +266,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn memory_store_roundtrip() {
-        let store = SheetStore::connect().await; // no DATABASE_URL in tests
-        let mut sheet = store.load("alice").await;
-        assert_eq!(sheet.level, 1);
-        sheet.record_battle(&win());
-        store.save("alice", &sheet).await;
-        let reloaded = store.load("alice").await;
-        assert_eq!(reloaded, sheet);
-    }
-
-    /// CI slice (#90): with DATABASE_URL set (Postgres service container from
-    /// #105's workflow), the sheet survives a save/reload across connections.
-    #[tokio::test]
-    async fn postgres_roundtrip_when_configured() {
-        if std::env::var("DATABASE_URL")
-            .map(|u| u.is_empty())
-            .unwrap_or(true)
-        {
-            eprintln!("DATABASE_URL unset; skipping");
-            return;
-        }
-        let store = SheetStore::connect().await;
-        let mut sheet = store.load("ci-subject").await;
-        sheet.record_battle(&win());
-        store.save("ci-subject", &sheet).await;
-        drop(store);
-
-        // Fresh connection proves it left process memory.
-        let store2 = SheetStore::connect().await;
-        let reloaded = store2.load("ci-subject").await;
-        assert_eq!(reloaded, sheet);
+    async fn new_build_keeps_the_xp() {
+        let store = SheetStore::default();
+        store.credit_in_memory("alice", &win());
+        let build = HashMap::from([(0, 3)]);
+        store.save_build("alice", &build).await.unwrap();
+        let sheet = store.load("alice").await.unwrap();
+        assert_eq!((sheet.xp, sheet.spell_points), (100, build));
     }
 }

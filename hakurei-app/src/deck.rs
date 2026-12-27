@@ -387,8 +387,8 @@ mod tests {
 // ---------- #431: gpui deck declaration screen ----------
 
 use gpui::{
-    Context, InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement,
-    Styled, WeakEntity,
+    Context, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
+    StatefulInteractiveElement, Styled, WeakEntity,
 };
 use tokio::sync::mpsc;
 
@@ -445,9 +445,9 @@ impl Render for DeckScreen {
                 let this = this.clone();
                 let name = card.name.to_string();
                 let chosen = self.chosen.contains(&name);
-                let (desc, quote) = spellcard_flavor(card.name).unwrap_or(("", ""));
+                let (desc, quote) = spellcard_flavor(&card.name).unwrap_or(("", ""));
                 gpui::div()
-                    .id(card.name)
+                    .id(SharedString::from(card.name.to_string()))
                     .m_1()
                     .w(gpui::px(200.0))
                     .p_2()

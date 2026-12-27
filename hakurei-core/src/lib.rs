@@ -1,11 +1,8 @@
-//! hakurei-core: domain + actors for the authoritative world simulation.
+//! hakurei-core: the deterministic battle simulation and progression rules.
 //!
-//! The combat `World` (#2) is authoritative state, driven by the pure,
-//! deterministic `step(state, command)` seam from issues #2–#5 (ADR-002).
-//! Online/identity tracking (`presence`) was cut from the workspace (issue
-//! #16): it was compiled and tested but never wired into production code, and
-//! its responsibilities are now owned by the session/ownership layer (issues
-//! #15/#20) instead of a separate Phoenix-style tree.
+//! `world::step(state, command)` is the whole simulation (ADR-002). This crate
+//! holds no actors, storage or transport: the server wraps each battle in an
+//! actor and saves its state.
 
 pub mod progression;
 pub mod world;

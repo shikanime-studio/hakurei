@@ -23,7 +23,7 @@ pub fn meiling_spellcards() -> Vec<Spellcard> {
     vec![
         // Signature flurry: cheap point-blank poke.
         Spellcard {
-            name: "Colorful Sign",
+            name: "Colorful Sign".into(),
             ap_cost: 3,
             range: 1,
             aoe: AoeShape::Single,
@@ -31,7 +31,7 @@ pub fn meiling_spellcards() -> Vec<Spellcard> {
         },
         // Mid-range barrage for approach denial.
         Spellcard {
-            name: "Rain Dragon",
+            name: "Rain Dragon".into(),
             ap_cost: 4,
             range: 4,
             aoe: AoeShape::Radius(1),
@@ -39,7 +39,7 @@ pub fn meiling_spellcards() -> Vec<Spellcard> {
         },
         // Heavy finisher with cross coverage at melee.
         Spellcard {
-            name: "Jade Tower",
+            name: "Jade Tower".into(),
             ap_cost: 5,
             range: 1,
             aoe: AoeShape::Cross,

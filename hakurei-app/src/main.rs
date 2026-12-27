@@ -132,7 +132,6 @@ fn main() {
             char_view,
             player_character: None,
             deck_view,
-            pending_join: None,
             battle_view,
             net_started: false,
             session: None,
@@ -212,7 +211,6 @@ fn main() {
                             declared_cards: choice.declared_cards,
                             spell_points: std::collections::HashMap::new(),
                         };
-                        shell.pending_join = Some(req);
                         if !shell.net_started {
                             shell.net_started = true;
                             net::spawn_net_task(
@@ -220,7 +218,7 @@ fn main() {
                                 shell.session.clone(),
                                 shell.sso.clone(),
                                 shell.session_store.clone(),
-                                shell.pending_join.take(),
+                                req,
                                 shell.join_rx.take().expect("join_rx"),
                                 shell.cmd_rx.take().expect("cmd_rx"),
                                 shell.reset_rx.take().expect("reset_rx"),

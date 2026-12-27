@@ -527,14 +527,14 @@ mod strafe_live_tests {
         let _e2 = w.spawn_entity(2, REMILIA, FACTION_SDM, Coord::new(5, 6));
         w.entities.get_mut(&0u32).unwrap().spellcard_set = vec![
             Spellcard {
-                name: "Narrow",
+                name: "Narrow".into(),
                 ap_cost: 3,
                 range: 4,
                 aoe: AoeShape::Single,
                 effect: SpellEffect::Damage(10),
             },
             Spellcard {
-                name: "Storm",
+                name: "Storm".into(),
                 ap_cost: 3,
                 range: 4,
                 aoe: AoeShape::Cross,
@@ -564,7 +564,7 @@ mod strafe_live_tests {
         let _p = w.spawn_entity(0, REIMU, FACTION_HAKUREI, Coord::new(5, 5));
         let _e = w.spawn_entity(1, REMILIA, FACTION_SDM, Coord::new(5, 4)); // adjacent
         w.entities.get_mut(&0u32).unwrap().spellcard_set = vec![Spellcard {
-            name: "Storm",
+            name: "Storm".into(),
             ap_cost: 3,
             range: 2,
             aoe: AoeShape::Cross,
@@ -601,14 +601,14 @@ mod strafe_live_tests {
         let _e2 = w.spawn_entity(6, REMILIA, FACTION_SDM, Coord::new(5, 6));
         w.entities.get_mut(&0u32).unwrap().spellcard_set = vec![
             Spellcard {
-                name: "Narrow",
+                name: "Narrow".into(),
                 ap_cost: 3,
                 range: 4,
                 aoe: AoeShape::Single,
                 effect: SpellEffect::Damage(20),
             },
             Spellcard {
-                name: "Storm",
+                name: "Storm".into(),
                 ap_cost: 3,
                 range: 4,
                 aoe: AoeShape::Cross,

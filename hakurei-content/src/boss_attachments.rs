@@ -12,7 +12,7 @@ use hakurei_core::world::types::{BossPhases, World};
 
 fn card(name: &'static str, ap: u32, range: u32, aoe: AoeShape, effect: SpellEffect) -> Spellcard {
     Spellcard {
-        name,
+        name: name.into(),
         ap_cost: ap,
         range,
         aoe,

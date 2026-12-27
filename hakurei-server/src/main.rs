@@ -66,7 +66,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
 
-    let pair = serve().await?;
+    let services = serve().await?;
     // #211: TLS first (sync), then services; message bounds are set on the
     // generated server structs inside `serve`-wrapped types below.
     let mut server = match tls {
@@ -74,9 +74,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         None => tonic::transport::Server::builder(),
     };
     server
-        .add_service(pair.world)
-        .add_service(pair.lobby)
-        .add_service(pair.overworld)
+        .add_service(services.battle)
+        .add_service(services.lobby)
+        .add_service(services.overworld)
         .serve(addr)
         .await?;
     Ok(())

@@ -68,7 +68,7 @@ fn lethal_damage_emits_died_and_dead_entity_is_skipped() {
         .unwrap()
         .spellcard_set
         .push(hakurei_core::world::Spellcard {
-            name: "Test Nuke",
+            name: "Test Nuke".into(),
             ap_cost: 1,
             range: 9,
             aoe: hakurei_core::world::AoeShape::Single,
@@ -176,7 +176,7 @@ fn freeze_applies_status_and_is_idempotent() {
         .unwrap()
         .spellcard_set
         .push(hakurei_core::world::Spellcard {
-            name: "Test Freeze",
+            name: "Test Freeze".into(),
             ap_cost: 1,
             range: 9,
             aoe: hakurei_core::world::AoeShape::Single,
@@ -274,7 +274,7 @@ fn ai_casts_in_range_damage_card() {
             .unwrap()
             .spellcard_set
             .push(hakurei_core::world::Spellcard {
-                name: "Test Spark",
+                name: "Test Spark".into(),
                 ap_cost: 2,
                 range: 9,
                 aoe: hakurei_core::world::AoeShape::Single,

@@ -10,11 +10,9 @@
 //! - `ai` — deterministic enemy AI policy
 //! - `sim` — the `step` function and turn engine (#2, #3)
 
-pub mod actor;
 pub mod ai;
 pub mod character;
 pub mod grid;
-pub mod ownership;
 pub mod scenario;
 pub mod sim;
 pub mod types;
@@ -28,7 +26,6 @@ pub use character::{ClassId, Faction};
 pub use grid::{
     AoeShape, Coord, aoe_cells, chebyshev, in_bounds, manhattan, pathfind, reachable_cells,
 };
-pub use ownership::{Owner, OwnershipRegistry};
 pub use scenario::{Scenario, Spawn};
 pub use sim::{step, step_end_turn};
 pub use types::{
