@@ -188,6 +188,9 @@ pub fn all_scenarios() -> Vec<Scenario> {
         misty_lake(),
         scarlet_devil_mansion(),
         bamboo_forest(),
+        crate::meiling::sdm_front_garden(),
+        crate::netherworld::netherworld_steps(),
+        crate::netherworld::netherworld_boss(),
     ]
 }
 
@@ -221,6 +224,18 @@ pub fn scenario_story(name: &str) -> Option<(&'static str, &'static str)> {
         "bamboo_forest" => (
             "The bamboo forest of the lost — paths that loop, voices that are not yours.",
             "You find the path out. The forest forgets you already.",
+        ),
+        "sdm_front_garden" => (
+            "The gatekeeper stretches, cracks her knuckles, and bows. Somewhere behind her, a clock strikes teatime.",
+            "The gate stands open. Its keeper waves you through and goes back to her nap.",
+        ),
+        "netherworld_steps" => (
+            "Petals drift up the endless stairs. Halfway along them, someone is sweeping with one hand on her sword.",
+            "The sweeping starts again behind you, a little faster than before.",
+        ),
+        "netherworld_boss" => (
+            "Lanterns sway under a cherry tree that never blooms. Its mistress has saved you a seat.",
+            "The lanterns burn low. The mistress of the tree asks whether you will stay for supper.",
         ),
         _ => return None,
     })

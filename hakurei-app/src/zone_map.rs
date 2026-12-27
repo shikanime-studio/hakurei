@@ -194,6 +194,8 @@ pub struct ZoneMap {
     region: Option<(&'static Zone, Instant)>,
     hover: Option<Coord>,
     notice: Option<(String, Instant)>,
+    /// The cell where the story continues.
+    goal: Option<Coord>,
     offline: bool,
     /// Where the player goes on to when the connection is back.
     heading: Option<Coord>,
@@ -222,6 +224,7 @@ impl ZoneMap {
             region: None,
             hover: None,
             notice: None,
+            goal: None,
             offline: false,
             heading: None,
             view: Rc::default(),
@@ -388,6 +391,11 @@ impl ZoneMap {
             .into_any_element()
     }
 
+    /// Mark where the story continues on the map of Gensokyo.
+    pub fn set_goal(&mut self, goal: Option<Coord>) {
+        self.goal = goal;
+    }
+
     /// The map of Gensokyo. A click walks there.
     fn world_panel(&self, here: &'static Zone, now: Instant, cx: &mut Context<Self>) -> AnyElement {
         let large = self.atlas_large;
@@ -406,6 +414,9 @@ impl ZoneMap {
         };
         let others = self.others.values();
         let others = others.map(|walker| dot(walker.position(now), 6.0, theme::ALLY));
+        let goal = self
+            .goal
+            .map(|cell| dot((cell.x as f32, cell.y as f32), 11.0, theme::VERMILION));
         // The small map has no room for the names.
         let named = if large { ZONES } else { &[] };
         let names = named.iter().map(|zone| {
@@ -458,6 +469,7 @@ impl ZoneMap {
                     )
                     .children(names)
                     .children(others)
+                    .children(goal)
                     .child(dot(self.me.position(now), 9.0, theme::GOLD))
                     .on_mouse_down(
                         MouseButton::Left,

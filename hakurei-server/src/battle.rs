@@ -41,6 +41,9 @@ pub struct BattleState {
     pub scenario: String,
     /// The subject who started the battle, and the only one who may restart it.
     pub creator: String,
+    /// The story step whose duel this is, if it was started as one.
+    #[serde(default)]
+    pub story_step: Option<String>,
     /// Whether it was started at an encounter. Then the creator is tied to it,
     /// and fights again by challenging again.
     #[serde(default)]
@@ -84,6 +87,7 @@ impl Battle {
             state: BattleState {
                 scenario: scenario.into(),
                 creator: creator.to_string(),
+                story_step: None,
                 encounter: false,
                 seats,
                 world,
@@ -293,6 +297,11 @@ impl BattleActor {
     #[message(derive(Clone))]
     pub fn seats(&self) -> Result<BTreeMap<EntityId, Seat>, BattleError> {
         Ok(self.args.battle.state.seats.clone())
+    }
+
+    #[message(derive(Clone))]
+    pub fn story_step(&self) -> Result<Option<String>, BattleError> {
+        Ok(self.args.battle.state.story_step.clone())
     }
 
     /// Play one server turn, unless the battle moved on since it was scheduled.

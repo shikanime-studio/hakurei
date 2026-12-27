@@ -8,6 +8,7 @@ use gpui::{
     Animation, AnimationExt, Bounds, IntoElement, ParentElement, PathBuilder, Pixels, Point,
     Styled, Window, canvas, div, point, px, rgba,
 };
+use hakurei_content::{MEILING, YOUMU, YUYUKO};
 use hakurei_core::world::character::{CIRNO, ClassId, MARISA, REIMU, REMILIA};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,6 +17,10 @@ pub enum Shape {
     Star,
     Shard,
     Bat,
+    /// A round head with a tail.
+    Drop,
+    Blade,
+    Butterfly,
     Orb,
     Petal,
 }
@@ -33,6 +38,9 @@ pub fn style(class: ClassId) -> Style {
         MARISA => (Shape::Star, 0xf2b632),
         CIRNO => (Shape::Shard, 0x3f9ee0),
         REMILIA => (Shape::Bat, 0xb3203f),
+        MEILING => (Shape::Drop, 0xf08a2c),
+        YOUMU => (Shape::Blade, 0x4fae86),
+        YUYUKO => (Shape::Butterfly, 0xe98bb8),
         _ => (Shape::Orb, 0x9a5fd0),
     };
     Style { shape, color }
@@ -62,6 +70,43 @@ fn outline(shape: Shape) -> Vec<(f32, f32)> {
             (-0.2, -0.85),
             (0.45, -1.2),
             (0.25, -0.3),
+        ],
+        Shape::Drop => vec![
+            (0.95, 0.0),
+            (0.7, 0.5),
+            (0.15, 0.68),
+            (-0.4, 0.42),
+            (-1.4, 0.0),
+            (-0.4, -0.42),
+            (0.15, -0.68),
+            (0.7, -0.5),
+        ],
+        // A crescent, as a sword leaves in the air.
+        Shape::Blade => vec![
+            (0.75, 0.0),
+            (0.5, 0.75),
+            (-0.35, 1.5),
+            (0.0, 0.7),
+            (0.12, 0.0),
+            (0.0, -0.7),
+            (-0.35, -1.5),
+            (0.5, -0.75),
+        ],
+        Shape::Butterfly => vec![
+            (0.75, 0.0),
+            (0.45, 0.2),
+            (0.95, 1.1),
+            (0.25, 1.2),
+            (-0.05, 0.6),
+            (-0.75, 0.95),
+            (-0.85, 0.4),
+            (-0.4, 0.0),
+            (-0.85, -0.4),
+            (-0.75, -0.95),
+            (-0.05, -0.6),
+            (0.25, -1.2),
+            (0.95, -1.1),
+            (0.45, -0.2),
         ],
         Shape::Orb => (0..14).map(|i| (i as f32 * TAU / 14.0).sin_cos()).collect(),
         Shape::Petal => vec![

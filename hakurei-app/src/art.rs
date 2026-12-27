@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui::{IntoElement, ObjectFit, RenderImage, Styled, StyledImage, img};
+use hakurei_content::{MEILING, YOUMU, YUYUKO};
 use hakurei_core::world::character::{CIRNO, ClassId, MARISA, REIMU, REMILIA};
 use resvg::{tiny_skia, usvg};
 
@@ -110,6 +111,9 @@ pub fn class_name(class: ClassId) -> Option<&'static str> {
         MARISA => Some("marisa"),
         CIRNO => Some("cirno"),
         REMILIA => Some("remilia"),
+        MEILING => Some("meiling"),
+        YOUMU => Some("youmu"),
+        YUYUKO => Some("yuyuko"),
         _ => None,
     }
 }
@@ -152,6 +156,15 @@ mod tests {
     fn every_zone_has_its_own_backdrop() {
         for zone in hakurei_content::ZONES {
             assert!(BACKDROPS.iter().any(|(n, _)| *n == zone.id), "{}", zone.id);
+        }
+    }
+
+    #[test]
+    fn every_class_in_a_battle_has_a_figure() {
+        for scenario in hakurei_content::all_scenarios() {
+            for unit in &scenario.spawns {
+                assert!(class_name(unit.class).is_some(), "{}", unit.class);
+            }
         }
     }
 

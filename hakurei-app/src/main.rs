@@ -9,6 +9,7 @@
 //!   CharacterSelect → World ⇄ Deck → Battle → World)
 //! - `auth_screen`, `char_select`, `deck`, `battle_view` — the per-screen UIs
 //! - `zone_map`, `zone_art` — the open world: walking, and how a zone looks
+//! - `story_view` — the story: quest line, dialogue and its gRPC task
 //! - `world_link` — background gRPC task for the overworld
 //! - `net` — background gRPC task for battles, framework-agnostic
 //! - `auth`, `session_store`, `config` — session/config plumbing
@@ -29,6 +30,7 @@ mod prelude;
 mod scenery;
 mod session_store;
 mod shell;
+mod story_view;
 mod theme;
 mod world_link;
 mod zone_art;
@@ -43,6 +45,7 @@ use char_select::CharSelect;
 use deck::DeckScreen;
 use prelude::Prelude;
 use shell::{GivingUp, Screen, Shell};
+use story_view::StoryView;
 use zone_map::ZoneMap;
 
 use gpui::{
@@ -94,6 +97,8 @@ fn main() {
     let (world_tx, world_rx) = mpsc::unbounded_channel();
     let (world_update_tx, world_update_rx) = mpsc::unbounded_channel();
     let (challenge_tx, challenge_rx) = mpsc::unbounded_channel();
+    let (story_tx, story_rx) = mpsc::unbounded_channel();
+    let (progress_tx, progress_rx) = mpsc::unbounded_channel();
     let (deck_tx, deck_rx) = mpsc::unbounded_channel();
     let (join_tx, join_rx) = mpsc::unbounded_channel();
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
@@ -115,6 +120,7 @@ fn main() {
     let mut enter_world: Option<Box<dyn FnOnce(Option<Session>)>> =
         Some(Box::new(move |session| {
             *token.write().unwrap() = session.as_ref().map(|s| s.id_token.clone());
+            story_view::spawn(addr.clone(), token.clone(), story_rx, progress_tx);
             world_link::spawn(addr, token, session, cfg, store, world_rx, world_update_tx);
         }));
     if dev_mode && let Some(enter_world) = enter_world.take() {
@@ -132,7 +138,8 @@ fn main() {
         let battle_view = cx.new(|_| BattleScreen::new(cmd_tx.clone(), again_tx, leave_tx));
         battle_view.update(cx, |v, cx| v.this = Some(cx.weak_entity()));
         let prelude_view = cx.new(|_| Prelude::new(prelude_tx));
-        let zone_view = cx.new(|_| ZoneMap::new(world_tx.clone(), challenge_tx));
+        let zone_view = cx.new(|_| ZoneMap::new(world_tx.clone(), challenge_tx.clone()));
+        let story_view = cx.new(|_| StoryView::new(story_tx, challenge_tx));
         let shell = cx.new(|cx| Shell {
             screen: if dev_mode {
                 Screen::Prelude
@@ -143,6 +150,7 @@ fn main() {
             show_help: false,
             prelude_view,
             zone_view,
+            story_view,
             auth_view,
             login_error: None,
             char_view,
@@ -164,6 +172,7 @@ fn main() {
         forward(&shell, cx, prelude_rx, Shell::prelude_read);
         forward(&shell, cx, select_rx, Shell::character_picked);
         forward(&shell, cx, world_update_rx, Shell::world_changed);
+        forward(&shell, cx, progress_rx, Shell::story_changed);
         forward(&shell, cx, challenge_rx, Shell::challenged);
         forward(&shell, cx, deck_rx, Shell::deck_declared);
         forward(&shell, cx, update_rx, Shell::battle_changed);

@@ -215,7 +215,7 @@ Canon, per Wikipedia's description of the Windows-era games [W1]:
   Forest of Magic as Marisa's home, Misty Lake's location/Cirno's residence,
   Sanzu River as the river of death and the yama judging the dead, oni society
   in Former Hell, the detailed in-universe spell-card duel rules (from print
-  works like _Perfect Memento in Strange Reign_). These are long-established,
+  works like _Perfect Memento in Strict Sense_). These are long-established,
   uncontroversial series facts; re-verify against Touhou Wiki once egress is
   opened. Nothing here is invented.
 - **Deliberate reskin liberties:** Cirno assigned to the Youkai Mountain faction

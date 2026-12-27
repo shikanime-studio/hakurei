@@ -11,10 +11,10 @@ use crate::{art, danmaku, theme};
 
 const PRELUDE: &[&str] = &[
     "Gensokyo, the sealed land beyond the border of worlds.",
-    "Youkai and gods walk its roads; humans pray at its shrines. Lately the \
-     barrier has thinned, and incidents ripple outward from the Hakurei Shrine.",
-    "You arrive with a deck of spell cards and a question: what is stirring in \
-     the forest, the lake, and the mansion beyond it?",
+    "Quarrels here are settled by spell card: you call out its name, and only \
+     then may you cast it. This week, the names have started to go missing.",
+    "You have come to the Hakurei Shrine to keep its records. You brought a \
+     brush, an empty ledger, and very sensible shoes.",
 ];
 
 pub struct Prelude {

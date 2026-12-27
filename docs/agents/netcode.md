@@ -81,6 +81,16 @@ server without a database.
 The server itself brings players back to the shrine when they lose a battle.
 Clients see that in the next answer to `LookAround`.
 
+## `StoryService`
+
+| RPC          | Purpose                                               |
+| ------------ | ----------------------------------------------------- |
+| `GetStory`   | Return the last story step the caller finished        |
+| `FinishTalk` | Finish the current step, if it is a talk at this spot |
+
+Story duels have no RPC. `SelectCharacter` starts them, and winning the battle
+finishes their step ([story.md](../design/story.md)).
+
 ## Identity
 
 - With SSO on, clients send `authorization: Bearer <id token>`. The `sub` claim

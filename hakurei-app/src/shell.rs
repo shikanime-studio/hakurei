@@ -10,6 +10,7 @@ use crate::char_select::CharSelect;
 use crate::deck::{DeckChoice, DeckScreen};
 use crate::net::{Command, Join, JoinRequest, ProjectionUpdate};
 use crate::prelude::Prelude;
+use crate::story_view::{StoryView, goal_line};
 use crate::theme;
 use crate::world_link::{WorldCommand, WorldUpdate};
 use crate::zone_map::ZoneMap;
@@ -51,6 +52,8 @@ pub struct Shell {
     pub show_help: bool,
     pub prelude_view: gpui::Entity<Prelude>,
     pub zone_view: gpui::Entity<ZoneMap>,
+    /// The quest line in the world, and the dialogue over any screen.
+    pub story_view: gpui::Entity<StoryView>,
     pub auth_view: gpui::Entity<AuthScreen>,
     /// Last login outcome error (shown on the login screen).
     pub login_error: Option<String>,
@@ -128,6 +131,10 @@ impl Shell {
             }
             _ => {}
         }
+        if let WorldUpdate::Arrived(at) | WorldUpdate::Here(at) = &update {
+            let place = hakurei_content::find_place(&at.place_id).map(|(_, place)| place);
+            self.story_view.update(cx, |s, cx| s.moved_to(place, cx));
+        }
         self.zone_view.update(cx, |z, cx| {
             z.apply(update);
             cx.notify();
@@ -136,7 +143,11 @@ impl Shell {
             && matches!(self.screen, Screen::World | Screen::Deck)
             && self.giving_up == GivingUp::No
         {
-            let scenario = self.zone_view.read(cx).encounter().unwrap_or(self.scenario);
+            let scenario = self
+                .story_view
+                .update(cx, |s, _| s.resume_duel())
+                .or_else(|| self.zone_view.read(cx).encounter())
+                .unwrap_or(self.scenario);
             self.enter_battle(scenario, Join::Back(battle), cx);
         }
     }
@@ -144,7 +155,13 @@ impl Shell {
     fn enter_battle(&mut self, scenario: &'static str, join: Join, cx: &mut Context<Self>) {
         self.scenario = scenario;
         self.giving_up = GivingUp::No;
-        self.battle_view.update(cx, |b, _| b.open(scenario));
+        self.battle_view.update(cx, |b, _| {
+            b.open(scenario);
+            if matches!(join, Join::Back(_)) {
+                // Its opening was read before.
+                b.intro = None;
+            }
+        });
         let _ = self.join_tx.send(join);
         self.screen = Screen::Battle;
     }
@@ -161,18 +178,39 @@ impl Shell {
         cx.notify();
     }
 
-    /// The player challenges the encounter they stand at.
+    pub fn story_changed(&mut self, finished: Option<String>, cx: &mut Context<Self>) {
+        let goal = self.story_view.update(cx, |s, cx| {
+            s.progress(finished, cx);
+            s.goal()
+        });
+        self.zone_view.update(cx, |z, cx| {
+            z.set_goal(goal);
+            cx.notify();
+        });
+    }
+
+    /// The player challenges the encounter they stand at, or whoever the story
+    /// has them duel there.
     pub fn challenged(&mut self, place: &'static Place, cx: &mut Context<Self>) {
-        let PlaceKind::Encounter { scenario } = place.kind else {
-            return;
+        let scenario = match (self.story_view.read(cx).duel_at(place), place.kind) {
+            (Some(duel), _) => duel,
+            (None, PlaceKind::Encounter { scenario }) => scenario,
+            _ => {
+                let why = "There is nobody left to fight here.";
+                self.zone_view.update(cx, |z, _| z.notify(why.into()));
+                return;
+            }
         };
         self.declare_for(scenario, cx);
     }
 
-    /// The player challenges the encounter of the battle they just finished.
+    /// The player finished a battle and challenges whoever is there now: a duel
+    /// of the story is fought only until it is won.
     pub fn fight_again(&mut self, (): (), cx: &mut Context<Self>) {
         self.battle_left((), cx);
-        self.declare_for(self.scenario, cx);
+        if let Some(place) = self.story_view.read(cx).place() {
+            self.challenged(place, cx);
+        }
     }
 
     fn declare_for(&mut self, scenario: &'static str, cx: &mut Context<Self>) {
@@ -190,14 +228,22 @@ impl Shell {
             spell_points: std::collections::HashMap::new(),
         };
         self.enter_battle(self.scenario, Join::New(join), cx);
+        if self.story_view.update(cx, |s, cx| s.open_duel(cx)) {
+            // The story has its own dialogue for this duel.
+            self.battle_view.update(cx, |b, _| b.intro = None);
+        }
     }
 
     pub fn battle_changed(&mut self, update: ProjectionUpdate, cx: &mut Context<Self>) {
         match update {
-            ProjectionUpdate::Snapshot(world) => self.battle_view.update(cx, |b, cx| {
-                b.set_world(world);
-                cx.notify();
-            }),
+            ProjectionUpdate::Snapshot(world) => {
+                self.story_view
+                    .update(cx, |s, cx| s.battle_changed(&world, cx));
+                self.battle_view.update(cx, |b, cx| {
+                    b.set_world(world);
+                    cx.notify();
+                });
+            }
             ProjectionUpdate::Joined(_) => {}
             ProjectionUpdate::Offline => self.battle_view.update(cx, |b, cx| {
                 b.set_notice(Some("Connection lost. Trying again…".into()));
@@ -253,7 +299,17 @@ impl Render for Shell {
                 .into_any_element(),
             Screen::World => gpui::div()
                 .size_full()
-                .child(self.zone_view.clone())
+                .flex()
+                .flex_col()
+                .child(goal_line(&self.story_view, cx))
+                .child(
+                    gpui::div()
+                        .flex_1()
+                        .min_h_0()
+                        // The land goes on past the edge of the screen.
+                        .overflow_hidden()
+                        .child(self.zone_view.clone()),
+                )
                 .into_any_element(),
             Screen::Deck => gpui::div()
                 .size_full()
@@ -311,6 +367,7 @@ impl Render for Shell {
             .bg(gpui::rgb(theme::NIGHT))
             .text_color(gpui::rgb(theme::TEXT))
             .child(body)
+            .child(self.story_view.clone())
             .child(
                 // Last, so that it stays above every screen's backdrop.
                 gpui::div()

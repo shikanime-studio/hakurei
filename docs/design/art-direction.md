@@ -24,6 +24,11 @@ look at.
   feet at the bottom centre. Backdrops have no outline, so figures stand out.
   Bands of mist, as on painted screens, tie the backdrops together.
 
+## Dialogue
+
+Whoever speaks stands beside a sheet of paper with what they say. Narration has
+no figure. The quest line on top of the world is night with the chapter in gold.
+
 ## World map
 
 - **The land is dusk, the people are not.** `zone_art.rs` dims every colour of
@@ -52,6 +57,9 @@ colour is never the only cue.
 | Marisa  | Star   | Yellow     |
 | Cirno   | Shard  | Ice blue   |
 | Remilia | Bat    | Crimson    |
+| Meiling | Drop   | Orange     |
+| Youmu   | Blade  | Green      |
+| Yuyuko  | Butterfly | Pink    |
 | Others  | Orb    | Violet     |
 
 A cast declares its card by name, sends bullets from the caster to the cells it

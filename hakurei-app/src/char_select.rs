@@ -47,6 +47,9 @@ pub fn character_name(class: u32) -> &'static str {
         core::MARISA => "Marisa",
         core::CIRNO => "Cirno",
         core::REMILIA => "Remilia",
+        hakurei_content::MEILING => "Meiling",
+        hakurei_content::YOUMU => "Youmu",
+        hakurei_content::YUYUKO => "Yuyuko",
         _ => "Unknown",
     }
 }

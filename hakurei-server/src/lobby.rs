@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 
 use hakurei_content::PlaceKind;
+use hakurei_content::story::{current_step, story_fight};
 use hakurei_core::progression::{
     apply_spell_points, enemy_tier_for_level, milestone_budget_bonus, resolve_declared_kit,
 };
@@ -22,6 +23,7 @@ use crate::battles::Battles;
 use crate::cluster::{self, Cluster};
 use crate::locations::LocationStore;
 use crate::sheet::{CharacterSheet, SheetStore};
+use crate::story::StoryStore;
 use crate::world::lobby_service_server::LobbyService;
 use crate::world::{
     CharacterInfo, GetProgressRequest, GetProgressResponse, GetSessionRequest, GetSessionResponse,
@@ -42,6 +44,8 @@ pub struct LobbyServiceImpl {
     pub accounts: AccountStore,
     /// Battles take their scenario from the encounter the player stands at.
     pub locations: LocationStore,
+    /// Unless the story asks for a certain duel there.
+    pub story: StoryStore,
     /// The scenario for players who stand anywhere else. Without one, battles
     /// only start at encounters, so that towns are safe.
     pub practice_scenario: Option<String>,
@@ -140,8 +144,17 @@ impl LobbyService for LobbyServiceImpl {
                 if standing.battle.is_some() {
                     return Err(Status::failed_precondition("finish your battle first"));
                 }
-                let (scenario, at) = match standing.spot.place().map(|p| p.kind) {
-                    Some(PlaceKind::Encounter { scenario }) => (scenario, Some(standing.spot)),
+                let finished = self
+                    .story
+                    .finished(&subject)
+                    .await
+                    .map_err(storage_failed)?;
+                let place = standing.spot.place();
+                let story_duel = place.and_then(|p| story_fight(finished.as_deref(), p.id));
+                let (scenario, at) = match (story_duel, place.map(|p| p.kind)) {
+                    (Some(scenario), _) | (_, Some(PlaceKind::Encounter { scenario })) => {
+                        (scenario, Some(standing.spot))
+                    }
                     _ => {
                         let practice = self.practice_scenario.as_deref().ok_or_else(|| {
                             Status::failed_precondition("there is nobody to fight here")
@@ -150,7 +163,10 @@ impl LobbyService for LobbyServiceImpl {
                     }
                 };
                 let (scenario, world) = seed_world(scenario, sheet.level);
-                let (battle, entity) = Battle::new(scenario, world, &subject, req.class, kit)?;
+                let (mut battle, entity) = Battle::new(scenario, world, &subject, req.class, kit)?;
+                battle.state.story_step = story_duel
+                    .and(current_step(finished.as_deref()))
+                    .map(|s| s.id.to_string());
                 (entity, self.battles.create(battle, at).await?)
             }
         };

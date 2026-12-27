@@ -111,6 +111,7 @@ flowchart LR
         INT --> BS["BattleService<br/>battle_service.rs"]
         INT --> LS["LobbyService<br/>lobby.rs"]
         INT --> OS["OverworldService<br/>overworld.rs"]
+        INT --> SS["StoryService<br/>story.rs"]
         BS --> B["Battles<br/>battles.rs"]
         LS -->|create, claim| B
         B -->|ask| A1["BattleActor"]
@@ -277,6 +278,7 @@ set and the database cannot be reached, the server does not start.
 | Battle: world and seats | `BattleActor`    | Yes              | `battle`               |
 | Player positions        | `LocationStore`  | Yes              | `location`             |
 | Live servers            | `Cluster`        | Rebuilt          | `node`                 |
+| Story progress          | `StoryStore`     | Yes              | `story`                |
 | XP, level, plays        | `SheetStore`     | Yes              | `character_sheet`      |
 | Spell-point build       | `SheetStore`     | Yes              | `character_sheet`      |
 | Accounts                | `AccountStore`   | Yes              | `account`              |

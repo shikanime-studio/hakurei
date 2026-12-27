@@ -2,18 +2,19 @@
 //!
 //! Pure data + query API. Chapters follow game release order (lore.md §1);
 //! each binds to a zone path and an optional boss encounter; completion
-//! unlocks the successor. Boss phase definitions (#94) attach here.
+//! unlocks the successor. The chapters visit the places of the games and tell
+//! an incident of our own there: `story` holds its steps.
 
 use hakurei_core::world::types::BossPhases;
 
-/// One campaign chapter — a single *incident* from canon.
+/// One campaign chapter.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Chapter {
     /// Stable id ("ch1_th06").
     pub id: &'static str,
     /// Human title.
     pub title: &'static str,
-    /// Source game.
+    /// The game that introduced the region of its boss.
     pub game: &'static str,
     /// Zones visited in order; the final entry hosts the boss encounter.
     pub zone_path: &'static [&'static str],
@@ -29,9 +30,14 @@ pub struct Chapter {
 pub const CHAPTERS: &[Chapter] = &[
     Chapter {
         id: "ch1_th06",
-        title: "The Scarlet Mist",
+        title: "The Nameless Cards",
         game: "TH06",
-        zone_path: &["hakurei_shrine", "misty_lake", "scarlet_devil_mansion"],
+        zone_path: &[
+            "hakurei_shrine",
+            "forest_of_magic",
+            "misty_lake",
+            "scarlet_devil_mansion",
+        ],
         boss_encounter: "scarlet_devil_mansion",
         // Remilia's escalation: Fate Steal opener → Needle pressure →
         // Vampire Bite close. Thresholds on her 220 HP. Data lives in
@@ -41,7 +47,7 @@ pub const CHAPTERS: &[Chapter] = &[
     },
     Chapter {
         id: "ch2_th07",
-        title: "The Stolen Spring",
+        title: "The Borrowed Names",
         game: "TH07",
         zone_path: &[
             "hakurei_shrine",
