@@ -150,7 +150,7 @@ erDiagram
     location {
         text subject PK
         text zone
-        int x
+        int x "cell of the land"
         int y
         bigint battle FK
         timestamptz seen

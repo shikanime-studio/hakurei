@@ -61,6 +61,7 @@ Agent workflow configuration lives in `docs/agents/`:
   `battle_id` every `BattleService` call needs. It is the battle of the encounter
   the player stands at. Anywhere else the call is refused, unless
   `HAKUREI_SCENARIO` names a scenario to practise.
-- Zones, their maps and their places are data in `hakurei-content/src/zones.rs`.
+- Zones, their grounds and their places are data in
+  `hakurei-content/src/zones.rs`; `land.rs` joins them into the one map.
 - Tests start their own server. The Postgres ones need `DATABASE_URL` and
   `cargo test -p hakurei-server -- --include-ignored`.
