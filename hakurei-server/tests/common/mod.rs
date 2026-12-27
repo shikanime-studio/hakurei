@@ -6,13 +6,14 @@ pub mod process;
 
 use std::time::Duration;
 
-use hakurei_content::{ZONE_SHRINE, find_place, find_zone};
+use hakurei_content::{find_place, land};
 use hakurei_server::ServerState;
 use hakurei_server::world::battle_service_server::BattleService;
 use hakurei_server::world::lobby_service_server::LobbyService;
 use hakurei_server::world::overworld_service_server::OverworldService;
 use hakurei_server::world::{
-    Coord, GetStateRequest, Location, SelectCharacterRequest, TravelRequest, WalkRequest, World,
+    Coord, GetLocationRequest, GetStateRequest, Location, SelectCharacterRequest, WalkRequest,
+    World,
 };
 use tonic::{Request, Status};
 
@@ -66,37 +67,26 @@ pub async fn walk(
     Ok(there.into_inner())
 }
 
-pub async fn travel(server: &ServerState, subject: &str, zone: &str) -> Result<Location, Status> {
-    let target_zone = zone.into();
-    let travel = req(subject, TravelRequest { target_zone });
-    let there = server.overworld_service().travel(travel).await?;
-    Ok(there.into_inner())
-}
-
-/// Bring a player at the shrine to a place, zone by zone.
+/// Bring a player next to a place, from wherever they are.
 pub async fn walk_to(server: &ServerState, subject: &str, place: &str) {
-    let (goal, place) = find_place(place).expect("the place exists");
-    let mut routes = vec![vec![ZONE_SHRINE]];
-    let mut next = 0;
-    while *routes[next].last().unwrap() != goal.id {
-        let route = routes[next].clone();
-        for link in find_zone(route.last().unwrap()).unwrap().links {
-            if !route.contains(link) {
-                routes.push([route.as_slice(), &[link]].concat());
-            }
-        }
-        next += 1;
-    }
-    for zone in &routes[next][1..] {
-        travel(server, subject, zone).await.expect("a linked zone");
-    }
+    let (zone, place) = find_place(place).expect("the place exists");
+    let request = req(subject, GetLocationRequest {});
+    let here = server.overworld_service().get_location(request).await;
+    let here = here.unwrap().into_inner().cell.unwrap();
+    let here = hakurei_core::world::Coord::new(here.x, here.y);
     let (x, y) = place.pos;
-    let beside = (-1..=1)
-        .flat_map(|dx| (-1..=1).map(move |dy| hakurei_core::world::Coord::new(x + dx, y + dy)))
-        .find(|cell| goal.walkable(*cell))
-        .expect("open ground beside the place");
-    let there = walk(server, subject, (beside.x, beside.y)).await.unwrap();
-    assert_eq!(there.place_id, place.id);
+    let way = (-1..=1)
+        .flat_map(|dx| (-1..=1).map(move |dy| zone.cell((x + dx, y + dy))))
+        .filter_map(|beside| land().path(here, beside, 1000))
+        .min_by_key(Vec::len)
+        .expect("a way to the place");
+    let parts = way.chunks(40).filter_map(|part| part.last());
+    for part in parts {
+        walk(server, subject, (part.x, part.y)).await.unwrap();
+    }
+    let request = req(subject, GetLocationRequest {});
+    let there = server.overworld_service().get_location(request).await;
+    assert_eq!(there.unwrap().into_inner().place_id, place.id);
 }
 
 /// A subject no other test or earlier run has used.

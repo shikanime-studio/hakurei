@@ -26,13 +26,20 @@ look at.
 
 ## World map
 
-- **The land is dusk, the people are not.** `zone_art.rs` dims every ground
-  colour towards the night, so that figures, exits and names stand out.
-- **Gold leads somewhere, a red ring starts a duel.** Exits and the player's own
-  cell are gold. Nothing else on the map uses either colour as a mark.
+- **The land is dusk, the people are not.** `zone_art.rs` dims every colour of
+  the land towards the night, so that figures and names stand out.
+- **Gold is the player, a red ring starts a duel.** Nothing else on the land uses
+  either as a mark.
+- **Every region has its own plants**: pines and mushrooms in the Forest of
+  Magic, autumn trees on Youkai Mountain, cherries in the Netherworld, bare trees
+  at Muenzuka. Near a border both regions' plants mix and the ground changes
+  little by little, so that no line shows.
+- **Roads are lit.** Stone lanterns stand beside them, only on cells where nobody
+  can walk.
 - **Other players are travellers** in a straw hat and a robe of their own colour,
   so that nobody is taken for a character of the story.
-- The view behind the land is the zone's backdrop, the same one as in battle.
+- `scenery.rs` draws plants, rocks and lanterns as pictures, once for each region.
+  A picture paints much faster than the shapes it is made of.
 
 ## Danmaku
 

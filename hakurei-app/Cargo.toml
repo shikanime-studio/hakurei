@@ -8,6 +8,8 @@ build = "build.rs"
 [dependencies]
 # gpui is the UI framework; Bevy/winit/naga_oil left with #435.
 gpui = "0.2.2"
+# The version whose frames gpui paints.
+image = { version = "0.25", default-features = false }
 tokio = { workspace = true, features = [
   "macros",
   "rt-multi-thread",
@@ -48,7 +50,6 @@ hakurei-client.workspace = true
 
 # Draws the SVG artwork at the size it is shown. Same versions as gpui's own.
 resvg = { version = "0.45", default-features = false }
-image = { version = "0.25", default-features = false }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["time"] }

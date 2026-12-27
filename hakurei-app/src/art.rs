@@ -48,7 +48,8 @@ pub fn set_scale(scale: f32) {
     SCALE.set(scale);
 }
 
-fn draw(svg: &str, height: u32) -> Option<RenderImage> {
+/// Draw an SVG `height` pixels tall.
+pub fn draw(svg: &str, height: u32) -> Option<RenderImage> {
     let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).ok()?;
     let scale = height as f32 / tree.size().height();
     let width = (tree.size().width() * scale).round() as u32;
@@ -90,12 +91,16 @@ fn load(
 /// A standing character by lower-case given name (3:4, feet at the bottom
 /// centre), to be shown `height` logical pixels tall.
 pub fn figure(name: &str, height: f32) -> Option<Arc<RenderImage>> {
+    load(FIGURES, name, pixels(height))
+}
+
+/// How many pixels tall to draw what is shown `height` logical pixels tall.
+pub fn pixels(height: f32) -> u32 {
     let wanted = (height * SCALE.get()).ceil() as u32;
-    let height = FIGURE_HEIGHTS
+    FIGURE_HEIGHTS
         .into_iter()
         .find(|h| *h >= wanted)
-        .unwrap_or(640);
-    load(FIGURES, name, height)
+        .unwrap_or(640)
 }
 
 /// The name of a playable or enemy class's figure, if it has one.

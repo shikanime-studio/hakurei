@@ -27,7 +27,7 @@ Eight workspace members. Arrows point from a crate to what it depends on.
 flowchart BT
     CORE["hakurei-core<br/>rules, AI policy, progression"]
     PROTO["hakurei-proto<br/>world.proto and its generated types"]
-    CONTENT["hakurei-content<br/>scenarios, zone maps, campaign, tier scaling"]
+    CONTENT["hakurei-content<br/>scenarios, land, campaign, tier scaling"]
     SERVER["hakurei-server<br/>gRPC, auth, battle actors, persistence"]
     CLIENT["hakurei-client<br/>gRPC client helpers, no UI"]
     APP["hakurei-app<br/>gpui desktop client"]
@@ -49,7 +49,7 @@ flowchart BT
 | Crate              | Kind      | Depends on (runtime)  | Owns                                            |
 | ------------------ | --------- | --------------------- | ----------------------------------------------- |
 | `hakurei-core`     | library   | none in the workspace | `step`, `ai::decide`, XP rules                  |
-| `hakurei-content`  | library   | core                  | Scenarios, zones, story text, boss phases       |
+| `hakurei-content`  | library   | core                  | Scenarios, the land, story text, boss phases    |
 | `hakurei-proto`    | library   | none in the workspace | The wire schema and the types generated from it |
 | `hakurei-server`   | lib + bin | core, content, proto  | gRPC services, OIDC, battle actors, Postgres    |
 | `hakurei-client`   | library   | proto                 | Connection helpers, `WorldProjection`           |
@@ -131,13 +131,13 @@ database, a battle lives only in its actor.
 
 `battle.rs` holds one actor per battle, the only owner of that battle's state.
 
-| Message      | Effect                                                          | Sent by              |
-| ------------ | --------------------------------------------------------------- | -------------------- |
-| `Play`       | Checks the caller's seat, runs `step`, saves, publishes         | `BattleService`      |
-| `Claim`      | Gives a character to a subject before the first turn            | `SelectCharacter`    |
+| Message      | Effect                                                         | Sent by              |
+| ------------ | -------------------------------------------------------------- | -------------------- |
+| `Play`       | Checks the caller's seat, runs `step`, saves, publishes        | `BattleService`      |
+| `Claim`      | Gives a character to a subject before the first turn           | `SelectCharacter`    |
 | `Restart`    | Puts a practice battle back to its start; only the creator may | `Reset` RPC          |
-| `Seats`      | Returns who commands which character                            | `ListCharacters`     |
-| `ServerTurn` | Plays one `ai::decide` action and ends the turn of an AI entity | The actor, to itself |
+| `Seats`      | Returns who commands which character                           | `ListCharacters`     |
+| `ServerTurn` | Plays the turn of an AI entity with `ai::play_turn`            | The actor, to itself |
 
 - **Save first.** The actor saves a command before it answers the caller or
   shows subscribers the new world. If the save fails, nothing has changed and
@@ -187,12 +187,14 @@ runtime and talk to the UI through unbounded channels:
 - `net` plays one battle after another. For each it calls `SelectCharacter`,
   opens `Subscribe`, and forwards commands. It also calls `GetState` every 20
   seconds to detect a dead connection, and drops clicks made without one.
-- `world_link` runs from sign-in on. It sends walks, asks for the zone's roster
-  every two seconds, reads the player's level, and refreshes the sign-in for
+- `world_link` runs from sign-in on. It sends walks, asks every
+  second who is near, reads the player's level, and refreshes the sign-in for
   both.
 
 The world screen (`zone_map`, drawn by `zone_art`) walks ahead of the server's
-answer and takes the server's position when the two disagree.
+answer and takes the server's position when the two disagree. Long ways are sent
+in parts of 12 steps. Only the cells in the window are drawn, around a camera
+that follows the player.
 
 The board is drawn with gpui's own 2D elements in a 2:1 isometric projection.
 The refresh token is stored in the OS keyring, and the server address in
@@ -344,19 +346,20 @@ desktop client's own tests run only locally (see
 
 ## 10. ADRs compared with the code
 
-| ADR                                                    | State today                                                                           |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------- |
-| [001](../adr/001-single-universe.md) single universe   | Holds. Postgres owns players and zones (ADR-0011).                                    |
-| [002](../adr/002-dofus-baseline.md) Dofus baseline     | Holds.                                                                                |
-| [003](../adr/003-kameo-actors.md) Kameo actors         | Holds.                                                                                |
-| [004](../adr/004-postgres-sqlx.md) Postgres            | Holds. Every battle is saved after each command.                                      |
-| [005](../adr/005-transport-crates.md) transport        | Tonic holds. The Bevy half is superseded by 0008.                                     |
-| [0006](../adr/0006-auth-interceptor.md) interceptor    | Holds. The service it calls `WorldService` is now `BattleService`.                    |
-| [0007](../adr/0007-battle-service-rpcs.md) state RPCs  | Holds.                                                                                |
-| [0008](../adr/0008-gpui-client.md) gpui                | Holds, except that the board uses gpui 2D elements instead of a custom wgpu renderer. |
-| [0009](../adr/0009-workspace-layering.md) layering     | Holds.                                                                                |
-| [0010](../adr/0010-per-battle-actors.md) battle actors | Holds.                                                                                |
-| [0011](../adr/0011-battle-ownership.md) ownership      | Holds.                                                                                |
+| ADR                                                            | State today                                                                           |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| [001](../adr/001-single-universe.md) single universe           | Holds. Postgres owns players and zones (ADR-0011).                                    |
+| [002](../adr/002-dofus-baseline.md) Dofus baseline             | Holds.                                                                                |
+| [003](../adr/003-kameo-actors.md) Kameo actors                 | Holds.                                                                                |
+| [004](../adr/004-postgres-sqlx.md) Postgres                    | Holds. Every battle is saved after each command.                                      |
+| [005](../adr/005-transport-crates.md) transport                | Tonic holds. The Bevy half is superseded by 0008.                                     |
+| [0006](../adr/0006-auth-interceptor.md) interceptor            | Holds. The service it calls `WorldService` is now `BattleService`.                    |
+| [0007](../adr/0007-battle-service-rpcs.md) state RPCs          | Holds.                                                                                |
+| [0008](../adr/0008-gpui-client.md) gpui                        | Holds, except that the board uses gpui 2D elements instead of a custom wgpu renderer. |
+| [0009](../adr/0009-workspace-layering.md) layering             | Holds.                                                                                |
+| [0010](../adr/0010-per-battle-actors.md) battle actors         | Holds.                                                                                |
+| [0011](../adr/0011-battle-ownership.md) ownership              | Holds.                                                                                |
+| [0012](../adr/0012-declared-spellcards.md) declared spellcards | Implemented.                                                                          |
 
 ## 11. Known gaps
 

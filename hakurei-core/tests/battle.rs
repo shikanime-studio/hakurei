@@ -73,6 +73,8 @@ fn lethal_damage_emits_died_and_dead_entity_is_skipped() {
             range: 9,
             aoe: hakurei_core::world::AoeShape::Single,
             effect: hakurei_core::world::SpellEffect::Damage(100),
+            cooldown: 0,
+            declared: false,
         });
 
     let (world, events) = step(
@@ -181,6 +183,8 @@ fn freeze_applies_status_and_is_idempotent() {
             range: 9,
             aoe: hakurei_core::world::AoeShape::Single,
             effect: hakurei_core::world::SpellEffect::Freeze,
+            cooldown: 0,
+            declared: false,
         });
     let (world, events) = step(
         world,
@@ -279,6 +283,8 @@ fn ai_casts_in_range_damage_card() {
                 range: 9,
                 aoe: hakurei_core::world::AoeShape::Single,
                 effect: hakurei_core::world::SpellEffect::Damage(20),
+                cooldown: 0,
+                declared: false,
             });
         w.active_entity = 1;
         // Even posture phase (tick+actor): the #215 strafe cadence must not

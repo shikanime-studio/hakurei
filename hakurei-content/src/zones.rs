@@ -1,10 +1,8 @@
-//! The open world: every zone of Gensokyo as a small map that players walk on.
-//!
-//! Zones are joined by exits (`docs/design/world-map.md`). This is pure data
-//! with the rules to read it. The server decides where a player stands; the
-//! client reads the same maps to draw them.
+//! The regions of Gensokyo and the places in them. This is pure data; `land`
+//! joins the regions into the one map that players walk on
+//! (`docs/design/world-map.md`).
 
-use hakurei_core::world::grid::{Coord, chebyshev, pathfind};
+use hakurei_core::world::grid::{Coord, chebyshev};
 
 /// Role a region plays in the open world.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,7 +17,7 @@ pub enum ZoneRole {
     Planned,
 }
 
-/// What covers one cell of a zone. The character is its symbol in
+/// What covers one cell of the land. The character is its symbol in
 /// [`Zone::ground`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Terrain {
@@ -41,7 +39,7 @@ pub enum Terrain {
     Water,
     /// `#`: part of a building.
     Wall,
-    /// `o`: the ground under a place that is not an exit.
+    /// `o`: the ground under a place.
     Place,
 }
 
@@ -76,8 +74,6 @@ pub enum PlaceKind {
     Person,
     /// A battle that starts when a player asks for it.
     Encounter { scenario: &'static str },
-    /// The way to a linked zone. Players stand on it, not next to it.
-    Exit { to: &'static str },
 }
 
 /// A named spot in a zone.
@@ -85,19 +81,22 @@ pub struct Place {
     /// Unique in the whole world, not only in its zone.
     pub id: &'static str,
     pub name: &'static str,
+    /// The cell of the zone's [`Zone::ground`] it covers.
     pub pos: (i32, i32),
     pub kind: PlaceKind,
     /// One line for a player who stands there.
     pub about: &'static str,
 }
 
-impl Place {
-    pub fn cell(&self) -> Coord {
-        Coord::new(self.pos.0, self.pos.1)
-    }
+/// A road from one zone to another.
+pub struct Road {
+    pub to: &'static str,
+    /// The open cell at the edge of the zone's ground where it begins.
+    pub gate: (i32, i32),
 }
 
-/// One region of Gensokyo.
+/// One region of Gensokyo. The land around its ground belongs to it too, up to
+/// where another region is nearer.
 pub struct Zone {
     pub id: &'static str,
     pub name: &'static str,
@@ -106,73 +105,57 @@ pub struct Zone {
     pub source: &'static str,
     /// One line for a player who arrives.
     pub about: &'static str,
-    /// Where the zone lies on the map of Gensokyo, in percent from the west
-    /// and from the north.
-    pub at: (u8, u8),
-    /// Adjacent zones (bidirectional travel). Each has an exit in `places`.
-    pub links: &'static [&'static str],
-    /// The map, one [`Terrain`] symbol for each cell, north row first.
+    /// The cell of the land under the north corner of `ground`.
+    pub origin: (i32, i32),
+    /// The neighbours that roads lead to. Each has the road back.
+    pub roads: &'static [Road],
+    /// The heart of the zone, one [`Terrain`] symbol for each cell, north row
+    /// first.
     pub ground: &'static [&'static str],
     pub places: &'static [Place],
 }
 
 impl Zone {
-    /// Width and height in cells.
+    /// Width and height of the ground in cells.
     pub fn size(&self) -> (i32, i32) {
         (self.ground[0].len() as i32, self.ground.len() as i32)
     }
 
-    /// What covers a cell, or `None` outside the map.
-    pub fn terrain(&self, cell: Coord) -> Option<Terrain> {
-        let row = self.ground.get(usize::try_from(cell.y).ok()?)?;
-        let symbol = *row.as_bytes().get(usize::try_from(cell.x).ok()?)?;
-        Terrain::from_symbol(symbol)
+    /// Where a cell of the ground lies in the land.
+    pub fn cell(&self, (x, y): (i32, i32)) -> Coord {
+        Coord::new(self.origin.0 + x, self.origin.1 + y)
     }
 
-    pub fn walkable(&self, cell: Coord) -> bool {
-        self.terrain(cell).is_some_and(Terrain::walkable)
+    /// What the ground has at a cell of the land, or `None` beside it.
+    pub fn ground_at(&self, cell: Coord) -> Option<Terrain> {
+        let (x, y) = (cell.x - self.origin.0, cell.y - self.origin.1);
+        let row = self.ground.get(usize::try_from(y).ok()?)?;
+        Terrain::from_symbol(*row.as_bytes().get(usize::try_from(x).ok()?)?)
     }
 
-    /// The cells to step on from `from` to `to`, without `from` itself.
-    pub fn path(&self, from: Coord, to: Coord) -> Option<Vec<Coord>> {
-        let blocked = |cell| !self.walkable(cell);
-        pathfind(from, to, u32::MAX, blocked, self.size())
+    pub fn leads_to(&self, zone: &str) -> bool {
+        self.roads.iter().any(|road| road.to == zone)
     }
 
-    /// The exit that leads to the zone `to`.
-    pub fn exit_to(&self, to: &str) -> Option<&'static Place> {
+    /// The place a player on `cell` can use: one step away. Places lie far
+    /// enough apart that there is only one.
+    pub fn place_at(&self, cell: Coord) -> Option<&'static Place> {
         self.places
             .iter()
-            .find(|p| matches!(p.kind, PlaceKind::Exit { to: t } if t == to))
-    }
-
-    /// The place a player on `cell` can use: the exit under them, or anything
-    /// else one step away. Places lie far enough apart that there is only one.
-    pub fn place_at(&self, cell: Coord) -> Option<&'static Place> {
-        self.places.iter().find(|p| {
-            let reach = match p.kind {
-                PlaceKind::Exit { .. } => 0,
-                _ => 1,
-            };
-            chebyshev(p.cell(), cell) <= reach
-        })
+            .find(|p| chebyshev(self.cell(p.pos), cell) <= 1)
     }
 
     /// Where a player stands whose own cell is not open ground.
     pub fn entrance(&self) -> Coord {
-        self.places
-            .iter()
-            .find(|p| matches!(p.kind, PlaceKind::Exit { .. }))
-            .map(Place::cell)
-            .expect("every zone has an exit")
+        self.cell(self.roads[0].gate)
     }
 }
 
 /// Login/return point (lore §6: crossing the barrier).
 pub const ZONE_SHRINE: &str = "hakurei_shrine";
 
-/// Where in the shrine that is: on the path between the torii and the hall.
-pub const SHRINE_CELL: Coord = Coord { x: 9, y: 9 };
+/// Where in the shrine that is: on the path behind the torii.
+pub const SHRINE_CELL: Coord = Coord { x: 142, y: 76 };
 
 /// Look up a zone by id.
 pub fn find_zone(id: &str) -> Option<&'static Zone> {
@@ -194,12 +177,24 @@ pub const ZONES: &[Zone] = &[
         role: ZoneRole::Hub,
         source: "TH01",
         about: "The shrine on the edge of the Great Hakurei Barrier. Every journey starts here, and every defeat ends here.",
-        at: (88, 46),
-        links: &[
-            "human_village",
-            "forest_of_magic",
-            "misty_lake",
-            "youkai_mountain",
+        origin: (134, 68),
+        roads: &[
+            Road {
+                to: "human_village",
+                gate: (0, 6),
+            },
+            Road {
+                to: "forest_of_magic",
+                gate: (8, 13),
+            },
+            Road {
+                to: "misty_lake",
+                gate: (7, 0),
+            },
+            Road {
+                to: "youkai_mountain",
+                gate: (0, 2),
+            },
         ],
         ground: &[
             "TTTTTTT,TTTTTTTTTT",
@@ -218,40 +213,6 @@ pub const ZONES: &[Zone] = &[
             "TTTTTTTT,TTTTTTTTT",
         ],
         places: &[
-            Place {
-                id: "hakurei_shrine_to_misty_lake",
-                name: "To Misty Lake",
-                pos: (7, 0),
-                kind: PlaceKind::Exit { to: "misty_lake" },
-                about: "The way to Misty Lake.",
-            },
-            Place {
-                id: "hakurei_shrine_to_youkai_mountain",
-                name: "To Youkai Mountain",
-                pos: (0, 2),
-                kind: PlaceKind::Exit {
-                    to: "youkai_mountain",
-                },
-                about: "The way to Youkai Mountain.",
-            },
-            Place {
-                id: "hakurei_shrine_to_human_village",
-                name: "To Human Village",
-                pos: (0, 6),
-                kind: PlaceKind::Exit {
-                    to: "human_village",
-                },
-                about: "The way to Human Village.",
-            },
-            Place {
-                id: "hakurei_shrine_to_forest_of_magic",
-                name: "To Forest of Magic",
-                pos: (8, 13),
-                kind: PlaceKind::Exit {
-                    to: "forest_of_magic",
-                },
-                about: "The way to Forest of Magic.",
-            },
             Place {
                 id: "shrine_reimu",
                 name: "Reimu Hakurei",
@@ -281,8 +242,17 @@ pub const ZONES: &[Zone] = &[
         role: ZoneRole::Hub,
         source: "TH13",
         about: "The only town of humans in Gensokyo. Nobody fights here.",
-        at: (50, 52),
-        links: &["hakurei_shrine", "bamboo_forest"],
+        origin: (86, 75),
+        roads: &[
+            Road {
+                to: "hakurei_shrine",
+                gate: (17, 7),
+            },
+            Road {
+                to: "bamboo_forest",
+                gate: (6, 13),
+            },
+        ],
         ground: &[
             "TTTTTTTTTTTTTTTTTT",
             "T....##....##...TT",
@@ -300,24 +270,6 @@ pub const ZONES: &[Zone] = &[
             "TTTTTT,TTTTTTTTTTT",
         ],
         places: &[
-            Place {
-                id: "human_village_to_hakurei_shrine",
-                name: "To Hakurei Shrine",
-                pos: (17, 7),
-                kind: PlaceKind::Exit {
-                    to: "hakurei_shrine",
-                },
-                about: "The way to Hakurei Shrine.",
-            },
-            Place {
-                id: "human_village_to_bamboo_forest",
-                name: "To Bamboo Forest of the Lost",
-                pos: (6, 13),
-                kind: PlaceKind::Exit {
-                    to: "bamboo_forest",
-                },
-                about: "The way to Bamboo Forest of the Lost.",
-            },
             Place {
                 id: "village_school",
                 name: "Keine Kamishirasawa",
@@ -347,8 +299,21 @@ pub const ZONES: &[Zone] = &[
         role: ZoneRole::Pvp,
         source: "stable-canon",
         about: "Damp, dark and full of spores that make magicians stronger and everyone else dizzy.",
-        at: (68, 66),
-        links: &["hakurei_shrine", "misty_lake", "muenzuka"],
+        origin: (109, 89),
+        roads: &[
+            Road {
+                to: "hakurei_shrine",
+                gate: (17, 4),
+            },
+            Road {
+                to: "misty_lake",
+                gate: (6, 0),
+            },
+            Road {
+                to: "muenzuka",
+                gate: (10, 13),
+            },
+        ],
         ground: &[
             "TTTTTT,TTTTTTTTTTT",
             "TTT.T.,,..TT..TTTT",
@@ -366,29 +331,6 @@ pub const ZONES: &[Zone] = &[
             "TTTTTTTTTT,TTTTTTT",
         ],
         places: &[
-            Place {
-                id: "forest_of_magic_to_misty_lake",
-                name: "To Misty Lake",
-                pos: (6, 0),
-                kind: PlaceKind::Exit { to: "misty_lake" },
-                about: "The way to Misty Lake.",
-            },
-            Place {
-                id: "forest_of_magic_to_hakurei_shrine",
-                name: "To Hakurei Shrine",
-                pos: (17, 4),
-                kind: PlaceKind::Exit {
-                    to: "hakurei_shrine",
-                },
-                about: "The way to Hakurei Shrine.",
-            },
-            Place {
-                id: "forest_of_magic_to_muenzuka",
-                name: "To Muenzuka",
-                pos: (10, 13),
-                kind: PlaceKind::Exit { to: "muenzuka" },
-                about: "The way to Muenzuka.",
-            },
             Place {
                 id: "forest_marisa",
                 name: "Marisa Kirisame",
@@ -427,8 +369,21 @@ pub const ZONES: &[Zone] = &[
         role: ZoneRole::Pve,
         source: "TH06",
         about: "At midday the mist is so thick that the far shore is a rumour.",
-        at: (64, 31),
-        links: &["hakurei_shrine", "forest_of_magic", "scarlet_devil_mansion"],
+        origin: (103, 53),
+        roads: &[
+            Road {
+                to: "hakurei_shrine",
+                gate: (17, 11),
+            },
+            Road {
+                to: "forest_of_magic",
+                gate: (6, 13),
+            },
+            Road {
+                to: "scarlet_devil_mansion",
+                gate: (8, 0),
+            },
+        ],
         ground: &[
             "TTTTTTTT,TTTTTTTTT",
             "TT......,......TTT",
@@ -446,33 +401,6 @@ pub const ZONES: &[Zone] = &[
             "TTTTTT,TTTTTTTTTTT",
         ],
         places: &[
-            Place {
-                id: "misty_lake_to_scarlet_devil_mansion",
-                name: "To Scarlet Devil Mansion",
-                pos: (8, 0),
-                kind: PlaceKind::Exit {
-                    to: "scarlet_devil_mansion",
-                },
-                about: "The way to Scarlet Devil Mansion.",
-            },
-            Place {
-                id: "misty_lake_to_hakurei_shrine",
-                name: "To Hakurei Shrine",
-                pos: (17, 11),
-                kind: PlaceKind::Exit {
-                    to: "hakurei_shrine",
-                },
-                about: "The way to Hakurei Shrine.",
-            },
-            Place {
-                id: "misty_lake_to_forest_of_magic",
-                name: "To Forest of Magic",
-                pos: (6, 13),
-                kind: PlaceKind::Exit {
-                    to: "forest_of_magic",
-                },
-                about: "The way to Forest of Magic.",
-            },
             Place {
                 id: "lake_ice",
                 name: "Frozen shallows",
@@ -497,8 +425,11 @@ pub const ZONES: &[Zone] = &[
         role: ZoneRole::Pve,
         source: "TH06",
         about: "A mansion with very few windows and one very important resident.",
-        at: (57, 5),
-        links: &["misty_lake"],
+        origin: (94, 27),
+        roads: &[Road {
+            to: "misty_lake",
+            gate: (8, 13),
+        }],
         ground: &[
             "##################",
             "#===============##",
@@ -516,13 +447,6 @@ pub const ZONES: &[Zone] = &[
             "TTTTTTTT,TTTTTTTTT",
         ],
         places: &[
-            Place {
-                id: "scarlet_devil_mansion_to_misty_lake",
-                name: "To Misty Lake",
-                pos: (8, 13),
-                kind: PlaceKind::Exit { to: "misty_lake" },
-                about: "The way to Misty Lake.",
-            },
             Place {
                 id: "mansion_hall",
                 name: "Throne of the Scarlet Devil",
@@ -561,8 +485,17 @@ pub const ZONES: &[Zone] = &[
         role: ZoneRole::Pvp,
         source: "TH10",
         about: "The tengu patrol it, the kappa tinker in its rivers, and two gods moved in at the top.",
-        at: (24, 14),
-        links: &["hakurei_shrine", "former_hell"],
+        origin: (52, 36),
+        roads: &[
+            Road {
+                to: "hakurei_shrine",
+                gate: (17, 10),
+            },
+            Road {
+                to: "former_hell",
+                gate: (11, 13),
+            },
+        ],
         ground: &[
             "^^^^^^^^^^^^^^^^^^",
             "^^^..=====...^^^^^",
@@ -580,22 +513,6 @@ pub const ZONES: &[Zone] = &[
             "^^^^^^^^^^^,^^^^^^",
         ],
         places: &[
-            Place {
-                id: "youkai_mountain_to_hakurei_shrine",
-                name: "To Hakurei Shrine",
-                pos: (17, 10),
-                kind: PlaceKind::Exit {
-                    to: "hakurei_shrine",
-                },
-                about: "The way to Hakurei Shrine.",
-            },
-            Place {
-                id: "youkai_mountain_to_former_hell",
-                name: "To Former Hell",
-                pos: (11, 13),
-                kind: PlaceKind::Exit { to: "former_hell" },
-                about: "The way to Former Hell.",
-            },
             Place {
                 id: "mountain_moriya",
                 name: "Sanae Kochiya",
@@ -625,8 +542,17 @@ pub const ZONES: &[Zone] = &[
         role: ZoneRole::Planned,
         source: "TH08",
         about: "The bamboo grows so fast that yesterday's path is already gone.",
-        at: (38, 78),
-        links: &["human_village", "netherworld"],
+        origin: (70, 101),
+        roads: &[
+            Road {
+                to: "human_village",
+                gate: (10, 0),
+            },
+            Road {
+                to: "netherworld",
+                gate: (0, 6),
+            },
+        ],
         ground: &[
             "BBBBBBBBBB,BBBBBBB",
             "BB....B...,..BB.BB",
@@ -644,22 +570,6 @@ pub const ZONES: &[Zone] = &[
             "BBBBBBBBBBBBB##BBB",
         ],
         places: &[
-            Place {
-                id: "bamboo_forest_to_human_village",
-                name: "To Human Village",
-                pos: (10, 0),
-                kind: PlaceKind::Exit {
-                    to: "human_village",
-                },
-                about: "The way to Human Village.",
-            },
-            Place {
-                id: "bamboo_forest_to_netherworld",
-                name: "To Netherworld",
-                pos: (0, 6),
-                kind: PlaceKind::Exit { to: "netherworld" },
-                about: "The way to Netherworld.",
-            },
             Place {
                 id: "bamboo_guide",
                 name: "Fujiwara no Mokou",
@@ -684,8 +594,11 @@ pub const ZONES: &[Zone] = &[
         role: ZoneRole::Planned,
         source: "TH07",
         about: "The garden of the dead is quiet, polite, and always a little too cold.",
-        at: (16, 64),
-        links: &["bamboo_forest"],
+        origin: (42, 87),
+        roads: &[Road {
+            to: "bamboo_forest",
+            gate: (8, 13),
+        }],
         ground: &[
             "^^^^^^^^^^^^^^^^^^",
             "^..T........T...^^",
@@ -703,15 +616,6 @@ pub const ZONES: &[Zone] = &[
             "^^^^^^^^,^^^^^^^^^",
         ],
         places: &[
-            Place {
-                id: "netherworld_to_bamboo_forest",
-                name: "To Bamboo Forest of the Lost",
-                pos: (8, 13),
-                kind: PlaceKind::Exit {
-                    to: "bamboo_forest",
-                },
-                about: "The way to Bamboo Forest of the Lost.",
-            },
             Place {
                 id: "netherworld_tree",
                 name: "The great cherry tree",
@@ -734,8 +638,11 @@ pub const ZONES: &[Zone] = &[
         role: ZoneRole::Planned,
         source: "TH11",
         about: "Hell moved out to save money. The oni moved in and opened bars.",
-        at: (10, 34),
-        links: &["youkai_mountain"],
+        origin: (34, 56),
+        roads: &[Road {
+            to: "youkai_mountain",
+            gate: (9, 0),
+        }],
         ground: &[
             "^^^^^^^^^,^^^^^^^^",
             "^^.......,....^^^^",
@@ -753,15 +660,6 @@ pub const ZONES: &[Zone] = &[
             "^^^^^^^####^^^^^^^",
         ],
         places: &[
-            Place {
-                id: "former_hell_to_youkai_mountain",
-                name: "To Youkai Mountain",
-                pos: (9, 0),
-                kind: PlaceKind::Exit {
-                    to: "youkai_mountain",
-                },
-                about: "The way to Youkai Mountain.",
-            },
             Place {
                 id: "hell_yuugi",
                 name: "Yuugi Hoshiguma",
@@ -784,8 +682,11 @@ pub const ZONES: &[Zone] = &[
         role: ZoneRole::Planned,
         source: "TH09",
         about: "Red spider lilies grow over the graves of those whom nobody remembers. The river begins here.",
-        at: (82, 84),
-        links: &["forest_of_magic"],
+        origin: (126, 107),
+        roads: &[Road {
+            to: "forest_of_magic",
+            gate: (10, 0),
+        }],
         ground: &[
             "TTTTTTTTTT,TTTTTTT",
             r#"TT..".....,..."TTT"#,
@@ -803,15 +704,6 @@ pub const ZONES: &[Zone] = &[
             "~~~~~~~~~~~~~~~~~~",
         ],
         places: &[
-            Place {
-                id: "muenzuka_to_forest_of_magic",
-                name: "To Forest of Magic",
-                pos: (10, 0),
-                kind: PlaceKind::Exit {
-                    to: "forest_of_magic",
-                },
-                about: "The way to Forest of Magic.",
-            },
             Place {
                 id: "muenzuka_graves",
                 name: "Nameless graves",
@@ -838,58 +730,21 @@ mod tests {
     use crate::scenarios::{all_scenarios, scenario_story};
 
     #[test]
-    fn maps_are_complete() {
+    fn grounds_are_complete() {
         for zone in ZONES {
             let (width, height) = zone.size();
             for y in 0..height {
                 assert_eq!(zone.ground[y as usize].len() as i32, width, "{}", zone.id);
                 for x in 0..width {
-                    let cell = Coord::new(x, y);
-                    let terrain = zone.terrain(cell);
+                    let terrain = zone.ground_at(zone.cell((x, y)));
                     assert!(terrain.is_some(), "{} has an unknown symbol", zone.id);
-                    let edge = x == 0 || y == 0 || x == width - 1 || y == height - 1;
-                    let place = zone.places.iter().find(|p| p.cell() == cell);
-                    let exit = place.is_some_and(|p| matches!(p.kind, PlaceKind::Exit { .. }));
-                    assert_eq!(
-                        edge && zone.walkable(cell),
-                        exit,
-                        "{} {cell:?}: exits, and only exits, are open at the edge",
-                        zone.id
-                    );
                     assert_eq!(
                         terrain == Some(Terrain::Place),
-                        place.is_some() && !exit,
-                        "{} {cell:?}: `o` marks the other places",
+                        zone.places.iter().any(|p| p.pos == (x, y)),
+                        "{} {x},{y}: `o` marks the places",
                         zone.id
                     );
                 }
-            }
-        }
-    }
-
-    #[test]
-    fn every_open_cell_and_place_can_be_reached() {
-        for zone in ZONES {
-            let (width, height) = zone.size();
-            let from = zone.entrance();
-            for y in 0..height {
-                for x in 0..width {
-                    let cell = Coord::new(x, y);
-                    assert!(
-                        !zone.walkable(cell) || zone.path(from, cell).is_some(),
-                        "{} {cell:?} is cut off",
-                        zone.id
-                    );
-                }
-            }
-            for place in zone.places {
-                let near = |dx, dy| Coord::new(place.pos.0 + dx, place.pos.1 + dy);
-                let reached = (-1..=1)
-                    .flat_map(|dx| (-1..=1).map(move |dy| near(dx, dy)))
-                    .any(|c| {
-                        zone.walkable(c) && zone.place_at(c).is_some_and(|p| p.id == place.id)
-                    });
-                assert!(reached, "nobody can stand at {}", place.id);
             }
         }
     }
@@ -900,7 +755,7 @@ mod tests {
             for (i, a) in zone.places.iter().enumerate() {
                 for b in &zone.places[i + 1..] {
                     assert!(
-                        chebyshev(a.cell(), b.cell()) > 2,
+                        chebyshev(zone.cell(a.pos), zone.cell(b.pos)) > 2,
                         "{} and {} are too close",
                         a.id,
                         b.id
@@ -911,38 +766,20 @@ mod tests {
     }
 
     #[test]
-    fn exits_match_the_links_both_ways() {
+    fn roads_lead_both_ways() {
         for zone in ZONES {
-            let exits: Vec<_> = zone
-                .places
-                .iter()
-                .filter_map(|p| match p.kind {
-                    PlaceKind::Exit { to } => Some(to),
-                    _ => None,
-                })
-                .collect();
-            assert_eq!(exits.len(), zone.links.len(), "{}", zone.id);
-            for link in zone.links {
-                assert!(exits.contains(link), "{} has no exit to {link}", zone.id);
-                let other = find_zone(link).unwrap_or_else(|| panic!("no zone {link}"));
+            for road in zone.roads {
+                let gate = zone.ground_at(zone.cell(road.gate));
                 assert!(
-                    other.links.contains(&zone.id),
-                    "{link} does not lead back to {}",
-                    zone.id
+                    gate.is_some_and(Terrain::walkable),
+                    "{} {}",
+                    zone.id,
+                    road.to
                 );
+                let other = find_zone(road.to).unwrap_or_else(|| panic!("no zone {}", road.to));
+                assert!(other.leads_to(zone.id), "{} to {}", other.id, zone.id);
             }
         }
-    }
-
-    #[test]
-    fn every_zone_can_be_reached_from_the_shrine() {
-        let mut seen = HashSet::from([ZONE_SHRINE]);
-        let mut todo = vec![ZONE_SHRINE];
-        while let Some(zone) = todo.pop().and_then(find_zone) {
-            todo.extend(zone.links.iter().filter(|link| seen.insert(link)));
-        }
-        assert_eq!(seen.len(), ZONES.len());
-        assert!(find_zone(ZONE_SHRINE).unwrap().walkable(SHRINE_CELL));
     }
 
     #[test]

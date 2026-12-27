@@ -13,6 +13,8 @@ fn card(name: &'static str, dmg: u32) -> Spellcard {
         range: 6,
         aoe: AoeShape::Single,
         effect: SpellEffect::Damage(dmg),
+        cooldown: 0,
+        declared: false,
     }
 }
 

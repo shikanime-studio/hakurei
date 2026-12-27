@@ -57,6 +57,8 @@ Architecture decisions are recorded as individual files under `docs/adr/`:
   (recorded retroactively).
 - `docs/adr/0011-battle-ownership.md` — ADR-0011: which server owns a battle,
   and how it moves.
+- `docs/adr/0012-declared-spellcards.md` — ADR-0012: declared spellcards, graze
+  and cooldowns
 
 Kameo, Tonic and sqlx are all in use. The early rule that kept them out until
 the simulation was proven no longer applies.

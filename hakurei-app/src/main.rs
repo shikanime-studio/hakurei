@@ -26,6 +26,7 @@ mod danmaku;
 mod deck;
 mod net;
 mod prelude;
+mod scenery;
 mod session_store;
 mod shell;
 mod theme;

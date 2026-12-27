@@ -1,11 +1,10 @@
 //! OverworldService: players walk through Gensokyo (#78).
 //!
 //! The overworld is NOT the tactical sim (world-map.md): a walk is one checked
-//! change of the player's saved position. The maps and the ways between them
-//! come from `hakurei-content::ZONES`, so adding a region never touches this
-//! file.
+//! change of the player's saved position. The land comes from
+//! `hakurei-content`, so adding a region never touches this file.
 
-use hakurei_content::{PlaceKind, find_zone};
+use hakurei_content::land;
 use hakurei_core::world::grid::Coord;
 use tonic::{Request, Response, Status};
 
@@ -13,8 +12,8 @@ use crate::auth;
 use crate::locations::{LocationStore, Spot, Standing};
 use crate::world::overworld_service_server::OverworldService;
 use crate::world::{
-    self, GetLocationRequest, GetZoneRosterRequest, GetZoneRosterResponse, GiveUpRequest, Location,
-    Occupant, TravelRequest, WalkRequest,
+    self, GetLocationRequest, GiveUpRequest, Location, LookAroundRequest, LookAroundResponse,
+    Occupant, WalkRequest,
 };
 
 #[derive(Clone, Default)]
@@ -66,32 +65,20 @@ impl From<Standing> for Location {
     }
 }
 
-/// Where a walk from `from` to `target` ends. The way through an exit ends at
-/// the exit that leads back.
+/// Most steps of one walk. Clients send a long way in parts, so that others see
+/// the player pass.
+const LONGEST_WALK: u32 = 48;
+
+/// Where a walk from `from` to `target` ends.
 fn walk(from: Standing, target: Coord) -> Result<Spot, Refused> {
     let refused = |why: &str| Refused::Rules(Status::failed_precondition(why));
     if from.battle.is_some() {
         return Err(refused("finish your battle first"));
     }
-    let from = from.spot;
-    if from.zone.path(from.cell, target).is_none() {
-        return Err(refused("there is no way to that cell"));
-    }
-    let on_target = Spot {
-        cell: target,
-        ..from
-    };
-    let Some(PlaceKind::Exit { to }) = on_target.place().map(|p| p.kind) else {
-        return Ok(on_target);
-    };
-    let zone = find_zone(to).ok_or_else(|| refused("that way is closed"))?;
-    let back = zone
-        .exit_to(from.zone.id)
-        .ok_or_else(|| refused("that way is closed"))?;
-    Ok(Spot {
-        zone,
-        cell: back.cell(),
-    })
+    land()
+        .path(from.spot.cell, target, LONGEST_WALK)
+        .map(|_| Spot::at(target))
+        .ok_or_else(|| refused("there is no way to that cell"))
 }
 
 #[async_trait::async_trait]
@@ -125,29 +112,10 @@ impl OverworldService for OverworldServiceImpl {
         Ok(Response::new(there.map_err(storage_failed)?.into()))
     }
 
-    async fn travel(&self, request: Request<TravelRequest>) -> Result<Response<Location>, Status> {
-        let subject = auth::require_subject(&request)?;
-        let target = request.into_inner().target_zone;
-        if find_zone(&target).is_none() {
-            return Err(Status::invalid_argument(format!("unknown zone {target:?}")));
-        }
-        let spot = self
-            .locations
-            .walk(&subject, |from| match from.spot.zone.exit_to(&target) {
-                Some(exit) => walk(from, exit.cell()),
-                None => Err(Refused::Rules(Status::failed_precondition(format!(
-                    "{:?} is not adjacent to {target:?}",
-                    from.spot.zone.id
-                )))),
-            })
-            .await?;
-        Ok(Response::new(Standing::from(spot).into()))
-    }
-
-    async fn get_zone_roster(
+    async fn look_around(
         &self,
-        request: Request<GetZoneRosterRequest>,
-    ) -> Result<Response<GetZoneRosterResponse>, Status> {
+        request: Request<LookAroundRequest>,
+    ) -> Result<Response<LookAroundResponse>, Status> {
         let subject = auth::require_subject(&request)?;
         self.locations
             .touch(&subject)
@@ -160,10 +128,10 @@ impl OverworldService for OverworldServiceImpl {
             .map_err(storage_failed)?;
         let others = self
             .locations
-            .others(here.spot.zone, &subject)
+            .others(here.spot.cell, &subject)
             .await
             .map_err(storage_failed)?;
-        Ok(Response::new(GetZoneRosterResponse {
+        Ok(Response::new(LookAroundResponse {
             here: Some(here.into()),
             others: others
                 .into_iter()

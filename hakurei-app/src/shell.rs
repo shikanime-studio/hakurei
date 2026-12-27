@@ -353,7 +353,7 @@ fn help_overlay(this: Option<WeakEntity<Shell>>) -> gpui::AnyElement {
     const STEPS: &[(&str, &str)] = &[
         (
             "Walk",
-            "Click the ground, a person or a glowing exit. The small map takes you to the next zone.",
+            "Click the ground or a person. Click the map of Gensokyo to walk far away.",
         ),
         (
             "Challenge",

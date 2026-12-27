@@ -7,12 +7,95 @@
 
 use crate::world::character::{SpellEffect, is_hostile};
 use crate::world::grid::{Coord, chebyshev, pathfind, reachable_cells};
+use crate::world::sim::step;
 use crate::world::types::{Command, EntityId, World};
+
+/// Cards an enemy may cast per turn.
+const ENEMY_CASTS: u32 = 1;
+/// Cards a boss may cast per turn.
+const BOSS_CASTS: u32 = 2;
 
 /// Choose the command for `actor` (must be the world's active entity).
 ///
-/// Priority: kill/freeze in range → approach the nearest enemy → end turn.
+/// Priority: kill/freeze in range → leave a declared card's cells → approach
+/// the nearest enemy → end turn.
 pub fn decide(world: &World, actor: EntityId) -> Command {
+    avoid_declared(world, actor, plan(world, actor))
+}
+
+/// Replace a command that would leave `actor` standing in a declared card.
+///
+/// Casts are kept, since they cost no MP and the actor can still walk out
+/// afterwards. The way out is the shortest one, which also ends next to the
+/// blast and so earns graze; cells near an enemy break ties.
+pub fn avoid_declared(world: &World, actor: EntityId, command: Command) -> Command {
+    let Some(entity) = world.entities.get(&actor) else {
+        return command;
+    };
+    let ends_at = match &command {
+        Command::ApplySpellcard { .. } => return command,
+        Command::Move { path, .. } => *path.last().unwrap_or(&entity.pos),
+        Command::EndTurn => entity.pos,
+    };
+    if !world.is_threatened(actor, ends_at) {
+        return command;
+    }
+    if !world.is_threatened(actor, entity.pos) {
+        return Command::EndTurn;
+    }
+    let occupied = |c: Coord| world.occupied_by_other(c, actor);
+    let bounds = (world.width, world.height);
+    let nearest_enemy = |c: Coord| {
+        world
+            .entities
+            .values()
+            .filter(|e| e.alive && is_hostile(entity.faction, e.faction))
+            .map(|e| chebyshev(c, e.pos))
+            .min()
+    };
+    reachable_cells(entity.pos, entity.mp, occupied, bounds)
+        .into_iter()
+        .filter(|c| !world.is_threatened(actor, *c))
+        .filter_map(|c| pathfind(entity.pos, c, entity.mp, occupied, bounds))
+        .min_by_key(|path| (path.len(), path.last().map(|c| nearest_enemy(*c))))
+        .map_or(command, |path| Command::Move { actor, path })
+}
+
+/// Play the active entity's whole turn, which the server does for every enemy.
+///
+/// An enemy moves at most once and casts at most [`ENEMY_CASTS`] cards, or
+/// [`BOSS_CASTS`] for a boss.
+pub fn play_turn(mut world: World) -> World {
+    let actor = world.active_entity;
+    let max_casts = if world.boss_phases.contains_key(&actor) {
+        BOSS_CASTS
+    } else {
+        ENEMY_CASTS
+    };
+    let (mut casts, mut moved) = (0, false);
+    while world.active_entity == actor && !world.is_over() {
+        let command = match decide(&world, actor) {
+            Command::ApplySpellcard { .. } if casts == max_casts => {
+                avoid_declared(&world, actor, Command::EndTurn)
+            }
+            command => command,
+        };
+        match command {
+            Command::ApplySpellcard { .. } => casts += 1,
+            Command::Move { .. } if !moved => moved = true,
+            _ => break,
+        }
+        let tick = world.tick;
+        world = step(world, command).0;
+        if world.tick == tick {
+            break; // rejected: never retry it forever
+        }
+    }
+    step(world, Command::EndTurn).0
+}
+
+/// The command `actor` would issue if no card were declared.
+fn plan(world: &World, actor: EntityId) -> Command {
     let Some(entity) = world.entities.get(&actor) else {
         return Command::EndTurn;
     };
@@ -188,7 +271,7 @@ fn best_spellcast(world: &World, actor: EntityId, enemies: &[EntityId]) -> Optio
     let mut best: Option<(i64, u32, u32, Coord)> = None; // (score, -ap, index, target)
 
     for (index, card) in entity.spellcard_set.iter().enumerate() {
-        if card.ap_cost > entity.ap {
+        if world.ready_card(actor, index as u32).is_none() {
             continue;
         }
         // Issue #143: among in-range enemies, prefer the lowest-HP target so
@@ -220,7 +303,9 @@ fn best_spellcast(world: &World, actor: EntityId, enemies: &[EntityId]) -> Optio
                 // caster is opted out). A wide card is chosen when it
                 // multi-hits enemies and avoided when it would shred allies.
                 SpellEffect::Damage(amount) => {
-                    let cells = card.aoe.cells(target, (world.width, world.height));
+                    let cells = card
+                        .aoe
+                        .cells(entity.pos, target, (world.width, world.height));
                     let mut hits = 0.0f64;
                     let mut friendly = 0.0f64;
                     for other in world.entities.values() {
@@ -229,15 +314,20 @@ fn best_spellcast(world: &World, actor: EntityId, enemies: &[EntityId]) -> Optio
                         }
                         if enemies.contains(&other.id) {
                             hits += 1.0;
-                        } else if other.id != actor && other.faction == entity.faction {
+                        } else if other.id != actor {
                             friendly += 1.0;
                         }
                     }
+                    if hits <= friendly {
+                        continue; // hurts the caster's own side as much
+                    }
                     (amount as f64 * (hits - friendly) * phase_mult) as i64
                 }
-                // Freeze is worth 30 on an unfrozen target, worthless on a
-                // frozen one (idempotent).
-                SpellEffect::Freeze if enemy_entity.is_frozen() => i64::MIN,
+                // Freeze is worth 30 on a target it can lock and nothing on one
+                // that is frozen already or just thawed.
+                SpellEffect::Freeze if enemy_entity.is_frozen() || enemy_entity.freeze_immune => {
+                    continue;
+                }
                 SpellEffect::Freeze => 30,
                 // Drain scores as damage plus the expected lifesteal value.
                 SpellEffect::Drain(amount) => {
@@ -532,6 +622,8 @@ mod strafe_live_tests {
                 range: 4,
                 aoe: AoeShape::Single,
                 effect: SpellEffect::Damage(10),
+                cooldown: 0,
+                declared: false,
             },
             Spellcard {
                 name: "Storm".into(),
@@ -539,6 +631,8 @@ mod strafe_live_tests {
                 range: 4,
                 aoe: AoeShape::Cross,
                 effect: SpellEffect::Damage(12),
+                cooldown: 0,
+                declared: false,
             },
         ];
         let cmd = decide(&w, 0);
@@ -569,6 +663,8 @@ mod strafe_live_tests {
             range: 2,
             aoe: AoeShape::Cross,
             effect: SpellEffect::Damage(12),
+            cooldown: 0,
+            declared: false,
         }];
         let cmd = decide(&w, 0);
         match cmd {
@@ -606,6 +702,8 @@ mod strafe_live_tests {
                 range: 4,
                 aoe: AoeShape::Single,
                 effect: SpellEffect::Damage(20),
+                cooldown: 0,
+                declared: false,
             },
             Spellcard {
                 name: "Storm".into(),
@@ -613,6 +711,8 @@ mod strafe_live_tests {
                 range: 4,
                 aoe: AoeShape::Cross,
                 effect: SpellEffect::Damage(12),
+                cooldown: 0,
+                declared: false,
             },
         ];
         let cmd = decide(&w, 0);
