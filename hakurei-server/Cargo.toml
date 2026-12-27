@@ -30,7 +30,12 @@ sqlx = { version = "0.8", features = [
   "json",
   "migrate",
 ] }
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
+tokio = { workspace = true, features = [
+  "macros",
+  "rt-multi-thread",
+  "sync",
+  "time",
+] }
 tokio-stream = { workspace = true, features = ["sync"] }
 # #211: TLS transport (rustls + ring provider; ring is already in the tree and
 # builds cleanly on the windows-gnu cross target).
