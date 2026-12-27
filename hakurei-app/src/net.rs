@@ -16,8 +16,9 @@ use std::sync::Arc;
 use std::thread;
 
 use hakurei_client::world::{
-    CastRequest, EndTurnRequest, EntityState, GetStateRequest, MoveRequest, SubscribeRequest,
-    World, battle_service_client::BattleServiceClient, lobby_service_client::LobbyServiceClient,
+    CastRequest, DeclaredCard, EndTurnRequest, EntityState, GetStateRequest, Glyph, MoveRequest,
+    SubscribeRequest, World, battle_service_client::BattleServiceClient,
+    lobby_service_client::LobbyServiceClient,
 };
 use tokio::sync::mpsc;
 
@@ -97,6 +98,10 @@ pub struct ProjectionWorld {
     pub height: u32,
     pub winner: Option<u32>,
     pub entities: Vec<EntityState>,
+    /// Announced cards that have not gone off yet.
+    pub declared: Vec<DeclaredCard>,
+    /// Zones that hurt whoever starts a turn in them.
+    pub glyphs: Vec<Glyph>,
     /// #229: account progression for the authenticated subject.
     pub progression: Option<ProgressionInfo>,
     /// #208: server build version from the snapshot (negotiation check).
@@ -391,6 +396,8 @@ fn handle_snapshot(world: World, update_tx: &mpsc::UnboundedSender<ProjectionUpd
         height: world.height,
         winner: world.winner,
         entities: world.entities,
+        declared: world.declared,
+        glyphs: world.glyphs,
         server_version: world.server_version,
         progression: world.progress.as_ref().map(|p| ProgressionInfo {
             level: p.level,

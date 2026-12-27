@@ -56,8 +56,9 @@ colour is never the only cue.
 
 A cast declares its card by name, sends bullets from the caster to the cells it
 hits, and bursts there with the damage. It takes about a second and never blocks
-input. A cell that will be hit next turn must look the same for every caster and
-in every zone.
+input. An announced card shows its name at once and its bullets when it goes off.
+Until then its cells carry the same mark for every caster and in every zone:
+magenta, hatched and outlined, with the damage. Nothing else is magenta.
 
 ## Fan work
 
