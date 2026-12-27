@@ -60,8 +60,8 @@ pub struct BattleScreen {
     seen_intro: bool,
     /// Outgoing commands (move / cast / end turn).
     cmd_tx: mpsc::UnboundedSender<Command>,
-    /// Battle reset ("Play Again").
-    reset_tx: mpsc::UnboundedSender<()>,
+    /// The player challenges the same encounter again.
+    again_tx: mpsc::UnboundedSender<()>,
     /// The player goes back to the world.
     leave_tx: mpsc::UnboundedSender<()>,
     /// Currently hovered cell.
@@ -144,7 +144,7 @@ fn effect_kind(e: &SpellEffect) -> u32 {
 impl BattleScreen {
     pub fn new(
         cmd_tx: mpsc::UnboundedSender<Command>,
-        reset_tx: mpsc::UnboundedSender<()>,
+        again_tx: mpsc::UnboundedSender<()>,
         leave_tx: mpsc::UnboundedSender<()>,
     ) -> Self {
         Self {
@@ -154,7 +154,7 @@ impl BattleScreen {
             scenario: None,
             seen_intro: false,
             cmd_tx,
-            reset_tx,
+            again_tx,
             leave_tx,
             hover: None,
             ending_turn: None,
@@ -824,8 +824,8 @@ impl BattleScreen {
                 )
                 .child(div().text_sm().child(format!("took {}", e.damage_taken)))
         });
-        let this = self.this.clone();
         let leave_tx = self.leave_tx.clone();
+        let again_tx = self.again_tx.clone();
         dialog(color)
             .child(
                 div()
@@ -841,13 +841,12 @@ impl BattleScreen {
                     let _ = leave_tx.send(());
                 }),
             )
-            .child(
-                button("play-again", "Play again").on_click(move |_, _, cx| {
-                    if let Some(this) = &this {
-                        let _ = this.update(cx, |b, _| b.reset_tx.send(()));
-                    }
-                }),
-            )
+            // A defeated player is back at the shrine, away from the encounter.
+            .children((outcome != Outcome::Defeat).then(|| {
+                button("fight-again", "Fight again").on_click(move |_, _, _| {
+                    let _ = again_tx.send(());
+                })
+            }))
             .into_backdrop()
     }
 

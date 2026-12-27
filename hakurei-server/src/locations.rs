@@ -222,66 +222,80 @@ impl LocationStore {
             .collect())
     }
 
-    /// Tie a player to the battle they start, inside the caller's transaction.
-    /// False when they are in another one.
+    /// Tie a player who stands at `at` to the battle they start there, inside the
+    /// caller's transaction. False when they have left or are in another one.
     pub(crate) async fn engage(
         tx: &mut PgConnection,
         subject: &str,
+        at: Spot,
         battle: u64,
     ) -> Result<bool, sqlx::Error> {
-        let login = Spot::login();
         let done = sqlx::query(
             "INSERT INTO location (subject, zone, x, y, battle) VALUES ($1, $2, $3, $4, $5) \
              ON CONFLICT (subject) DO UPDATE SET battle = excluded.battle \
-             WHERE location.battle IS NULL",
+             WHERE location.battle IS NULL AND (location.zone, location.x, location.y) = \
+             (excluded.zone, excluded.x, excluded.y)",
         )
         .bind(subject)
-        .bind(login.zone.id)
-        .bind(login.cell.x)
-        .bind(login.cell.y)
+        .bind(at.zone.id)
+        .bind(at.cell.x)
+        .bind(at.cell.y)
         .bind(battle as i64)
         .execute(tx)
         .await?;
         Ok(done.rows_affected() == 1)
     }
 
-    /// The battle has ended, inside the caller's transaction.
+    /// Free a player whose battle has ended, inside the caller's transaction. A
+    /// lost duel brings them back to the login zone (#85: a retreat, not a
+    /// death). Nothing changes for players who are not tied to this battle.
+    /// Returns whether they were.
     pub(crate) async fn release(
         tx: &mut PgConnection,
         subject: &str,
         battle: u64,
-    ) -> Result<(), sqlx::Error> {
-        sqlx::query("UPDATE location SET battle = NULL WHERE subject = $1 AND battle = $2")
-            .bind(subject)
-            .bind(battle as i64)
-            .execute(tx)
-            .await?;
-        Ok(())
-    }
-
-    /// Leave an unfinished battle for the login zone. Returns where the player
-    /// stands then, which is where they were if they had no battle.
-    pub async fn give_up(&self, subject: &str) -> Result<Standing, sqlx::Error> {
-        if let Some(pool) = &self.pool {
-            let login = Spot::login();
-            sqlx::query(
-                "UPDATE location SET battle = NULL, zone = $2, x = $3, y = $4 \
-                 WHERE subject = $1 AND battle IS NOT NULL",
-            )
-            .bind(subject)
-            .bind(login.zone.id)
-            .bind(login.cell.x)
-            .bind(login.cell.y)
-            .execute(pool)
-            .await?;
+        lost: bool,
+    ) -> Result<bool, sqlx::Error> {
+        let freed =
+            sqlx::query("UPDATE location SET battle = NULL WHERE subject = $1 AND battle = $2")
+                .bind(subject)
+                .bind(battle as i64)
+                .execute(&mut *tx)
+                .await?;
+        let freed = freed.rows_affected() == 1;
+        if freed && lost {
+            Self::put(tx, subject, Spot::login()).await?;
         }
-        self.load(subject).await
+        Ok(freed)
     }
 
-    /// Bring a defeated player back to the login zone (#85: a lost duel is a
-    /// retreat, not a death), inside the caller's transaction.
-    pub(crate) async fn retreat(tx: &mut PgConnection, subject: &str) -> Result<(), sqlx::Error> {
-        Self::put(tx, subject, Spot::login()).await
+    /// End a player's unfinished battle as a defeat. It is deleted, so nobody can
+    /// play it on. Returns where the player stands then, which is where they were
+    /// if they had no battle.
+    pub async fn give_up(&self, subject: &str) -> Result<Standing, sqlx::Error> {
+        let Some(pool) = &self.pool else {
+            // Nobody knows about the battle here, so take the player's word.
+            self.retreat_in_memory(subject);
+            return self.load(subject).await;
+        };
+        let standing = self.load(subject).await?;
+        let Some(battle) = standing.battle else {
+            return Ok(standing);
+        };
+        let mut tx = pool.begin().await?;
+        // The battle first, like the save that ends one.
+        sqlx::query("SELECT 1 FROM battle WHERE id = $1 FOR UPDATE")
+            .bind(battle as i64)
+            .execute(&mut *tx)
+            .await?;
+        if Self::release(&mut tx, subject, battle, true).await? {
+            sqlx::query("DELETE FROM battle WHERE id = $1")
+                .bind(battle as i64)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        self.load(subject).await
     }
 
     pub(crate) fn retreat_in_memory(&self, subject: &str) {

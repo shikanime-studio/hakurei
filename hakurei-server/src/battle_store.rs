@@ -7,13 +7,13 @@ use sqlx::PgPool;
 use sqlx::types::Json;
 
 use crate::battle::{Battle, BattleState};
-use crate::locations::LocationStore;
+use crate::locations::{LocationStore, Spot};
 use crate::sheet::SheetStore;
 use hakurei_core::world::World;
 
 #[derive(Debug)]
 pub enum StoreError {
-    /// The player is in another battle.
+    /// The player is in another battle, or not where it starts.
     Engaged,
     /// Another server has claimed or saved the battle since.
     Conflict,
@@ -24,7 +24,7 @@ pub enum StoreError {
 impl std::fmt::Display for StoreError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Engaged => write!(f, "the player is in another battle"),
+            Self::Engaged => write!(f, "the player is elsewhere"),
             Self::Conflict => write!(f, "another server owns the battle"),
             Self::Database(e) => write!(f, "{e}"),
         }
@@ -57,14 +57,14 @@ impl BattleStore {
         }
     }
 
-    /// Save a new battle at revision 0, claimed by the caller. `engages` names
-    /// the player it ties to its place in the world.
+    /// Save a new battle at revision 0, claimed by the caller. `at` is
+    /// the place in the world that its creator is tied to.
     pub async fn create(
         &self,
         id: u64,
         claim: i64,
         battle: &Battle,
-        engages: Option<&str>,
+        at: Option<Spot>,
     ) -> Result<(), StoreError> {
         if let Some(pool) = &self.pool {
             let mut tx = pool.begin().await?;
@@ -77,8 +77,8 @@ impl BattleStore {
             .bind(Json(&battle.state))
             .execute(&mut *tx)
             .await?;
-            if let Some(subject) = engages
-                && !LocationStore::engage(&mut tx, subject, id).await?
+            if let Some(at) = at
+                && !LocationStore::engage(&mut tx, &battle.state.creator, at, id).await?
             {
                 return Err(StoreError::Engaged);
             }
@@ -150,10 +150,8 @@ impl BattleStore {
         // they share in the same order.
         for (subject, outcome) in &results {
             SheetStore::credit(&mut tx, subject, outcome).await?;
-            if outcome.outcome == Outcome::Loss {
-                LocationStore::retreat(&mut tx, subject).await?;
-            }
-            LocationStore::release(&mut tx, subject, id).await?;
+            let lost = outcome.outcome == Outcome::Loss;
+            LocationStore::release(&mut tx, subject, id, lost).await?;
         }
         tx.commit().await?;
         Ok(())

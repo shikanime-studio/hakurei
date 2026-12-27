@@ -22,7 +22,7 @@ are in ADR-0007.
 | `Move`          | `actor`, `path`                  | `accepted`     | `actor`                    |
 | `CastSpellcard` | `caster`, `card_index`, `target` | `accepted`     | `caster`                   |
 | `EndTurn`       | `battle_id`                      | `accepted`     | the active entity          |
-| `Reset`         | `battle_id`                      | empty          | the battle, as its creator |
+| `Reset`         | `battle_id`                      | empty          | a practice battle, as its creator |
 
 - `accepted = false` means the rules rejected the command. The reason is not
   sent.
@@ -74,7 +74,8 @@ in a roster for a minute after their own last request for one.
 
 A player who starts a battle at an encounter is tied to it: `Location` names it in
 `battle_id`, and walks, travels and new battles are refused until it ends or the
-player gives up. A client that signs in subscribes to that battle again. Practice
+player gives up, which deletes it. `Reset` is refused too: to fight again, they
+challenge the encounter again. A client that signs in subscribes to that battle again. Practice
 battles, and friends who join a battle, are not tied. Neither is anyone on a
 server without a database.
 

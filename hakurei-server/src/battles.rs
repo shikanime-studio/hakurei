@@ -16,6 +16,7 @@ use crate::battle::{
 };
 use crate::battle_store::{BattleStore, StoreError};
 use crate::cluster::Cluster;
+use crate::locations::Spot;
 
 /// A battle leaves memory after this long without a request or a subscriber.
 const IDLE_AFTER: Duration = Duration::from_secs(30 * 60);
@@ -88,16 +89,17 @@ impl Battles {
         Self { inner }
     }
 
-    /// Save and start a battle. Returns its id. `engages` names the player who
-    /// cannot leave its place in the world before it ends.
-    pub async fn create(&self, battle: Battle, engages: Option<&str>) -> Result<u64, BattleError> {
+    /// Save and start a battle. Returns its id. `at` is the encounter its
+    /// creator stands at and cannot leave before it ends; practice has none.
+    pub async fn create(&self, mut battle: Battle, at: Option<Spot>) -> Result<u64, BattleError> {
+        battle.state.encounter = at.is_some();
         // Random, so that ids need no coordination between servers and knowing
         // one means being told. The top bit stays clear for Postgres.
         let id = rand::random_range(1..=i64::MAX as u64);
         let claim = rand::random();
         self.inner
             .store
-            .create(id, claim, &battle, engages)
+            .create(id, claim, &battle, at)
             .await
             .map_err(store_failed)?;
         // Another owner loads it with the first request.

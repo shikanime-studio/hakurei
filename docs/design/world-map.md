@@ -86,7 +86,7 @@ chapter's encounters land in the content crate. Walking is never locked.
 4. Death/defeat returns the player to the Shrine (non-lethal duel canon, lore
    §5). The server does this in the transaction that ends the battle.
 5. A player who starts a battle stays with it until it ends or they give up,
-   which counts as a defeat. Closing the game is no way out: they return to the
+   which ends the battle as a defeat. Closing the game is no way out: they return to the
    battle when they sign in.
 
 ## What this deliberately excludes

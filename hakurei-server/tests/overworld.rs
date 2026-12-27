@@ -9,7 +9,7 @@ use hakurei_server::world::lobby_service_server::LobbyService;
 use hakurei_server::world::overworld_service_server::OverworldService;
 use hakurei_server::world::{
     EndTurnRequest, GetLocationRequest, GetZoneRosterRequest, GiveUpRequest, Location,
-    SelectCharacterRequest,
+    ResetRequest, SelectCharacterRequest,
 };
 use tonic::Code;
 
@@ -169,6 +169,10 @@ async fn one_battle_at_a_time(server: impl Fn() -> ServerState) {
         assert_eq!(refused.message(), "finish your battle first");
     }
 
+    let reset = req(&a, ResetRequest { battle_id });
+    let reset = restarted.battle_service().reset(reset).await.unwrap_err();
+    assert_eq!(reset.code(), Code::FailedPrecondition, "no second chance");
+
     let give_up = || async {
         let there = restarted.overworld_service();
         let there = there.give_up(req(&a, GiveUpRequest {})).await;
@@ -177,8 +181,31 @@ async fn one_battle_at_a_time(server: impl Fn() -> ServerState) {
     let shrine = give_up().await;
     assert_eq!(shrine.zone_id, "hakurei_shrine");
     assert_eq!(shrine.battle_id, None);
+    let turn = req(&a, EndTurnRequest { battle_id });
+    let turn = restarted.battle_service().end_turn(turn).await.unwrap_err();
+    assert_eq!(turn.code(), Code::NotFound, "the battle is over");
     let lake = travel(&restarted, &a, "misty_lake").await.unwrap();
     assert_eq!(give_up().await, lake, "there is nothing to give up");
+}
+
+/// A player who leaves while they start a battle does one or the other.
+async fn starting_while_leaving(server: ServerState) {
+    for _ in 0..20 {
+        let a = player("a");
+        walk_to(&server, &a, "lake_ice").await;
+        let lobby = server.lobby_service();
+        let fight = SelectCharacterRequest {
+            class: REIMU,
+            ..Default::default()
+        };
+        let (left, fights) = tokio::join!(
+            travel(&server, &a, "hakurei_shrine"),
+            lobby.select_character(req(&a, fight)),
+        );
+        assert!(left.is_ok() != fights.is_ok(), "{left:?} {fights:?}");
+        let there = location(&server, &a).await;
+        assert_eq!(there.battle_id.is_some(), there.zone_id == "misty_lake");
+    }
 }
 
 #[tokio::test]
@@ -209,6 +236,7 @@ async fn the_database_agrees() {
     moves_at_the_same_time(server()).await;
     defeat(server()).await;
     one_battle_at_a_time(server).await;
+    starting_while_leaving(server()).await;
 
     let a = player("a");
     walk_to(&server(), &a, "lake_ice").await;

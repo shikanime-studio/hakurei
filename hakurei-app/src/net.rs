@@ -16,9 +16,8 @@ use std::sync::Arc;
 use std::thread;
 
 use hakurei_client::world::{
-    CastRequest, EndTurnRequest, EntityState, GetStateRequest, MoveRequest, ResetRequest,
-    SubscribeRequest, World, battle_service_client::BattleServiceClient,
-    lobby_service_client::LobbyServiceClient,
+    CastRequest, EndTurnRequest, EntityState, GetStateRequest, MoveRequest, SubscribeRequest,
+    World, battle_service_client::BattleServiceClient, lobby_service_client::LobbyServiceClient,
 };
 use tokio::sync::mpsc;
 
@@ -112,7 +111,6 @@ pub fn spawn_net_task(
     token: TokenSlot,
     mut join_rx: mpsc::UnboundedReceiver<Join>,
     mut cmd_rx: mpsc::UnboundedReceiver<Command>,
-    mut reset_rx: mpsc::UnboundedReceiver<()>,
     update_tx: mpsc::UnboundedSender<ProjectionUpdate>,
 ) {
     thread::spawn(move || {
@@ -129,9 +127,8 @@ pub fn spawn_net_task(
         rt.block_on(async move {
             while let Some(join) = join_rx.recv().await {
                 // Left over from the battle before.
-                while cmd_rx.try_recv().is_ok() || reset_rx.try_recv().is_ok() {}
-                // Later connections (Play Again, a lost connection) return to
-                // the same battle.
+                while cmd_rx.try_recv().is_ok() {}
+                // A new connection after a lost one returns to the same battle.
                 let (join, mut joined_battle_id) = match join {
                     Join::New(join) => (join, None),
                     Join::Back(id) => (JoinRequest::default(), Some(id)),
@@ -141,7 +138,6 @@ pub fn spawn_net_task(
                     &join,
                     &mut joined_battle_id,
                     &mut cmd_rx,
-                    &mut reset_rx,
                     &update_tx,
                     &token,
                 )
@@ -204,14 +200,13 @@ pub(crate) fn auth_interceptor(
     }
 }
 
-/// One connection lifetime. Returns true when the caller should reconnect
-/// (post-reset), false when the battle is left or cannot start.
+/// One connection lifetime. Returns true when the caller should reconnect,
+/// false when the battle is left or cannot start.
 async fn net_main(
     addr: &str,
     join: &JoinRequest,
     joined_battle_id: &mut Option<u64>,
     cmd_rx: &mut mpsc::UnboundedReceiver<Command>,
-    reset_rx: &mut mpsc::UnboundedReceiver<()>,
     update_tx: &mpsc::UnboundedSender<ProjectionUpdate>,
     token_slot: &TokenSlot,
 ) -> bool {
@@ -292,7 +287,6 @@ async fn net_main(
             return false;
         }
     }
-    while reset_rx.try_recv().is_ok() {}
 
     // Outgoing mutation clients (ADR-0007: one RPC per verb).
     let mut move_client = BattleServiceClient::with_interceptor(
@@ -304,10 +298,6 @@ async fn net_main(
         auth_interceptor(token_slot.clone()),
     );
     let mut turn_client = BattleServiceClient::with_interceptor(
-        channel.clone(),
-        auth_interceptor(token_slot.clone()),
-    );
-    let mut reset_client = BattleServiceClient::with_interceptor(
         channel.clone(),
         auth_interceptor(token_slot.clone()),
     );
@@ -364,21 +354,6 @@ async fn net_main(
                     Some(Command::Leave) => return false,
                     None => {
                         eprintln!("net: command channel closed, shutting down");
-                        return false;
-                    }
-                }
-            }
-            // Outgoing UI → server: battle reset.
-            reset = reset_rx.recv() => {
-                match reset {
-                    Some(()) => {
-                        if let Err(e) = reset_client.reset(ResetRequest { battle_id }).await {
-                            eprintln!("net: reset failed: {e}");
-                        }
-                        return true; // reconnect for a fresh Subscribe stream
-                    }
-                    None => {
-                        eprintln!("net: reset channel closed, shutting down");
                         return false;
                     }
                 }

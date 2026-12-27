@@ -181,7 +181,7 @@ erDiagram
   if the revision is still the one it read. `claim` is a random number that
   changes each time a server loads the battle (ADR-0011). `state` holds the
   scenario, the creator, the seats and the world, and `start` the world that
-  "Play again" returns to.
+  `Reset` returns a practice battle to.
 - `node` lists the live servers. `location` has no row for a player who never
   left the shrine.
 - A `character_sheet` row needs its `account` row first. `SelectCharacter`
