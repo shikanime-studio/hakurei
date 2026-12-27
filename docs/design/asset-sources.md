@@ -2,17 +2,19 @@
 
 Reference for sourcing sprites and VFX for the Hakurei client. Touhou
 character art is copyrighted (ZUN fan-use policy: non-commercial fan works
-only), so the repo vendors only CC0 assets and **falls back to
-faction-coloured primitives automatically** when a file is absent.
+only), so the repo vendors only CC0 assets and original drawings.
 
 ## Vendored assets
 
-- `hakurei-app/assets/tile_forest.png` — flat 2:1 isometric forest/grass
-  tile (128x64), drawn scaled to 64x32 per board cell by the gpui battle
-  view. Source: OpenGameArt "300 Isometric Overworld Tiles" pack
-  (<https://opengameart.org/content/300-isometric-overworld-tiles>), file
-  `overworld_-_forest_-_flat_128x64.png`, license **CC0 1.0**
-  (<https://creativecommons.org/publicdomain/zero/1.0/>).
+- `hakurei-app/assets/tile_forest_{0,1,2}.png`: 2:1 isometric forest tiles
+  (128x64), cut from the sheet `overworld_-_forest_-_flat_128x64.png` and masked
+  to the diamond. Source: OpenGameArt "300 Isometric Overworld Tiles" pack
+  (<https://opengameart.org/content/300-isometric-overworld-tiles>), license
+  **CC0 1.0** (<https://creativecommons.org/publicdomain/zero/1.0/>).
+- `hakurei-app/assets/sprites/*.svg`: original fan drawings of Reimu, Marisa,
+  Cirno and Remilia made for this project (characters © ZUN / Team Shanghai
+  Alice, used under the fan-use policy below). The `.png` files next to them are
+  2x renders, and are what the client loads.
 
 ## Sources
 
@@ -33,18 +35,12 @@ faction-coloured primitives automatically** when a file is absent.
 - **CC0:** no restriction, no attribution required (credited anyway above).
 - **CC-BY:** attribution required — record it here.
 
-## Drop-in convention
+## Adding art
 
-The gpui battle view loads `hakurei-app/assets/tile_forest.png` at runtime
-and keeps a flat-colour tile when the file is missing. To add art:
+Art is compiled into the client by `hakurei-app/src/art.rs`, so an installed
+client needs no asset directory.
 
 1. Find a CC0 asset (or ZUN-permitted art for non-commercial use).
-2. Record the exact URL + license in this file before importing.
-3. Drop the PNG under `hakurei-app/assets/` and reference it from the
-   relevant view — the fallback keeps the client working without it.
-
-## Ceiling (`ponytail:`)
-
-Only the CC0 board tile is vendored; entities are still coloured discs with
-HP labels. Swap in real character sprites (ZUN-permitted) when visual
-fidelity matters — the fallback path is already wired.
+2. Record the exact URL and license in this file before importing.
+3. Add the PNG under `hakurei-app/assets/` and to `art.rs`. A class without a
+   figure is drawn as a disc in its side's colour.
