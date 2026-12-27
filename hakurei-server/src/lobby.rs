@@ -7,9 +7,10 @@
 use std::collections::HashMap;
 
 use hakurei_core::progression::{
-    apply_spell_points, enemy_tier_for_level, milestone_budget_bonus, resolve_declared_kit,
+    apply_spell_points, easing_steps, milestone_budget_bonus, resolve_declared_kit,
+    spell_point_allowance,
 };
-use hakurei_core::world::character::{ClassId, spellcards_for_class};
+use hakurei_core::world::character::{ClassId, is_player_faction, spellcards_for_class};
 use hakurei_core::world::types::KitSpec;
 use hakurei_core::world::{MARISA, REIMU, World};
 use tonic::{Request, Response, Status};
@@ -101,7 +102,14 @@ impl LobbyService for LobbyServiceImpl {
             .await
             .map_err(storage_failed)?;
         let sheet = self.sheets.load(&subject).await.map_err(storage_failed)?;
-        let kit = loadout(&sheet, req.class, &req.declared_cards, &req.spell_points)?;
+        let deck = resolve_deck(&sheet, req.class, &req.declared_cards)?;
+        // Remember an authored build for the next battle.
+        let authored = if req.spell_points.is_empty() {
+            None
+        } else {
+            Some(named_build(&deck, sheet.level, &req.spell_points)?)
+        };
+        let kit = with_build(deck, authored.as_ref().unwrap_or(&sheet.spell_points));
 
         let (entity, battle_id) = match req.battle_id {
             Some(id) => {
@@ -116,15 +124,16 @@ impl LobbyService for LobbyServiceImpl {
                 let scenario = zone
                     .and_then(|z| z.encounter)
                     .unwrap_or(&self.default_scenario);
-                let (scenario, world) = seed_world(scenario, sheet.level);
-                let (battle, entity) = Battle::new(scenario, world, &subject, req.class, kit)?;
+                let (scenario, mut world) = seed_world(scenario, sheet.level, &sheet.losses);
+                equip_party(&mut world, &sheet)?;
+                let (mut battle, entity) = Battle::new(scenario, world, &subject, req.class, kit)?;
+                battle.state.level = Some(sheet.level);
                 (entity, self.battles.create(battle).await?)
             }
         };
-        // Remember an authored build for the next battle.
-        if !req.spell_points.is_empty() {
+        if let Some(build) = authored {
             self.sheets
-                .save_build(&subject, &req.spell_points)
+                .save_build(&subject, &card_names(req.class), &build)
                 .await
                 .map_err(storage_failed)?;
         }
@@ -144,48 +153,101 @@ impl LobbyService for LobbyServiceImpl {
     }
 }
 
-/// The kit a player brings: the cards they declared, widened by their level and
-/// raised by their spell points. A bad declaration is an error, never a
-/// silently different kit (#401, #317).
-fn loadout(
+/// The cards a player declared for `class`, as many as their level allows, and
+/// the budgets of that level. A bad declaration is an error, never a silently
+/// different kit (#401).
+fn resolve_deck(
     sheet: &CharacterSheet,
     class: ClassId,
     declared_cards: &[String],
-    spell_points: &HashMap<u32, u32>,
 ) -> Result<KitSpec, Status> {
     let mut kit = resolve_declared_kit(class, sheet.kit_tier(), declared_cards).map_err(|e| {
-        let full: Vec<_> = spellcards_for_class(class)
-            .into_iter()
-            .map(|c| c.name)
-            .collect();
+        let full = card_names(class);
         Status::invalid_argument(format!("declared_cards: {e}; full class kit: {full:?}"))
     })?;
     let (ap, mp) = milestone_budget_bonus(sheet.level);
     kit.budgets = (kit.budgets.0 + ap, kit.budgets.1 + mp);
-    if spell_points.is_empty() {
-        return Ok(apply_spell_points(kit, &sheet.spell_points));
-    }
-    let cards = kit.spellcards.len();
-    for (&card, &points) in spell_points {
-        if card as usize >= cards || points > SPELL_POINT_CAP {
-            return Err(Status::invalid_argument(format!(
-                "spell_points: key {card} value {points} is outside the resolved deck \
-                 ({cards} cards, point cap {SPELL_POINT_CAP})"
-            )));
+    Ok(kit)
+}
+
+fn card_names(class: ClassId) -> Vec<String> {
+    spellcards_for_class(class)
+        .into_iter()
+        .map(|c| c.name.into_owned())
+        .collect()
+}
+
+/// Check an authored build, which names cards by their place in the deck, and
+/// turn it into one by card name, which stays true when the deck changes (#317).
+fn named_build(
+    deck: &KitSpec,
+    level: u32,
+    spell_points: &HashMap<u32, u32>,
+) -> Result<HashMap<String, u32>, Status> {
+    let cards = deck.spellcards.len();
+    let mut build = HashMap::new();
+    for (&index, &points) in spell_points {
+        match deck.spellcards.get(index as usize) {
+            Some(card) if points <= SPELL_POINT_CAP => {
+                build.insert(card.name.to_string(), points);
+            }
+            _ => {
+                return Err(Status::invalid_argument(format!(
+                    "spell_points: key {index} value {points} is outside the resolved deck \
+                     ({cards} cards, point cap {SPELL_POINT_CAP})"
+                )));
+            }
         }
     }
-    Ok(apply_spell_points(kit, spell_points))
+    let (spent, allowance) = (build.values().sum::<u32>(), spell_point_allowance(level));
+    if spent > allowance {
+        return Err(Status::invalid_argument(format!(
+            "spell_points: {spent} points spent, level {level} has {allowance}"
+        )));
+    }
+    Ok(build)
+}
+
+/// Raise the cards in `deck` that `build` puts points into.
+fn with_build(deck: KitSpec, build: &HashMap<String, u32>) -> KitSpec {
+    let points = (0..)
+        .zip(&deck.spellcards)
+        .filter_map(|(i, card)| Some((i, *build.get(card.name.as_ref())?)))
+        .collect();
+    apply_spell_points(deck, &points)
+}
+
+/// Give every player character the kit of the player's level. The one they pick
+/// then gets their declared deck; the others must not be stronger than it.
+fn equip_party(world: &mut World, sheet: &CharacterSheet) -> Result<(), Status> {
+    let party: Vec<_> = world
+        .entities
+        .values()
+        .filter(|e| is_player_faction(e.faction))
+        .map(|e| (e.id, e.class))
+        .collect();
+    for (id, class) in party {
+        let deck = resolve_deck(sheet, class, &[])?;
+        world.equip(id, with_build(deck, &sheet.spell_points));
+    }
+    Ok(())
 }
 
 /// A fresh world for a scenario, with enemies scaled to the player's level
-/// (#364). Unknown names fall back to the skirmish.
-fn seed_world(name: &str, level: u32) -> (&'static str, World) {
+/// (#364) and eased by their recent `losses` in it. Unknown names fall back to the
+/// skirmish.
+pub(crate) fn seed_world(
+    name: &str,
+    level: u32,
+    losses: &HashMap<String, u32>,
+) -> (&'static str, World) {
     let scenario = hakurei_content::find_scenario(name);
     let mut world = scenario
         .build()
         .unwrap_or_else(|e| panic!("shipped scenario is invalid: {e}"));
     hakurei_content::attach_boss_phases(&mut world, 3);
-    let tier = enemy_tier_for_level(level);
-    hakurei_content::apply_enemy_tier_scaling(&mut world, tier, scenario.name);
+    let losses = losses.get(scenario.name).copied().unwrap_or(0);
+    let steps = easing_steps(losses);
+    hakurei_content::apply_enemy_scaling(&mut world, level, steps, scenario.name);
     (scenario.name, world)
 }
