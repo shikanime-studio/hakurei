@@ -8,6 +8,7 @@ use sqlx::types::Json;
 
 use crate::battle::{Battle, BattleState};
 use crate::sheet::SheetStore;
+use crate::story::StoryStore;
 use hakurei_core::world::World;
 
 #[derive(Debug)]
@@ -36,16 +37,21 @@ impl From<sqlx::Error> for StoreError {
 }
 
 /// Without a pool, battles live only in their actors and results go to the
-/// in-memory sheets.
+/// in-memory stores.
 #[derive(Clone)]
 pub struct BattleStore {
     pool: Option<PgPool>,
     sheets: SheetStore,
+    story: StoryStore,
 }
 
 impl BattleStore {
-    pub fn new(pool: Option<PgPool>, sheets: SheetStore) -> Self {
-        Self { pool, sheets }
+    pub fn new(pool: Option<PgPool>, sheets: SheetStore, story: StoryStore) -> Self {
+        Self {
+            pool,
+            sheets,
+            story,
+        }
     }
 
     /// Save a new battle at revision 0, claimed by the caller.
@@ -96,6 +102,7 @@ impl BattleStore {
         let Some(pool) = &self.pool else {
             for (subject, outcome) in &results {
                 self.sheets.credit_in_memory(subject, outcome);
+                self.story.credit_in_memory(subject, outcome);
             }
             return Ok(());
         };
@@ -119,10 +126,11 @@ impl BattleStore {
         if save.execute(&mut *tx).await?.rows_affected() == 0 {
             return Err(StoreError::Conflict);
         }
-        // Ordered by subject, so two battles that end together lock the sheets
+        // Ordered by subject, so two battles that end together lock the rows
         // they share in the same order.
         for (subject, outcome) in &results {
             SheetStore::credit(&mut tx, subject, outcome).await?;
+            StoryStore::credit(&mut tx, subject, outcome).await?;
         }
         tx.commit().await?;
         Ok(())

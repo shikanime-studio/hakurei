@@ -264,6 +264,30 @@ message ResolveEncounterResponse {
   string zone_id = 1;
 }
 
+// ---------------------------------------------------------------------------
+// StoryService: the caller's place in the story. The steps and their text are
+// content that the client has too (hakurei_content::story).
+// ---------------------------------------------------------------------------
+
+service StoryService {
+  rpc GetStory(GetStoryRequest) returns (StoryProgress);
+  // Finish the current step after hearing it out. The caller must stand in its
+  // zone. Steps that ask for a duel are finished by winning it instead.
+  rpc FinishTalk(FinishTalkRequest) returns (StoryProgress);
+}
+
+message GetStoryRequest {}
+
+message FinishTalkRequest {
+  // The step the player heard, so that a repeated request finishes only one.
+  string step = 1;
+}
+
+message StoryProgress {
+  // The last step the caller finished. Absent: the story has not begun.
+  optional string finished_step = 1;
+}
+
 // #79 progression loop: the caller's account-level sheet.
 message GetProgressRequest {}
 message GetProgressResponse {

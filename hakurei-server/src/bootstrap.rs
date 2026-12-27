@@ -22,9 +22,11 @@ use crate::cluster::Cluster;
 use crate::lobby::LobbyServiceImpl;
 use crate::overworld::OverworldServiceImpl;
 use crate::sheet::SheetStore;
+use crate::story::{StoryServiceImpl, StoryStore};
 use crate::world::battle_service_server::BattleServiceServer;
 use crate::world::lobby_service_server::LobbyServiceServer;
 use crate::world::overworld_service_server::OverworldServiceServer;
+use crate::world::story_service_server::StoryServiceServer;
 
 /// Pause before the server plays a turn, unless `HAKUREI_AI_PACE_MS` is set.
 const DEFAULT_AI_PACE: Duration = Duration::from_millis(600);
@@ -35,6 +37,7 @@ pub struct ServerState {
     pub battles: Battles,
     pub cluster: Cluster,
     pub sheets: SheetStore,
+    pub story: StoryStore,
     pub accounts: AccountStore,
     pub overworld: OverworldServiceImpl,
     pub default_scenario: String,
@@ -70,11 +73,13 @@ impl ServerState {
     /// process.
     pub fn new(pool: Option<PgPool>, ai_pace: Duration, cluster: Cluster) -> Self {
         let sheets = SheetStore::new(pool.clone());
-        let store = BattleStore::new(pool.clone(), sheets.clone());
+        let story = StoryStore::new(pool.clone());
+        let store = BattleStore::new(pool.clone(), sheets.clone(), story.clone());
         Self {
             battles: Battles::new(store, ai_pace, cluster.clone()),
             cluster,
             sheets,
+            story,
             accounts: AccountStore::new(pool.clone()),
             overworld: OverworldServiceImpl::new(pool),
             default_scenario: "skirmish".into(),
@@ -101,7 +106,15 @@ impl ServerState {
             sheets: self.sheets.clone(),
             accounts: self.accounts.clone(),
             overworld: self.overworld.clone(),
+            story: self.story.clone(),
             default_scenario: self.default_scenario.clone(),
+        }
+    }
+
+    pub fn story_service(&self) -> StoryServiceImpl {
+        StoryServiceImpl {
+            story: self.story.clone(),
+            overworld: self.overworld.clone(),
         }
     }
 }
@@ -126,6 +139,7 @@ pub struct Services {
     pub battle: Guarded<BattleServiceServer<BattleServiceImpl>>,
     pub lobby: Guarded<LobbyServiceServer<LobbyServiceImpl>>,
     pub overworld: Guarded<OverworldServiceServer<OverworldServiceImpl>>,
+    pub story: Guarded<StoryServiceServer<StoryServiceImpl>>,
 }
 
 /// Build the services over `state`. They require a bearer token when
@@ -163,6 +177,12 @@ pub async fn services(state: &ServerState) -> Result<Services, String> {
             OverworldServiceServer::new(state.overworld.clone())
                 .max_decoding_message_size(decode)
                 .max_encoding_message_size(encode),
+            interceptor.clone(),
+        ),
+        story: InterceptedService::new(
+            StoryServiceServer::new(state.story_service())
+                .max_decoding_message_size(decode)
+                .max_encoding_message_size(encode),
             interceptor,
         ),
     })
@@ -186,6 +206,7 @@ pub async fn serve(
         .add_service(services.battle)
         .add_service(services.lobby)
         .add_service(services.overworld)
+        .add_service(services.story)
         .serve_with_incoming_shutdown(TcpListenerStream::new(listener), state.cluster.stopped());
     let mut serving = pin!(serving);
     // The listener already accepts, so requests from other servers just wait.

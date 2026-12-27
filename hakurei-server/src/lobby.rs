@@ -21,6 +21,7 @@ use crate::battles::Battles;
 use crate::cluster::{self, Cluster};
 use crate::overworld::OverworldServiceImpl;
 use crate::sheet::{CharacterSheet, SheetStore};
+use crate::story::StoryStore;
 use crate::world::lobby_service_server::LobbyService;
 use crate::world::{
     CharacterInfo, GetProgressRequest, GetProgressResponse, GetSessionRequest, GetSessionResponse,
@@ -41,6 +42,8 @@ pub struct LobbyServiceImpl {
     pub accounts: AccountStore,
     /// Battles take their scenario from the zone the player stands in.
     pub overworld: OverworldServiceImpl,
+    /// Unless the story asks for a certain duel there.
+    pub story: StoryStore,
     /// The scenario for zones without an encounter of their own.
     pub default_scenario: String,
 }
@@ -130,9 +133,14 @@ impl LobbyService for LobbyServiceImpl {
                 (entity, id)
             }
             None => {
-                let zone = hakurei_content::find_zone(&self.overworld.zone_of(&subject).await?);
-                let scenario = zone
-                    .and_then(|z| z.encounter)
+                let zone = self.overworld.zone_of(&subject).await?;
+                let finished = self
+                    .story
+                    .finished(&subject)
+                    .await
+                    .map_err(storage_failed)?;
+                let scenario = hakurei_content::story::story_fight(finished.as_deref(), &zone)
+                    .or_else(|| hakurei_content::find_zone(&zone).and_then(|z| z.encounter))
                     .unwrap_or(&self.default_scenario);
                 let (scenario, world) = seed_world(scenario, sheet.level);
                 let (battle, entity) = Battle::new(scenario, world, &subject, req.class, kit)?;

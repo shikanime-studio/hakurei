@@ -17,8 +17,7 @@
 //! and phase depth.
 
 use hakurei_core::world::character::{
-    CIRNO, FACTION_FOREST, FACTION_HAKUREI, FACTION_SDM, Spellcard, budget_for_class,
-    spellcards_for_class,
+    CIRNO, FACTION_FOREST, FACTION_HAKUREI, FACTION_SDM, Spellcard,
 };
 use hakurei_core::world::grid::Coord;
 use hakurei_core::world::types::{KitSpec, World};
@@ -44,8 +43,10 @@ fn is_player_team(f: hakurei_core::world::FactionId) -> bool {
 /// mirrors the gate's `tier_kit` exactly so gate telemetry and live mobs
 /// stay identical; closing that player-side kit gap is tracked on #364.
 fn mob_tier_kit(class: hakurei_core::world::character::ClassId, tier: u32) -> KitSpec {
-    let full = spellcards_for_class(class);
-    let budget = budget_for_class(class);
+    let KitSpec {
+        spellcards: full,
+        budgets: budget,
+    } = crate::kit_for_class(class);
     let n_cards = match tier {
         0..=2 => 1,
         3..=6 => 2,
@@ -86,6 +87,7 @@ fn mob_tier_kit(class: hakurei_core::world::character::ClassId, tier: u32) -> Ki
 /// BEFORE any battle starts; the boss-phase attachment inside reads the
 /// post-scaling boss max HP (#141), so it must be the LAST word on boss HP.
 pub fn apply_enemy_tier_scaling(w: &mut World, tier: u32, scenario: &str) {
+    crate::equip_content_classes(w);
     // Endgame composition pressure (#368/#364): bamboo's ambush fairy joins
     // the boss pair at the top rung — the grove demands split attention.
     // Authored lower-rung fields are untouched (the intro stays winnable).

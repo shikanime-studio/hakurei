@@ -12,15 +12,49 @@
 pub mod boss_attachments;
 pub mod campaign;
 pub mod meiling;
+pub mod netherworld;
 pub mod scenarios;
+pub mod story;
 pub mod templates;
 pub mod tier_scaling;
 
 pub use boss_attachments::{attach_boss_phases, remilia_sdm_phases};
 pub use campaign::{CHAPTERS, Chapter, Progress, available_chapters, complete, find_chapter};
 pub use meiling::{MEILING, meiling_kit, meiling_spellcards, sdm_front_garden};
+pub use netherworld::{YOUMU, YUYUKO};
 pub use scenarios::{
     ZONE_SHRINE, ZONES, Zone, ZoneRole, all_scenarios, find_scenario, find_zone, scenario_story,
 };
+pub use story::{Line, Objective, STEPS, Step, current_step, find_step};
 pub use templates::{Boss, EncounterSpec, MapPreset, MobGroup, build_encounter, kit_overrides};
 pub use tier_scaling::apply_enemy_tier_scaling;
+
+use hakurei_core::world::character::{ClassId, budget_for_class, spellcards_for_class};
+use hakurei_core::world::types::{KitSpec, World};
+
+/// The full kit of a class, whether core or this crate defines it.
+pub fn kit_for_class(class: ClassId) -> KitSpec {
+    match class {
+        MEILING => meiling_kit(),
+        YOUMU => netherworld::youmu_kit(),
+        YUYUKO => netherworld::yuyuko_kit(),
+        _ => KitSpec {
+            spellcards: spellcards_for_class(class),
+            budgets: budget_for_class(class),
+        },
+    }
+}
+
+/// Give the classes that only this crate knows their cards. Core spawns them
+/// with an empty hand.
+pub fn equip_content_classes(world: &mut World) {
+    let unarmed: Vec<_> = world
+        .entities
+        .values()
+        .filter(|e| e.spellcard_set.is_empty())
+        .map(|e| (e.id, e.class))
+        .collect();
+    for (id, class) in unarmed {
+        world.equip(id, kit_for_class(class));
+    }
+}

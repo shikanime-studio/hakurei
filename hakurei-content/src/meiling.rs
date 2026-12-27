@@ -92,14 +92,14 @@ pub fn sdm_front_garden() -> Scenario {
                 class: MEILING,
                 faction: FACTION_MOUNTAIN,
                 pos: (9, 5),
-                hp_override: None,
+                hp_override: Some(80),
             },
             Spawn {
                 id: 3,
                 class: CIRNO,
                 faction: FACTION_MOUNTAIN,
                 pos: (10, 7),
-                hp_override: None,
+                hp_override: Some(60),
             },
         ],
     }

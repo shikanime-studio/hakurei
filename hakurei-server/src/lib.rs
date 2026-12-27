@@ -4,7 +4,7 @@
 //! - `battles` — the battles this server has in memory
 //! - `cluster` — which server owns which battle, and how to reach it
 //! - `battle_store`, `sheet`, `accounts`, `economy` — what is saved, over `db`
-//! - `battle_service`, `lobby`, `overworld` — the gRPC services
+//! - `battle_service`, `lobby`, `overworld`, `story` — the gRPC services
 //! - `bootstrap` — wires the services together
 //! - `auth`, `transport`, `obs` — bearer tokens, TLS and limits, telemetry
 
@@ -22,6 +22,7 @@ pub mod lobby;
 pub mod obs;
 pub mod overworld;
 pub mod sheet;
+pub mod story;
 pub mod transport;
 
 pub use bootstrap::{ServerState, serve, serve_ephemeral, services};
