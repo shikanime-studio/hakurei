@@ -387,10 +387,13 @@ mod tests {
 // ---------- #431: gpui deck declaration screen ----------
 
 use gpui::{
-    Context, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
-    StatefulInteractiveElement, Styled, WeakEntity,
+    Context, FontWeight, IntoElement, ParentElement, Render, SharedString,
+    StatefulInteractiveElement, Styled, WeakEntity, div, img, px, rgb,
 };
 use tokio::sync::mpsc;
+
+use crate::char_select::character_name;
+use crate::{art, danmaku, theme};
 
 /// gpui view: declare the duel deck — pick exactly `cap` cards from the
 /// class table, then confirm. Confirm sends the validated `DeckChoice`.
@@ -430,134 +433,123 @@ impl DeckScreen {
     }
 }
 
+impl DeckScreen {
+    fn card(&self, card: &Spellcard) -> impl IntoElement + use<> {
+        let this = self.this.clone();
+        let name = card.name.to_string();
+        let chosen = self.chosen.contains(&name);
+        let (desc, quote) = spellcard_flavor(&card.name).unwrap_or(("", ""));
+        theme::spell_card(
+            SharedString::from(name.clone()),
+            &name,
+            card.ap_cost,
+            &card.effect,
+            danmaku::style(self.class).color,
+            chosen,
+        )
+        .w(px(204.0))
+        .min_h(px(196.0))
+        .child(
+            div()
+                .text_sm()
+                .font_weight(FontWeight::BOLD)
+                .child(effect_label(&card.effect)),
+        )
+        .child(div().text_sm().line_height(px(19.0)).child(desc))
+        .child(
+            div()
+                .text_xs()
+                .line_height(px(17.0))
+                .text_color(rgb(theme::SUMI_SOFT))
+                .child(format!("“{quote}”")),
+        )
+        .child(
+            div()
+                .mt_auto()
+                .text_sm()
+                .text_color(rgb(if chosen {
+                    theme::VERMILION
+                } else {
+                    theme::SUMI_SOFT
+                }))
+                .font_weight(FontWeight::BOLD)
+                .child(if chosen {
+                    "✓ In your deck"
+                } else {
+                    "Add to deck"
+                }),
+        )
+        .on_click(move |_, _, cx| {
+            if let Some(this) = &this {
+                let _ = this.update(cx, |view, cx| {
+                    view.toggle(&name);
+                    cx.notify();
+                });
+            }
+        })
+    }
+}
+
 impl Render for DeckScreen {
     fn render(&mut self, _window: &mut gpui::Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        let this = self.this.clone();
         let table = spellcards_for_class(self.class);
         let cap = cap_for_level(self.class, self.level);
-        let status = match validate_declaration(self.class, self.level, &self.chosen) {
-            Ok(_) => format!("Deck valid — {cap} cards declared"),
-            Err(e) => e,
+        let ready = validate_declaration(self.class, self.level, &self.chosen).is_ok();
+        let this = self.this.clone();
+        let label = "Enter battle";
+        let confirm = if ready {
+            theme::primary("deck-confirm", label).on_click(move |_, _, cx| {
+                if let Some(this) = &this {
+                    let _ = this.update(cx, |view, cx| {
+                        if let Ok(choice) =
+                            validate_declaration(view.class, view.level, &view.chosen)
+                        {
+                            let _ = view.confirm_tx.send(choice);
+                            cx.notify();
+                        }
+                    });
+                }
+            })
+        } else {
+            theme::primary_disabled("deck-confirm", label)
         };
-        let cards: Vec<gpui::AnyElement> = table
-            .iter()
-            .map(|card| {
-                let this = this.clone();
-                let name = card.name.to_string();
-                let chosen = self.chosen.contains(&name);
-                let (desc, quote) = spellcard_flavor(&card.name).unwrap_or(("", ""));
-                gpui::div()
-                    .id(SharedString::from(card.name.to_string()))
-                    .m_1()
-                    .w(gpui::px(200.0))
-                    .p_2()
-                    .border_1()
-                    .rounded_md()
-                    .border_color(if chosen {
-                        gpui::rgb(0x66ccff)
-                    } else {
-                        gpui::rgb(0x666666)
-                    })
-                    .bg(if chosen {
-                        gpui::rgb(0x223044)
-                    } else {
-                        gpui::rgb(0x1d2026)
-                    })
-                    .cursor_pointer()
+        div()
+            .size_full()
+            .relative()
+            .overflow_hidden()
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap_8()
+            .bg(rgb(theme::NIGHT))
+            .text_color(rgb(theme::TEXT))
+            .children(art::backdrop_layer("hakurei_shrine"))
+            .child(theme::shade(0.0, 0xd8, 0x90))
+            .children(
+                art::class_figure(self.class, 260.0)
+                    .map(|f| img(f).flex_none().w(px(195.0)).h(px(260.0))),
+            )
+            .child(
+                div()
                     .flex()
                     .flex_col()
-                    .gap_1()
+                    .gap_4()
                     .child(
-                        gpui::div()
-                            .text_sm()
-                            .text_color(if chosen {
-                                gpui::rgb(0x9fd4ff)
-                            } else {
-                                gpui::rgb(0xf0f0f0)
-                            })
-                            .child(format!("{}{}", card.name, if chosen { "  ✓" } else { "" })),
-                    )
-                    .child(
-                        gpui::div()
-                            .flex()
-                            .flex_row()
-                            .gap_2()
-                            .text_xs()
-                            .text_color(gpui::rgb(0xffd479))
-                            .child(format!("{} AP", card.ap_cost))
-                            .child(gpui::div().text_color(gpui::rgb(0xa8c7a8)).child(format!(
-                                "range {} · {}",
-                                card.range,
-                                aoe_label(&card.aoe)
+                        div()
+                            .child(theme::title("Declare your spell cards").text_2xl())
+                            .child(div().text_sm().text_color(rgb(theme::MUTED)).child(format!(
+                                "{} of {cap} chosen. {} may bring {cap} into this duel.",
+                                self.chosen.len(),
+                                character_name(self.class),
                             ))),
                     )
                     .child(
-                        gpui::div()
-                            .text_xs()
-                            .text_color(gpui::rgb(0xd8d8d8))
-                            .child(format!("{}: {}", effect_label(&card.effect), desc)),
+                        div()
+                            .flex()
+                            .gap_3()
+                            .children(table.iter().map(|c| self.card(c))),
                     )
-                    .child(
-                        gpui::div()
-                            .text_xs()
-                            .italic()
-                            .text_color(gpui::rgb(0x8a8f98))
-                            .child(format!("“{quote}”")),
-                    )
-                    .on_click(move |_, _, cx| {
-                        let name = name.clone();
-                        if let Some(this) = this.clone() {
-                            let _ = this.update(cx, move |view, cx| {
-                                view.toggle(&name);
-                                cx.notify();
-                            });
-                        }
-                    })
-                    .into_any_element()
-            })
-            .collect();
-        let confirm_label = "Declare the deck and fight".to_string();
-        gpui::div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap_3()
-            .bg(gpui::rgb(0x191b1f))
-            .text_color(gpui::rgb(0xf0f0f0))
-            .child(gpui::div().text_2xl().child(format!(
-                "{} — declare your deck ({cap} cards)",
-                crate::char_select::character_name(self.class)
-            )))
-            .child(gpui::div().text_sm().text_color(gpui::rgb(0x8a8f98)).child(
-                "Click a card to add or remove it. Each card shows its AP cost, range, and effect.",
-            ))
-            .child(gpui::div().flex().flex_row().flex_wrap().children(cards))
-            .child(gpui::div().text_sm().child(status))
-            .child(
-                gpui::div()
-                    .id("deck-confirm")
-                    .mt_2()
-                    .px_6()
-                    .py_2()
-                    .border_1()
-                    .border_color(gpui::rgb(0x888888))
-                    .cursor_pointer()
-                    .child(confirm_label)
-                    .on_click(move |_, _, cx| {
-                        if let Some(this) = this.clone() {
-                            let _ = this.update(cx, move |view, cx| {
-                                if let Ok(choice) =
-                                    validate_declaration(view.class, view.level, &view.chosen)
-                                {
-                                    let _ = view.confirm_tx.send(choice);
-                                    cx.notify();
-                                }
-                            });
-                        }
-                    }),
+                    .child(div().flex().child(confirm)),
             )
-            .into_any_element()
     }
 }

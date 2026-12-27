@@ -1,0 +1,48 @@
+# Art Direction
+
+How Hakurei looks and feels. The code is in `hakurei-app/src/theme.rs` (colours,
+type, buttons, cards), `art.rs` (figures and backdrops) and `danmaku.rs`.
+
+## Idea
+
+Gensokyo is quiet, and danmaku is loud. Screens are night, paper and ink, so
+that the only bright, moving things are the bullets and what the player should
+look at.
+
+## Rules
+
+- **Night and paper.** The world sits on a deep indigo night. Anything to read
+  or choose is a sheet of paper with ink on it.
+- **Vermilion is for acting.** One vermilion button per screen: the main action.
+- **Gold is for now.** It marks whose turn it is and what is selected.
+- **Serif for names, sans serif for reading.** Shippori Mincho sets titles, names
+  and spell cards. Zen Kaku Gothic New sets everything else. A kanji may
+  decorate, but never carries meaning that is not also in English.
+- **Every zone has its own view and ground**, tied to its incident: scarlet dusk
+  at the mansion, pale cherry and snow in the Netherworld.
+- **Flat shapes, one ink outline, one shade.** Figures are chibi, 3:4, with the
+  feet at the bottom centre. Backdrops have no outline, so figures stand out.
+  Bands of mist, as on painted screens, tie the backdrops together.
+
+## Danmaku
+
+A caster is known by the shape of the bullets first and their colour second, so
+colour is never the only cue.
+
+| Caster  | Shape  | Colour     |
+| ------- | ------ | ---------- |
+| Reimu   | Amulet | Red        |
+| Marisa  | Star   | Yellow     |
+| Cirno   | Shard  | Ice blue   |
+| Remilia | Bat    | Crimson    |
+| Others  | Orb    | Violet     |
+
+A cast declares its card by name, sends bullets from the caster to the cells it
+hits, and bursts there with the damage. It takes about a second and never blocks
+input. A cell that will be hit next turn must look the same for every caster and
+in every zone.
+
+## Fan work
+
+The title and sign-in screens say that the game is an unofficial fan work.
+`asset-sources.md` lists the rules and the source of every asset.

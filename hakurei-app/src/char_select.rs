@@ -1,17 +1,45 @@
-//! gpui character select screen (#430 — port of the old Bevy roster).
+//! Character select (#430).
 //!
-//! Renders the roster as buttons; a click sends the chosen class id over
-//! `select_tx` and the shell advances the state machine. The deck picker that
-//! used to live in this file moves to the deck screen port (#431).
+//! A click sends the chosen class id over `select_tx` and the shell advances
+//! the state machine.
 
 use gpui::{
     Context, InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement,
-    Styled, WeakEntity,
+    Styled, WeakEntity, div, img, px, rgb, rgba,
 };
 use hakurei_core::world as core;
+use hakurei_core::world::character::budget_for_class;
 use tokio::sync::mpsc;
 
-const ROSTER: &[(u32, &str)] = &[(core::REIMU, "Reimu"), (core::MARISA, "Marisa")];
+use crate::{art, danmaku, theme};
+
+struct Entry {
+    class: u32,
+    name: &'static str,
+    kanji: &'static str,
+    title: &'static str,
+    style: &'static str,
+    wheel: &'static str,
+}
+
+const ROSTER: &[Entry] = &[
+    Entry {
+        class: core::REIMU,
+        name: "Reimu Hakurei",
+        kanji: "博麗霊夢",
+        title: "Shrine maiden of the border",
+        style: "Amulets that seal one foe, a blast around her, and a push to keep danger away.",
+        wheel: "wheel-reimu",
+    },
+    Entry {
+        class: core::MARISA,
+        name: "Marisa Kirisame",
+        kanji: "霧雨魔理沙",
+        title: "Ordinary magician of the forest",
+        style: "Long range and raw power. One Master Spark spends most of a turn.",
+        wheel: "wheel-marisa",
+    },
+];
 
 pub fn character_name(class: u32) -> &'static str {
     match class {
@@ -25,7 +53,6 @@ pub fn character_name(class: u32) -> &'static str {
 
 pub struct CharSelect {
     select_tx: mpsc::UnboundedSender<u32>,
-    selected: Option<u32>,
     pub(crate) this: Option<WeakEntity<CharSelect>>,
 }
 
@@ -33,61 +60,108 @@ impl CharSelect {
     pub fn new(select_tx: mpsc::UnboundedSender<u32>) -> Self {
         Self {
             select_tx,
-            selected: None,
             this: None,
         }
+    }
+
+    fn portrait(&self, entry: &'static Entry) -> impl IntoElement + use<> {
+        let select_tx = self.select_tx.clone();
+        let class = entry.class;
+        let (ap, mp) = budget_for_class(class);
+        let budget = |value: u32, label: &'static str| {
+            div()
+                .flex()
+                .items_baseline()
+                .gap_1()
+                .child(theme::title(value.to_string()).text_xl())
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(rgb(theme::SUMI_SOFT))
+                        .child(label),
+                )
+        };
+        div()
+            .id(class as usize)
+            .w(px(400.0))
+            .flex()
+            .flex_col()
+            .rounded_sm()
+            .border_2()
+            .border_color(rgba(0xffffff30))
+            .bg(rgba(theme::NIGHT << 8 | 0xf0))
+            .hover(|s| s.border_color(rgb(theme::GOLD)))
+            .cursor_pointer()
+            .on_click(move |_, _, _| {
+                let _ = select_tx.send(class);
+            })
+            .child(
+                div()
+                    .relative()
+                    .h(px(330.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(danmaku::wheel(entry.wheel, danmaku::style(class), 150.0))
+                    .children(
+                        art::class_figure(class, 300.0).map(|f| img(f).w(px(225.0)).h(px(300.0))),
+                    ),
+            )
+            .child(
+                theme::paper()
+                    .border_color(rgb(danmaku::style(class).color))
+                    .p_4()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .flex()
+                            .items_baseline()
+                            .justify_between()
+                            .child(theme::title(entry.name).text_2xl())
+                            .child(theme::title(entry.kanji).text_color(rgb(theme::VERMILION))),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(rgb(theme::SUMI_SOFT))
+                            .child(entry.title),
+                    )
+                    .child(div().text_sm().line_height(px(21.0)).child(entry.style))
+                    .child(
+                        div()
+                            .pt_1()
+                            .flex()
+                            .gap_5()
+                            .child(budget(ap, "action points"))
+                            .child(budget(mp, "steps")),
+                    ),
+            )
     }
 }
 
 impl Render for CharSelect {
     fn render(&mut self, _window: &mut gpui::Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        let this = self.this.clone();
-        let buttons: Vec<gpui::AnyElement> = ROSTER
-            .iter()
-            .map(|(class, name)| {
-                let this = this.clone();
-                let selected = self.selected == Some(*class);
-                gpui::div()
-                    .id(*class as usize)
-                    .m_2()
-                    .px_6()
-                    .py_3()
-                    .border_1()
-                    .border_color(if selected {
-                        gpui::rgb(0x66ccff)
-                    } else {
-                        gpui::rgb(0x888888)
-                    })
-                    .cursor_pointer()
-                    .child(format!("{name}{}", if selected { " ✓" } else { "" }))
-                    .on_click(move |_, _, cx| {
-                        if let Some(this) = this.clone() {
-                            let _ = this.update(cx, move |view, cx| {
-                                view.selected = Some(*class);
-                                let _ = view.select_tx.send(*class);
-                                cx.notify();
-                            });
-                        }
-                    })
-                    .into_any_element()
-            })
-            .collect();
-        gpui::div()
+        div()
             .size_full()
+            .relative()
+            .overflow_hidden()
             .flex()
             .flex_col()
             .items_center()
             .justify_center()
-            .bg(gpui::rgb(0x191b1f))
-            .text_color(gpui::rgb(0xf0f0f0))
-            .child(gpui::div().text_2xl().child("Choose your character"))
+            .gap_5()
+            .text_color(rgb(theme::TEXT))
+            .children(art::backdrop_layer("hakurei_shrine"))
+            .child(theme::shade(0.0, 0xc0, 0x60))
+            .child(theme::title("Who will settle this incident?").text_3xl())
             .child(
-                gpui::div()
-                    .text_sm()
-                    .text_color(gpui::rgb(0x8a8f98))
-                    .child("Your pick decides which spellcards you can declare next."),
+                div()
+                    .flex()
+                    .gap_8()
+                    .children(ROSTER.iter().map(|e| self.portrait(e))),
             )
-            .child(gpui::div().flex().flex_row().children(buttons))
     }
 }
 
@@ -101,5 +175,12 @@ mod tests {
         assert_eq!(character_name(REIMU), "Reimu");
         assert_eq!(character_name(MARISA), "Marisa");
         assert_eq!(character_name(999), "Unknown");
+    }
+
+    #[test]
+    fn everyone_on_the_roster_has_a_figure() {
+        for entry in ROSTER {
+            assert!(art::class_figure(entry.class, 300.0).is_some());
+        }
     }
 }

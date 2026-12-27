@@ -5,12 +5,13 @@
 //! `login_tx` and the shell advances the screen state machine on success.
 
 use gpui::{
-    AppContext, Context, InteractiveElement, IntoElement, ParentElement, Render,
-    StatefulInteractiveElement, Styled, WeakEntity,
+    Context, IntoElement, ParentElement, Render, StatefulInteractiveElement, Styled, WeakEntity,
+    div, px, relative, rgb,
 };
 use tokio::sync::mpsc;
 
 use crate::auth::{self, AuthConfig, Session};
+use crate::{art, theme};
 
 pub struct AuthScreen {
     cfg: Option<AuthConfig>,
@@ -85,50 +86,49 @@ impl AuthScreen {
 impl Render for AuthScreen {
     fn render(&mut self, _window: &mut gpui::Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let this = self.this.clone();
-        let button_label = if self.in_flight {
-            "Signing in…"
+        let sign_in = if self.in_flight {
+            theme::primary_disabled("sign-in", "Signing in…")
         } else {
-            "Sign in"
-        };
-        gpui::div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap_4()
-            .bg(gpui::rgb(0x191b1f))
-            .text_color(gpui::rgb(0xf0f0f0))
-            .child(gpui::div().text_2xl().child("Hakurei — sign in"))
-            .child(
-                gpui::div()
-                    .text_sm()
-                    .text_color(gpui::rgb(0xaaaaaa))
-                    .child(self.status.clone()),
-            )
-            .child(if let Some(err) = &self.error {
-                gpui::div()
-                    .text_sm()
-                    .text_color(gpui::rgb(0xff6666))
-                    .child(format!("Sign-in failed: {err}"))
-                    .into_any_element()
-            } else {
-                gpui::div().into_any_element()
+            theme::primary("sign-in", "Sign in").on_click(move |_, _, cx| {
+                if let Some(this) = &this {
+                    let _ = this.update(cx, |screen, cx| screen.start_login(cx));
+                }
             })
+        };
+        div()
+            .size_full()
+            .relative()
+            .overflow_hidden()
+            .text_color(rgb(theme::TEXT))
+            .children(art::backdrop_layer("title"))
+            .child(theme::shade(270.0, 0xc0, 0x00).w(relative(0.56)))
             .child(
-                gpui::div()
-                    .id("sign-in")
-                    .px_6()
-                    .py_2()
-                    .border_1()
-                    .border_color(gpui::rgb(0x888888))
-                    .cursor_pointer()
-                    .child(button_label)
-                    .on_click(move |_, _, cx| {
-                        if let Some(this) = this.clone() {
-                            let _ = this.update(cx, |screen, cx| screen.start_login(cx));
-                        }
-                    }),
+                div()
+                    .absolute()
+                    .top_0()
+                    .left(px(88.0))
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .child(
+                        theme::paper()
+                            .border_color(rgb(theme::VERMILION))
+                            .w(px(400.0))
+                            .p_8()
+                            .flex()
+                            .flex_col()
+                            .gap_4()
+                            .child(theme::title("Cross the barrier").text_3xl())
+                            .child(self.status.clone())
+                            .children(self.error.as_ref().map(|err| {
+                                div()
+                                    .text_sm()
+                                    .text_color(rgb(theme::VERMILION))
+                                    .child(format!("Sign-in failed: {err}"))
+                            }))
+                            .child(div().flex().child(sign_in)),
+                    ),
             )
+            .child(theme::fan_work_note().absolute().bottom_4().left(px(88.0)))
     }
 }

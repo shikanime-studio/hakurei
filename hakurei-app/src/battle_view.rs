@@ -20,27 +20,21 @@ use tokio::sync::mpsc;
 use crate::art;
 use crate::board::Board;
 use crate::char_select::character_name;
+use crate::danmaku::{self, VOLLEY};
 use crate::deck::{aoe_label, effect_label};
 use crate::net::{Command, ProjectionWorld};
+use crate::theme::{self, ALLY, FOE, GOLD, LINE, MUTED, NIGHT, PANEL, TEXT};
 use hakurei_client::world::{EntityState, SpellcardInfo};
+use hakurei_content::{Place, PlaceKind, ZONES};
 use hakurei_core::world::Coord;
 use hakurei_core::world::character::{
     SpellEffect, Spellcard, is_player_faction, spellcards_for_class,
 };
 use hakurei_core::world::grid::{AoeShape, chebyshev, pathfind, reachable_cells};
 
-const BG: u32 = 0x15171c;
-const PANEL: u32 = 0x1f232b;
-const LINE: u32 = 0x3a404c;
-const TEXT: u32 = 0xf0f0f0;
-const MUTED: u32 = 0x9aa1ad;
-const GOLD: u32 = 0xffd479;
-const ALLY: u32 = 0x5aa2ff;
-const FOE: u32 = 0xe8575a;
-
 /// Height kept for the turn strip and prompt, and for the hand.
-const TOP_H: f32 = 92.0;
-const HAND_H: f32 = 158.0;
+const TOP_H: f32 = 96.0;
+const HAND_H: f32 = 164.0;
 
 /// How long End turn stays disabled when no snapshot answers it.
 const END_TURN_WAIT: Duration = Duration::from_secs(3);
@@ -73,7 +67,89 @@ pub struct BattleScreen {
     notice: Option<String>,
     /// Window position of the board, written while it is laid out.
     board_origin: Rc<Cell<Point<Pixels>>>,
+    /// The card the player last cast, until its snapshot arrives.
+    casting: Option<Casting>,
+    /// The spell being shown.
+    spell: Option<Spell>,
     pub(crate) this: Option<WeakEntity<BattleScreen>>,
+}
+
+/// A cast sent to the server.
+#[derive(Debug, Clone)]
+struct Casting {
+    name: String,
+    cells: Vec<(i32, i32)>,
+}
+
+/// A spell card going off on screen. It never holds up play.
+#[derive(Debug, Clone)]
+struct Spell {
+    started: Instant,
+    caster: u32,
+    /// Name of the card, when the client knows it.
+    name: Option<String>,
+    from: (i32, i32),
+    cells: Vec<(i32, i32)>,
+    /// Damage by the cell it was taken on.
+    hits: Vec<((i32, i32), u32)>,
+}
+
+/// How long the declaration stays up; the volley inside it is shorter.
+const DECLARATION: Duration = Duration::from_millis(1700);
+
+/// What happened between two snapshots, as a spell of whoever was acting. The
+/// server sends states and not events, so this is read from the differences.
+fn spell_between(
+    old: &ProjectionWorld,
+    new: &ProjectionWorld,
+    casting: Option<Casting>,
+) -> Option<Spell> {
+    let caster = old.entities.iter().find(|e| e.id == old.active_entity)?;
+    let from = caster.pos.map(|p| (p.x, p.y))?;
+    let mut hits = Vec::new();
+    let mut touched = Vec::new();
+    for before in old.entities.iter().filter(|e| e.alive) {
+        let Some(after) = new.entities.iter().find(|e| e.id == before.id) else {
+            continue;
+        };
+        let Some(cell) = before.pos.map(|p| (p.x, p.y)) else {
+            continue;
+        };
+        if after.hp < before.hp {
+            hits.push((cell, before.hp - after.hp));
+        }
+        let struck = after.hp < before.hp || (after.frozen && !before.frozen);
+        if struck && is_player_faction(before.faction) != is_player_faction(caster.faction) {
+            touched.push(cell);
+        }
+    }
+    // A cast spends AP. Without that, an own cast was refused, or the damage
+    // came from the ground or from sudden death.
+    let after = new.entities.iter().find(|e| e.id == caster.id)?;
+    let spent = caster.ap.checked_sub(after.ap).filter(|ap| *ap > 0)?;
+    let (name, cells) = match casting {
+        Some(c) => (Some(c.name), c.cells),
+        None if touched.is_empty() => return None,
+        None => {
+            // Name an opponent's card only when one card alone fits.
+            let froze = hits.is_empty();
+            let mut fits = caster
+                .spellcards
+                .iter()
+                .map(|c| hand_card(caster.class, c))
+                .filter(|c| c.ap_cost == spent && matches!(c.effect, SpellEffect::Freeze) == froze);
+            let name = fits.next().filter(|_| fits.next().is_none());
+            (name.map(|c| c.name.to_string()), touched)
+        }
+    };
+    Some(Spell {
+        started: Instant::now(),
+        caster: caster.class,
+        name,
+        from,
+        cells,
+        hits,
+    })
 }
 
 /// How a finished battle ended.
@@ -160,6 +236,8 @@ impl BattleScreen {
             ending_turn: None,
             notice: None,
             board_origin: Rc::default(),
+            casting: None,
+            spell: None,
             this: None,
         }
     }
@@ -189,6 +267,12 @@ impl BattleScreen {
             *answered = true;
         }
         self.notice = None;
+        let casting = self.casting.take();
+        if let Some(old) = &self.world
+            && let Some(spell) = spell_between(old, &world, casting)
+        {
+            self.spell = Some(spell);
+        }
         self.world = Some(world);
     }
 
@@ -345,7 +429,7 @@ fn hp_bar(e: &EntityState, width: f32, height: f32) -> AnyElement {
 
 /// A class's figure, or a coloured disc for a class without one.
 fn figure(e: &EntityState, width: f32) -> AnyElement {
-    match art::sprite(e.class) {
+    match art::class_figure(e.class, width * 4.0 / 3.0) {
         Some(image) => gpui::img(image)
             .w(px(width))
             .h(px(width * 4.0 / 3.0))
@@ -381,6 +465,61 @@ fn diamond(
     path.build().ok()
 }
 
+/// The battlefield: a slab of flat tiles in the zone's colours.
+fn paint_ground(
+    window: &mut gpui::Window,
+    board: &Board,
+    origin: Point<Pixels>,
+    ground: theme::Ground,
+) {
+    let (w, h) = (board.tile_w / 2.0, board.tile_h() / 2.0);
+    let corner = |x: i32, y: i32, dx: f32, dy: f32| {
+        let (cx, cy) = board.center(x, y);
+        origin + point(px(cx + dx), px(cy + dy))
+    };
+    let (last_x, last_y) = (board.width - 1, board.height - 1);
+    let depth = point(px(0.0), px(h * 0.9));
+    let left = corner(0, last_y, -w, 0.0);
+    let bottom = corner(last_x, last_y, 0.0, h);
+    let right = corner(last_x, 0, w, 0.0);
+    let mut side = PathBuilder::fill();
+    side.add_polygon(
+        &[
+            left,
+            bottom,
+            right,
+            right + depth,
+            bottom + depth,
+            left + depth,
+        ],
+        true,
+    );
+    if let Ok(path) = side.build() {
+        window.paint_path(path, rgb(ground.side));
+    }
+    for y in 0..board.height {
+        for x in 0..board.width {
+            if let Some(path) = diamond(board, origin, (x, y), 0.0) {
+                window.paint_path(path, rgb(ground.tiles[((x + y) % 2) as usize]));
+            }
+            // Tufts, petals or embers on some cells, always the same ones.
+            let seed = (y * board.width + x) as u32;
+            if danmaku::noise(seed, 1) > 0.72 {
+                for i in 0..3 {
+                    let dx = (danmaku::noise(seed, 10 + i) - 0.5) * w * 0.9;
+                    let dy = (danmaku::noise(seed, 20 + i) - 0.5) * h * 0.9;
+                    let mut mark = PathBuilder::fill();
+                    let at = |a: f32, b: f32| corner(x, y, dx + a * w * 0.07, dy + b * w * 0.07);
+                    mark.add_polygon(&[at(-1.0, 0.5), at(0.0, -1.0), at(1.0, 0.5)], true);
+                    if let Ok(path) = mark.build() {
+                        window.paint_path(path, rgba(ground.detail << 8 | 0xb0));
+                    }
+                }
+            }
+        }
+    }
+}
+
 impl Render for BattleScreen {
     fn render(&mut self, window: &mut gpui::Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let Some(world) = &self.world else {
@@ -389,17 +528,27 @@ impl Render for BattleScreen {
                 .flex()
                 .items_center()
                 .justify_center()
-                .bg(rgb(BG))
+                .bg(rgb(NIGHT))
                 .text_color(rgb(TEXT))
                 .child(
-                    self.notice
-                        .clone()
-                        .unwrap_or_else(|| "Connecting to battle…".into()),
+                    theme::title(
+                        self.notice
+                            .clone()
+                            .unwrap_or_else(|| "Entering the duel…".into()),
+                    )
+                    .text_2xl(),
                 )
                 .into_any_element();
         };
         let turn = Turn::new(world, self.selected);
         let ended = outcome(world.winner, &world.entities);
+        if self
+            .spell
+            .as_ref()
+            .is_some_and(|s| s.started.elapsed() < DECLARATION)
+        {
+            window.request_animation_frame();
+        }
         let view = window.viewport_size();
         let figure_room = 44.0;
         let board = Board::fit(
@@ -414,8 +563,11 @@ impl Render for BattleScreen {
             .relative()
             .flex()
             .flex_col()
-            .bg(rgb(BG))
+            .overflow_hidden()
+            .bg(rgb(NIGHT))
             .text_color(rgb(TEXT))
+            .children(art::backdrop_layer(self.zone()))
+            .child(theme::shade(0.0, 0xb0, 0x40))
             .child(self.top_bar(world, &turn))
             .child(
                 div()
@@ -440,10 +592,11 @@ impl Render for BattleScreen {
                             .px_4()
                             .py_2()
                             .rounded_md()
-                            .bg(rgb(0x8a2a2a))
+                            .bg(rgb(theme::VERMILION))
                             .child(text),
                     )
             }))
+            .children(self.declaration())
             .children(ended.map(|o| self.result(world, o)))
             .children(
                 self.intro
@@ -456,6 +609,56 @@ impl Render for BattleScreen {
 }
 
 impl BattleScreen {
+    /// The zone this battle is fought in.
+    fn zone(&self) -> &'static str {
+        let fought_here = |place: &Place| matches!(place.kind, PlaceKind::Encounter { scenario } if Some(scenario) == self.scenario.as_deref());
+        ZONES
+            .iter()
+            .find(|zone| zone.places.iter().any(fought_here))
+            .map_or("forest_of_magic", |zone| zone.id)
+    }
+
+    /// The strip that names a spell card as it is cast.
+    fn declaration(&self) -> Option<AnyElement> {
+        let spell = self.spell.as_ref()?;
+        let name = spell.name.as_ref()?;
+        let age = spell.started.elapsed();
+        if age >= DECLARATION {
+            return None;
+        }
+        let t = age.as_secs_f32();
+        let left = DECLARATION.as_secs_f32() - t;
+        let slide = (1.0 - t / 0.22).max(0.0).powi(2);
+        let style = danmaku::style(spell.caster);
+        Some(
+            div()
+                .absolute()
+                .top(px(TOP_H + 14.0))
+                .right(px(24.0 - slide * 140.0))
+                .opacity(((1.0 - slide) * (left / 0.25)).clamp(0.0, 1.0))
+                .flex()
+                .items_end()
+                .children(
+                    art::class_figure(spell.caster, 120.0)
+                        .map(|f| gpui::img(f).w(px(90.0)).h(px(120.0))),
+                )
+                .child(
+                    theme::paper()
+                        .border_color(rgb(style.color))
+                        .px_5()
+                        .py_2()
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(theme::SUMI_SOFT))
+                                .child(format!("{} declares", character_name(spell.caster))),
+                        )
+                        .child(theme::title(name.clone()).text_2xl()),
+                )
+                .into_any_element(),
+        )
+    }
+
     /// Turn order and one line that says what to do now.
     fn top_bar(&self, world: &ProjectionWorld, turn: &Turn) -> AnyElement {
         let strip = world.entities.iter().map(|e| {
@@ -470,7 +673,7 @@ impl BattleScreen {
                 .rounded_md()
                 .border_1()
                 .border_color(rgb(if active { GOLD } else { LINE }))
-                .bg(rgb(if active { 0x2c2a22 } else { PANEL }))
+                .bg(rgb(if active { 0x453653 } else { PANEL }))
                 .opacity(if e.alive { 1.0 } else { 0.35 })
                 .child(figure(e, 30.0))
                 .child(
@@ -478,7 +681,7 @@ impl BattleScreen {
                         .flex()
                         .flex_col()
                         .gap_1()
-                        .child(div().text_sm().child(character_name(e.class)))
+                        .child(theme::title(character_name(e.class)).text_sm())
                         .child(hp_bar(e, 78.0, 7.0)),
                 )
         });
@@ -505,23 +708,25 @@ impl BattleScreen {
             .items_center()
             .gap_2()
             .child(div().flex().flex_row().gap_2().children(strip))
-            .child(div().text_sm().text_color(rgb(MUTED)).child(prompt))
+            .child(
+                div()
+                    .px_4()
+                    .py_1()
+                    .rounded_full()
+                    .bg(rgba(NIGHT << 8 | 0xb0))
+                    .text_sm()
+                    .opacity(if prompt.is_empty() { 0.0 } else { 1.0 })
+                    .child(prompt),
+            )
             .into_any_element()
     }
 
     fn board(&self, world: &ProjectionWorld, turn: &Turn, board: Board) -> AnyElement {
         let (tile_w, tile_h) = (board.tile_w, board.tile_h());
-        let tiles = (0..board.height)
-            .flat_map(|y| (0..board.width).map(move |x| (x, y)))
-            .map(move |(x, y)| {
-                let (cx, cy) = board.center(x, y);
-                gpui::img(art::ground(x, y))
-                    .absolute()
-                    .left(px(cx - tile_w / 2.0))
-                    .top(px(cy - tile_h / 2.0))
-                    .w(px(tile_w))
-                    .h(px(tile_h))
-            });
+        let ground = theme::ground(self.zone());
+        let tiles = danmaku::layer(move |bounds, window| {
+            paint_ground(window, &board, bounds.origin, ground);
+        });
 
         // Highlights, bottom to top.
         let mut marks: Vec<((i32, i32), u32)> = Vec::new();
@@ -608,9 +813,10 @@ impl BattleScreen {
             .w(px(w))
             .h(px(h))
             .cursor_pointer()
-            .children(tiles)
+            .child(tiles)
             .child(overlay)
             .children(figures)
+            .children(self.effects(board))
             .on_mouse_move(move |event, _, cx| {
                 let position = event.position;
                 if let Some(this) = &this_move {
@@ -632,14 +838,84 @@ impl BattleScreen {
             .into_any_element()
     }
 
+    /// Bullets and damage numbers of the spell being shown.
+    fn effects(&self, board: Board) -> Option<AnyElement> {
+        let spell = self.spell.clone()?;
+        let age = spell.started.elapsed();
+        if age >= VOLLEY {
+            return None;
+        }
+        let t = age.as_secs_f32();
+        let (tile_w, tile_h) = (board.tile_w, board.tile_h());
+        // At the height of a figure's chest, not at its feet.
+        let chest = tile_h * 0.55;
+        let rise = ((t - danmaku::FLIGHT) / 0.65).clamp(0.0, 1.0);
+        let numbers = spell
+            .hits
+            .iter()
+            .filter(|_| t >= danmaku::FLIGHT)
+            .map(|((x, y), hp)| {
+                let (cx, cy) = board.center(*x, *y);
+                div()
+                    .absolute()
+                    .left(px(cx - tile_w / 2.0))
+                    .top(px(cy - tile_h * (1.6 + rise * 0.7)))
+                    .w(px(tile_w))
+                    .flex()
+                    .justify_center()
+                    .child(
+                        theme::title(hp.to_string())
+                            .px_2()
+                            .rounded_sm()
+                            .bg(rgb(theme::VERMILION))
+                            .text_color(rgb(0xffffff))
+                            .text_xl(),
+                    )
+            })
+            .collect::<Vec<_>>();
+        Some(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .child(danmaku::layer(move |bounds, window| {
+                    let at = |(x, y): (i32, i32)| {
+                        let (cx, cy) = board.center(x, y);
+                        bounds.origin + point(px(cx), px(cy - chest))
+                    };
+                    let targets: Vec<_> = spell.cells.iter().map(|c| at(*c)).collect();
+                    let style = danmaku::style(spell.caster);
+                    danmaku::volley(window, style, at(spell.from), &targets, tile_w * 0.6, t);
+                }))
+                .children(numbers)
+                .into_any_element(),
+        )
+    }
+
     fn click(&mut self, board: &Board, position: Point<Pixels>, cx: &mut Context<Self>) {
         let cell = self.cell_under(board, position);
-        let command = self
-            .world
-            .as_ref()
-            .zip(cell)
-            .and_then(|(w, cell)| Turn::new(w, self.selected).command(cell));
+        let Some((world, cell)) = self.world.as_ref().zip(cell) else {
+            return;
+        };
+        let turn = Turn::new(world, self.selected);
+        let command = turn.command(cell);
         if let Some(command) = command {
+            self.casting = turn.armed.as_ref().map(|(_, card)| Casting {
+                name: card.name.to_string(),
+                cells: card
+                    .aoe
+                    .cells(
+                        Coord {
+                            x: cell.0,
+                            y: cell.1,
+                        },
+                        (board.width, board.height),
+                    )
+                    .into_iter()
+                    .map(|c| (c.x, c.y))
+                    .collect(),
+            });
             let _ = self.cmd_tx.send(command);
             self.selected = None;
             cx.notify();
@@ -656,7 +932,7 @@ impl BattleScreen {
             .flex_row()
             .justify_between()
             .gap_4()
-            .bg(rgb(0x1a1d23))
+            .bg(rgba(NIGHT << 8 | 0xe0))
             .border_t_1()
             .border_color(rgb(LINE));
         let Some(e) = turn.active else {
@@ -680,7 +956,7 @@ impl BattleScreen {
             .hand
             .iter()
             .enumerate()
-            .map(|(i, card)| self.card(i, card, e.ap));
+            .map(|(i, card)| self.card(i, card, e));
         let can_end = turn.mine && !self.is_ending_turn();
         let this = self.this.clone();
         bar.child(
@@ -695,12 +971,7 @@ impl BattleScreen {
                     div()
                         .flex()
                         .flex_col()
-                        .child(
-                            div()
-                                .text_lg()
-                                .font_weight(FontWeight::BOLD)
-                                .child(character_name(e.class)),
-                        )
+                        .child(theme::title(character_name(e.class)).text_xl())
                         .child(stat("HP", format!("{} / {}", e.hp, e.max_hp), TEXT))
                         .child(stat("AP", e.ap.to_string(), GOLD))
                         .child(stat("MP", e.mp.to_string(), ALLY)),
@@ -722,59 +993,41 @@ impl BattleScreen {
                 .items_center()
                 .justify_end()
                 .child(
-                    div()
-                        .id("end-turn")
-                        .px_6()
-                        .py_3()
-                        .rounded_md()
-                        .bg(rgb(if can_end { 0xb8323a } else { PANEL }))
-                        .text_color(rgb(if can_end { 0xffffff } else { MUTED }))
-                        .child("End turn")
-                        .on_click(move |_, _, cx| {
-                            if let Some(this) = this.as_ref().filter(|_| can_end) {
-                                let _ = this.update(cx, |b, cx| b.end_turn(cx));
-                            }
-                        }),
+                    if can_end {
+                        theme::primary("end-turn", "End turn")
+                    } else {
+                        theme::primary_disabled("end-turn", "End turn")
+                    }
+                    .on_click(move |_, _, cx| {
+                        if let Some(this) = this.as_ref().filter(|_| can_end) {
+                            let _ = this.update(cx, |b, cx| b.end_turn(cx));
+                        }
+                    }),
                 ),
         )
         .into_any_element()
     }
 
-    fn card(&self, i: usize, card: &Spellcard, ap: u32) -> AnyElement {
+    fn card(&self, i: usize, card: &Spellcard, caster: &EntityState) -> AnyElement {
         let this = self.this.clone();
-        let affordable = card.ap_cost <= ap;
+        let affordable = card.ap_cost <= caster.ap;
         let selected = self.selected == Some(i);
-        div()
-            .id(i)
-            .w(px(178.0))
-            .p_3()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .rounded_md()
-            .border_1()
-            .border_color(rgb(if selected { GOLD } else { LINE }))
-            .bg(rgb(if selected { 0x3a3320 } else { 0x262b35 }))
-            .opacity(if affordable { 1.0 } else { 0.45 })
-            .cursor_pointer()
+        let color = danmaku::style(caster.class).color;
+        theme::spell_card(i, &card.name, card.ap_cost, &card.effect, color, selected)
+            .w(px(184.0))
+            .opacity(if affordable { 1.0 } else { 0.5 })
             .child(
                 div()
                     .text_sm()
                     .font_weight(FontWeight::BOLD)
-                    .child(card.name.to_string()),
+                    .child(effect_label(&card.effect)),
             )
             .child(
                 div()
-                    .text_sm()
-                    .text_color(rgb(GOLD))
-                    .child(format!("{} AP", card.ap_cost)),
+                    .text_xs()
+                    .text_color(rgb(theme::SUMI_SOFT))
+                    .child(format!("range {}, {}", card.range, aoe_label(&card.aoe))),
             )
-            .child(div().text_sm().child(effect_label(&card.effect)))
-            .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
-                "range {}, {}",
-                card.range,
-                aoe_label(&card.aoe)
-            )))
             .on_click(move |_, _, cx| {
                 if let Some(this) = &this {
                     let _ = this.update(cx, |b, cx| {
@@ -789,9 +1042,9 @@ impl BattleScreen {
     /// Result of a finished battle with each character's totals.
     fn result(&self, world: &ProjectionWorld, outcome: Outcome) -> AnyElement {
         let (title, color, fallback) = match outcome {
-            Outcome::Victory => ("Victory", GOLD, "The battle is over."),
-            Outcome::Defeat => ("Defeat", FOE, "You retreat to the shrine."),
-            Outcome::Draw => ("Draw", TEXT, "Nobody is left standing."),
+            Outcome::Victory => ("Incident resolved", theme::VERMILION, "The battle is over."),
+            Outcome::Defeat => ("Defeated", theme::SUMI_SOFT, "You retreat to the shrine."),
+            Outcome::Draw => ("Draw", theme::SUMI, "Nobody is left standing."),
         };
         // The epilogue tells of a resolved incident, so only a win shows it.
         let story = self
@@ -820,22 +1073,16 @@ impl BattleScreen {
         let this = self.this.clone();
         let leave_tx = self.leave_tx.clone();
         dialog(color)
-            .child(
-                div()
-                    .text_2xl()
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(rgb(color))
-                    .child(title),
-            )
+            .child(theme::title(title).text_3xl().text_color(rgb(color)))
             .child(div().child(story))
             .children(rows)
             .child(
-                button("return", "Return to the world").on_click(move |_, _, _| {
+                theme::secondary("return", "Return to the world").on_click(move |_, _, _| {
                     let _ = leave_tx.send(());
                 }),
             )
             .child(
-                button("play-again", "Play again").on_click(move |_, _, cx| {
+                theme::primary("play-again", "Play again").on_click(move |_, _, cx| {
                     if let Some(this) = &this {
                         let _ = this.update(cx, |b, _| b.reset_tx.send(()));
                     }
@@ -847,41 +1094,34 @@ impl BattleScreen {
     fn intro_dialog(&self, intro: &str) -> AnyElement {
         let this = self.this.clone();
         dialog(FOE)
-            .child(div().text_lg().child(intro.to_string()))
-            .child(button("intro-fight", "Fight").on_click(move |_, _, cx| {
-                if let Some(this) = &this {
-                    let _ = this.update(cx, |b, cx| {
-                        b.seen_intro = true;
-                        cx.notify();
-                    });
-                }
-            }))
+            .child(
+                div()
+                    .text_lg()
+                    .line_height(px(30.0))
+                    .child(intro.to_string()),
+            )
+            .child(
+                theme::primary("intro-fight", "Begin the duel").on_click(move |_, _, cx| {
+                    if let Some(this) = &this {
+                        let _ = this.update(cx, |b, cx| {
+                            b.seen_intro = true;
+                            cx.notify();
+                        });
+                    }
+                }),
+            )
             .into_backdrop()
     }
 }
 
 fn dialog(border: u32) -> gpui::Div {
-    div()
-        .w(px(520.0))
-        .p_6()
+    theme::paper()
+        .border_color(rgb(border))
+        .w(px(540.0))
+        .p_8()
         .flex()
         .flex_col()
         .gap_3()
-        .rounded_lg()
-        .border_1()
-        .border_color(rgb(border))
-        .bg(rgb(PANEL))
-}
-
-fn button(id: &'static str, label: &'static str) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .px_4()
-        .py_2()
-        .rounded_md()
-        .bg(rgb(0xb8323a))
-        .cursor_pointer()
-        .child(label)
 }
 
 trait Backdrop {
@@ -895,7 +1135,7 @@ impl Backdrop for gpui::Div {
             .absolute()
             .inset_0()
             .occlude()
-            .bg(rgba(0x000000b0))
+            .bg(rgba(NIGHT << 8 | 0xb8))
             .flex()
             .items_center()
             .justify_center()
@@ -1002,6 +1242,38 @@ mod tests {
                 assert_eq!(hand_card(class, &info(&card)), card);
             }
         }
+    }
+
+    #[test]
+    fn an_opponents_spell_is_read_from_what_it_did() {
+        let start = || {
+            let mut cirno = unit(0, CIRNO, 2, 5, 5);
+            cirno.spellcards = spellcards_for_class(CIRNO).iter().map(info).collect();
+            world(vec![cirno, unit(1, REIMU, 0, 4, 5)])
+        };
+        let old = start();
+
+        let mut frozen = start();
+        frozen.entities[0].ap -= 3;
+        frozen.entities[1].frozen = true;
+        let spell = spell_between(&old, &frozen, None).expect("a cast");
+        assert_eq!(spell.name.as_deref(), Some("Perfect Freeze"));
+        assert_eq!((spell.cells, spell.hits), (vec![(4, 5)], vec![]));
+
+        let mut hurt = start();
+        hurt.entities[0].ap -= 3;
+        hurt.entities[1].hp -= 8;
+        let spell = spell_between(&old, &hurt, None).expect("a cast");
+        assert_eq!(spell.name.as_deref(), Some("Icicle Fall"));
+        assert_eq!(spell.hits, vec![((4, 5), 8)]);
+    }
+
+    #[test]
+    fn damage_nobody_paid_for_is_not_shown_as_a_spell() {
+        let start = || world(vec![unit(0, CIRNO, 2, 5, 5), unit(1, REIMU, 0, 4, 5)]);
+        let (old, mut hurt) = (start(), start());
+        hurt.entities[1].hp -= 8;
+        assert!(spell_between(&old, &hurt, None).is_none());
     }
 
     #[test]
