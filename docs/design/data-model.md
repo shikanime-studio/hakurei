@@ -146,6 +146,8 @@ erDiagram
     location {
         text subject PK
         text zone
+        int x
+        int y
         timestamptz seen
     }
     node {

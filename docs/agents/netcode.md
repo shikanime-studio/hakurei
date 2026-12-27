@@ -50,22 +50,29 @@ are in ADR-0007.
 | `GetProgress`     | Return the caller's XP and level             |
 
 `SelectCharacter` returns `entity` and `battle_id`. Without a `battle_id` in the
-request it starts a private battle in the caller's zone. With one, it takes a
+request it starts a private battle, the one of the encounter the caller stands
+at; elsewhere it fails with `FAILED_PRECONDITION`, unless the server sets
+`HAKUREI_SCENARIO`. With a `battle_id`, it takes a
 character over in that battle, and fails with `ALREADY_EXISTS` if another player
 picked it or `FAILED_PRECONDITION` if the battle has begun. A deck or build that
 the caller's level does not allow is `INVALID_ARGUMENT`.
 
 ## `OverworldService`
 
-| RPC                | Purpose                                                          |
-| ------------------ | ---------------------------------------------------------------- |
-| `GetLocation`      | Return the caller's zone; new subjects start at `hakurei_shrine` |
-| `Travel`           | Move to an adjacent zone                                         |
-| `EngageEncounter`  | Return the scenario name of the current zone; starts no battle   |
-| `ResolveEncounter` | On defeat, move the caller back to the shrine                    |
-| `GetZoneRoster`    | List up to 200 subjects seen in the caller's zone in 15 minutes  |
+| RPC             | Purpose                                                             |
+| --------------- | ------------------------------------------------------------------- |
+| `GetLocation`   | Return the caller's zone, cell and the place they can use there     |
+| `Walk`          | Walk to a cell; walking to an exit leads to the zone behind it      |
+| `Travel`        | Walk to the exit to a linked zone and through it                    |
+| `GetZoneRoster` | Return the caller's location and up to 200 other players near them  |
 
-The desktop client uses only `GetLocation` and `Travel`.
+New players start in the shrine. The server checks each walk against the zone's
+map in `hakurei-content`; the client has the same maps, so only positions are on
+the wire. A walk that is not possible is `FAILED_PRECONDITION`. Players show up
+in a roster for a minute after their own last request for one.
+
+The server itself brings players back to the shrine when they lose a battle.
+Clients see that in the next roster.
 
 ## Identity
 

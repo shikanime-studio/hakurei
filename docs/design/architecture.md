@@ -27,7 +27,7 @@ Eight workspace members. Arrows point from a crate to what it depends on.
 flowchart BT
     CORE["hakurei-core<br/>rules, AI policy, progression"]
     PROTO["hakurei-proto<br/>world.proto and its generated types"]
-    CONTENT["hakurei-content<br/>scenarios, zones, campaign, tier scaling"]
+    CONTENT["hakurei-content<br/>scenarios, zone maps, campaign, tier scaling"]
     SERVER["hakurei-server<br/>gRPC, auth, battle actors, persistence"]
     CLIENT["hakurei-client<br/>gRPC client helpers, no UI"]
     APP["hakurei-app<br/>gpui desktop client"]
@@ -115,7 +115,7 @@ flowchart LR
         LS -->|create, claim| B
         B -->|ask| A1["BattleActor"]
         B -->|ask| A2["BattleActor"]
-        LS -.->|zone| OS
+        LS -.->|position| OS
     end
     B -->|load| PG[("Postgres<br/>optional")]
     A1 -->|save, credit XP| PG
@@ -174,18 +174,25 @@ stateDiagram-v2
     Login --> Prelude: signed in or session restored
     Prelude --> CharacterSelect
     CharacterSelect --> World: pick Reimu or Marisa
-    World --> Battle: confirm deck
+    World --> Deck: challenge an encounter
+    Deck --> World: back
+    Deck --> Battle: declare the deck
     Battle --> Battle: play again
+    Battle --> World: return, or the battle is lost
 ```
 
 The UI thread does no networking. Two OS threads each run their own Tokio
 runtime and talk to the UI through unbounded channels:
 
-- `spawn_net_task` starts on the first battle. It calls `SelectCharacter`, opens
-  `Subscribe`, and forwards commands. It also calls `GetState` every 20 seconds
-  to detect a dead connection.
-- `spawn_overworld_task` starts once a session exists. It reads the current zone
-  and sends `Travel` requests.
+- `net` plays one battle after another. For each it calls `SelectCharacter`,
+  opens `Subscribe`, and forwards commands. It also calls `GetState` every 20
+  seconds to detect a dead connection, and drops clicks made without one.
+- `world_link` runs from sign-in on. It sends walks, asks for the zone's roster
+  every two seconds, reads the player's level, and refreshes the sign-in for
+  both.
+
+The world screen (`zone_map`, drawn by `zone_art`) walks ahead of the server's
+answer and takes the server's position when the two disagree.
 
 The board is drawn with gpui's own 2D elements in a 2:1 isometric projection.
 The refresh token is stored in the OS keyring, and the server address in
@@ -237,7 +244,7 @@ sequenceDiagram
     C->>L: SelectCharacter(class, deck, spell points, battle_id?)
     L->>L: load the sheet, build the kit
     alt no battle_id
-        L->>B: create the encounter of the caller's zone
+        L->>B: create the battle of the encounter the caller stands at
         B-->>C: entity, new battle_id
     else battle_id of a friend's battle
         L->>B: Claim(subject, class, kit)
@@ -266,7 +273,7 @@ set and the database cannot be reached, the server does not start.
 | State                   | Lives in         | Survives restart | Table                  |
 | ----------------------- | ---------------- | ---------------- | ---------------------- |
 | Battle: world and seats | `BattleActor`    | Yes              | `battle`               |
-| Zone positions          | database         | Yes              | `location`             |
+| Player positions        | `LocationStore`  | Yes              | `location`             |
 | Live servers            | `Cluster`        | Rebuilt          | `node`                 |
 | XP, level, plays        | `SheetStore`     | Yes              | `character_sheet`      |
 | Spell-point build       | `SheetStore`     | Yes              | `character_sheet`      |
@@ -286,7 +293,7 @@ row that cannot be read is an error for that battle only.
 | `--addr`                      | `0.0.0.0:50051` | Bind address                                  |
 | `--tls-cert`, `--tls-key`     | unset           | Serve TLS; both are required together         |
 | `--allow-insecure`            | off             | Allow a public bind in dev mode               |
-| `HAKUREI_SCENARIO`            | `skirmish`      | Encounter for zones without one of their own  |
+| `HAKUREI_SCENARIO`            | unset           | Battle to practise away from every encounter  |
 | `HAKUREI_AI_PACE_MS`          | `600`           | Pause before each AI turn                     |
 | `HAKUREI_MAX_CONCURRENT`      | `1024`          | See [transport-tls.md](../transport-tls.md)   |
 | `HAKUREI_RATE_PER_SEC`        | `100000`        | Request rate limit for the whole process      |
@@ -367,3 +374,7 @@ are listed so nobody mistakes them for features.
    The deployment also names a different image from the one Skaffold builds.
 5. **Some modules have no caller outside tests.** These are the economy stores,
    campaign progress, encounter templates, Meiling and the vision policy.
+6. **Walking and fighting do not exclude each other.** A player can walk on while
+   their battle runs, and start another one.
+7. **Four zones have no fights yet.** These are Youkai Mountain, the Netherworld,
+   Former Hell and Muenzuka.

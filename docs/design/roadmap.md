@@ -87,7 +87,7 @@
     `skirmish` (the historical 2v2, parity-tested), `misty_lake` (3-mob PvM
     intro, 12x10), `scarlet_devil_mansion` (single 300-HP Remilia boss with a
     lifesteal kit — the first realized lore.md future-class candidate, 10x12),
-    10x12). Server selects via `HAKUREI_SCENARIO` env (default `skirmish`);
+    10x12). Server selects via `HAKUREI_SCENARIO` env;
     `Reset` re-seeds the same scenario (issue #35).
 - **Gate:** every registered scenario seed-valid by unit test; skirmish
   byte-for-byte parity with the historical hardcoded seed; unknown env name
