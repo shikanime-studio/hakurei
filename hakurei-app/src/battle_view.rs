@@ -63,6 +63,8 @@ pub struct BattleScreen {
     /// When End turn was sent. A second click before the next snapshot would
     /// end the next character's turn too: the request names no character.
     ending_turn: Option<Instant>,
+    /// Trouble with the connection or the battle, in the player's words.
+    notice: Option<String>,
     /// Window position of the board, written while it is laid out.
     board_origin: Rc<Cell<Point<Pixels>>>,
     pub(crate) this: Option<WeakEntity<BattleScreen>>,
@@ -148,6 +150,7 @@ impl BattleScreen {
             reset_tx,
             hover: None,
             ending_turn: None,
+            notice: None,
             board_origin: Rc::default(),
             this: None,
         }
@@ -163,7 +166,37 @@ impl BattleScreen {
             self.selected = None;
         }
         self.ending_turn = None;
+        self.notice = None;
         self.world = Some(world);
+    }
+
+    /// Tell the player about a problem until the next snapshot arrives.
+    pub fn set_notice(&mut self, notice: Option<String>) {
+        self.notice = notice;
+    }
+
+    /// End turn was sent and nothing has answered it yet.
+    fn is_ending_turn(&self) -> bool {
+        self.ending_turn
+            .is_some_and(|sent| sent.elapsed() < END_TURN_WAIT)
+    }
+
+    fn end_turn(&mut self, cx: &mut Context<Self>) {
+        // Checked here and not only when the button is drawn: several clicks
+        // can arrive before the next frame.
+        if self.is_ending_turn() {
+            return;
+        }
+        self.selected = None;
+        self.ending_turn = Some(Instant::now());
+        let _ = self.cmd_tx.send(Command::EndTurn);
+        cx.notify();
+        // Without an answer, redraw once the button works again.
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(END_TURN_WAIT).await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
     }
 
     fn cell_under(&self, board: &Board, position: Point<Pixels>) -> Option<(i32, i32)> {
@@ -328,7 +361,11 @@ impl Render for BattleScreen {
                 .justify_center()
                 .bg(rgb(BG))
                 .text_color(rgb(TEXT))
-                .child("Connecting to battle…")
+                .child(
+                    self.notice
+                        .clone()
+                        .unwrap_or_else(|| "Connecting to battle…".into()),
+                )
                 .into_any_element();
         };
         let turn = Turn::new(world, self.selected);
@@ -360,6 +397,23 @@ impl Render for BattleScreen {
                     .child(self.board(world, &turn, board)),
             )
             .child(self.bottom_bar(&turn))
+            .children(self.notice.clone().map(|text| {
+                div()
+                    .absolute()
+                    .top(px(TOP_H))
+                    .left_0()
+                    .right_0()
+                    .flex()
+                    .justify_center()
+                    .child(
+                        div()
+                            .px_4()
+                            .py_2()
+                            .rounded_md()
+                            .bg(rgb(0x8a2a2a))
+                            .child(text),
+                    )
+            }))
             .children(ended.map(|o| self.result(world, o)))
             .children(
                 self.intro
@@ -597,10 +651,7 @@ impl BattleScreen {
             .iter()
             .enumerate()
             .map(|(i, card)| self.card(i, card, e.ap));
-        let waiting = self
-            .ending_turn
-            .is_some_and(|sent| sent.elapsed() < END_TURN_WAIT);
-        let can_end = turn.mine && !waiting;
+        let can_end = turn.mine && !self.is_ending_turn();
         let this = self.this.clone();
         bar.child(
             div()
@@ -651,12 +702,7 @@ impl BattleScreen {
                         .child("End turn")
                         .on_click(move |_, _, cx| {
                             if let Some(this) = this.as_ref().filter(|_| can_end) {
-                                let _ = this.update(cx, |b, cx| {
-                                    b.selected = None;
-                                    b.ending_turn = Some(Instant::now());
-                                    let _ = b.cmd_tx.send(Command::EndTurn);
-                                    cx.notify();
-                                });
+                                let _ = this.update(cx, |b, cx| b.end_turn(cx));
                             }
                         }),
                 ),

@@ -123,10 +123,12 @@ impl Render for Shell {
             .flex_col()
             .bg(gpui::rgb(0x191b1f))
             .text_color(gpui::rgb(0xf0f0f0))
+            .child(body)
             .child(
-                // ? button, top-right, always available.
+                // ? button, top-right, drawn over every screen.
                 gpui::div()
                     .id("help-toggle")
+                    .occlude()
                     .absolute()
                     .top_2()
                     .right_2()
@@ -150,7 +152,6 @@ impl Render for Shell {
                         }
                     }),
             )
-            .child(body)
             .child(if show_help {
                 help_overlay(this)
             } else {
@@ -165,7 +166,7 @@ fn help_overlay(this: Option<WeakEntity<Shell>>) -> gpui::AnyElement {
         "How to play",
         "",
         "1. Pick a character, then declare a deck of spellcards (click cards to add/remove).",
-        "2. In battle, your entity is highlighted in the turn timeline on top.",
+        "2. In battle, the acting character is highlighted in the turn order on top.",
         "3. MOVE: click a blue cell — your entity walks there (costs MP).",
         "4. CAST: click a card in your hand at the bottom, then click a red cell — the spell fires there (costs AP). Orange cells are the blast area.",
         "5. Click \"End turn\" when done. The server AI plays its turn.",
@@ -188,6 +189,7 @@ fn help_overlay(this: Option<WeakEntity<Shell>>) -> gpui::AnyElement {
     gpui::div()
         .absolute()
         .inset_0()
+        .occlude()
         .bg(gpui::rgba(0x000000cc))
         .flex()
         .items_center()

@@ -234,15 +234,19 @@ fn main() {
             // #432: forward world snapshots from the net task into the battle view.
             cx.spawn(async move |this: WeakEntity<Shell>, cx: &mut gpui::AsyncApp| {
                 while let Some(upd) = update_rx.recv().await {
-                    if let ProjectionUpdate::Snapshot(world) = upd {
-                        let bv = battle_view.clone();
-                        let _ = this.update(cx, move |_shell: &mut Shell, cx: &mut Context<Shell>| {
-                            let _ = bv.update(cx, move |b: &mut BattleScreen, cx: &mut Context<BattleScreen>| {
-                                b.set_world(world);
-                                cx.notify();
-                            });
+                    let bv = battle_view.clone();
+                    let _ = this.update(cx, move |_shell: &mut Shell, cx: &mut Context<Shell>| {
+                        bv.update(cx, move |b, cx| {
+                            match upd {
+                                ProjectionUpdate::Snapshot(world) => b.set_world(world),
+                                ProjectionUpdate::JoinFailed(e) => b.set_notice(Some(format!(
+                                    "This battle could not start ({e}). Restart the game to try again."
+                                ))),
+                                _ => return,
+                            }
+                            cx.notify();
                         });
-                    }
+                    });
                 }
             })
             .detach();
