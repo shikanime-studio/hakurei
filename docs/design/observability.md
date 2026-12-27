@@ -7,10 +7,10 @@ be running to develop.
 
 ## Signals
 
-| Signal           | Source                                                                         | Examples                                                                                                         |
-| ---------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| Logs / traces    | `tracing` spans: `battle.apply`, `battle.subscribe`, `battle.reset`, ai driver | apply latency, command mix, AI turns, failures                                                                   |
-| Business metrics | OTel counters from `obs::metrics()`                                            | `hakurei.commands{kind}`, `hakurei.battles_ended{winner_faction}`, `hakurei.watch_streams`, `hakurei.errors{op}` |
+| Signal           | Source                              | Examples                                                                                                         |
+| ---------------- | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Logs / traces    | `tracing` spans: `battle.play`      | command latency, command mix, failures                                                                           |
+| Business metrics | OTel counters from `obs::metrics()` | `hakurei.commands{kind}`, `hakurei.battles_ended{winner_faction}`, `hakurei.watch_streams`, `hakurei.errors{op}` |
 
 ## Enabling OTLP export
 
@@ -36,14 +36,14 @@ server-side, not just in the terminal.
 
 ## Instrumentation seams (hakurei-server)
 
-- `apply` — span per command, counter by kind, error counter on failure
-- `watch` — span per stream, counter on open
-- `reset` — span per reset
-- AI driver — debug events per turn, `battles_ended` counter on `BattleEnded`,
-  error counters on actor failures
+- `battle.play` — span per player command, counter by kind, error counter when
+  the command could not be saved
+- `Subscribe` — counter per opened stream
+- Battle actor — `battles_ended` counter when the save that ends a battle
+  succeeds, `battle_store` error counter and an error log on storage failures
 
-The client (`hakurei-app`) does not export OTLP; that is a follow-up (the
-server is the authoritative data path today).
+The client (`hakurei-app`) does not export OTLP; that is a follow-up (the server
+is the authoritative data path today).
 
 ## Local quick check
 

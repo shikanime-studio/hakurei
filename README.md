@@ -14,8 +14,9 @@ driver (`hakurei-server`), and a gpui desktop client (`hakurei-app`).
   MP (ADR-002, Dofus combat model).
 - **Tactical grid + spellcards** — 10×10 isometric grid, Chebyshev range,
   single/cross/radius AoE; Reimu, Marisa, and Cirno kits.
-- **Authoritative server** — Kameo `WorldActor` behind Tonic gRPC, optional
-  Postgres checkpoints (ADR-004), server-side AI for Youkai Mountain.
+- **Authoritative server** — one Kameo actor per battle behind Tonic gRPC
+  (ADR-0010), every command saved to Postgres when configured (ADR-004),
+  server-side AI for the enemies.
 - **Thin gpui client** — renders full snapshots from the `Subscribe` stream
   (ADR-0007, ADR-0008): zone map, deck picker, isometric board, turn strip,
   battle hand, "Play again".
@@ -55,15 +56,16 @@ battle ends, click **Play Again** to restart the skirmish.
 
 ## Repo layout
 
-| Crate              | Role                                                    |
-| ------------------ | ------------------------------------------------------- |
-| `hakurei-core`     | Pure deterministic simulation library (no binary)       |
-| `hakurei-content`  | Scenarios, zones, campaign and tier scaling data        |
-| `hakurei-server`   | Tonic gRPC server wrapping the `WorldActor` + AI driver |
-| `hakurei-client`   | Headless gRPC client shared by the app and the agent    |
-| `hakurei-app`      | gpui desktop client                                     |
-| `hakurei-agent`    | Autonomous player and stdin/stdout gateway              |
-| `hakurei-playtest` | Match runner and critique built on the agent            |
+| Crate              | Role                                                 |
+| ------------------ | ---------------------------------------------------- |
+| `hakurei-core`     | Pure deterministic simulation library (no binary)    |
+| `hakurei-content`  | Scenarios, zones, campaign and tier scaling data     |
+| `hakurei-proto`    | The gRPC schema and the types generated from it      |
+| `hakurei-server`   | Tonic gRPC server, one actor per battle, Postgres    |
+| `hakurei-client`   | Headless gRPC client shared by the app and the agent |
+| `hakurei-app`      | gpui desktop client                                  |
+| `hakurei-agent`    | Autonomous player and stdin/stdout gateway           |
+| `hakurei-playtest` | Match runner and critique built on the agent         |
 
 Start with [docs/design/architecture.md](docs/design/architecture.md), which
 describes the system as built. Other design docs live in `docs/design/` (data
@@ -73,9 +75,9 @@ Agent workflow docs are in `docs/agents/`.
 ## Tests
 
 ```sh
-cargo test --workspace --exclude hakurei-server   # unit + integration
-HAKUREI_TEST_ADDR=http://127.0.0.1:50051 \
-  cargo test -p hakurei-server --test e2e_battle  # e2e (needs a live server)
+cargo test --workspace                            # everything without a database
+DATABASE_URL=postgres://... \
+  cargo test -p hakurei-server -- --include-ignored  # with the Postgres tests
 nix flake check --impure                          # flake checks + pre-commit
 ```
 

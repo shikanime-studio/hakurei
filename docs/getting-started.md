@@ -15,8 +15,8 @@ direnv allow   # or: nix develop
 
 ### 1. Server (`hakurei-server`)
 
-Tonic gRPC server wrapping a Kameo `WorldActor` (ADR-003). Holds the
-authoritative world state and serves `BattleService`, `LobbyService` and
+Tonic gRPC server with one Kameo actor per battle (ADR-0010). Holds the
+authoritative state and serves `BattleService`, `LobbyService` and
 `OverworldService` (see [netcode.md](agents/netcode.md)).
 
 **Run (dev mode, no database):**
@@ -34,7 +34,8 @@ DATABASE_URL=postgres://user:pass@localhost:5432/hakurei \
 
 - `--addr` — gRPC bind address (default `0.0.0.0:50051`, which needs SSO or
   `--allow-insecure`)
-- `DATABASE_URL` — Postgres URL; omit for in-memory mode
+- `DATABASE_URL` — Postgres URL; omit for in-memory mode. The server does not
+  start if it is set and unreachable.
 
 ### 2. Client (`hakurei-app`)
 
@@ -70,32 +71,22 @@ cargo test -p hakurei-core
 
 ## Tests
 
-Unit + integration tests (no server required):
+Everything that needs no database. Tests that need a server start their own:
 
 ```sh
-cargo test --workspace --exclude hakurei-server
+cargo test --workspace
 ```
 
-E2E test (requires a **fresh** server instance — state is mutable):
+The tests that need Postgres are marked `ignored`. They use new random players
+and battles, so any development database will do. One of them kills a real
+server several times during a battle:
 
 ```sh
-# Terminal 1: start server
-cargo run -p hakurei-server -- --addr 127.0.0.1:50051
-
-# Terminal 2: run e2e
-HAKUREI_TEST_ADDR=http://127.0.0.1:50051 \
-  cargo test -p hakurei-server --test e2e_battle
+DATABASE_URL=postgres://user:pass@localhost:5432/hakurei_test \
+  cargo test -p hakurei-server -- --include-ignored
 ```
 
-The live-server tests (`e2e_battle`, `playtest`, `critic`) skip and still pass
-when `HAKUREI_TEST_ADDR` is unset. The Postgres tests do the same when
-`DATABASE_URL` is unset.
-
-Server tests without a live server:
-
-```sh
-cargo test -p hakurei-server
-```
+CI runs both for every crate except the desktop client.
 
 ## Full stack — quick start
 
