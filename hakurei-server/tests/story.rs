@@ -3,7 +3,7 @@
 mod common;
 
 use common::{REIMU, player, req, server, start, walk_to};
-use hakurei_content::story::{Objective, STEPS, story_fight};
+use hakurei_content::story::{Objective, STEPS, current_step, story_fight};
 use hakurei_core::progression::{BattleOutcome, Outcome};
 use hakurei_server::ServerState;
 use hakurei_server::battle_store::BattleStore;
@@ -35,8 +35,8 @@ async fn place(server: &ServerState, subject: &str) -> Option<&'static str> {
     spot.place().map(|p| p.id)
 }
 
-/// End the battle as if the player had won or lost it, through the store that
-/// a real last blow goes through.
+/// Check that the duel of the current step starts here, then end it as if it had
+/// been played.
 async fn end(server: &ServerState, store: &BattleStore, subject: &str, outcome: Outcome) {
     let place = place(server, subject).await.unwrap();
     let before = finished(server, subject).await;
@@ -49,9 +49,24 @@ async fn end(server: &ServerState, store: &BattleStore, subject: &str, outcome: 
     assert_eq!(classes, expected, "{scenario} starts");
     assert!(seen.entities.iter().all(|e| !e.spellcards.is_empty()));
 
+    let step = current_step(before.as_deref()).map(|s| s.id);
+    record(store, subject, scenario, step, outcome).await;
+}
+
+/// Save the end of a battle, through the store that a real last blow goes
+/// through.
+async fn record(
+    store: &BattleStore,
+    subject: &str,
+    scenario: &str,
+    story_step: Option<&str>,
+    outcome: Outcome,
+) {
+    let world = hakurei_content::find_scenario(scenario).build().unwrap();
     let kit = hakurei_core::world::sim::kit_for_tier(REIMU, 1);
-    let (battle, _) =
+    let (mut battle, _) =
         hakurei_server::battle::Battle::new(scenario, world, subject, REIMU, kit).unwrap();
+    battle.state.story_step = story_step.map(String::from);
     let id = u64::from(rand::random::<u32>());
     store.create(id, 0, &battle).await.unwrap();
     let result = BattleOutcome {
@@ -86,7 +101,12 @@ async fn play_the_story(server: ServerState, store: BattleStore) {
                 // Asking twice is harmless.
                 assert_eq!(talk(&server, &me, step.id).await, Ok(progress));
             }
-            Objective::Win(_) => {
+            Objective::Win(scenario) => {
+                // The same opponents met elsewhere, or for an older step.
+                for other in [None, Some("shrine_ledger"), last.as_deref()] {
+                    record(&store, &me, scenario, other, Outcome::Win).await;
+                    assert_eq!(finished(&server, &me).await, last);
+                }
                 assert_eq!(
                     talk(&server, &me, step.id).await,
                     Err(Code::FailedPrecondition)
@@ -134,4 +154,22 @@ async fn the_story_is_saved() {
         server.locations.clone(),
     );
     play_the_story(server, store).await;
+}
+
+/// What `SelectCharacter` started decides, not the name of the scenario.
+#[tokio::test]
+async fn only_the_duel_at_the_place_of_the_step_belongs_to_the_story() {
+    let server = server();
+    let me = player("wanderer");
+    let step_of = async |place: &str| {
+        walk_to(&server, &me, place).await;
+        let id = start(&server, &me, REIMU).await;
+        server.battles.story_step(id).await.unwrap()
+    };
+    assert_eq!(step_of("forest_clearing").await, None);
+    walk_to(&server, &me, "shrine_reimu").await;
+    talk(&server, &me, "shrine_ledger").await.unwrap();
+    assert_eq!(step_of("forest_clearing").await, None);
+    let step = step_of("forest_marisa").await;
+    assert_eq!(step.as_deref(), Some("forest_double"));
 }

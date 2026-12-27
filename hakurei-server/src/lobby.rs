@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use hakurei_content::PlaceKind;
-use hakurei_content::story::story_fight;
+use hakurei_content::story::{current_step, story_fight};
 use hakurei_core::progression::{
     apply_spell_points, enemy_tier_for_level, milestone_budget_bonus, resolve_declared_kit,
 };
@@ -155,7 +155,10 @@ impl LobbyService for LobbyServiceImpl {
                     })?,
                 };
                 let (scenario, world) = seed_world(scenario, sheet.level);
-                let (battle, entity) = Battle::new(scenario, world, &subject, req.class, kit)?;
+                let (mut battle, entity) = Battle::new(scenario, world, &subject, req.class, kit)?;
+                battle.state.story_step = story_duel
+                    .and(current_step(finished.as_deref()))
+                    .map(|s| s.id.to_string());
                 (entity, self.battles.create(battle).await?)
             }
         };

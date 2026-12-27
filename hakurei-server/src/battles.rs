@@ -12,7 +12,7 @@ use kameo::message::Message;
 use tokio::sync::{OnceCell, watch};
 
 use crate::battle::{
-    Battle, BattleActor, BattleArgs, BattleError, Claim, Play, Restart, Seat, Seats,
+    Battle, BattleActor, BattleArgs, BattleError, Claim, Play, Restart, Seat, Seats, StoryStep,
 };
 use crate::battle_store::{BattleStore, StoreError};
 use crate::cluster::Cluster;
@@ -141,6 +141,11 @@ impl Battles {
 
     pub async fn seats(&self, id: u64) -> Result<BTreeMap<EntityId, Seat>, BattleError> {
         self.ask(id, Seats).await
+    }
+
+    /// The story step whose duel this battle is, if any.
+    pub async fn story_step(&self, id: u64) -> Result<Option<String>, BattleError> {
+        self.ask(id, StoryStep).await
     }
 
     pub async fn view(&self, id: u64) -> Result<BattleView, BattleError> {

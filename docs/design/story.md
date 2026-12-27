@@ -51,12 +51,13 @@ A step has a place (`zones.rs`) and an objective.
   calls `StoryService.FinishTalk`, and the server checks the place and the
   order.
 - **Win**: `SelectCharacter` at the place starts the duel of the step instead of
-  what is usually there. When the battle ends in a win, `BattleStore::save`
+  what is usually there, and the battle remembers its step. When it ends in a win, `BattleStore::save`
   credits the step in the same transaction as the XP. After a loss or a draw the
   step stays open.
 
 Travel is never locked, so a player can meet a boss before the story gets there.
-That win counts for XP and not for the story.
+That win counts for XP and not for the story, and neither does a win against the
+same opponents somewhere else.
 
 The server saves the id of the last finished step in the `story` table. **Never
 rename a step that has shipped**: its players would start again. Add new steps

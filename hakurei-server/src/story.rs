@@ -9,7 +9,6 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use hakurei_content::story::{Objective, Step, current_step, find_step, step_won};
-use hakurei_core::progression::{BattleOutcome, Outcome};
 use sqlx::{PgConnection, PgPool};
 use tonic::{Request, Response, Status};
 
@@ -75,23 +74,20 @@ impl StoryStore {
         Ok(())
     }
 
-    /// Finish the subject's current step inside the caller's transaction, if
-    /// this result is the win it asks for.
+    /// Finish `step` inside the caller's transaction after its duel was won, if
+    /// it is still the subject's current one.
     pub(crate) async fn credit(
         tx: &mut PgConnection,
         subject: &str,
-        outcome: &BattleOutcome,
+        step: &str,
     ) -> Result<(), sqlx::Error> {
-        if outcome.outcome != Outcome::Win {
-            return Ok(());
-        }
         // The story opens with a talk, so who waits for a win has a row.
         let finished: Option<String> =
             sqlx::query_scalar("SELECT finished FROM story WHERE subject = $1 FOR UPDATE")
                 .bind(subject)
                 .fetch_optional(&mut *tx)
                 .await?;
-        if let Some(step) = step_won(finished.as_deref(), &outcome.scenario) {
+        if let Some(step) = step_won(finished.as_deref(), step) {
             sqlx::query("UPDATE story SET finished = $2, updated = now() WHERE subject = $1")
                 .bind(subject)
                 .bind(step.id)
@@ -101,12 +97,10 @@ impl StoryStore {
         Ok(())
     }
 
-    pub(crate) fn credit_in_memory(&self, subject: &str, outcome: &BattleOutcome) {
+    pub(crate) fn credit_in_memory(&self, subject: &str, step: &str) {
         let mut mem = self.mem.lock().unwrap();
         let finished = mem.get(subject).map(String::as_str);
-        if outcome.outcome == Outcome::Win
-            && let Some(step) = step_won(finished, &outcome.scenario)
-        {
+        if let Some(step) = step_won(finished, step) {
             mem.insert(subject.to_string(), step.id.to_string());
         }
     }

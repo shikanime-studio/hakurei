@@ -571,9 +571,10 @@ pub fn find_step(id: &str) -> Option<&'static Step> {
     STEPS.iter().find(|s| s.id == id)
 }
 
-/// The step that winning `scenario` finishes now, if any.
-pub fn step_won(finished: Finished, scenario: &str) -> Option<&'static Step> {
-    current_step(finished).filter(|s| matches!(s.objective, Objective::Win(s) if s == scenario))
+/// The step that winning the duel of `step` finishes now, if any. A duel of a
+/// step that is over changes nothing.
+pub fn step_won(finished: Finished, step: &str) -> Option<&'static Step> {
+    current_step(finished).filter(|s| s.id == step && matches!(s.objective, Objective::Win(_)))
 }
 
 /// The scenario the story asks the player to fight at `place` now, if any.
@@ -680,12 +681,12 @@ mod tests {
         for s in STEPS {
             assert_eq!(current_step(finished), Some(s));
             if let Objective::Win(scenario) = s.objective {
-                assert_eq!(step_won(finished, scenario), Some(s));
+                assert_eq!(step_won(finished, s.id), Some(s));
                 assert_eq!(story_fight(finished, s.place), Some(scenario));
                 assert_eq!(story_fight(finished, "village_well"), None);
             }
-            assert_eq!(step_won(finished, "no_such_duel"), None);
             finished = Some(s.id);
+            assert_eq!(step_won(finished, s.id), None);
         }
         assert_eq!(current_step(finished), None);
         assert_eq!(finished_chapters(finished).len(), CHAPTERS.len());

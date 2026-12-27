@@ -37,6 +37,13 @@ impl From<sqlx::Error> for StoreError {
     }
 }
 
+/// The story step that this result wins. A battle fought outside the story wins
+/// none, even with the same opponents.
+fn won_step<'a>(battle: &'a Battle, outcome: &BattleOutcome) -> Option<&'a str> {
+    let step = battle.state.story_step.as_deref()?;
+    (outcome.outcome == Outcome::Win).then_some(step)
+}
+
 /// Without a pool, battles live only in their actors and results go to the
 /// in-memory stores.
 #[derive(Clone)]
@@ -110,7 +117,9 @@ impl BattleStore {
         let Some(pool) = &self.pool else {
             for (subject, outcome) in &results {
                 self.sheets.credit_in_memory(subject, outcome);
-                self.story.credit_in_memory(subject, outcome);
+                if let Some(step) = won_step(battle, outcome) {
+                    self.story.credit_in_memory(subject, step);
+                }
                 if outcome.outcome == Outcome::Loss {
                     self.locations.retreat_in_memory(subject);
                 }
@@ -141,7 +150,9 @@ impl BattleStore {
         // they share in the same order.
         for (subject, outcome) in &results {
             SheetStore::credit(&mut tx, subject, outcome).await?;
-            StoryStore::credit(&mut tx, subject, outcome).await?;
+            if let Some(step) = won_step(battle, outcome) {
+                StoryStore::credit(&mut tx, subject, step).await?;
+            }
             if outcome.outcome == Outcome::Loss {
                 LocationStore::retreat(&mut tx, subject).await?;
             }
