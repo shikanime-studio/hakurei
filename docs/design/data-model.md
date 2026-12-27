@@ -117,6 +117,7 @@ with.
 | Party               | Every player character has the kit of the player's level |
 | Milestones          | L7: +1 AP; L9: +2 AP and +1 MP                           |
 | Enemy tier          | Tiers 1, 3, 5, 7 and 9, each from that level up          |
+| Repeated losses     | From the 2nd: a tier down and 20% off, up to 3 times     |
 
 The grants above come from `hakurei_core::progression`, the only XP rules.
 
@@ -137,6 +138,7 @@ erDiagram
         bigint level
         bigint xp
         jsonb plays
+        jsonb losses
         jsonb spell_points
         timestamptz updated
     }

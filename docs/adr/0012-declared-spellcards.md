@@ -53,6 +53,10 @@ up, and guards have 70% of the HP of other mobs.
   The default deck still won every one, with or without dodging, and the player
   never uses Push, so part of that loss comes from decks it plays badly. A player
   who takes one action per turn almost never beats a boss.
+- Enemies therefore ease in a scenario the player keeps losing. From the second
+  loss or draw, each one lowers them a tier and takes 20% off their HP and
+  damage, up to three times. A win takes one step back. After four losses the
+  one-action player wins at least 88% of every shipped fight.
   Fights without a boss stay easy for that player.
 - A client has to draw the marked cells, or the player cannot see what to dodge.
 - Battles saved before this change still load.
