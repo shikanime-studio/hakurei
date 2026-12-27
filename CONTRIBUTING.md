@@ -34,7 +34,8 @@ Commits are enforced by the pre-commit hook (`gitlint`):
 ## Validation gates
 
 - `cargo test --workspace --exclude hakurei-server` green.
-- `cargo test -p hakurei-server --test e2e_watch` against a fresh server.
+- `cargo test -p hakurei-server --test e2e_battle` against a fresh server, with
+  `HAKUREI_TEST_ADDR` set. Without it the test skips and still passes.
 - `nix flake check --impure` clean before submitting (`--impure` is required —
   devenv needs it to detect the project directory).
 - Keep backward compatibility with consumer flakes.

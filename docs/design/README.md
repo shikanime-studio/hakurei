@@ -3,13 +3,12 @@
 Design suite for project-hakurei, derived from spec issue #1 and build-out
 issues #2–#5. Companion to `docs/adr/` and `docs/agents/`.
 
-- [architecture.md](architecture.md): Technical architecture: systems, the
-  `step` seam, client/server, ADR cross-ref. Mermaid schema + sequence diagrams
-  for the crates, runtimes, state machine, and key flows.
+- [architecture.md](architecture.md): The system as built: crates, server,
+  client, main flows, state, configuration, ADR comparison and known gaps.
 - [gdd.md](gdd.md): Gameplay design: core loop, combat model, AP/MP, spellcards,
   factions, progression.
-- [data-model.md](data-model.md): Data shapes for
-  `World`/`Command`/`Event`/Character/Spellcard (+ Mermaid ER schema).
+- [data-model.md](data-model.md): Types as built: simulation, wire and database,
+  and what each form leaves out.
 - [characters.md](characters.md): Touhou character + faction data (reskin
   bible).
 - [lore.md](lore.md): Touhou lore: regions, characters, factions, spellcard
@@ -21,8 +20,8 @@ issues #2–#5. Companion to `docs/adr/` and `docs/agents/`.
 - [observability.md](observability.md): OTel/telemetry wiring, signals, and how
   to point the server at a collector.
 
-Scope: design-only. No networking/rendering libs until the sim seam (#2) is
-proven (see ADR-002, `docs/agents/domain.md` greyboxing note).
+`architecture.md`, `data-model.md` and `docs/agents/netcode.md` describe the code.
+The other documents describe intent, and parts of them are older than the code.
 
 ## Source of truth
 
@@ -30,7 +29,7 @@ proven (see ADR-002, `docs/agents/domain.md` greyboxing note).
   blessing the spec + ADRs as authoritative; every PR/review must stay
   consistent with it.
 - Spec issues: `gh issue` #1 in `shikanime-studio/hakurei`.
-- Architecture decisions: `docs/adr/000`–`0007`.
+- Architecture decisions: `docs/adr/000`–`0010`.
 - Domain glossary + greyboxing phase: `docs/agents/domain.md`.
 - Netcode contract: `docs/agents/netcode.md`.
 - Touhou canon: Wikipedia "Touhou Project" (reachable from sandbox); Touhou Wiki

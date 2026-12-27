@@ -31,7 +31,7 @@ let client = hakurei_client::connect_tls(
 Bind to a loopback address and proxy externally:
 
 ```sh
-export HAKUREI_ADDR=127.0.0.1:50051
+hakurei-server --addr 127.0.0.1:50051
 # Deploy a reverse proxy (nginx, envoy, HAProxy) that terminates TLS
 # and forwards to 127.0.0.1:50051.
 ```

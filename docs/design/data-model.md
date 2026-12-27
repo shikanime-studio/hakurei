@@ -1,170 +1,175 @@
-# Data Model & Type Spec
+# Data Model
 
-> Pseudo-Rust shapes the implementer will encode for issues #2–#5. No
-> implementation. Mirrors future types in `hakurei-core/src/world/`. Fields are
-> limited to what the issues name (YAGNI).
+> As-built types at commit `4be2a5b`. The source is
+> `hakurei-core/src/world/types.rs` and `character.rs` for the simulation,
+> `hakurei-server/proto/world/world.proto` for the wire, and
+> `hakurei-server/migrations/` for storage.
 
-## 1. `World` (Gensokyo state) — #2
+## 1. Four shapes of the same battle
+
+A battle exists in four forms, and each one holds less than the one before it.
+
+```mermaid
+flowchart LR
+    W["World<br/>complete state"] --> S["WorldSnapshot<br/>actor reply"]
+    S --> P["proto World<br/>on the wire"]
+    S --> J["world_checkpoint<br/>JSON row"]
+    P --> C["ProjectionWorld<br/>client view"]
+```
+
+| Field                             | `World` | Snapshot and checkpoint         | Wire          |
+| --------------------------------- | ------- | ------------------------------- | ------------- |
+| Position, HP, AP, MP, alive       | yes     | yes                             | yes           |
+| Statuses                          | yes     | yes                             | `frozen` only |
+| Spellcards                        | full    | cost, range, effect, power, AoE | same          |
+| Spellcard names                   | yes     | no                              | no            |
+| Winner                            | yes     | yes                             | yes           |
+| Turn order                        | yes     | no                              | no            |
+| Per-entity AP/MP refill budget    | yes     | no                              | no            |
+| Boss phases, cast streaks, glyphs | yes     | no                              | no            |
+| Escalation counter, draw flag     | yes     | no                              | no            |
+
+A `World` rebuilt from a snapshot uses the default kit and budget of each class
+and has no boss phases. The AI driver and checkpoint loading both work this way.
+
+## 2. Simulation types
 
 ```rust
 struct World {
-    tick: u64,                 // monotonic revision
-    entities: Vec<Entity>,     // combatants + props (placeholder for #2)
+    tick: u64,                    // +1 for every accepted command
+    entities: BTreeMap<EntityId, Entity>,
+    turn_order: Vec<EntityId>,    // spawn order
+    active_entity: EntityId,
+    width: i32,
+    height: i32,
+    winner: Option<FactionId>,
+    glyphs: Vec<Glyph>,           // damaging zones, with turns left
+    escalation: u32,              // turns since the last damage
+    boss_phases: BTreeMap<EntityId, BossPhases>,
+    cast_streaks: BTreeMap<EntityId, (Coord, u32)>,
+    mutual_elimination: bool,     // the battle ended in a draw
 }
-// NOTE: current proto `World { tick }` is a strict subset; grows per §9.
-```
 
-## 2. `Command` enum — #3, #4
-
-```rust
 enum Command {
-    ApplySpellcard { caster: EntityId, card: SpellcardId, target: Coord },
-    Move { actor: EntityId, path: Vec<Coord> }, // MP cost = path len
+    ApplySpellcard { caster: EntityId, card_index: u32, target: Coord },
+    Move { actor: EntityId, path: Vec<Coord> },   // 1 MP per cell
     EndTurn,
 }
-// Illegal command (overflow / out of range / wrong turn) -> Event::Rejected.
+
+fn step(world: World, command: Command) -> (World, Vec<Event>);
 ```
 
-## 3. `Event` enum — #2, mirrors proto
+`Entity` holds identity (`id`, `class`, `faction`), position, HP, the current AP
+and MP, its refill `budget`, statuses, its spellcards and the post-battle
+counters.
 
-```rust
-enum Event {
-    Stepped,            // a legal command applied (proto already has Stepped {})
-    Rejected,           // illegal command; state unchanged
-    // future deltas: Damage, Move, StatusApplied, ...
-}
-```
+`Event` values are internal to the server: `Stepped`, `Rejected`, `Damage`,
+`Healed`, `Moved`, `SpellCast`, `StatusApplied`, `StatusEnded`, `Died`,
+`TurnEnded`, `TurnStarted`, `BattleEnded`, `Draw`, `Escalation` and
+`PhaseChanged`.
 
-## 4. `step` contract — #2 (verbatim)
-
-```rust
-fn step(state: World, command: Command) -> (World, Vec<Event>);
-// Deterministic: step(seed, cmd) == step(seed, cmd).
-// Illegal command: (state, vec![Event::Rejected]).
-```
-
-## 5. `Character` — #5
-
-```rust
-struct Character {
-    id: EntityId,
-    class: ClassId,        // Reimu / Marisa / Cirno
-    faction: FactionId,
-    spellcard_set: Vec<Spellcard>, // non-empty, within AP budget
-    ap_budget: u32,
-    mp_budget: u32,
-}
-```
-
-## 6. `Spellcard` — #4, #5
+## 3. Spellcards and factions
 
 ```rust
 struct Spellcard {
-    id: SpellcardId,
-    name: String,
+    name: &'static str,
     ap_cost: u32,
-    range: u32,            // Chebyshev/Manhattan per #4
-    aoe: AoeShape,         // e.g. Single, Cross, Radius
-    effect: Effect,        // minimal: damage / status
-}
-enum AoeShape { Single, Cross, Radius(u32) }
-```
-
-## 7. `Faction` — #5
-
-```rust
-struct Faction {
-    id: FactionId,
-    name: String,
-    relations: Vec<(FactionId, Relation)>, // ally / rival (PvP)
+    range: u32,          // Chebyshev distance
+    aoe: AoeShape,       // Single, Cross, Radius(n)
+    effect: SpellEffect, // Damage, Freeze, Drain, Push, Pull, Glyph
 }
 ```
 
-## 8. Grid coords & range — #4
+| Id  | Class   | AP / MP | Cards |
+| --- | ------- | ------- | ----- |
+| 0   | Reimu   | 7 / 5   | 4     |
+| 1   | Marisa  | 8 / 4   | 3     |
+| 2   | Cirno   | 7 / 6   | 3     |
+| 3   | Remilia | 8 / 4   | 4     |
 
-```rust
-struct Coord { x: i32, y: i32 }
-// distance: Chebyshev | Manhattan (pick one per spellcard).
-fn chebyshev(a: Coord, b: Coord) -> u32 { /* max(|dx|,|dy|) */ }
-fn manhattan(a: Coord, b: Coord) -> u32 { /* |dx| + |dy| */ }
-```
+These are class values. The default spawn uses kit tier 3, which keeps the first
+three cards and adds 1 AP.
 
-## 9. Mapping to `world.proto`
+| Id  | Faction               | Side in the shipped scenarios              |
+| --- | --------------------- | ------------------------------------------ |
+| 0   | Hakurei               | Player                                     |
+| 1   | Forest of Magic       | Player, allied with Hakurei                |
+| 2   | Youkai Mountain       | AI                                         |
+| 3   | Scarlet Devil Mansion | Enemy, in `hakurei-content` scenarios only |
 
-Current proto (`hakurei-server/proto/world/world.proto`):
+Only faction 2 is given to the AI when a battle starts. Every other faction,
+including 3, is bound to the `dev` subject.
 
-- `World { tick }` → add `entities` (or keep minimal until #2 lands).
-- `Event { Stepped }` → add `Rejected` (+ future deltas as the sim grows).
-- `Command` is **not** on the wire yet; when added (issue #2 commands), it is a
-  one-line wrapper over `apply`, not a reshaped wire type (netcode.md note).
+Range and movement use Chebyshev distance on an integer grid. The isometric view
+is a client concern (see [isometric-view.md](isometric-view.md)).
 
-## 10. Isometric client rendering (ADR-005 client ceiling)
+## 4. Progression
 
-The server grid is an integer lattice. The Bevy client renders it with a 2:1
-dimetric isometric projection (see `isometric-view.md` for the transform and
-mouse→grid inverse). Range/AoE math stays Chebyshev on the logical grid; only
-the visual projection is isometric.
+Progression is account state, not battle state. It decides what a player spawns
+with.
 
-## 11. Schema (wire + core types)
+| Rule                | Value                                                    |
+| ------------------- | -------------------------------------------------------- |
+| XP to reach level n | `100 * (n - 1) * n / 2`, so 100, 300, 600 for L2, L3, L4 |
+| Win / loss / draw   | 100 / 60 / 30 on the first play; repeats pay less        |
+| Cards by level      | L1-2: one; L3-4: two; L5 and up: three                   |
+| Milestones          | L7: +1 AP; L9: +2 AP and +1 MP                           |
+| Enemy tier          | L1-2: tier 1; L3-6: tier 3; L7 and up: tier 7            |
 
-The proto messages (`hakurei-server/proto/world/world.proto`) and the core types
-share one shape; the server maps between them 1:1 (`convert_event`,
-`convert_command`). Relationship legend: a `WatchResponse` carries one
-`Snapshot` or one `Event`; a `Command` is one of three kinds.
+The grants above come from `hakurei_core::progression`, which the server uses.
+`hakurei_content::xp` holds a second table with different values. Only
+`sheet::CharacterSheet::record_battle` calls it, and only tests call that.
+
+## 5. Tables
 
 ```mermaid
 erDiagram
-    World ||--o{ EntityState : "entities"
-    EntityState ||--|| Coord : "pos"
-    EntityState {
-        uint32 id
-        uint32 class
-        uint32 faction
-        uint32 hp
-        uint32 max_hp
-        uint32 ap
-        uint32 mp
-        bool alive
+    account ||--o| character_sheet : "subject"
+    account ||--o{ inventory : "subject"
+    account ||--o{ market_order : "subject"
+    account {
+        text subject PK
+        text display_name
+        timestamptz created
     }
-    World {
-        uint64 tick
-        uint32 active_entity
-        uint32 width
-        uint32 height
-        uint32 winner
+    character_sheet {
+        text subject PK
+        bigint level
+        bigint xp
+        jsonb unlocks
+        jsonb plays
+        jsonb spell_points
+        timestamptz updated
     }
-    Coord {
-        int32 x
-        int32 y
+    world_checkpoint {
+        smallint id PK
+        jsonb snapshot
+        bigint tick
+        timestamptz updated
     }
-    Command ||--o| ApplySpellcard : "one of"
-    Command ||--o| Move : "one of"
-    Command ||--o| EndTurn : "one of"
-    Command {
-        uint32 caster
-        uint32 card_index
+    inventory {
+        text subject PK
+        text item_id PK
+        bigint qty
     }
-    ApplySpellcard {
-        uint32 caster
-        uint32 card_index
-        Coord target
+    recipe {
+        text output_item PK
+        jsonb inputs
+        text profession
+        bigint skill_req
     }
-    Move {
-        uint32 actor
-        Coord path
+    market_order {
+        bigserial order_id PK
+        text subject FK
+        text item_id
+        text side
+        bigint price
+        bigint qty
+        timestamptz created
     }
-    Event ||--o| Damage : "one of"
-    Event ||--o| Moved : "one of"
-    Event ||--o| SpellCast : "one of"
-    Event ||--o| TurnStarted : "one of"
-    Event {
-        uint32 target
-        uint32 amount
-    }
-    WatchResponse ||--o| Snapshot : "first"
-    WatchResponse ||--o| Event : "then live"
 ```
 
-Core mirror (Rust): `world::World` ↔ `World`, `world::Command` ↔ `Command`,
-`world::Event` ↔ `Event`, `world::Entity` ↔ `EntityState`. Determinism contract
-(`step`) is unchanged by the wire mapping.
+- `world_checkpoint` only ever has the row `id = 0`.
+- A `character_sheet` row needs its `account` row first. Saving a sheet without
+  one fails, and the server ignores that failure.
+- No RPC reads or writes `inventory`, `recipe` or `market_order`.

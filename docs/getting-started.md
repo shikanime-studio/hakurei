@@ -16,7 +16,8 @@ direnv allow   # or: nix develop
 ### 1. Server (`hakurei-server`)
 
 Tonic gRPC server wrapping a Kameo `WorldActor` (ADR-003). Holds the
-authoritative world state, serves `Watch` / `Apply` / `Keepalive` RPCs.
+authoritative world state and serves `BattleService`, `LobbyService` and
+`OverworldService` (see [netcode.md](agents/netcode.md)).
 
 **Run (dev mode, no database):**
 
@@ -31,7 +32,8 @@ DATABASE_URL=postgres://user:pass@localhost:5432/hakurei \
   cargo run -p hakurei-server -- --addr 127.0.0.1:50051
 ```
 
-- `--addr` — gRPC bind address (default `0.0.0.0:50051`)
+- `--addr` — gRPC bind address (default `0.0.0.0:50051`, which needs SSO or
+  `--allow-insecure`)
 - `DATABASE_URL` — Postgres URL; omit for in-memory mode
 
 ### 2. Client (`hakurei-app`)
@@ -50,15 +52,13 @@ cargo run -p hakurei-app
 **Controls** (player controls Hakurei + Forest of Magic entities; Youkai
 Mountain entities are driven by the server AI):
 
-- Mouse hover — highlights reachable cells (green) or spell range (yellow)
-- Left-click — move the active entity along a BFS path, or cast the selected
-  spellcard at the hovered cell; right-click deselects
-- Spellbook buttons (bottom bar) or `1` / `2` / `3` — select a spellcard (`Esc`
-  / `0` deselects)
-- `WASD` / Arrow keys — pan the camera
-- Mouse wheel — zoom toward the cursor
-- `F` — toggle camera follow of the active unit
-- `Space` — end turn
+- Click a highlighted board cell to move the active entity. Only adjacent cells
+  are accepted today.
+- Click a card in the hand, then a board cell, to cast.
+- **End turn** ends the turn. **?** opens the in-game help.
+
+The client currently stops at the prelude screen; see the
+[known gaps](design/architecture.md#11-known-gaps).
 
 ### 3. Core (`hakurei-core`)
 
@@ -84,13 +84,17 @@ cargo run -p hakurei-server -- --addr 127.0.0.1:50051
 
 # Terminal 2: run e2e
 HAKUREI_TEST_ADDR=http://127.0.0.1:50051 \
-  cargo test -p hakurei-server --test e2e_watch
+  cargo test -p hakurei-server --test e2e_battle
 ```
 
-Full workspace test (includes e2e — restart server first):
+The live-server tests (`e2e_battle`, `playtest`, `critic`) skip and still pass
+when `HAKUREI_TEST_ADDR` is unset. The Postgres tests do the same when
+`DATABASE_URL` is unset.
+
+Server tests without a live server:
 
 ```sh
-cargo test --workspace
+cargo test -p hakurei-server
 ```
 
 ## Full stack — quick start
@@ -103,5 +107,5 @@ cargo run -p hakurei-server -- --addr 127.0.0.1:50051
 cargo run -p hakurei-app
 ```
 
-The client window opens, connects to the server, and renders the 10×10 board
-with a 2v2 skirmish: Reimu + Marisa (player) vs two Cirnos (server AI).
+The client window opens on the prelude screen. The default encounter is a 10×10
+2v2 skirmish: Reimu + Marisa (player) vs two Cirnos (server AI).
