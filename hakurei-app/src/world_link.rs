@@ -8,8 +8,7 @@ use std::time::Duration;
 use hakurei_client::world::lobby_service_client::LobbyServiceClient;
 use hakurei_client::world::overworld_service_client::OverworldServiceClient;
 use hakurei_client::world::{
-    self, GetProgressRequest, GetZoneRosterRequest, GiveUpRequest, Location, Occupant,
-    TravelRequest, WalkRequest,
+    self, GetProgressRequest, GiveUpRequest, Location, LookAroundRequest, Occupant, WalkRequest,
 };
 use hakurei_core::world::grid::Coord;
 use tokio::sync::mpsc;
@@ -19,12 +18,10 @@ use crate::net::{TokenSlot, auth_interceptor, refresh_if_due};
 use crate::session_store::{self, SessionStore};
 
 /// How often to ask who is around.
-const LOOK_EVERY: Duration = Duration::from_secs(2);
+const LOOK_EVERY: Duration = Duration::from_secs(1);
 
 pub enum WorldCommand {
     Walk(Coord),
-    /// Take the exit to a linked zone, by id.
-    Travel(String),
     /// Give up the battle the player is in.
     GiveUp,
     /// The player came back from a battle, which may have moved them and given
@@ -96,9 +93,6 @@ pub fn spawn(
                         let target = Some(world::Coord { x, y });
                         Some(overworld.walk(WalkRequest { target }).await)
                     }
-                    Some(WorldCommand::Travel(target_zone)) => {
-                        Some(overworld.travel(TravelRequest { target_zone }).await)
-                    }
                     Some(WorldCommand::GiveUp) => Some(overworld.give_up(GiveUpRequest {}).await),
                     Some(WorldCommand::Return) => {
                         ask_level = true;
@@ -116,13 +110,13 @@ pub fn spawn(
                     }
                     None => {}
                 }
-                match overworld.get_zone_roster(GetZoneRosterRequest {}).await {
-                    Ok(roster) => {
-                        let roster = roster.into_inner();
-                        if let Some(here) = roster.here {
+                match overworld.look_around(LookAroundRequest {}).await {
+                    Ok(around) => {
+                        let around = around.into_inner();
+                        if let Some(here) = around.here {
                             let _ = updates.send(WorldUpdate::Here(here));
                         }
-                        let _ = updates.send(WorldUpdate::Others(roster.others));
+                        let _ = updates.send(WorldUpdate::Others(around.others));
                     }
                     Err(e) => {
                         let _ = updates.send(WorldUpdate::Offline(e.message().to_string()));

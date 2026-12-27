@@ -3,13 +3,15 @@
 mod common;
 
 use common::*;
+use hakurei_content::{SHRINE_CELL, find_zone, land};
+use hakurei_core::world::Coord;
 use hakurei_server::ServerState;
 use hakurei_server::world::battle_service_server::BattleService;
 use hakurei_server::world::lobby_service_server::LobbyService;
 use hakurei_server::world::overworld_service_server::OverworldService;
 use hakurei_server::world::{
-    EndTurnRequest, GetLocationRequest, GetZoneRosterRequest, GiveUpRequest, Location,
-    ResetRequest, SelectCharacterRequest, SubscribeRequest,
+    EndTurnRequest, GetLocationRequest, GiveUpRequest, Location, LookAroundRequest, ResetRequest,
+    SelectCharacterRequest, SubscribeRequest,
 };
 use tokio_stream::StreamExt;
 use tonic::Code;
@@ -26,8 +28,8 @@ fn cell(location: &Location) -> (i32, i32) {
 }
 
 async fn others(server: &ServerState, subject: &str) -> Vec<(String, (i32, i32))> {
-    let request = req(subject, GetZoneRosterRequest {});
-    let roster = server.overworld_service().get_zone_roster(request).await;
+    let request = req(subject, LookAroundRequest {});
+    let roster = server.overworld_service().look_around(request).await;
     let others = roster.unwrap().into_inner().others;
     let seen = |o: hakurei_server::world::Occupant| {
         let cell = o.cell.unwrap();
@@ -36,87 +38,111 @@ async fn others(server: &ServerState, subject: &str) -> Vec<(String, (i32, i32))
     others.into_iter().map(seen).collect()
 }
 
+/// Cells of the way from the shrine to the lake, a walk apart: inside the
+/// shrine, past its border, and at the lake.
+fn to_the_lake() -> Vec<(i32, i32)> {
+    let lake = find_zone("misty_lake").unwrap().entrance();
+    let way = land().path(SHRINE_CELL, lake, 1000).unwrap();
+    let ends = way.chunks(16).filter_map(|part| part.last());
+    ends.map(|c| (c.x, c.y)).collect()
+}
+
 #[tokio::test]
 async fn players_walk_on_open_ground_only() {
     let server = server();
     let start = location(&server, "a").await;
     assert_eq!(start.zone_id, "hakurei_shrine");
+    let (x, y) = cell(&start);
+    assert_eq!((x, y), (SHRINE_CELL.x, SHRINE_CELL.y));
 
-    let there = walk(&server, "a", (9, 9)).await.unwrap();
-    assert_eq!((cell(&there), there.place_id.as_str()), ((9, 9), ""));
-    let gate = walk(&server, "a", (10, 10)).await.unwrap();
+    let gate = walk(&server, "a", (x + 2, y + 2)).await.unwrap();
     assert_eq!(gate.place_id, "shrine_torii", "the gate is one step away");
 
-    for blocked in [(12, 6), (0, 0), (-1, 5), (400, 5), (i32::MAX, i32::MIN)] {
+    let shrine = find_zone("hakurei_shrine").unwrap();
+    let hall = shrine.cell((12, 6));
+    let far = find_zone("muenzuka").unwrap().entrance();
+    for blocked in [
+        (hall.x, hall.y),
+        (far.x, far.y),
+        (0, 0),
+        (-1, 5),
+        (400, 5),
+        (i32::MAX, i32::MIN),
+    ] {
         let refused = walk(&server, "a", blocked).await.unwrap_err();
         assert_eq!(refused.code(), Code::FailedPrecondition, "{blocked:?}");
     }
-    assert_eq!(cell(&location(&server, "a").await), (10, 10));
+    assert_eq!(cell(&location(&server, "a").await), (x + 2, y + 2));
 }
 
 #[tokio::test]
-async fn an_exit_leads_to_the_exit_back() {
+async fn regions_join_without_a_gap() {
     let server = server();
-    let lake = walk(&server, "a", (7, 0)).await.unwrap();
-    assert_eq!(lake.zone_id, "misty_lake");
-    assert_eq!(lake.place_id, "misty_lake_to_hakurei_shrine");
-    // They stand on the exit, and choose it again to go back.
-    let (x, y) = cell(&lake);
-    let shrine = walk(&server, "a", (x, y)).await.unwrap();
-    assert_eq!(shrine.place_id, "hakurei_shrine_to_misty_lake");
-}
-
-#[tokio::test]
-async fn players_travel_to_linked_zones_only() {
-    let server = server();
-    let far = travel(&server, "a", "scarlet_devil_mansion").await;
-    assert_eq!(far.unwrap_err().code(), Code::FailedPrecondition);
-    let nowhere = travel(&server, "a", "the_moon").await;
-    assert_eq!(nowhere.unwrap_err().code(), Code::InvalidArgument);
-    for zone in ["misty_lake", "scarlet_devil_mansion"] {
-        assert_eq!(travel(&server, "a", zone).await.unwrap().zone_id, zone);
+    let mut zones = vec!["hakurei_shrine".to_string()];
+    for target in to_the_lake() {
+        let there = walk(&server, "a", target).await.unwrap();
+        assert_eq!(cell(&there), target);
+        zones.push(there.zone_id);
     }
+    zones.dedup();
+    assert_eq!(zones, ["hakurei_shrine", "misty_lake"]);
 }
 
 async fn company(server: ServerState) {
     let (a, b) = (player("a"), player("b"));
+    // Beside the border, where the two are in different regions.
+    let way = to_the_lake();
+    let border = way
+        .iter()
+        .position(|(x, y)| land().zone(Coord::new(*x, *y)).id == "misty_lake")
+        .unwrap();
+    for target in &way[..border] {
+        walk(&server, &a, *target).await.unwrap();
+        walk(&server, &b, *target).await.unwrap();
+    }
     others(&server, &a).await;
-    walk(&server, &b, (9, 9)).await.unwrap();
+    let there = walk(&server, &b, way[border]).await.unwrap();
+    assert_ne!(there.zone_id, location(&server, &a).await.zone_id);
     let seen = others(&server, &a).await;
-    assert!(seen.contains(&(b.clone(), (9, 9))), "{seen:?}");
+    assert!(seen.contains(&(b.clone(), way[border])), "{seen:?}");
     assert!(
         seen.iter().all(|(name, _)| *name != a),
         "nobody sees double"
     );
 
-    travel(&server, &b, "misty_lake").await.unwrap();
+    walk_to(&server, &b, "mansion_gate").await;
     assert!(others(&server, &a).await.iter().all(|(name, _)| *name != b));
     assert!(others(&server, &b).await.iter().all(|(name, _)| *name != a));
 }
 
-/// Moves of one player that arrive together all start where the last ended:
-/// from the lake, nobody can still walk on the shrine's map.
-async fn moves_at_the_same_time(server: ServerState) {
+/// Walks of one player that arrive together each start where the last ended:
+/// none of them can skip a part of the way.
+async fn walks_at_the_same_time(server: ServerState) {
     let a = player("a");
+    let far = to_the_lake();
+    let far = *far
+        .iter()
+        .rev()
+        .find(|c| c.0.abs_diff(SHRINE_CELL.x) > 8)
+        .unwrap();
+    let near = (SHRINE_CELL.x, SHRINE_CELL.y);
     let walks = (0..8).map(|i| {
         let (server, a) = (server.clone(), a.clone());
         tokio::spawn(async move {
-            match i % 2 {
-                0 => travel(&server, &a, "misty_lake").await,
-                _ => travel(&server, &a, "forest_of_magic").await,
-            }
+            let target = if i % 2 == 0 { far } else { near };
+            (target, walk(&server, &a, target).await)
         })
     });
     let mut arrived = Vec::new();
     for walk in walks.collect::<Vec<_>>() {
-        arrived.extend(walk.await.unwrap());
+        let (target, there) = walk.await.unwrap();
+        if let Ok(there) = there {
+            assert_eq!(cell(&there), target);
+            arrived.push(there);
+        }
     }
-    // Lake and forest are linked, so moves alternate between them; repeats of
-    // the zone the player is in are refused.
     let last = location(&server, &a).await;
     assert!(arrived.contains(&last), "{last:?} is not in {arrived:?}");
-    let count = |zone: &str| arrived.iter().filter(|l| l.zone_id == zone).count();
-    assert!(count("misty_lake").abs_diff(count("forest_of_magic")) <= 1);
 }
 
 /// #85: the loser wakes at the shrine, whatever the client says.
@@ -137,7 +163,7 @@ async fn defeat(server: ServerState) {
     let after = location(&server, &a).await;
     assert_eq!(after.zone_id, "hakurei_shrine");
     assert_eq!(after.battle_id, None);
-    travel(&server, &a, "misty_lake").await.unwrap();
+    walk_to(&server, &a, "shrine_reimu").await;
 }
 
 /// A player stays with the battle they started, also after a restart, until it
@@ -154,7 +180,7 @@ async fn one_battle_at_a_time(server: impl Fn() -> ServerState) {
     let (x, y) = cell(&there);
     let refused = [
         walk(&restarted, &a, (x, y)).await.unwrap_err(),
-        travel(&restarted, &a, "hakurei_shrine").await.unwrap_err(),
+        walk(&restarted, &a, (x - 1, y)).await.unwrap_err(),
         {
             let class = REIMU;
             let again = SelectCharacterRequest {
@@ -193,8 +219,9 @@ async fn one_battle_at_a_time(server: impl Fn() -> ServerState) {
     let ends = async { while let Some(Ok(_)) = watch.next().await {} };
     let ends = tokio::time::timeout(std::time::Duration::from_secs(10), ends).await;
     ends.expect("a friend who watches is not left with a dead board");
-    let lake = travel(&restarted, &a, "misty_lake").await.unwrap();
-    assert_eq!(give_up().await, lake, "there is nothing to give up");
+    walk_to(&restarted, &a, "shrine_reimu").await;
+    let there = location(&restarted, &a).await;
+    assert_eq!(give_up().await, there, "there is nothing to give up");
 }
 
 /// A player who leaves while they start a battle does one or the other.
@@ -202,18 +229,26 @@ async fn starting_while_leaving(server: ServerState) {
     for _ in 0..20 {
         let a = player("a");
         walk_to(&server, &a, "lake_ice").await;
+        let (x, y) = cell(&location(&server, &a).await);
+        // Two steps away, where the encounter is out of reach.
+        let away = (-3..=3)
+            .flat_map(|dx| (-3..=3).map(move |dy| (x + dx, y + dy)))
+            .find(|(x, y)| {
+                let cell = Coord::new(*x, *y);
+                land().walkable(cell) && land().place_at(cell).is_none()
+            });
         let lobby = server.lobby_service();
         let fight = SelectCharacterRequest {
             class: REIMU,
             ..Default::default()
         };
         let (left, fights) = tokio::join!(
-            travel(&server, &a, "hakurei_shrine"),
+            walk(&server, &a, away.unwrap()),
             lobby.select_character(req(&a, fight)),
         );
         assert!(left.is_ok() != fights.is_ok(), "{left:?} {fights:?}");
         let there = location(&server, &a).await;
-        assert_eq!(there.battle_id.is_some(), there.zone_id == "misty_lake");
+        assert_eq!(there.battle_id.is_some(), there.place_id == "lake_ice");
     }
 }
 
@@ -223,8 +258,8 @@ async fn players_see_each_other() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn moves_do_not_overlap() {
-    moves_at_the_same_time(server()).await;
+async fn walks_do_not_overlap() {
+    walks_at_the_same_time(server()).await;
 }
 
 #[tokio::test]
@@ -242,7 +277,7 @@ async fn the_database_agrees() {
         ServerState::new(pool.clone(), std::time::Duration::ZERO, alone)
     };
     company(server()).await;
-    moves_at_the_same_time(server()).await;
+    walks_at_the_same_time(server()).await;
     defeat(server()).await;
     one_battle_at_a_time(server).await;
     starting_while_leaving(server()).await;

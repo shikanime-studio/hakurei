@@ -208,31 +208,29 @@ message SelectCharacterResponse {
 }
 
 // ---------------------------------------------------------------------------
-// OverworldService (#78): where players stand in Gensokyo. The maps are data
-// in hakurei-content; only positions are on the wire.
+// OverworldService (#78): where players stand in Gensokyo. The land is
+// data in hakurei-content; only positions are on the wire.
 // ---------------------------------------------------------------------------
 
 service OverworldService {
   rpc GetLocation(GetLocationRequest) returns (Location);
-  // Walk to a cell of the current zone. Walking to an exit leads to the zone
-  // behind it.
+  // Walk to a cell of the land, at most 48 steps away.
   rpc Walk(WalkRequest) returns (Location);
-  // Walk to the exit to a linked zone and through it.
-  rpc Travel(TravelRequest) returns (Location);
   // Give up the battle the caller is in, which brings them to the shrine like
   // a defeat. Without one, nothing changes.
   rpc GiveUp(GiveUpRequest) returns (Location);
-  // Who else is in the caller's zone (#87). Asking also shows the caller to
-  // them, so clients repeat this while the world is on screen.
-  rpc GetZoneRoster(GetZoneRosterRequest) returns (GetZoneRosterResponse);
+  // Who else is within 24 cells, in any region (#87). Asking also shows the
+  // caller to them, so clients repeat this while the world is on screen.
+  rpc LookAround(LookAroundRequest) returns (LookAroundResponse);
 }
 
 // Where a player stands. After a lost battle that is the shrine.
 message Location {
+  // The region the cell is in.
   string zone_id = 1;
+  // A cell of the land.
   Coord cell = 2;
-  // The place the player can use from here: the exit they stand on, or
-  // anything else one step away. Empty when there is none. At an encounter,
+  // The place the player can use from here, one step away. Empty when there is none. At an encounter,
   // SelectCharacter starts its battle.
   string place_id = 3;
   // The unfinished battle the player started here. Until it ends or they give
@@ -248,13 +246,9 @@ message WalkRequest {
   Coord target = 1;
 }
 
-message TravelRequest {
-  string target_zone = 1;
-}
+message LookAroundRequest {}
 
-message GetZoneRosterRequest {}
-
-message GetZoneRosterResponse {
+message LookAroundResponse {
   Location here = 1;
   // Sorted by subject, without the caller.
   repeated Occupant others = 2;

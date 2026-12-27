@@ -5,12 +5,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use hakurei_content::{Place, SHRINE_CELL, ZONE_SHRINE, Zone, find_zone};
-use hakurei_core::world::grid::Coord;
+use hakurei_content::{Place, SHRINE_CELL, Zone, find_zone, land};
+use hakurei_core::world::grid::{Coord, chebyshev};
 use sqlx::{PgConnection, PgPool};
-
-/// Login/return point (lore §6: crossing the barrier).
-pub const LOGIN_ZONE: &str = ZONE_SHRINE;
 
 /// A player who asked for nothing in the overworld for this long is no longer
 /// shown in their zone. They still stand there when they return.
@@ -18,10 +15,12 @@ const PRESENT_FOR: Duration = Duration::from_secs(60);
 /// Clients ask who is around every few seconds. Being seen is written down
 /// only this often.
 const TOUCH_AFTER: Duration = Duration::from_secs(20);
-/// Most players one roster lists. The shrine is everyone's login zone.
+/// How many cells away players see each other. The client's window shows less.
+const SIGHT: i32 = 24;
+/// Most players one look lists. Everyone starts at the shrine.
 const ROSTER_LIMIT: usize = 200;
 
-/// A cell of a zone.
+/// An open cell of the land, and the region it is in.
 #[derive(Clone, Copy)]
 pub struct Spot {
     pub zone: &'static Zone,
@@ -30,36 +29,32 @@ pub struct Spot {
 
 impl PartialEq for Spot {
     fn eq(&self, other: &Self) -> bool {
-        (self.zone.id, self.cell) == (other.zone.id, other.cell)
+        self.cell == other.cell
     }
 }
 
 impl Spot {
-    /// Where new players start, and where defeated ones wake up.
-    pub fn login() -> Self {
-        let zone = find_zone(LOGIN_ZONE).expect("the login zone exists");
+    pub fn at(cell: Coord) -> Self {
         Self {
-            zone,
-            cell: SHRINE_CELL,
+            zone: land().zone(cell),
+            cell,
         }
     }
 
-    /// A saved position. Maps change between versions, so a zone that is gone
-    /// means the login zone, and a cell that is closed means the entrance.
+    /// Where new players start, and where defeated ones wake up (lore §6:
+    /// crossing the barrier).
+    pub fn login() -> Self {
+        Self::at(SHRINE_CELL)
+    }
+
+    /// A saved position. The land can change between versions, so a cell that
+    /// is closed means the entrance of the zone.
     fn saved(zone: &str, x: i32, y: i32) -> Self {
-        let Some(zone) = find_zone(zone) else {
-            tracing::warn!(zone, "player saved in an unknown zone");
-            return Self::login();
-        };
         let cell = Coord::new(x, y);
-        Self {
-            zone,
-            cell: if zone.walkable(cell) {
-                cell
-            } else {
-                zone.entrance()
-            },
+        if land().walkable(cell) {
+            return Self::at(cell);
         }
+        find_zone(zone).map_or_else(Self::login, |zone| Self::at(zone.entrance()))
     }
 
     /// The place a player on this spot can use.
@@ -110,7 +105,7 @@ impl LocationStore {
         }
     }
 
-    /// Where a subject stands. New subjects start at the login zone.
+    /// Where a subject stands. New subjects start at the shrine.
     pub async fn load(&self, subject: &str) -> Result<Standing, sqlx::Error> {
         let Some(pool) = &self.pool else {
             let mem = self.mem.lock().unwrap();
@@ -185,11 +180,10 @@ impl LocationStore {
         Ok(())
     }
 
-    /// Who else is around in a zone, ordered by subject, so that every client
-    /// asking about the same zone lists the same players.
+    /// Who else is in sight of a cell, ordered by subject.
     pub async fn others(
         &self,
-        zone: &'static Zone,
+        around: Coord,
         subject: &str,
     ) -> Result<Vec<(String, Coord)>, sqlx::Error> {
         let Some(pool) = &self.pool else {
@@ -197,7 +191,9 @@ impl LocationStore {
             let mut others: Vec<_> = mem
                 .iter()
                 .filter(|(name, (spot, seen))| {
-                    spot.zone.id == zone.id && seen.elapsed() < PRESENT_FOR && *name != subject
+                    chebyshev(spot.cell, around) <= SIGHT as u32
+                        && seen.elapsed() < PRESENT_FOR
+                        && *name != subject
                 })
                 .map(|(name, (spot, _))| (name.clone(), spot.cell))
                 .collect();
@@ -207,10 +203,13 @@ impl LocationStore {
         };
         let rows: Vec<(String, i32, i32)> = sqlx::query_as(
             "SELECT subject, x, y FROM location \
-             WHERE zone = $1 AND seen > now() - make_interval(secs => $2) AND subject <> $3 \
-             ORDER BY subject COLLATE \"C\" LIMIT $4",
+             WHERE x BETWEEN $1 - $3 AND $1 + $3 AND y BETWEEN $2 - $3 AND $2 + $3 \
+             AND seen > now() - make_interval(secs => $4) AND subject <> $5 \
+             ORDER BY subject COLLATE \"C\" LIMIT $6",
         )
-        .bind(zone.id)
+        .bind(around.x)
+        .bind(around.y)
+        .bind(SIGHT)
         .bind(PRESENT_FOR.as_secs_f64())
         .bind(subject)
         .bind(ROSTER_LIMIT as i64)
@@ -218,7 +217,7 @@ impl LocationStore {
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(name, x, y)| (name, Spot::saved(zone.id, x, y).cell))
+            .map(|(name, x, y)| (name, Coord::new(x, y)))
             .collect())
     }
 
@@ -247,7 +246,7 @@ impl LocationStore {
     }
 
     /// Free a player whose battle has ended, inside the caller's transaction. A
-    /// lost duel brings them back to the login zone (#85: a retreat, not a
+    /// lost duel brings them back to the shrine (#85: a retreat, not a
     /// death). Nothing changes for players who are not tied to this battle.
     /// Returns whether they were.
     pub(crate) async fn release(
@@ -322,13 +321,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn saved_positions_survive_a_map_change() {
+    fn saved_positions_survive_a_new_land() {
         let lake = find_zone("misty_lake").unwrap();
-        let spot = Spot::saved("misty_lake", 8, 5);
-        assert!(spot.zone.id == lake.id && spot.cell == Coord::new(8, 5));
-        // A water cell, and the default of rows from before the maps.
-        assert!(Spot::saved("misty_lake", 5, 5).cell == lake.entrance());
-        assert!(Spot::saved("misty_lake", -1, -1).cell == lake.entrance());
-        assert!(Spot::saved("atlantis", 1, 1) == Spot::login());
+        let shore = lake.cell((8, 5));
+        assert_eq!(Spot::saved("misty_lake", shore.x, shore.y).cell, shore);
+        // Water, and the mark of the migration to one land.
+        let water = lake.cell((5, 5));
+        for (x, y) in [(water.x, water.y), (-1, -1)] {
+            assert_eq!(Spot::saved("misty_lake", x, y).cell, lake.entrance());
+        }
+        assert_eq!(Spot::saved("atlantis", -1, -1).cell, SHRINE_CELL);
     }
 }

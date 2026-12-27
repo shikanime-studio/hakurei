@@ -361,7 +361,7 @@ fn help_overlay(this: Option<WeakEntity<Shell>>) -> gpui::AnyElement {
     let lines: &[&str] = &[
         "How to play",
         "",
-        "1. WALK: click the ground, a person or a glowing exit. The map of Gensokyo takes you to the next zone.",
+        "1. WALK: click the ground or a person. Click the map of Gensokyo to walk far away.",
         "2. FIGHT: walk up to somebody on a red cell, challenge them, and declare your deck.",
         "3. In battle, the acting character is highlighted in the turn order on top.",
         "4. MOVE: click a blue cell — your entity walks there (costs MP).",

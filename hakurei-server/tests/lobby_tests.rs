@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{MARISA, REIMU, req, server, start, state, travel, walk_to};
+use common::{MARISA, REIMU, req, server, start, state, walk_to};
 use hakurei_core::world::character::spellcards_for_class;
 use hakurei_server::ServerState;
 use hakurei_server::sheet::CharacterSheet;
@@ -118,7 +118,7 @@ async fn battle_is_the_one_the_player_stands_at() {
     let marisa = &world.entities[1];
     assert_eq!(marisa.faction, 1, "Marisa keeps her own faction");
 
-    travel(&server, "a", "misty_lake").await.unwrap();
+    walk_to(&server, "a", "mansion_gate").await;
     let refused = select(&server, "a", request).await.unwrap_err();
     assert_eq!(
         refused.code(),
