@@ -219,6 +219,9 @@ service OverworldService {
   rpc Walk(WalkRequest) returns (Location);
   // Walk to the exit to a linked zone and through it.
   rpc Travel(TravelRequest) returns (Location);
+  // Give up the battle the caller is in, which brings them to the shrine like
+  // a defeat. Without one, nothing changes.
+  rpc GiveUp(GiveUpRequest) returns (Location);
   // Who else is in the caller's zone (#87). Asking also shows the caller to
   // them, so clients repeat this while the world is on screen.
   rpc GetZoneRoster(GetZoneRosterRequest) returns (GetZoneRosterResponse);
@@ -232,9 +235,14 @@ message Location {
   // anything else one step away. Empty when there is none. At an encounter,
   // SelectCharacter starts its battle.
   string place_id = 3;
+  // The unfinished battle the player started here. Until it ends or they give
+  // up, they cannot walk away or start another one.
+  optional uint64 battle_id = 4;
 }
 
 message GetLocationRequest {}
+
+message GiveUpRequest {}
 
 message WalkRequest {
   Coord target = 1;

@@ -41,7 +41,7 @@ use battle_view::BattleScreen;
 use char_select::CharSelect;
 use deck::DeckScreen;
 use prelude::Prelude;
-use shell::{Screen, Shell};
+use shell::{GivingUp, Screen, Shell};
 use zone_map::ZoneMap;
 
 use gpui::{
@@ -158,6 +158,8 @@ fn main() {
             level: 1,
             scenario: "skirmish",
             join_error: None,
+            offline: false,
+            giving_up: GivingUp::No,
             enter_world,
             session_store,
             world_tx,

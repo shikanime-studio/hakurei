@@ -276,6 +276,13 @@ impl BattleScreen {
         self.world = Some(world);
     }
 
+    /// Whether there is still something to give up.
+    pub fn running(&self) -> bool {
+        self.world
+            .as_ref()
+            .is_none_or(|w| outcome(w.winner, &w.entities).is_none())
+    }
+
     /// Tell the player about a problem until the next snapshot arrives.
     pub fn set_notice(&mut self, notice: Option<String>) {
         self.notice = notice;

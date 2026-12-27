@@ -132,20 +132,23 @@ impl LobbyService for LobbyServiceImpl {
                 (entity, id)
             }
             None => {
-                let spot = self
+                let standing = self
                     .locations
                     .load(&subject)
                     .await
                     .map_err(storage_failed)?;
-                let scenario = match spot.place().map(|p| p.kind) {
-                    Some(PlaceKind::Encounter { scenario }) => scenario,
-                    _ => self.practice_scenario.as_deref().ok_or_else(|| {
-                        Status::failed_precondition("there is nobody to fight here")
-                    })?,
+                let (scenario, engages) = match standing.spot.place().map(|p| p.kind) {
+                    Some(PlaceKind::Encounter { scenario }) => (scenario, Some(subject.as_str())),
+                    _ => {
+                        let practice = self.practice_scenario.as_deref().ok_or_else(|| {
+                            Status::failed_precondition("there is nobody to fight here")
+                        })?;
+                        (practice, None)
+                    }
                 };
                 let (scenario, world) = seed_world(scenario, sheet.level);
                 let (battle, entity) = Battle::new(scenario, world, &subject, req.class, kit)?;
-                (entity, self.battles.create(battle).await?)
+                (entity, self.battles.create(battle, engages).await?)
             }
         };
         // Remember an authored build for the next battle.

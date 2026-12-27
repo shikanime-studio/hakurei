@@ -159,6 +159,8 @@ pub enum BattleError {
     NoSuchCharacter(ClassId),
     CharacterTaken(ClassId),
     AlreadyStarted,
+    /// The player has another battle to finish.
+    Engaged,
     /// This actor no longer owns the battle. Nothing was changed.
     Moved,
     /// Nothing was changed; the caller may try again.
@@ -176,6 +178,7 @@ impl std::fmt::Display for BattleError {
                 write!(f, "character class {c} already claimed by another player")
             }
             Self::AlreadyStarted => write!(f, "the battle has already started"),
+            Self::Engaged => write!(f, "finish your battle first"),
             Self::Moved => write!(f, "the battle moved to another server, try again"),
             Self::Unavailable(why) => write!(f, "battle unavailable, try again: {why}"),
         }
@@ -193,7 +196,9 @@ impl From<BattleError> for tonic::Status {
                 Self::permission_denied(message)
             }
             BattleError::CharacterTaken(_) => Self::already_exists(message),
-            BattleError::AlreadyStarted => Self::failed_precondition(message),
+            BattleError::AlreadyStarted | BattleError::Engaged => {
+                Self::failed_precondition(message)
+            }
             BattleError::Moved | BattleError::Unavailable(_) => Self::unavailable(message),
         }
     }
