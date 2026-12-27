@@ -135,8 +135,13 @@ impl Battles {
         self.ask(id, claim).await
     }
 
-    pub async fn restart(&self, id: u64, subject: String) -> Result<(), BattleError> {
-        self.ask(id, Restart { subject }).await
+    pub async fn restart(
+        &self,
+        id: u64,
+        subject: String,
+        losses: HashMap<String, u32>,
+    ) -> Result<(), BattleError> {
+        self.ask(id, Restart { subject, losses }).await
     }
 
     pub async fn seats(&self, id: u64) -> Result<BTreeMap<EntityId, Seat>, BattleError> {

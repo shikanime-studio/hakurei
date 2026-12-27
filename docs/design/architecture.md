@@ -247,8 +247,9 @@ sequenceDiagram
 
 The creator commands every player character until a friend takes one over.
 Battle ids are random; knowing one is the invitation to watch or to join.
-Enemies scale with the creator's level. "Play again" restarts with the same kit,
-so a level gained in a battle applies to the next `SelectCharacter`.
+Enemies scale with the creator's level, and get easier in a scenario they keep
+losing. "Play again" restarts with the same kit and enemy level, so a level
+gained in a battle applies to the next `SelectCharacter`; losses apply at once.
 
 ### Sign-in
 
