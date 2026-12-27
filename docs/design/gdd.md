@@ -56,6 +56,20 @@ resolve battle → gain progression → persist (deferred ADR-004)
   range, AoE shape, effect. See `data-model.md` §6.
 - Players equip/learn a subset of their class's spellcard set (#5).
 
+### What a turn with spellcards asks
+
+- **Cooldowns** make the strongest card a decision instead of a habit.
+- **Declared cards.** A boss names its big card one turn early and marks the
+  cells it will hit. The party can walk out, or break the card by dealing 20% of
+  the caster's max HP, freezing it or pushing it into its next phase.
+- **Graze.** Every attack that passes right next to an enemy of the caster gives
+  that enemy 1 AP for its next turn, up to 3. Standing at the edge of a pattern
+  pays more than running away from it.
+- **Beams** start at the caster and run through the target, so lining enemies up
+  matters, and so does keeping allies out of the line.
+
+ADR-0012 records why these rules exist and what they changed in the balance.
+
 ## 6. Characters as classes (#5)
 
 - Reimu / Marisa / Cirno are distinct **classes**: each is a spellcard set +

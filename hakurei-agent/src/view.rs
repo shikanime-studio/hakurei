@@ -14,13 +14,16 @@ use serde::{Deserialize, Serialize};
 pub struct SpellcardView {
     pub ap_cost: u32,
     pub range: u32,
-    pub effect: u32, // 0=Damage, 1=Freeze, 2=Drain (SpellEffect discriminant order)
+    pub effect: u32, // 0=Damage, 1=Freeze, 2=Drain, 3=Push, 4=Pull, 5=Glyph
     /// #169 blast simulation: Damage/Drain amount (0 for Freeze).
     pub power: u32,
-    /// #169 blast shape: 0=Single, 1=Cross (+4 orthogonal), 2=Radius.
+    /// #169 blast shape: 0=Single, 1=Cross (+4 orthogonal), 2=Radius, 3=Beam from the caster.
     pub aoe: u32,
-    /// #169 blast radius when `aoe == 2`.
+    /// #169 blast radius when `aoe == 2`, beam length when `aoe == 3`.
     pub aoe_radius: u32,
+    /// Whether the card can be cast this turn: it is not resting, and it is not
+    /// a second declaration on top of a waiting one.
+    pub ready: bool,
 }
 
 /// Per-entity view exposed to policies.
@@ -49,6 +52,8 @@ pub struct WorldView {
     pub height: i32,
     pub winner: Option<u32>,
     pub entities: Vec<EntityView>,
+    /// Cells a declared card will hit, with its caster (who is spared).
+    pub declared: Vec<(EntityId, Vec<Coord>)>,
 }
 
 impl WorldView {
@@ -84,8 +89,18 @@ impl WorldView {
                             power: c.power,
                             aoe: c.aoe,
                             aoe_radius: c.aoe_radius,
+                            ready: c.resting == 0
+                                && !(c.declared && w.declared.iter().any(|d| d.caster == e.id)),
                         })
                         .collect(),
+                })
+                .collect(),
+            declared: w
+                .declared
+                .iter()
+                .map(|d| {
+                    let cells = d.cells.iter().map(|c| Coord::new(c.x, c.y)).collect();
+                    (d.caster, cells)
                 })
                 .collect(),
         }
@@ -113,6 +128,55 @@ pub fn is_enemy_of(a: u32, b: u32) -> bool {
         (a, b),
         (FACTION_HAKUREI, FACTION_FOREST) | (FACTION_FOREST, FACTION_HAKUREI)
     )
+}
+
+/// The shortest walk that takes `entity` out of every declared card, or `None`
+/// when it is safe where it stands or cannot get out.
+pub fn dodge(view: &WorldView, entity: EntityId) -> Option<Command> {
+    let me = view.entities.iter().find(|e| e.id == entity)?;
+    let threatened = |c: &Coord| {
+        view.declared
+            .iter()
+            .any(|(caster, cells)| *caster != entity && cells.contains(c))
+    };
+    let start = Coord::new(me.x, me.y);
+    if !threatened(&start) {
+        return None;
+    }
+    let free = |c: &Coord| {
+        (0..view.width).contains(&c.x)
+            && (0..view.height).contains(&c.y)
+            && !view
+                .entities
+                .iter()
+                .any(|e| e.alive && (e.x, e.y) == (c.x, c.y))
+    };
+    let mut paths = vec![vec![]];
+    let mut seen = vec![start];
+    for _ in 0..me.mp {
+        let mut longer = Vec::new();
+        for path in &paths {
+            let at = path.last().copied().unwrap_or(start);
+            for (dx, dy) in (-1..=1).flat_map(|dx| (-1..=1).map(move |dy| (dx, dy))) {
+                let next = Coord::new(at.x + dx, at.y + dy);
+                if seen.contains(&next) || !free(&next) {
+                    continue;
+                }
+                seen.push(next);
+                let mut path: Vec<Coord> = path.clone();
+                path.push(next);
+                if !threatened(&next) {
+                    return Some(Command::Move {
+                        actor: entity,
+                        path,
+                    });
+                }
+                longer.push(path);
+            }
+        }
+        paths = longer;
+    }
+    None
 }
 
 /// Convenience: extract the entity ids that are enemies of `entity`.

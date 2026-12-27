@@ -63,18 +63,24 @@ pub enum AoeShape {
     Cross,
     /// Hits all cells within Chebyshev distance `n` of the target.
     Radius(u32),
+    /// A beam of `n` cells that starts next to the caster and runs through the
+    /// target cell, at any angle. It has no direction, and so no cells, when
+    /// the target is the caster's own cell.
+    Beam(u32),
 }
 
 impl AoeShape {
-    /// Every cell this AoE shape affects, bounded by `bounds`.
-    pub fn cells(self, target: Coord, bounds: (i32, i32)) -> Vec<Coord> {
-        aoe_cells(target, self, bounds)
+    /// Every cell this AoE shape affects when cast from `origin`, bounded by
+    /// `bounds`.
+    pub fn cells(self, origin: Coord, target: Coord, bounds: (i32, i32)) -> Vec<Coord> {
+        aoe_cells(origin, target, self, bounds)
     }
 }
 
-/// Returns every cell affected by casting a spellcard at `target` with the
-/// given AoE shape, filtered to `bounds`.
-pub fn aoe_cells(target: Coord, shape: AoeShape, bounds: (i32, i32)) -> Vec<Coord> {
+/// Returns every cell affected by casting a spellcard from `origin` at `target`
+/// with the given AoE shape, filtered to `bounds`. Only beams depend on
+/// `origin`.
+pub fn aoe_cells(origin: Coord, target: Coord, shape: AoeShape, bounds: (i32, i32)) -> Vec<Coord> {
     match shape {
         AoeShape::Single => {
             if in_bounds(target, bounds) {
@@ -104,6 +110,20 @@ pub fn aoe_cells(target: Coord, shape: AoeShape, bounds: (i32, i32)) -> Vec<Coor
                 }
             }
             cells
+        }
+        AoeShape::Beam(length) => {
+            let (dx, dy) = (target.x - origin.x, target.y - origin.y);
+            let steps = dx.abs().max(dy.abs());
+            if steps == 0 {
+                return vec![];
+            }
+            // Integer rounding to the nearest cell, halves away from zero, so
+            // the beam is mirror-symmetric and the same on every machine.
+            let along = |d: i32, i: i32| (2 * d.abs() * i + steps) / (2 * steps) * d.signum();
+            (1..=length as i32)
+                .map(|i| Coord::new(origin.x + along(dx, i), origin.y + along(dy, i)))
+                .take_while(|c| in_bounds(*c, bounds))
+                .collect()
         }
     }
 }

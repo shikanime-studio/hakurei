@@ -202,6 +202,7 @@ mod tests {
             height: 10,
             winner,
             entities: vec![],
+            declared: vec![],
         }
     }
 

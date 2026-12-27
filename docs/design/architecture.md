@@ -126,13 +126,13 @@ is not in memory. Without a database, a battle lives only in its actor.
 
 `battle.rs` holds one actor per battle, the only owner of that battle's state.
 
-| Message      | Effect                                                          | Sent by              |
-| ------------ | --------------------------------------------------------------- | -------------------- |
-| `Play`       | Checks the caller's seat, runs `step`, saves, publishes         | `BattleService`      |
-| `Claim`      | Gives a character to a subject before the first turn            | `SelectCharacter`    |
-| `Restart`    | Puts the battle back to its start; only the creator may         | `Reset` RPC          |
-| `Seats`      | Returns who commands which character                            | `ListCharacters`     |
-| `ServerTurn` | Plays one `ai::decide` action and ends the turn of an AI entity | The actor, to itself |
+| Message      | Effect                                                  | Sent by              |
+| ------------ | ------------------------------------------------------- | -------------------- |
+| `Play`       | Checks the caller's seat, runs `step`, saves, publishes | `BattleService`      |
+| `Claim`      | Gives a character to a subject before the first turn    | `SelectCharacter`    |
+| `Restart`    | Puts the battle back to its start; only the creator may | `Reset` RPC          |
+| `Seats`      | Returns who commands which character                    | `ListCharacters`     |
+| `ServerTurn` | Plays the turn of an AI entity with `ai::play_turn`     | The actor, to itself |
 
 - **Save first.** The actor saves a command before it answers the caller or
   shows subscribers the new world. If the save fails, nothing has changed and
@@ -321,18 +321,19 @@ desktop client's own tests run only locally (see
 
 ## 10. ADRs compared with the code
 
-| ADR                                                    | State today                                                                           |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------- |
-| [001](../adr/001-single-universe.md) single universe   | One node only. Ownership across nodes is not built yet (issue #275).                  |
-| [002](../adr/002-dofus-baseline.md) Dofus baseline     | Holds.                                                                                |
-| [003](../adr/003-kameo-actors.md) Kameo actors         | Holds inside a node. Nodes do not talk to each other yet.                             |
-| [004](../adr/004-postgres-sqlx.md) Postgres            | Holds. Every battle is saved after each command.                                      |
-| [005](../adr/005-transport-crates.md) transport        | Tonic holds. The Bevy half is superseded by 0008.                                     |
-| [0006](../adr/0006-auth-interceptor.md) interceptor    | Holds. The service it calls `WorldService` is now `BattleService`.                    |
-| [0007](../adr/0007-battle-service-rpcs.md) state RPCs  | Holds.                                                                                |
-| [0008](../adr/0008-gpui-client.md) gpui                | Holds, except that the board uses gpui 2D elements instead of a custom wgpu renderer. |
-| [0009](../adr/0009-workspace-layering.md) layering     | Holds.                                                                                |
-| [0010](../adr/0010-per-battle-actors.md) battle actors | Implemented.                                                                          |
+| ADR                                                            | State today                                                                           |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| [001](../adr/001-single-universe.md) single universe           | One node only. Ownership across nodes is not built yet (issue #275).                  |
+| [002](../adr/002-dofus-baseline.md) Dofus baseline             | Holds.                                                                                |
+| [003](../adr/003-kameo-actors.md) Kameo actors                 | Holds inside a node. Nodes do not talk to each other yet.                             |
+| [004](../adr/004-postgres-sqlx.md) Postgres                    | Holds. Every battle is saved after each command.                                      |
+| [005](../adr/005-transport-crates.md) transport                | Tonic holds. The Bevy half is superseded by 0008.                                     |
+| [0006](../adr/0006-auth-interceptor.md) interceptor            | Holds. The service it calls `WorldService` is now `BattleService`.                    |
+| [0007](../adr/0007-battle-service-rpcs.md) state RPCs          | Holds.                                                                                |
+| [0008](../adr/0008-gpui-client.md) gpui                        | Holds, except that the board uses gpui 2D elements instead of a custom wgpu renderer. |
+| [0009](../adr/0009-workspace-layering.md) layering             | Holds.                                                                                |
+| [0010](../adr/0010-per-battle-actors.md) battle actors         | Implemented.                                                                          |
+| [0012](../adr/0012-declared-spellcards.md) declared spellcards | Implemented.                                                                          |
 
 ## 11. Known gaps
 
