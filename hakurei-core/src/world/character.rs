@@ -70,6 +70,14 @@ pub struct Spellcard {
     pub range: u32,
     pub aoe: AoeShape,
     pub effect: SpellEffect,
+    /// Own turns before this card can be cast again. 0 is unlimited casts, 1
+    /// is once per turn.
+    #[serde(default)]
+    pub cooldown: u32,
+    /// Whether casting only announces the card. It then goes off at the start
+    /// of the caster's next turn (see [`crate::world::DeclaredCard`]).
+    #[serde(default)]
+    pub declared: bool,
 }
 
 /// A faction — youkai faction ↔ Dofus nation (`data-model.md` §7).
@@ -158,6 +166,8 @@ pub fn reimu_spellcards() -> Vec<Spellcard> {
             range: 4,
             aoe: AoeShape::Single,
             effect: SpellEffect::Damage(10),
+            cooldown: 0,
+            declared: false,
         },
         Spellcard {
             name: "Hakurei/Yin Orb".into(),
@@ -165,6 +175,8 @@ pub fn reimu_spellcards() -> Vec<Spellcard> {
             range: 2,
             aoe: AoeShape::Radius(1),
             effect: SpellEffect::Damage(8),
+            cooldown: 1,
+            declared: false,
         },
         Spellcard {
             name: "Evil-Expelling".into(),
@@ -172,6 +184,8 @@ pub fn reimu_spellcards() -> Vec<Spellcard> {
             range: 1,
             aoe: AoeShape::Cross,
             effect: SpellEffect::Damage(12),
+            cooldown: 1,
+            declared: false,
         },
         // #172: displacement card — pushes targets 2 cells away from Reimu.
         // Pure positioning utility; gives the full kit a spatial control answer.
@@ -181,6 +195,8 @@ pub fn reimu_spellcards() -> Vec<Spellcard> {
             range: 3,
             aoe: AoeShape::Single,
             effect: SpellEffect::Push(2),
+            cooldown: 2,
+            declared: false,
         },
     ]
 }
@@ -192,8 +208,10 @@ pub fn marisa_spellcards() -> Vec<Spellcard> {
             name: "Master Spark".into(),
             ap_cost: 5,
             range: 6,
-            aoe: AoeShape::Cross,
+            aoe: AoeShape::Beam(8),
             effect: SpellEffect::Damage(15),
+            cooldown: 1,
+            declared: false,
         },
         Spellcard {
             name: "Love Sign".into(),
@@ -201,6 +219,8 @@ pub fn marisa_spellcards() -> Vec<Spellcard> {
             range: 3,
             aoe: AoeShape::Single,
             effect: SpellEffect::Damage(9),
+            cooldown: 0,
+            declared: false,
         },
         Spellcard {
             name: "Stars".into(),
@@ -208,6 +228,19 @@ pub fn marisa_spellcards() -> Vec<Spellcard> {
             range: 4,
             aoe: AoeShape::Radius(1),
             effect: SpellEffect::Damage(7),
+            cooldown: 1,
+            declared: false,
+        },
+        // The slow, huge spark: it only lands on a target that cannot leave
+        // the beam, so it asks for a freeze, a shove or a wall first.
+        Spellcard {
+            name: "Final Spark".into(),
+            ap_cost: 5,
+            range: 6,
+            aoe: AoeShape::Beam(12),
+            effect: SpellEffect::Damage(30),
+            cooldown: 3,
+            declared: true,
         },
     ]
 }
@@ -225,6 +258,8 @@ pub fn cirno_spellcards() -> Vec<Spellcard> {
             range: 3,
             aoe: AoeShape::Radius(1),
             effect: SpellEffect::Freeze,
+            cooldown: 2,
+            declared: false,
         },
         Spellcard {
             name: "Icicle Fall".into(),
@@ -232,6 +267,8 @@ pub fn cirno_spellcards() -> Vec<Spellcard> {
             range: 5,
             aoe: AoeShape::Single,
             effect: SpellEffect::Damage(8),
+            cooldown: 0,
+            declared: false,
         },
         Spellcard {
             name: "Cold Sign".into(),
@@ -239,6 +276,8 @@ pub fn cirno_spellcards() -> Vec<Spellcard> {
             range: 2,
             aoe: AoeShape::Cross,
             effect: SpellEffect::Damage(6),
+            cooldown: 0,
+            declared: false,
         },
     ]
 }
@@ -253,6 +292,8 @@ pub fn remilia_spellcards() -> Vec<Spellcard> {
             range: 6,
             aoe: AoeShape::Single,
             effect: SpellEffect::Drain(4),
+            cooldown: 0,
+            declared: false,
         },
         Spellcard {
             name: "Scarlet Needle".into(),
@@ -260,6 +301,8 @@ pub fn remilia_spellcards() -> Vec<Spellcard> {
             range: 1,
             aoe: AoeShape::Single,
             effect: SpellEffect::Damage(13),
+            cooldown: 0,
+            declared: false,
         },
         Spellcard {
             name: "Vampire Bite".into(),
@@ -267,6 +310,8 @@ pub fn remilia_spellcards() -> Vec<Spellcard> {
             range: 1,
             aoe: AoeShape::Radius(1),
             effect: SpellEffect::Drain(6),
+            cooldown: 1,
+            declared: false,
         },
         // #172 slice 2: zone denial — the vampire claims ground. Cheap, weak
         // per tick, but it compounds every turn the enemy loiters.
@@ -279,6 +324,8 @@ pub fn remilia_spellcards() -> Vec<Spellcard> {
                 damage: 3,
                 duration: 3,
             },
+            cooldown: 2,
+            declared: false,
         },
     ]
 }
@@ -332,8 +379,12 @@ pub fn spellcard_flavor(name: &str) -> Option<(&'static str, &'static str)> {
             "Sealed space shoves back.",
         ),
         "Master Spark" => (
-            "Deal 15 damage to the target and its 4 adjacent cells (range 6).",
+            "Deal 15 damage to everything in an 8-cell beam (range 6).",
             "The witch's signature — a star that does not miss.",
+        ),
+        "Final Spark" => (
+            "Charge a 12-cell beam that deals 30 damage when your next turn starts.",
+            "If the first one missed, build a bigger one.",
         ),
         "Love Sign" => (
             "Deal 9 damage to a single cell within range 3.",

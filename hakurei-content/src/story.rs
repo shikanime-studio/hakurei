@@ -655,26 +655,6 @@ mod tests {
         }
     }
 
-    /// Every zone of the story can be reached from the one before it.
-    #[test]
-    fn the_story_can_be_walked() {
-        let mut here = crate::ZONE_SHRINE;
-        for s in STEPS {
-            let mut seen = HashSet::from([here]);
-            let mut open = vec![here];
-            while let Some(zone) = open.pop() {
-                for next in crate::find_zone(zone).unwrap().links {
-                    if seen.insert(next) {
-                        open.push(next);
-                    }
-                }
-            }
-            let zone = s.at().0.id;
-            assert!(seen.contains(zone), "{here} -> {zone}");
-            here = zone;
-        }
-    }
-
     #[test]
     fn progress_moves_one_step_at_a_time() {
         let mut finished: Option<&str> = None;

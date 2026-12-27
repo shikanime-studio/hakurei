@@ -51,9 +51,12 @@ A step has a place (`zones.rs`) and an objective.
   calls `StoryService.FinishTalk`, and the server checks the place and the
   order.
 - **Win**: `SelectCharacter` at the place starts the duel of the step instead of
-  what is usually there, and the battle remembers its step. When it ends in a win, `BattleStore::save`
-  credits the step in the same transaction as the XP. After a loss or a draw the
-  step stays open.
+  what is usually there, and the battle remembers its step. When it ends in a
+  win, `BattleStore::save` credits the step in the same transaction as the XP.
+  After a loss or a draw the step stays open.
+
+The client names the goal above the land and marks it red on the map of
+Gensokyo.
 
 Travel is never locked, so a player can meet a boss before the story gets there.
 That win counts for XP and not for the story, and neither does a win against the
@@ -67,9 +70,9 @@ at the end.
 
 | Scenario            | Opponents                    | Wins in the balance gate |
 | ------------------- | ---------------------------- | ------------------------ |
-| `sdm_front_garden`  | Meiling and a fairy          | 11 of 12                 |
-| `netherworld_steps` | Youmu                        | 9 of 12                  |
-| `netherworld_boss`  | Yuyuko (three hands), Youmu  | 8 of 12                  |
+| `sdm_front_garden`  | Meiling and a fairy          | 56 of 72                 |
+| `netherworld_steps` | Youmu                        | 64 of 72                  |
+| `netherworld_boss`  | Yuyuko (three hands), Youmu  | 58 of 72                  |
 
-These are the four play styles at three levels of
+These are the four play styles at three levels, with six seeds each, of
 `hakurei-core/tests/leveled_balance.rs`.

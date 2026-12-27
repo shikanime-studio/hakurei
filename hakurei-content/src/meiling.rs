@@ -28,6 +28,8 @@ pub fn meiling_spellcards() -> Vec<Spellcard> {
             range: 1,
             aoe: AoeShape::Single,
             effect: SpellEffect::Damage(11),
+            cooldown: 0,
+            declared: false,
         },
         // Mid-range barrage for approach denial.
         Spellcard {
@@ -36,6 +38,8 @@ pub fn meiling_spellcards() -> Vec<Spellcard> {
             range: 4,
             aoe: AoeShape::Radius(1),
             effect: SpellEffect::Damage(8),
+            cooldown: 1,
+            declared: false,
         },
         // Heavy finisher with cross coverage at melee.
         Spellcard {
@@ -44,6 +48,8 @@ pub fn meiling_spellcards() -> Vec<Spellcard> {
             range: 1,
             aoe: AoeShape::Cross,
             effect: SpellEffect::Damage(14),
+            cooldown: 0,
+            declared: false,
         },
     ]
 }

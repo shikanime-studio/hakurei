@@ -178,7 +178,14 @@ impl Shell {
     }
 
     pub fn story_changed(&mut self, finished: Option<String>, cx: &mut Context<Self>) {
-        self.story_view.update(cx, |s, cx| s.progress(finished, cx));
+        let goal = self.story_view.update(cx, |s, cx| {
+            s.progress(finished, cx);
+            s.goal()
+        });
+        self.zone_view.update(cx, |z, cx| {
+            z.set_goal(goal);
+            cx.notify();
+        });
     }
 
     /// The player challenges the encounter they stand at, or whoever the story
@@ -293,7 +300,14 @@ impl Render for Shell {
                 .flex()
                 .flex_col()
                 .child(goal_line(&self.story_view, cx))
-                .child(gpui::div().flex_1().min_h_0().child(self.zone_view.clone()))
+                .child(
+                    gpui::div()
+                        .flex_1()
+                        .min_h_0()
+                        // The land goes on past the edge of the screen.
+                        .overflow_hidden()
+                        .child(self.zone_view.clone()),
+                )
                 .into_any_element(),
             Screen::Deck => gpui::div()
                 .size_full()
@@ -404,7 +418,7 @@ fn help_overlay(this: Option<WeakEntity<Shell>>) -> gpui::AnyElement {
     let lines: &[&str] = &[
         "How to play",
         "",
-        "1. WALK: click the ground, a person or a glowing exit. The map of Gensokyo takes you to the next zone.",
+        "1. WALK: click the ground or a person. Click the map of Gensokyo to walk far away.",
         "2. FIGHT: walk up to somebody on a red cell, challenge them, and declare your deck.",
         "3. In battle, the acting character is highlighted in the turn order on top.",
         "4. MOVE: click a blue cell — your entity walks there (costs MP).",

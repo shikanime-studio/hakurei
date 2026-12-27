@@ -272,8 +272,8 @@ async fn unload_idle(inner: &Inner, idle_after: Duration) {
     .await;
 }
 
-/// Stop the battles that belong to another server now, even while someone
-/// watches. That ends their streams, which then continue from the new owner.
+/// Stop the battles that belong to another server now, or that were given up,
+/// even while someone watches. That ends their streams, which then continue from the new owner.
 ///
 /// Servers can disagree for a moment about who owns a battle, and another one
 /// may have claimed it and given it back. The claims tell which copies are out
@@ -284,6 +284,9 @@ async fn unload_moved(inner: &Inner) {
         let claim = |(id, cell): (&u64, &Arc<OnceCell<Running>>)| Some((*id, cell.get()?.claim));
         running.iter().filter_map(claim).collect::<HashMap<_, _>>()
     };
+    if claims.is_empty() {
+        return;
+    }
     let lost = inner.store.lost(&claims).await.unwrap_or_else(|e| {
         tracing::warn!(error = %e, "could not check the claims");
         HashSet::new()

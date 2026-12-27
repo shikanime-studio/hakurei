@@ -19,6 +19,27 @@ message World {
   string server_version = 9;
   // #229: account progression (level + XP) for the authenticated subject.
   ProgressionInfo progress = 8;
+  // Spellcards announced but not gone off yet. Everyone except the caster
+  // should leave the cells or break the card.
+  repeated DeclaredCard declared = 10;
+  // Lingering zones that hurt enemies of `owner` whose turn starts in them.
+  repeated Glyph glyphs = 11;
+}
+
+// A spellcard that goes off when its caster's next turn starts.
+message DeclaredCard {
+  uint32 caster = 1;
+  SpellcardInfo card = 2;
+  repeated Coord cells = 3;
+  uint32 guard = 4; // damage the caster can still take before the card breaks
+}
+
+// A zone left by a spellcard.
+message Glyph {
+  repeated Coord cells = 1;
+  uint32 damage = 2;
+  uint32 remaining = 3; // turns left
+  uint32 owner = 4;     // faction that placed it
 }
 
 // #229: account-level progression readout carried on every GetState.
@@ -58,6 +79,8 @@ message EntityState {
   // #304 idle-cause split of idle_ap_turns (0 until relevant).
   uint32 idle_ap_starved_turns = 15;
   uint32 idle_ap_banked_turns = 16;
+  // Near misses collected; each one is an extra AP on the next turn.
+  uint32 graze = 17;
 }
 
 // Spellcard capability exposed to clients so a policy can pick a castable card
@@ -65,11 +88,16 @@ message EntityState {
 message SpellcardInfo {
   uint32 ap_cost = 1;
   uint32 range = 2;
-  uint32 effect = 3; // 0=Damage, 1=Freeze, 2=Drain (SpellEffect discriminant order)
+  uint32 effect = 3; // 0=Damage, 1=Freeze, 2=Drain, 3=Push, 4=Pull, 5=Glyph
   // #169 blast simulation: what the effect does and how wide it lands.
   uint32 power = 4;  // Damage/Drain amount (0 for Freeze)
-  uint32 aoe = 5;    // 0=Single (target cell only), 1=Cross (+4 orth), 2=Radius
-  uint32 aoe_radius = 6; // meaningful when aoe==2
+  uint32 aoe = 5;    // 0=Single (target cell only), 1=Cross (+4 orth), 2=Radius,
+                     // 3=Beam (from the caster through the target cell)
+  uint32 aoe_radius = 6; // radius when aoe==2, length when aoe==3
+  string name = 7;
+  uint32 cooldown = 8; // own turns the card rests after a cast (0 = none)
+  uint32 resting = 9;  // own turns left before it can be cast again (0 = ready)
+  bool declared = 10;  // casting announces it; it goes off one turn later
 }
 
 // A grid coordinate.
@@ -208,31 +236,29 @@ message SelectCharacterResponse {
 }
 
 // ---------------------------------------------------------------------------
-// OverworldService (#78): where players stand in Gensokyo. The maps are data
-// in hakurei-content; only positions are on the wire.
+// OverworldService (#78): where players stand in Gensokyo. The land is
+// data in hakurei-content; only positions are on the wire.
 // ---------------------------------------------------------------------------
 
 service OverworldService {
   rpc GetLocation(GetLocationRequest) returns (Location);
-  // Walk to a cell of the current zone. Walking to an exit leads to the zone
-  // behind it.
+  // Walk to a cell of the land, at most 48 steps away.
   rpc Walk(WalkRequest) returns (Location);
-  // Walk to the exit to a linked zone and through it.
-  rpc Travel(TravelRequest) returns (Location);
   // Give up the battle the caller is in, which brings them to the shrine like
   // a defeat. Without one, nothing changes.
   rpc GiveUp(GiveUpRequest) returns (Location);
-  // Who else is in the caller's zone (#87). Asking also shows the caller to
-  // them, so clients repeat this while the world is on screen.
-  rpc GetZoneRoster(GetZoneRosterRequest) returns (GetZoneRosterResponse);
+  // Who else is within 24 cells, in any region (#87). Asking also shows the
+  // caller to them, so clients repeat this while the world is on screen.
+  rpc LookAround(LookAroundRequest) returns (LookAroundResponse);
 }
 
 // Where a player stands. After a lost battle that is the shrine.
 message Location {
+  // The region the cell is in.
   string zone_id = 1;
+  // A cell of the land.
   Coord cell = 2;
-  // The place the player can use from here: the exit they stand on, or
-  // anything else one step away. Empty when there is none. At an encounter,
+  // The place the player can use from here, one step away. Empty when there is none. At an encounter,
   // SelectCharacter starts its battle.
   string place_id = 3;
   // The unfinished battle the player started here. Until it ends or they give
@@ -248,13 +274,9 @@ message WalkRequest {
   Coord target = 1;
 }
 
-message TravelRequest {
-  string target_zone = 1;
-}
+message LookAroundRequest {}
 
-message GetZoneRosterRequest {}
-
-message GetZoneRosterResponse {
+message LookAroundResponse {
   Location here = 1;
   // Sorted by subject, without the caller.
   repeated Occupant others = 2;

@@ -18,7 +18,7 @@ driver (`hakurei-server`), and a gpui desktop client (`hakurei-app`).
   (ADR-0010), every command saved to Postgres when configured (ADR-004),
   server-side AI for the enemies. Add servers to add capacity (ADR-0011).
 - **Thin gpui client** — renders full snapshots from the `Subscribe` stream
-  (ADR-0007, ADR-0008): zone map, deck picker, isometric board, turn strip,
+  (ADR-0007, ADR-0008): scrolling world, deck picker, isometric board, turn strip,
   battle hand, "Play again".
 
 ## Quick start

@@ -13,7 +13,7 @@ use hakurei_agent::policy::DecidePolicy as _;
 use hakurei_agent::view::WorldView;
 use hakurei_agent::{BattleClient, ScriptedPolicy};
 use hakurei_client::world::overworld_service_client::OverworldServiceClient;
-use hakurei_client::world::{GetLocationRequest, TravelRequest, World};
+use hakurei_client::world::{Coord, GetLocationRequest, WalkRequest, World};
 use hakurei_server::cluster::{BEAT, owner_of};
 use sqlx::PgPool;
 use tokio::task::JoinSet;
@@ -235,12 +235,12 @@ async fn players_on_different_servers_share_battles_and_zones() {
     let b = Process::start(&free_addr(), &url, true).await;
     let connect =
         async |server: &Process| OverworldServiceClient::connect(server.url()).await.unwrap();
-    let travel = TravelRequest {
-        target_zone: "misty_lake".into(),
-    };
-    connect(&a).await.travel(travel).await.unwrap();
+    let hakurei_core::world::Coord { x, y } = hakurei_content::SHRINE_CELL;
+    let target = Some(Coord { x, y: y - 1 });
+    let walk = WalkRequest { target };
+    let first = connect(&a).await.walk(walk).await.unwrap().into_inner();
     let there = connect(&b).await.get_location(GetLocationRequest {}).await;
-    assert_eq!(there.unwrap().into_inner().zone_id, "misty_lake");
+    assert_eq!(there.unwrap().into_inner(), first);
 
     // Several, so that both servers own some of them.
     for host in battles(&a, 6).await {

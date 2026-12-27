@@ -95,49 +95,39 @@ fn outcome(winner: Option<u32>, entities: &[EntityState]) -> Option<Outcome> {
     }
 }
 
-/// The class-table card behind a card the server sent, with the server's
-/// numbers. Spell points change cost and power but never range, area or kind.
+/// The core's view of a card the server sent. Only a glyph's duration is not on
+/// the wire, so that one comes from the class table.
 fn hand_card(class: u32, info: &SpellcardInfo) -> Spellcard {
-    let aoe = match info.aoe {
-        0 => AoeShape::Single,
-        1 => AoeShape::Cross,
-        _ => AoeShape::Radius(info.aoe_radius),
-    };
-    let table = spellcards_for_class(class)
-        .into_iter()
-        .find(|c| c.range == info.range && c.aoe == aoe && effect_kind(&c.effect) == info.effect);
-    let effect = match info.effect {
-        0 => SpellEffect::Damage(info.power),
-        1 => SpellEffect::Freeze,
-        2 => SpellEffect::Drain(info.power),
-        3 => SpellEffect::Push(info.power),
-        4 => SpellEffect::Pull(info.power),
-        _ => SpellEffect::Glyph {
-            damage: info.power,
-            duration: match table.as_ref().map(|c| c.effect) {
-                Some(SpellEffect::Glyph { duration, .. }) => duration,
-                _ => 1,
-            },
-        },
-    };
+    let duration = spellcards_for_class(class)
+        .iter()
+        .find_map(|c| match c.effect {
+            SpellEffect::Glyph { duration, .. } if c.name == info.name => Some(duration),
+            _ => None,
+        })
+        .unwrap_or(1);
     Spellcard {
-        name: table.map_or_else(|| "Spellcard".into(), |c| c.name),
+        name: info.name.clone().into(),
         ap_cost: info.ap_cost,
         range: info.range,
-        aoe,
-        effect,
-    }
-}
-
-/// `SpellcardInfo.effect` for an effect.
-fn effect_kind(e: &SpellEffect) -> u32 {
-    match e {
-        SpellEffect::Damage(_) => 0,
-        SpellEffect::Freeze => 1,
-        SpellEffect::Drain(_) => 2,
-        SpellEffect::Push(_) => 3,
-        SpellEffect::Pull(_) => 4,
-        SpellEffect::Glyph { .. } => 5,
+        aoe: match info.aoe {
+            0 => AoeShape::Single,
+            1 => AoeShape::Cross,
+            2 => AoeShape::Radius(info.aoe_radius),
+            _ => AoeShape::Beam(info.aoe_radius),
+        },
+        effect: match info.effect {
+            0 => SpellEffect::Damage(info.power),
+            1 => SpellEffect::Freeze,
+            2 => SpellEffect::Drain(info.power),
+            3 => SpellEffect::Push(info.power),
+            4 => SpellEffect::Pull(info.power),
+            _ => SpellEffect::Glyph {
+                damage: info.power,
+                duration,
+            },
+        },
+        cooldown: info.cooldown,
+        declared: info.declared,
     }
 }
 
@@ -283,6 +273,8 @@ impl<'a> Turn<'a> {
                 range = (0..bounds.1)
                     .flat_map(|y| (0..bounds.0).map(move |x| Coord { x, y }))
                     .filter(|c| chebyshev(start, *c) <= card.range)
+                    // A beam needs a direction.
+                    .filter(|c| !matches!(card.aoe, AoeShape::Beam(_)) || *c != start)
                     .map(|c| (c.x, c.y))
                     .collect();
             } else if !e.frozen {
@@ -537,7 +529,12 @@ impl BattleScreen {
         if let Some(hover) = self.hover {
             match &turn.armed {
                 Some((_, card)) if turn.range.contains(&hover) => {
+                    let from = turn.active.and_then(|e| e.pos).unwrap_or_default();
                     let cells = card.aoe.cells(
+                        Coord {
+                            x: from.x,
+                            y: from.y,
+                        },
                         Coord {
                             x: hover.0,
                             y: hover.1,
@@ -948,6 +945,7 @@ mod tests {
             AoeShape::Single => (0, 0),
             AoeShape::Cross => (1, 0),
             AoeShape::Radius(n) => (2, n),
+            AoeShape::Beam(n) => (3, n),
         };
         let power = match card.effect {
             SpellEffect::Freeze => 0,
@@ -960,10 +958,21 @@ mod tests {
         SpellcardInfo {
             ap_cost: card.ap_cost,
             range: card.range,
-            effect: effect_kind(&card.effect),
+            effect: match card.effect {
+                SpellEffect::Damage(_) => 0,
+                SpellEffect::Freeze => 1,
+                SpellEffect::Drain(_) => 2,
+                SpellEffect::Push(_) => 3,
+                SpellEffect::Pull(_) => 4,
+                SpellEffect::Glyph { .. } => 5,
+            },
             power,
             aoe,
             aoe_radius,
+            name: card.name.to_string(),
+            cooldown: card.cooldown,
+            resting: 0,
+            declared: card.declared,
         }
     }
 
@@ -1002,7 +1011,7 @@ mod tests {
     }
 
     #[test]
-    fn every_card_the_server_sends_keeps_its_name() {
+    fn a_card_survives_the_wire() {
         for class in [REIMU, MARISA, CIRNO, REMILIA] {
             for card in spellcards_for_class(class) {
                 assert_eq!(hand_card(class, &info(&card)), card);

@@ -1,31 +1,33 @@
 # The open world of Gensokyo (#78)
 
-> Data of record lives in `hakurei-content/src/zones.rs` (`ZONES`); this document
-> explains the _why_. Canon refs: `lore.md` §2.
+> Data of record lives in `hakurei-content/src/zones.rs` (`ZONES`) and
+> `land.rs`; this document explains the _why_. Canon refs: `lore.md` §2.
 
-## Design decision: linked zone maps + instanced battles
+## Design decision: one scrolling land + instanced battles
 
-The overworld is a **graph of zones**, and each zone is a small map that players
-walk on:
+Gensokyo is **one map** of 190 by 160 cells. The camera follows the player over
+it, without borders or loading. The zones are regions of that map.
 
-- A zone is a grid of open and closed cells with named places. Walking is one
-  checked change of the player's saved position; no tactical sim is involved.
-- Exits join the zones. Walking to an exit leads to the exit back in the zone
-  behind it.
+- The ground around each zone's places is drawn by hand. The country between
+  the grounds grows from a fixed seed, and roads join them.
+- The server and the client each grow their own copy, so only positions are on
+  the wire. This works because `land.rs` uses integers only. A test keeps a
+  checksum of the land; when it changes, server and client must ship together.
+- The story needs its places to stay where they are, so the land is large but
+  not endless. The Great Hakurei Barrier closes it: the last five cells before
+  the edge are never open, and the client draws mist beyond.
 - Encounters instance a `Scenario` battle in an actor of its own (ADR-0010). The
   player stays where they are, and a defeat brings them back to the shrine.
-- Rationale: this keeps the battle sim deterministic, because it never mixes
-  with traversal, keeps zones cheap to add (pure data), and matches how canon
-  presents Gensokyo: named regions connected by routes.
+- Walking never touches the battle sim, which stays deterministic.
 
-There is one position for each player, in one database row. So every server shows
-the same Gensokyo, and none of them owns a zone (ADR-0011).
-
-A single seamless grid would multiply the entity count per tick by the
-population and force streaming into the sim. It is rejected for now (see
-`scalability.md`).
+Every cell belongs to exactly one region, that of the nearest ground. A server
+that has to own part of the world can own a region, and players do not see
+where one ends. Today none has to: a player's position is one database row, so
+every server shows the same Gensokyo (ADR-0011).
 
 ## The map
+
+This shows which zones a road joins, not where they lie. Lines are roads.
 
 ```text
  [Former Hell]--[Youkai Mountain]*                [Scarlet Devil Mansion]
@@ -52,20 +54,28 @@ population and force streaming into the sim. It is rejected for now (see
 
 ## Places
 
-| Kind        | What it is for                                                  |
-| ----------- | --------------------------------------------------------------- |
-| `Exit`      | The way to a linked zone. Players stand on it.                  |
-| `Encounter` | A battle, named by its scenario. It never starts by itself.     |
-| `Person`    | Somebody to talk to.                                            |
-| `Landmark`  | Something to look at.                                           |
+| Kind        | What it is for                                              |
+| ----------- | ----------------------------------------------------------- |
+| `Encounter` | A battle, named by its scenario. It never starts by itself. |
+| `Person`    | Somebody to talk to.                                        |
+| `Landmark`  | Something to look at.                                       |
 
 Players use a place from the cells around it. Places lie at least three cells
 apart, so a player is at one place at most. Tests check this, that every open
-cell can be reached, and that exits lead both ways.
+cell can be reached, and that roads lead both ways.
 
-To add a zone, add an entry to `ZONES` with its rows of terrain symbols, and an
-exit in each zone it links to. Its colours are in `palette` in
-`hakurei-app/src/zone_art.rs`; without an entry there it is green.
+To add a zone:
+
+1. Add an entry to `ZONES`: the rows of terrain symbols of its ground, the
+   `origin` cell of their top corner, its places, and its `roads`. Each road
+   names the gate it leaves by, and the other zone needs a road back.
+2. Say what grows around it in `wilds` in `land.rs`.
+3. Give it colours in `palette` in `hakurei-app/src/zone_art.rs`; without an
+   entry there it is green.
+4. Put the new checksum in `the_land_is_always_the_same`.
+
+A new zone takes country from its neighbours. The server moves players whose
+cell is closed now to the entrance of their zone.
 
 ## Chapter progression overlay (#80)
 
@@ -79,8 +89,9 @@ incident told in each chapter is our own: see [story.md](story.md).
 
 1. New players start at Hakurei Shrine (barrier-crossing fiction, lore §6), and
    everybody returns to where they left.
-2. Travel is restricted to adjacent zones (no teleport; Yukari cards later may
-   grant exceptions).
+2. Players walk everywhere; there is no teleport (Yukari cards later may grant
+   exceptions). One walk is at most 48 steps. The client sends a longer way in
+   parts, so a click on the map of Gensokyo can cross all of it.
 3. Walking up to an encounter does NOT start a battle; battles start by explicit
    engagement so parties can form at hubs first. Away from every encounter, no
    battle starts at all.
@@ -92,6 +103,5 @@ incident told in each chapter is our own: see [story.md](story.md).
 
 ## What this deliberately excludes
 
-No seamless grid, no territory-control simulation, no mounts/fast travel beyond
-adjacency, no weather/time-of-day layer. All are additive data or client
-concerns once the graph proves out.
+No endless or random country, no territory-control simulation, no mounts or fast
+travel, no weather or time-of-day layer.

@@ -3,23 +3,22 @@
 //! duel the phased boss (scarlet_devil_mansion + #127 attachments), and
 //! verify Netherworld (chapter 2) unlocks on completion.
 //!
-//! This is the authoritative acceptance walk for the slice: overworld moves
-//! reuse the same adjacency rules OverworldService enforces; battles run on
+//! This is the authoritative acceptance walk for the slice: zones follow
+//! each other along the roads; battles run on
 //! the same step/step_end_turn seam as the server.
 
 use hakurei_content::{attach_boss_phases, available_chapters, complete, find_scenario, find_zone};
 use hakurei_core::world::ai::decide;
 use hakurei_core::world::{Command, Event, World, step, step_end_turn};
 
-/// Walk a zone path asserting adjacency at every hop (mirrors the server's
-/// Travel rule: each step must be a link of the previous zone).
+/// Walk a zone path asserting a road at every hop (each step must follow a road from the previous zone).
 fn walk(path: &[&str]) {
     let mut hops = path.windows(2);
     while let Some([from, to]) = hops.next() {
         let here = find_zone(from).unwrap_or_else(|| panic!("unknown zone {from}"));
         let next = find_zone(to).unwrap_or_else(|| panic!("unknown zone {to}"));
         assert!(
-            here.links.contains(&next.id),
+            here.leads_to(next.id),
             "zone {from:?} is not adjacent to {to:?} — chapter path broken"
         );
     }

@@ -29,5 +29,6 @@ pub use grid::{
 pub use scenario::{Scenario, Spawn};
 pub use sim::{step, step_end_turn};
 pub use types::{
-    Command, DrawCause, Entity, EntityId, Event, FactionId, KitSpec, SpellcardId, StatusKind, World,
+    Command, DeclaredCard, DrawCause, Entity, EntityId, Event, FactionId, KitSpec, SpellcardId,
+    StatusKind, World,
 };

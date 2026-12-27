@@ -15,13 +15,13 @@ are in ADR-0007.
 
 ## `BattleService`
 
-| RPC             | Request                          | Response       | Caller must own            |
-| --------------- | -------------------------------- | -------------- | -------------------------- |
-| `GetState`      | `battle_id`                      | `World`        | nothing                    |
-| `Subscribe`     | `battle_id`                      | stream `World` | nothing                    |
-| `Move`          | `actor`, `path`                  | `accepted`     | `actor`                    |
-| `CastSpellcard` | `caster`, `card_index`, `target` | `accepted`     | `caster`                   |
-| `EndTurn`       | `battle_id`                      | `accepted`     | the active entity          |
+| RPC             | Request                          | Response       | Caller must own                   |
+| --------------- | -------------------------------- | -------------- | --------------------------------- |
+| `GetState`      | `battle_id`                      | `World`        | nothing                           |
+| `Subscribe`     | `battle_id`                      | stream `World` | nothing                           |
+| `Move`          | `actor`, `path`                  | `accepted`     | `actor`                           |
+| `CastSpellcard` | `caster`, `card_index`, `target` | `accepted`     | `caster`                          |
+| `EndTurn`       | `battle_id`                      | `accepted`     | the active entity                 |
 | `Reset`         | `battle_id`                      | empty          | a practice battle, as its creator |
 
 - `accepted = false` means the rules rejected the command. The reason is not
@@ -59,28 +59,27 @@ the caller's level does not allow is `INVALID_ARGUMENT`.
 
 ## `OverworldService`
 
-| RPC             | Purpose                                                             |
-| --------------- | ------------------------------------------------------------------- |
-| `GetLocation`   | Return the caller's zone, cell and the place they can use there     |
-| `Walk`          | Walk to a cell; walking to an exit leads to the zone behind it      |
-| `Travel`        | Walk to the exit to a linked zone and through it                    |
-| `GiveUp`        | Leave the unfinished battle and return to the shrine                |
-| `GetZoneRoster` | Return the caller's location and up to 200 other players near them  |
+| RPC           | Purpose                                                            |
+| ------------- | ------------------------------------------------------------------ |
+| `GetLocation` | Return the caller's cell, its region and the place they can use    |
+| `Walk`        | Walk to a cell of the land, at most 48 steps away                  |
+| `GiveUp`      | Leave the unfinished battle and return to the shrine               |
+| `LookAround`  | Return the caller's location and up to 200 players within 24 cells |
 
-New players start in the shrine. The server checks each walk against the zone's
-map in `hakurei-content`; the client has the same maps, so only positions are on
-the wire. A walk that is not possible is `FAILED_PRECONDITION`. Players show up
-in a roster for a minute after their own last request for one.
+New players start in the shrine. The server checks each walk against the land
+in `hakurei-content`; the client has the same land, so only positions are on the
+wire. Players see each other across the borders of regions. A walk that is not possible is `FAILED_PRECONDITION`. Others see a
+player for a minute after that player's own last `LookAround`.
 
 A player who starts a battle at an encounter is tied to it: `Location` names it in
-`battle_id`, and walks, travels and new battles are refused until it ends or the
+`battle_id`, and walks and new battles are refused until it ends or the
 player gives up, which deletes it. `Reset` is refused too: to fight again, they
 challenge the encounter again. A client that signs in subscribes to that battle again. Practice
 battles, and friends who join a battle, are not tied. Neither is anyone on a
 server without a database.
 
 The server itself brings players back to the shrine when they lose a battle.
-Clients see that in the next roster.
+Clients see that in the next answer to `LookAround`.
 
 ## `StoryService`
 

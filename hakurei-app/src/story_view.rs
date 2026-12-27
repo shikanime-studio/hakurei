@@ -12,6 +12,7 @@ use hakurei_content::Place;
 use hakurei_content::story::{
     DRAWN, LOST, Line, Objective, Step, current_step, find_step, story_fight,
 };
+use hakurei_core::world::Coord;
 use tokio::sync::mpsc;
 
 use crate::net::{ProjectionWorld, TokenSlot, auth_interceptor};
@@ -177,6 +178,12 @@ impl StoryView {
     /// The place the player stands at.
     pub fn place(&self) -> Option<&'static Place> {
         self.story.place
+    }
+
+    /// The cell of the land where the story continues.
+    pub fn goal(&self) -> Option<Coord> {
+        let (zone, place) = self.story.step()?.at();
+        Some(zone.cell(place.pos))
     }
 
     /// The scenario of the current step, if its duel is fought at `place`.

@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{MARISA, REIMU, req, server, start, state, travel, walk_to};
+use common::{MARISA, REIMU, req, server, start, state, walk_to};
 use hakurei_core::world::character::spellcards_for_class;
 use hakurei_server::ServerState;
 use hakurei_server::sheet::CharacterSheet;
@@ -91,7 +91,7 @@ async fn enemies_scale_with_the_level() {
     let enemies: Vec<_> = world.entities.iter().filter(|e| e.faction > 1).collect();
     assert!(!enemies.is_empty());
     for e in enemies {
-        assert_eq!(e.max_hp, 180, "a level-7 skirmish fields the top rung");
+        assert_eq!(e.max_hp, 140, "a level-7 skirmish fields the top rung");
     }
 }
 
@@ -118,7 +118,7 @@ async fn battle_is_the_one_the_player_stands_at() {
     let marisa = &world.entities[1];
     assert_eq!(marisa.faction, 1, "Marisa keeps her own faction");
 
-    travel(&server, "a", "misty_lake").await.unwrap();
+    walk_to(&server, "a", "mansion_gate").await;
     let refused = select(&server, "a", request).await.unwrap_err();
     assert_eq!(
         refused.code(),

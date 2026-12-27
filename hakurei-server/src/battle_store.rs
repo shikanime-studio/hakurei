@@ -178,7 +178,8 @@ impl BattleStore {
         Ok(())
     }
 
-    /// Which of these claims another server has replaced.
+    /// Which of these claims another server has replaced, or whose battle was
+    /// given up.
     pub async fn lost(&self, claims: &HashMap<u64, i64>) -> Result<HashSet<u64>, StoreError> {
         let Some(pool) = &self.pool else {
             return Ok(HashSet::new());
@@ -188,8 +189,8 @@ impl BattleStore {
             .map(|(id, claim)| (*id as i64, *claim))
             .unzip();
         let lost: Vec<i64> = sqlx::query_scalar(
-            "SELECT id FROM battle JOIN UNNEST($1::bigint[], $2::bigint[]) AS mine (id, claim) \
-             USING (id) WHERE battle.claim <> mine.claim",
+            "SELECT id FROM UNNEST($1::bigint[], $2::bigint[]) AS mine (id, claim) \
+             LEFT JOIN battle USING (id) WHERE battle.claim IS DISTINCT FROM mine.claim",
         )
         .bind(ids)
         .bind(claims)

@@ -3,6 +3,7 @@
 //! Both classes live entirely in this crate, like Meiling (#107). The card
 //! names are our own.
 
+use crate::boss_attachments::{card, declared, once};
 use hakurei_core::world::character::{ClassId, SpellEffect, Spellcard};
 use hakurei_core::world::grid::AoeShape;
 use hakurei_core::world::scenario::{Scenario, Spawn};
@@ -12,16 +13,6 @@ use hakurei_core::world::{FACTION_FOREST, FACTION_HAKUREI, FACTION_MOUNTAIN, MAR
 pub const YOUMU: ClassId = 5;
 pub const YUYUKO: ClassId = 6;
 
-fn card(name: &'static str, ap: u32, range: u32, aoe: AoeShape, effect: SpellEffect) -> Spellcard {
-    Spellcard {
-        name: name.into(),
-        ap_cost: ap,
-        range,
-        aoe,
-        effect,
-    }
-}
-
 /// Fast and close: she crosses the stairs in one turn.
 pub fn youmu_kit() -> KitSpec {
     use SpellEffect::Damage;
@@ -29,7 +20,7 @@ pub fn youmu_kit() -> KitSpec {
         spellcards: vec![
             card("Petal-Parting Cut", 3, 1, AoeShape::Single, Damage(10)),
             card("Half-Ghost Errand", 3, 4, AoeShape::Single, Damage(6)),
-            card("Swept-Stair Whirl", 5, 1, AoeShape::Cross, Damage(12)),
+            once(card("Swept-Stair Whirl", 5, 1, AoeShape::Cross, Damage(12))),
         ],
         budgets: (7, 6),
     }
@@ -41,8 +32,14 @@ pub fn yuyuko_kit() -> KitSpec {
     KitSpec {
         spellcards: vec![
             card("Lantern Moth", 3, 5, AoeShape::Single, Damage(7)),
-            card("One More Helping", 4, 3, AoeShape::Single, Drain(4)),
-            card("Uninvited Spring", 5, 5, AoeShape::Cross, Damage(8)),
+            once(card("One More Helping", 4, 3, AoeShape::Single, Drain(4))),
+            declared(card(
+                "Uninvited Spring",
+                5,
+                5,
+                AoeShape::Radius(1),
+                Damage(12),
+            )),
         ],
         budgets: (8, 3),
     }
@@ -55,12 +52,27 @@ pub fn yuyuko_phases(max_hp: u32) -> BossPhases {
         hp_thresholds: vec![max_hp / 2, max_hp / 4],
         cards: vec![
             vec![
-                card("Roll Call of Lights", 4, 5, AoeShape::Cross, Damage(8)),
-                card("One More Helping", 4, 3, AoeShape::Single, Drain(4)),
-                card("Hush at the Table", 4, 4, AoeShape::Single, Freeze),
+                declared(card(
+                    "Roll Call of Lights",
+                    4,
+                    5,
+                    AoeShape::Radius(2),
+                    Damage(14),
+                )),
+                once(card("One More Helping", 4, 3, AoeShape::Single, Drain(4))),
+                Spellcard {
+                    cooldown: 3,
+                    ..card("Hush at the Table", 4, 4, AoeShape::Single, Freeze)
+                },
             ],
             vec![
-                card("Four Hundred Lanterns", 4, 6, AoeShape::Cross, Damage(9)),
+                declared(card(
+                    "Four Hundred Lanterns",
+                    4,
+                    6,
+                    AoeShape::Radius(2),
+                    Damage(18),
+                )),
                 card("Last Course", 3, 4, AoeShape::Single, Damage(9)),
             ],
         ],
@@ -126,7 +138,7 @@ pub fn netherworld_boss() -> Scenario {
         "netherworld_boss",
         "Chapter 2 finale: Hakurei + Forest of Magic vs Yuyuko and Youmu",
         (12, 12),
-        &[(YUYUKO, (10, 5), Some(130)), (YOUMU, (8, 7), Some(70))],
+        &[(YUYUKO, (10, 5), Some(130)), (YOUMU, (8, 7), Some(55))],
     )
 }
 
