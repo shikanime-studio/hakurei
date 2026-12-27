@@ -184,6 +184,7 @@ mod tests {
                 power: 10,
                 aoe: 0,
                 aoe_radius: 0,
+                ready: true,
             }],
         }
     }
@@ -195,6 +196,7 @@ mod tests {
             width: 10,
             height: 10,
             winner: None,
+            declared: vec![],
             entities: vec![entity(0, 0, 4, 8), entity(1, 1, 5, 2)],
         }
     }

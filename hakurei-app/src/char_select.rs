@@ -14,11 +14,13 @@ use tokio::sync::mpsc;
 const ROSTER: &[(u32, &str)] = &[(core::REIMU, "Reimu"), (core::MARISA, "Marisa")];
 
 pub fn character_name(class: u32) -> &'static str {
-    ROSTER
-        .iter()
-        .find(|(id, _)| *id == class)
-        .map(|(_, name)| *name)
-        .unwrap_or("Unknown")
+    match class {
+        core::REIMU => "Reimu",
+        core::MARISA => "Marisa",
+        core::CIRNO => "Cirno",
+        core::REMILIA => "Remilia",
+        _ => "Unknown",
+    }
 }
 
 pub struct CharSelect {

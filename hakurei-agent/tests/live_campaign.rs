@@ -3,7 +3,7 @@
 //!
 //! Boots a hakurei-server in-process, drives both characters of the player side
 //! (0=Reimu, 1=Marisa) with a random policy through the agent loop, and asserts
-//! that the battle reaches a winner.
+//! that the battle ends, with a winner or in a draw.
 
 use hakurei_agent::policy::RandomPolicy;
 use hakurei_agent::{AgentMode, BattleClient, run_agent};
@@ -34,7 +34,7 @@ async fn live_campaign_resolves_through_subscribe_bridge() {
     .expect("agent run");
 
     assert!(
-        outcome.winner.is_some(),
+        outcome.winner.is_some() || outcome.draw,
         "live campaign did not resolve (last_tick={}, accepted={}, denied={}) — #110 false-stall regression",
         outcome.last_tick,
         outcome.accepted,

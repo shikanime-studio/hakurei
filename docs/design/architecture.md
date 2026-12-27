@@ -131,13 +131,13 @@ database, a battle lives only in its actor.
 
 `battle.rs` holds one actor per battle, the only owner of that battle's state.
 
-| Message      | Effect                                                          | Sent by              |
-| ------------ | --------------------------------------------------------------- | -------------------- |
-| `Play`       | Checks the caller's seat, runs `step`, saves, publishes         | `BattleService`      |
-| `Claim`      | Gives a character to a subject before the first turn            | `SelectCharacter`    |
-| `Restart`    | Puts the battle back to its start; only the creator may         | `Reset` RPC          |
-| `Seats`      | Returns who commands which character                            | `ListCharacters`     |
-| `ServerTurn` | Plays one `ai::decide` action and ends the turn of an AI entity | The actor, to itself |
+| Message      | Effect                                                  | Sent by              |
+| ------------ | ------------------------------------------------------- | -------------------- |
+| `Play`       | Checks the caller's seat, runs `step`, saves, publishes | `BattleService`      |
+| `Claim`      | Gives a character to a subject before the first turn    | `SelectCharacter`    |
+| `Restart`    | Puts the battle back to its start; only the creator may | `Reset` RPC          |
+| `Seats`      | Returns who commands which character                    | `ListCharacters`     |
+| `ServerTurn` | Plays the turn of an AI entity with `ai::play_turn`     | The actor, to itself |
 
 - **Save first.** The actor saves a command before it answers the caller or
   shows subscribers the new world. If the save fails, nothing has changed and
@@ -337,37 +337,34 @@ desktop client's own tests run only locally (see
 
 ## 10. ADRs compared with the code
 
-| ADR                                                    | State today                                                                           |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------- |
-| [001](../adr/001-single-universe.md) single universe   | Holds. Postgres owns players and zones (ADR-0011).                                    |
-| [002](../adr/002-dofus-baseline.md) Dofus baseline     | Holds.                                                                                |
-| [003](../adr/003-kameo-actors.md) Kameo actors         | Holds.                                                                                |
-| [004](../adr/004-postgres-sqlx.md) Postgres            | Holds. Every battle is saved after each command.                                      |
-| [005](../adr/005-transport-crates.md) transport        | Tonic holds. The Bevy half is superseded by 0008.                                     |
-| [0006](../adr/0006-auth-interceptor.md) interceptor    | Holds. The service it calls `WorldService` is now `BattleService`.                    |
-| [0007](../adr/0007-battle-service-rpcs.md) state RPCs  | Holds.                                                                                |
-| [0008](../adr/0008-gpui-client.md) gpui                | Holds, except that the board uses gpui 2D elements instead of a custom wgpu renderer. |
-| [0009](../adr/0009-workspace-layering.md) layering     | Holds.                                                                                |
-| [0010](../adr/0010-per-battle-actors.md) battle actors | Holds.                                                                                |
-| [0011](../adr/0011-battle-ownership.md) ownership      | Holds.                                                                                |
+| ADR                                                            | State today                                                                           |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| [001](../adr/001-single-universe.md) single universe           | Holds. Postgres owns players and zones (ADR-0011).                                    |
+| [002](../adr/002-dofus-baseline.md) Dofus baseline             | Holds.                                                                                |
+| [003](../adr/003-kameo-actors.md) Kameo actors                 | Holds.                                                                                |
+| [004](../adr/004-postgres-sqlx.md) Postgres                    | Holds. Every battle is saved after each command.                                      |
+| [005](../adr/005-transport-crates.md) transport                | Tonic holds. The Bevy half is superseded by 0008.                                     |
+| [0006](../adr/0006-auth-interceptor.md) interceptor            | Holds. The service it calls `WorldService` is now `BattleService`.                    |
+| [0007](../adr/0007-battle-service-rpcs.md) state RPCs          | Holds.                                                                                |
+| [0008](../adr/0008-gpui-client.md) gpui                        | Holds, except that the board uses gpui 2D elements instead of a custom wgpu renderer. |
+| [0009](../adr/0009-workspace-layering.md) layering             | Holds.                                                                                |
+| [0010](../adr/0010-per-battle-actors.md) battle actors         | Holds.                                                                                |
+| [0011](../adr/0011-battle-ownership.md) ownership              | Holds.                                                                                |
+| [0012](../adr/0012-declared-spellcards.md) declared spellcards | Implemented.                                                                          |
 
 ## 11. Known gaps
 
 These are places where the code does not yet do what its design intends. They
 are listed so nobody mistakes them for features.
 
-1. **The desktop client stops at the prelude.** `shell.rs` has no case that
-   draws the prelude view, and it hides the "Continue" button on that screen.
-2. **The desktop client cannot invite or join a friend.** The server and the
+1. **The desktop client cannot invite or join a friend.** The server and the
    agent support it (`--battle`); the client has no screen for it.
-3. **Longer moves are rejected.** The client highlights every cell within MP
-   range, but sends the clicked cell as a one-step path.
-4. **Servers do not encrypt their calls to each other.** `HAKUREI_NODE_URL` does
+2. **Servers do not encrypt their calls to each other.** `HAKUREI_NODE_URL` does
    not work together with `--tls-cert`.
-5. **Connections do not spread by themselves.** Battles move to a new server at
+3. **Connections do not spread by themselves.** Battles move to a new server at
    once, but a client stays connected to the server it first reached.
-6. **The Kubernetes overlays do not start.** The image binds a public address
+4. **The Kubernetes overlays do not start.** The image binds a public address
    and the overlays set neither SSO nor `--allow-insecure`, so the server exits.
    The deployment also names a different image from the one Skaffold builds.
-7. **Some modules have no caller outside tests.** These are the economy stores,
+5. **Some modules have no caller outside tests.** These are the economy stores,
    campaign progress, encounter templates, Meiling and the vision policy.

@@ -25,9 +25,9 @@ use crate::obs;
 use crate::sheet::{CharacterSheet, SheetStore};
 use crate::world::battle_service_server::BattleService;
 use crate::world::{
-    CastRequest, CastResult, Coord, EndTurnRequest, EndTurnResult, EntityState, GetStateRequest,
-    MoveRequest, MoveResult, ProgressionInfo, ResetRequest, ResetResponse, SpellcardInfo,
-    SubscribeRequest, World,
+    CastRequest, CastResult, Coord, DeclaredCard, EndTurnRequest, EndTurnResult, EntityState,
+    GetStateRequest, Glyph, MoveRequest, MoveResult, ProgressionInfo, ResetRequest, ResetResponse,
+    SpellcardInfo, SubscribeRequest, World,
 };
 
 #[derive(Clone)]
@@ -287,6 +287,26 @@ fn wire_world(world: &core::World) -> World {
         progress: None,
         // #208: lets a client detect that it was built for another server.
         server_version: env!("CARGO_PKG_VERSION").to_string(),
+        declared: world
+            .declared
+            .iter()
+            .map(|d| DeclaredCard {
+                caster: d.caster,
+                card: Some(wire_card(&d.card, 0)),
+                cells: d.cells.iter().map(wire_coord).collect(),
+                guard: d.guard,
+            })
+            .collect(),
+        glyphs: world
+            .glyphs
+            .iter()
+            .map(|g| Glyph {
+                cells: g.cells.iter().map(wire_coord).collect(),
+                damage: g.damage,
+                remaining: g.remaining,
+                owner: g.owner,
+            })
+            .collect(),
     }
 }
 
@@ -295,26 +315,33 @@ fn wire_entity(e: &core::Entity) -> EntityState {
         id: e.id,
         class: e.class,
         faction: e.faction,
-        pos: Some(Coord {
-            x: e.pos.x,
-            y: e.pos.y,
-        }),
+        pos: Some(wire_coord(&e.pos)),
         hp: e.hp,
         max_hp: e.max_hp,
         ap: e.ap,
         mp: e.mp,
         alive: e.alive,
-        spellcards: e.spellcard_set.iter().map(wire_card).collect(),
+        spellcards: e
+            .spellcard_set
+            .iter()
+            .zip(0..)
+            .map(|(card, i)| wire_card(card, e.cooldowns.get(&i).copied().unwrap_or(0)))
+            .collect(),
         frozen: e.is_frozen(),
         damage_dealt: e.damage_dealt,
         damage_taken: e.damage_taken,
         idle_ap_turns: e.idle_ap_turns,
         idle_ap_starved_turns: e.idle_ap_starved_turns,
         idle_ap_banked_turns: e.idle_ap_banked_turns,
+        graze: e.graze,
     }
 }
 
-fn wire_card(c: &Spellcard) -> SpellcardInfo {
+fn wire_coord(c: &core::Coord) -> Coord {
+    Coord { x: c.x, y: c.y }
+}
+
+fn wire_card(c: &Spellcard, resting: u32) -> SpellcardInfo {
     let (effect, power) = match c.effect {
         SpellEffect::Damage(n) => (0, n),
         SpellEffect::Freeze => (1, 0),
@@ -327,6 +354,7 @@ fn wire_card(c: &Spellcard) -> SpellcardInfo {
         AoeShape::Single => (0, 0),
         AoeShape::Cross => (1, 0),
         AoeShape::Radius(n) => (2, n),
+        AoeShape::Beam(n) => (3, n),
     };
     SpellcardInfo {
         ap_cost: c.ap_cost,
@@ -335,6 +363,10 @@ fn wire_card(c: &Spellcard) -> SpellcardInfo {
         power,
         aoe,
         aoe_radius,
+        name: c.name.to_string(),
+        cooldown: c.cooldown,
+        resting,
+        declared: c.declared,
     }
 }
 

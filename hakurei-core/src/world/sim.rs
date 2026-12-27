@@ -5,17 +5,23 @@
 //! commands return unchanged state + `Event::Rejected` (ADR-002 invariant).
 
 use crate::world::character::{
-    FACTION_HAKUREI, SpellEffect, budget_for_class, is_player_faction, spellcards_for_class,
+    FACTION_HAKUREI, SpellEffect, Spellcard, budget_for_class, is_hostile, is_player_faction,
+    spellcards_for_class,
 };
-use crate::world::grid::{Coord, aoe_cells, chebyshev, in_bounds};
+use crate::world::grid::{Coord, chebyshev, in_bounds};
 use crate::world::types::{
-    Command, DrawCause, Entity, EntityId, Event, FactionId, KitSpec, StatusKind, World,
+    Command, DeclaredCard, DrawCause, Entity, EntityId, Event, FactionId, KitSpec, StatusKind,
+    World,
 };
 
 /// Consecutive no-damage turns before sudden death arms (issue #65).
 const ESCALATION_THRESHOLD: u32 = 12;
 /// Chip damage applied to every living entity per turn once escalation arms.
 const ESCALATION_CHIP: u32 = 5;
+/// Graze an entity can hold, so near misses buy at most one more cheap card.
+pub const MAX_GRAZE: u32 = 3;
+/// Share of its max HP a caster must lose before its declared card breaks.
+const DECLARED_GUARD_PCT: u32 = 20;
 
 /// Progression-gated kit (#79 slice 3): `tier` 1..=3 keeps the first N
 /// cards of the class table. Tier 3 == full class kit; tiers never exceed
@@ -52,6 +58,7 @@ impl World {
             height,
             winner: None,
             glyphs: Vec::new(),
+            declared: Vec::new(),
             escalation: 0,
             boss_phases: std::collections::BTreeMap::new(),
             cast_streaks: std::collections::BTreeMap::new(),
@@ -101,6 +108,8 @@ impl World {
             statuses: Vec::new(),
             freeze_immune: false,
             spellcard_set: kit.spellcards,
+            cooldowns: Default::default(),
+            graze: 0,
             budget: Some(kit.budgets),
             damage_dealt: 0,
             damage_taken: 0,
@@ -128,12 +137,34 @@ impl World {
             (e.ap, e.mp) = kit.budgets;
             e.budget = Some(kit.budgets);
             e.spellcard_set = kit.spellcards;
+            e.cooldowns.clear();
         }
     }
 
     /// Returns the grid bounds as (width, height).
     fn bounds(&self) -> (i32, i32) {
         (self.width, self.height)
+    }
+
+    /// The card at `card_index` if `caster` could cast it now, whatever the
+    /// target: it can act, has the AP, and the card is neither resting nor a
+    /// second declaration on top of a waiting one.
+    pub fn ready_card(&self, caster: EntityId, card_index: u32) -> Option<&Spellcard> {
+        let e = self.entities.get(&caster)?;
+        let card = e.spellcard_set.get(card_index as usize)?;
+        let ready = e.alive
+            && !e.is_frozen()
+            && card.ap_cost <= e.ap
+            && !e.cooldowns.contains_key(&card_index)
+            && !(card.declared && self.declared.iter().any(|d| d.caster == caster));
+        ready.then_some(card)
+    }
+
+    /// Whether a declared card will hit `entity` if it stays at `cell`.
+    pub fn is_threatened(&self, entity: EntityId, cell: Coord) -> bool {
+        self.declared
+            .iter()
+            .any(|d| d.caster != entity && d.cells.contains(&cell))
     }
 
     /// Whether a cell is occupied by a living combatant other than `exclude`.
@@ -218,16 +249,22 @@ pub fn step_end_turn(mut world: World) -> (World, Vec<Event>) {
     // #282 postmortem: the entity whose turn just ended banks idle-AP credit
     // when it still holds unspent AP (frozen turns don't count — the entity
     // had no choice; this measures wasted action economy).
-    if let Some(cur) = world.entities.get_mut(&world.active_entity) {
-        if cur.alive && cur.ap > 0 && !cur.statuses.contains(&StatusKind::Frozen) {
+    let ender = world.active_entity;
+    let cards = world
+        .entities
+        .get(&ender)
+        .map_or(0, |e| e.spellcard_set.len() as u32);
+    let could_cast = (0..cards).any(|i| world.ready_card(ender, i).is_some());
+    if let Some(cur) = world.entities.get_mut(&ender) {
+        if cur.alive && cur.ap > 0 && !cur.is_frozen() {
             cur.idle_ap_turns += 1;
-            // #304: attribute the cause at increment time — spells are the
-            // only AP sink (Move costs MP), so AP below the cheapest card
-            // is starved; anything affordable left unspent was banked.
-            let cheapest = cur.spellcard_set.iter().map(|c| c.ap_cost).min();
-            match cheapest {
-                Some(cost) if cur.ap >= cost => cur.idle_ap_banked_turns += 1,
-                _ => cur.idle_ap_starved_turns += 1,
+            // #304: attribute the cause at increment time. Spells are the only
+            // AP sink (Move costs MP), so with no card ready the entity was
+            // starved; a ready card left unspent was banked.
+            if could_cast {
+                cur.idle_ap_banked_turns += 1;
+            } else {
+                cur.idle_ap_starved_turns += 1;
             }
         }
     }
@@ -352,6 +389,17 @@ pub fn step_end_turn(mut world: World) -> (World, Vec<Event>) {
                 ent.ap = ap;
             }
             ent.mp = mp;
+            // Graze pays out once the entity can act on it.
+            let grazed = if frozen {
+                0
+            } else {
+                std::mem::take(&mut ent.graze)
+            };
+            ent.ap += grazed;
+            for turns in ent.cooldowns.values_mut() {
+                *turns -= 1;
+            }
+            ent.cooldowns.retain(|_, turns| *turns > 0);
             world.tick += 1;
             world.active_entity = next_entity;
             // #172 slice 2: the entity whose turn STARTS takes enemy glyph
@@ -362,7 +410,7 @@ pub fn step_end_turn(mut world: World) -> (World, Vec<Event>) {
             let glyph_dmg: u32 = world
                 .glyphs
                 .iter()
-                .filter(|g| Some(g.owner) != starter_faction)
+                .filter(|g| starter_faction.is_some_and(|f| is_hostile(g.owner, f)))
                 .filter(|g| g.cells.contains(&world.entities[&next_entity].pos))
                 .map(|g| g.damage)
                 .sum();
@@ -383,6 +431,24 @@ pub fn step_end_turn(mut world: World) -> (World, Vec<Event>) {
             // may have decided the battle — check victory on every turn
             // advance so a post-victory limbo of allied EndTurns can never
             // form regardless of what caused the last death.
+            // The card this entity declared last turn goes off now, unless
+            // something broke it on the way here.
+            break_declared(&mut world, &mut events, 0);
+            if let Some(i) = world.declared.iter().position(|d| d.caster == next_entity) {
+                let d = world.declared.remove(i);
+                let from = events.len();
+                events.push(Event::CardUnleashed {
+                    caster: next_entity,
+                });
+                resolve_card(
+                    &mut world,
+                    next_entity,
+                    d.card.effect,
+                    &d.cells,
+                    &mut events,
+                );
+                break_declared(&mut world, &mut events, from);
+            }
             if let Some(winner) = world.battle_winner() {
                 world.winner = Some(winner);
                 events.push(Event::BattleEnded { winner });
@@ -390,7 +456,7 @@ pub fn step_end_turn(mut world: World) -> (World, Vec<Event>) {
             }
             events.push(Event::TurnStarted {
                 entity: next_entity,
-                ap,
+                ap: ap + grazed,
                 mp,
             });
             return (world, events);
@@ -469,51 +535,33 @@ fn step_spellcard(
     card_index: u32,
     target: Coord,
 ) -> (World, Vec<Event>) {
-    // Validate: caster exists, alive, unfrozen, and it's their turn.
-    let entity = match world.entities.get(&caster) {
-        Some(e) => e,
-        None => return reject(world),
-    };
-    if !entity.alive || entity.is_frozen() {
-        return reject(world);
-    }
     if caster != world.active_entity {
         return reject(world);
     }
-
-    // Validate: card index in range.
-    let Some(card) = entity.spellcard_set.get(card_index as usize) else {
+    let Some(card) = world.ready_card(caster, card_index).cloned() else {
         return reject(world);
     };
 
-    // Validate: caster has enough AP.
-    if entity.ap < card.ap_cost {
-        return reject(world);
-    }
-
     // Validate: target is in range (Chebyshev from caster position).
     let bounds = world.bounds();
-    if !in_bounds(target, bounds) {
+    let caster_pos = world.entities[&caster].pos;
+    if !in_bounds(target, bounds) || chebyshev(caster_pos, target) > card.range {
         return reject(world);
     }
-    let dist = chebyshev(entity.pos, target);
-    if dist > card.range {
+    let cells = card.aoe.cells(caster_pos, target, bounds);
+    if cells.is_empty() {
         return reject(world);
     }
 
-    // Copy card data so we can release the immutable borrow before mutating.
-    let card_ap_cost = card.ap_cost;
-    let card_effect = card.effect;
-    let caster_faction = entity.faction;
-
-    // Compute AoE cells (immutable snapshot of the target shape).
-    let affected = aoe_cells(target, card.aoe, bounds);
-
-    // Apply: deduct AP from caster.
-    world.entities.get_mut(&caster).unwrap().ap -= card_ap_cost;
+    // Apply: the caster pays, and the card starts resting.
+    let entity = world.entities.get_mut(&caster).unwrap();
+    entity.ap -= card.ap_cost;
+    if card.cooldown > 0 {
+        entity.cooldowns.insert(card_index, card.cooldown);
+    }
+    let guard = (entity.max_hp * DECLARED_GUARD_PCT).div_ceil(100).max(1);
 
     // #227 positional staleness: track consecutive casts from the same tile.
-    let caster_pos = world.entities.get(&caster).map(|e| e.pos).expect("caster");
     let entry = world.cast_streaks.entry(caster).or_insert((caster_pos, 0));
     if entry.0 == caster_pos {
         entry.1 += 1;
@@ -525,12 +573,99 @@ fn step_spellcard(
         caster,
         card: card_index,
         target,
-        ap_cost: card_ap_cost,
+        ap_cost: card.ap_cost,
     }];
 
+    if card.declared {
+        events.push(Event::CardDeclared {
+            caster,
+            card: card_index,
+        });
+        world.declared.push(DeclaredCard {
+            caster,
+            card,
+            cells,
+            guard,
+        });
+    } else {
+        resolve_card(&mut world, caster, card.effect, &cells, &mut events);
+        break_declared(&mut world, &mut events, 0);
+    }
+
+    // Battle decided: record the winner once and stop further turns.
+    if let Some(winner) = world.battle_winner() {
+        world.winner = Some(winner);
+        events.push(Event::BattleEnded { winner });
+    }
+
+    world.tick += 1;
+    events.push(Event::Stepped);
+    (world, events)
+}
+
+/// Drop every declared card whose caster was stopped by what happened in
+/// `events[from..]`: enough damage, a new boss phase, a freeze or death.
+fn break_declared(world: &mut World, events: &mut Vec<Event>, from: usize) {
+    let mut waiting = std::mem::take(&mut world.declared);
+    let mut broken = Vec::new();
+    waiting.retain_mut(|d| {
+        for event in &events[from..] {
+            match event {
+                Event::Damage { target, amount } if *target == d.caster => {
+                    d.guard = d.guard.saturating_sub(*amount);
+                }
+                Event::PhaseChanged { entity, .. } if *entity == d.caster => d.guard = 0,
+                _ => {}
+            }
+        }
+        let holds = d.guard > 0
+            && world
+                .entities
+                .get(&d.caster)
+                .is_some_and(|e| e.alive && !e.is_frozen());
+        if !holds {
+            broken.push(Event::CardBroken { caster: d.caster });
+        }
+        holds
+    });
+    world.declared = waiting;
+    events.append(&mut broken);
+}
+
+/// Give one graze to every enemy of `caster` standing right next to `cells`
+/// without being hit.
+fn award_graze(world: &mut World, faction: FactionId, cells: &[Coord], events: &mut Vec<Event>) {
+    for (id, e) in world.entities.iter_mut() {
+        if e.alive
+            && e.graze < MAX_GRAZE
+            && is_hostile(faction, e.faction)
+            && !cells.contains(&e.pos)
+            && cells.iter().any(|c| chebyshev(*c, e.pos) == 1)
+        {
+            e.graze += 1;
+            events.push(Event::Grazed { entity: *id });
+        }
+    }
+}
+
+/// Apply a card's effect to `affected`, for a cast that takes effect now or a
+/// declared card that goes off.
+fn resolve_card(
+    world: &mut World,
+    caster: EntityId,
+    card_effect: SpellEffect,
+    affected: &[Coord],
+    events: &mut Vec<Event>,
+) {
+    let bounds = world.bounds();
+    let caster_faction = world.entities[&caster].faction;
+    if matches!(card_effect, SpellEffect::Damage(_) | SpellEffect::Drain(_)) {
+        award_graze(world, caster_faction, affected, events);
+    }
+
     // Resolve effects on every living entity occupying an affected cell.
-    // Control and displacement effects never hit the caster or the caster's
-    // faction allies (#63). Damage opts out the CASTER only (#368): a
+    // Control and displacement effects never hit the caster or anyone on the
+    // caster's side (#63). Damage opts out the CASTER only (#368): a
     // storm-shape card (Radius/Cross) must not shell its own caster, but
     // cross-fire into other units remains real so wide cards still carry
     // positioning cost.
@@ -541,9 +676,8 @@ fn step_spellcard(
     // #172 slice 2: glyph placement — before the victim loop; placing a
     // glyph mutates no entities.
     if let SpellEffect::Glyph { damage, duration } = card_effect {
-        let glyph_cells: Vec<Coord> = affected.clone();
         world.glyphs.push(crate::world::types::Glyph {
-            cells: glyph_cells,
+            cells: affected.to_vec(),
             damage,
             remaining: duration,
             owner: caster_faction,
@@ -552,7 +686,7 @@ fn step_spellcard(
     // #282 postmortem: damage the caster dealt this cast (applied after the
     // loop — the victims iter_mut holds the entity map).
     let mut caster_damage = 0u32;
-    for cell in &affected {
+    for cell in affected {
         for (id, entity) in world.entities.iter_mut() {
             if entity.alive && entity.pos == *cell {
                 // #368: Damage skips ONLY the caster — allies stay in the
@@ -562,7 +696,7 @@ fn step_spellcard(
                     SpellEffect::Freeze
                     | SpellEffect::Drain(_)
                     | SpellEffect::Push(_)
-                    | SpellEffect::Pull(_) => *id == caster || entity.faction == caster_faction,
+                    | SpellEffect::Pull(_) => !is_hostile(caster_faction, entity.faction),
                     _ => false,
                 };
                 if skip {
@@ -596,6 +730,8 @@ fn step_spellcard(
                         // Damage now; lifesteal applies after the loop (the
                         // caster may itself sit in an affected cell).
                         entity.hp = entity.hp.saturating_sub(amount);
+                        entity.damage_taken += amount;
+                        caster_damage += amount;
                         events.push(Event::Damage {
                             target: *id,
                             amount,
@@ -634,7 +770,7 @@ fn step_spellcard(
     // now and the next on the following damage tick.
     let phase_entities: Vec<EntityId> = world.boss_phases.keys().copied().collect();
     for id in &phase_entities {
-        check_phase_transition(&mut world, *id, &mut events);
+        check_phase_transition(world, *id, events);
     }
 
     // Sudden-death bookkeeping (issue #65): any damage or heal this turn
@@ -717,16 +853,6 @@ fn step_spellcard(
             });
         }
     }
-
-    // Battle decided: record the winner once and stop further turns.
-    if let Some(winner) = world.battle_winner() {
-        world.winner = Some(winner);
-        events.push(Event::BattleEnded { winner });
-    }
-
-    world.tick += 1;
-    events.push(Event::Stepped);
-    (world, events)
 }
 
 fn reject(world: World) -> (World, Vec<Event>) {
@@ -758,7 +884,9 @@ fn check_phase_transition(world: &mut World, entity: EntityId, events: &mut Vec<
         let kit = phases.cards[idx].clone();
         let threshold = phases.hp_thresholds[idx];
         phases.fired += 1;
-        world.entities.get_mut(&entity).unwrap().spellcard_set = kit;
+        let e = world.entities.get_mut(&entity).unwrap();
+        e.spellcard_set = kit;
+        e.cooldowns.clear();
         events.push(Event::PhaseChanged {
             entity,
             phase: idx as u32,
@@ -959,6 +1087,8 @@ mod displacement_tests {
             range: 4,
             aoe: crate::world::grid::AoeShape::Single,
             effect: SpellEffect::Push(2),
+            cooldown: 0,
+            declared: false,
         }];
 
         let before = w.entities[&1].pos;
@@ -1002,6 +1132,8 @@ mod displacement_tests {
             range: 5,
             aoe: crate::world::grid::AoeShape::Single,
             effect: SpellEffect::Pull(5),
+            cooldown: 0,
+            declared: false,
         }];
 
         let (w2, _) = step(
@@ -1032,6 +1164,8 @@ mod displacement_tests {
             range: 4,
             aoe: crate::world::grid::AoeShape::Single,
             effect: SpellEffect::Push(2),
+            cooldown: 0,
+            declared: false,
         }];
         let (_, events) = step(
             w,
@@ -1078,6 +1212,8 @@ mod displacement_tests {
             range: 4,
             aoe: crate::world::grid::AoeShape::Single,
             effect: SpellEffect::Damage(victim_hp),
+            cooldown: 0,
+            declared: false,
         }];
         let (w2, events) = step(
             w,
@@ -1128,6 +1264,8 @@ mod glyph_tests {
                 damage: 5,
                 duration: 2,
             },
+            cooldown: 0,
+            declared: false,
         }];
         let (w2, _events) = step(
             w,

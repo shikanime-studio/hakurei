@@ -159,6 +159,13 @@ fn render_view(view: &WorldView, entity: EntityId) -> String {
         "tick {} grid {}x{} you are entity {}",
         view.tick, view.width, view.height, entity
     )];
+    for (caster, cells) in &view.declared {
+        let cells: Vec<_> = cells.iter().map(|c| format!("{},{}", c.x, c.y)).collect();
+        lines.push(format!(
+            "e{caster} will hit these cells when its next turn starts: {}",
+            cells.join(" ")
+        ));
+    }
     let mut ents: Vec<_> = view.entities.iter().collect();
     ents.sort_by_key(|e| e.id);
     for e in ents {
@@ -293,7 +300,7 @@ impl<L: LlmClient + 'static> DecidePolicy for AgentPolicy<L> {
                     let legal = me
                         .spellcards
                         .get(*card_index as usize)
-                        .is_some_and(|c| (dist as u32) <= c.range && c.ap_cost <= me.ap);
+                        .is_some_and(|c| (dist as u32) <= c.range && c.ap_cost <= me.ap && c.ready);
                     if !legal {
                         return self.fallback.decide(view, entity);
                     }
@@ -333,6 +340,7 @@ mod tests {
                 power: 10,
                 aoe: 0,
                 aoe_radius: 0,
+                ready: true,
             }],
         }
     }
@@ -344,6 +352,7 @@ mod tests {
             width: 10,
             height: 10,
             winner: None,
+            declared: vec![],
             entities: vec![entity(0, 0, 4, 8), entity(1, 1, 5, 2)],
         }
     }

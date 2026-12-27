@@ -639,6 +639,8 @@ mod build_tests {
                     range: 1,
                     aoe: AoeShape::Single,
                     effect: SpellEffect::Damage(3),
+                    cooldown: 0,
+                    declared: false,
                 },
                 Spellcard {
                     name: "shove".into(),
@@ -646,6 +648,8 @@ mod build_tests {
                     range: 1,
                     aoe: AoeShape::Single,
                     effect: SpellEffect::Push(1),
+                    cooldown: 0,
+                    declared: false,
                 },
                 Spellcard {
                     name: "mist".into(),
@@ -656,6 +660,8 @@ mod build_tests {
                         damage: 3,
                         duration: 3,
                     },
+                    cooldown: 0,
+                    declared: false,
                 },
             ],
             budgets: (7, 5),
@@ -702,6 +708,8 @@ mod build_tests {
             range: 3,
             aoe: AoeShape::Single,
             effect,
+            cooldown: 0,
+            declared: false,
         };
         let base = KitSpec {
             spellcards: vec![
@@ -824,15 +832,12 @@ mod build_tests {
 
     #[test]
     fn declared_kit_full_table_class_has_no_choice_at_cap() {
-        // Marisa's table is exactly 3 cards — the cap leaves nothing to
+        // Cirno's table is exactly 3 cards — the cap leaves nothing to
         // choose; declaring all three resolves to the default kit.
-        let table = crate::world::character::spellcards_for_class(crate::world::MARISA);
+        let table = crate::world::character::spellcards_for_class(crate::world::CIRNO);
         assert_eq!(table.len(), 3);
         let names: Vec<String> = table.iter().map(|c| c.name.to_string()).collect();
-        let kit = resolve_declared_kit(crate::world::MARISA, 3, &names).expect("full table");
-        assert_eq!(
-            kit,
-            crate::world::sim::kit_for_tier(crate::world::MARISA, 3)
-        );
+        let kit = resolve_declared_kit(crate::world::CIRNO, 3, &names).expect("full table");
+        assert_eq!(kit, crate::world::sim::kit_for_tier(crate::world::CIRNO, 3));
     }
 }
