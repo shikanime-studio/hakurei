@@ -115,7 +115,7 @@ impl Shell {
                 self.level = *level;
             }
             WorldUpdate::Offline(_) => self.offline = true,
-            WorldUpdate::Arrived(_) | WorldUpdate::Refused(_)
+            WorldUpdate::Arrived(_) | WorldUpdate::Refused(_) | WorldUpdate::Unanswered
                 if self.giving_up == GivingUp::Sent =>
             {
                 self.giving_up = GivingUp::No;

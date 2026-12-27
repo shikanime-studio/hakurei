@@ -387,7 +387,9 @@ impl Tile {
         };
         let grows = match terrain {
             // Only where nobody can walk, so that it is in nobody's way.
-            Terrain::Tree | Terrain::Rock | Terrain::Bamboo if dice % 6 == 0 && by_road() => {
+            Terrain::Tree | Terrain::Rock | Terrain::Bamboo
+                if dice.is_multiple_of(6) && by_road() =>
+            {
                 Some(Kind::Lantern)
             }
             Terrain::Tree => Some(tree(region, dice)),
@@ -395,12 +397,12 @@ impl Tile {
             Terrain::Rock => Some(match region {
                 "youkai_mountain" if dice % 5 < 2 => Kind::Round,
                 "netherworld" if dice % 5 < 2 => Kind::Round,
-                "former_hell" if dice % 4 == 0 => Kind::Ember,
+                "former_hell" if dice.is_multiple_of(4) => Kind::Ember,
                 "former_hell" if dice % 9 == 1 => Kind::Bare,
                 _ => Kind::Rock,
             }),
             Terrain::Flowers => Some(Kind::Flowers),
-            Terrain::Grass if dice % 6 == 0 => Some(Kind::Tuft),
+            Terrain::Grass if dice.is_multiple_of(6) => Some(Kind::Tuft),
             _ => None,
         };
         Self {
@@ -430,7 +432,7 @@ fn tree(region: &str, dice: u32) -> Kind {
         },
         "misty_lake" if dice % 5 < 3 => Kind::Pine,
         "scarlet_devil_mansion" if dice % 5 < 2 => Kind::Pine,
-        "hakurei_shrine" if dice % 5 == 0 => Kind::Pine,
+        "hakurei_shrine" if dice.is_multiple_of(5) => Kind::Pine,
         "muenzuka" if dice % 5 < 3 => Kind::Bare,
         "former_hell" => Kind::Bare,
         _ => Kind::Round,
@@ -587,7 +589,7 @@ impl Pen<'_> {
             Terrain::Floor | Terrain::Wall => colors.floor,
             Terrain::Water => colors.water[0],
             Terrain::Rock => mix(colors.grass[0], colors.rock[1], 45),
-            _ => colors.grass[(tile.dice % 3 == 0) as usize],
+            _ => colors.grass[(tile.dice.is_multiple_of(3)) as usize],
         };
         // A little larger than the cell, so that no seams show.
         self.diamond(at, 1.03, rgb(color));
@@ -607,14 +609,16 @@ impl Pen<'_> {
             let along = |p: (f32, f32)| (p.0 + inner.0, p.1 + inner.1);
             self.shape(at, &[a, b, along(b), along(a)], rgb(rim));
         }
-        if tile.terrain == Terrain::Water && tile.dice % 5 == 0 {
+        if tile.terrain == Terrain::Water && tile.dice.is_multiple_of(5) {
             let ripple = [(-12.0, 0.0), (0.0, -1.6), (12.0, 0.0), (0.0, 1.6)];
             self.shape(at, &ripple, rgb(colors.water[1]));
         }
     }
 
     /// What rises from a cell.
-    fn scenery(&mut self, cell: Coord, tile: &Tile) {
+    ///
+    /// `own` is where the player stands. What would hide them is faint.
+    fn scenery(&mut self, cell: Coord, tile: &Tile, own: Option<(f32, f32)>) {
         let at = center((cell.x as f32, cell.y as f32));
         if tile.terrain == Terrain::Wall {
             let [light, dark] = tile.colors.wall;
@@ -632,7 +636,11 @@ impl Pen<'_> {
         let Some(kind) = tile.grows else { return };
         let View { origin, scale } = self.view;
         let variant = tile.dice / 7 % scenery::VARIANTS;
-        let Some(image) = scenery::picture(tile.region, kind, variant, tile.tint, scale) else {
+        let faint = own.is_some_and(|own| {
+            (at.0 - own.0).abs() < 34.0 && (1.0..FIGURE_HEIGHT + 24.0).contains(&(at.1 - own.1))
+        });
+        let image = scenery::picture(tile.region, kind, variant, tile.tint, faint, scale);
+        let Some(image) = image else {
             return;
         };
         let corner = point(
@@ -751,6 +759,7 @@ pub fn paint(
         );
     }
     let depth = |f: &Figure| f.at.0 + f.at.1;
+    let own = figures.iter().find(|f| f.own).map(|f| center(f.at));
     let mut figures = figures;
     figures.sort_by(|a, b| depth(a).total_cmp(&depth(b)));
     let mut names = Vec::new();
@@ -777,7 +786,7 @@ pub fn paint(
         while let Some(f) = waiting.next_if(|f| depth(f) < (cell.x + cell.y) as f32 - 0.5) {
             draw(&mut pen, f);
         }
-        pen.scenery(*cell, tile);
+        pen.scenery(*cell, tile, own);
         if let Some(place) = place_on(*cell) {
             pen.place(*cell, place, &tile.colors);
         }

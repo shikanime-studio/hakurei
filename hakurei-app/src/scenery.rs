@@ -47,26 +47,27 @@ pub struct Tint {
     pub flowers: u32,
 }
 
-type Key = (&'static str, Kind, u32, u32);
+type Key = (&'static str, Kind, u32, bool, u32);
 
 thread_local! {
     static DRAWN: RefCell<HashMap<Key, Option<Arc<RenderImage>>>> = RefCell::default();
 }
 
 /// The picture of something that grows in `region`, to be shown with `scale`
-/// logical pixels for each map unit.
+/// logical pixels for each map unit. A `faint` one lets show what is behind it.
 pub fn picture(
     region: &'static str,
     kind: Kind,
     variant: u32,
     tint: Tint,
+    faint: bool,
     scale: f32,
 ) -> Option<Arc<RenderImage>> {
     let height = art::pixels(HIGH * scale);
     DRAWN.with_borrow_mut(|drawn| {
         drawn
-            .entry((region, kind, variant, height))
-            .or_insert_with(|| art::draw(&svg(kind, variant, tint), height).map(Arc::new))
+            .entry((region, kind, variant, faint, height))
+            .or_insert_with(|| art::draw(&svg(kind, variant, tint, faint), height).map(Arc::new))
             .clone()
     })
 }
@@ -102,7 +103,7 @@ fn path(d: &str, color: u32) -> String {
     format!(r#"<path d="{d}" fill="{}"/>"#, hex(color))
 }
 
-fn svg(kind: Kind, variant: u32, tint: Tint) -> String {
+fn svg(kind: Kind, variant: u32, tint: Tint, faint: bool) -> String {
     let Tint {
         leaves: [dark, light],
         trunk,
@@ -284,9 +285,7 @@ fn svg(kind: Kind, variant: u32, tint: Tint) -> String {
             ]
             .concat();
             if kind == Kind::Ember {
-                out += &format!(
-                    r##"<path d="M14 98 L21 88 L18 80 M44 101 L48 91 L44 85 L50 78" fill="none" stroke="#e8662a" stroke-width="2" stroke-linejoin="round"/>"##
-                );
+                out += r##"<path d="M14 98 L21 88 L18 80 M44 101 L48 91 L44 85 L50 78" fill="none" stroke="#e8662a" stroke-width="2" stroke-linejoin="round"/>"##;
             }
             out
         }
@@ -393,7 +392,10 @@ fn svg(kind: Kind, variant: u32, tint: Tint) -> String {
             out
         }
     };
-    format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDE} {HIGH}">{body}</svg>"#)
+    let opacity = if faint { 0.35 } else { 1.0 };
+    format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDE} {HIGH}"><g opacity="{opacity}">{body}</g></svg>"#
+    )
 }
 
 #[cfg(test)]
@@ -413,7 +415,7 @@ mod tests {
             Round, Pine, Bare, Bamboo, Rock, Ember, Lantern, Mushroom, Tuft, Flowers,
         ] {
             for variant in 0..VARIANTS {
-                let image = art::draw(&svg(kind, variant, tint), 112).expect("drawn");
+                let image = art::draw(&svg(kind, variant, tint, false), 112).expect("drawn");
                 let shown = image.as_bytes(0).unwrap().iter().any(|byte| *byte != 0);
                 assert!(shown, "{kind:?} {variant} is empty");
             }
