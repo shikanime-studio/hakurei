@@ -1,4 +1,4 @@
-//! The story in the client: the quest line on the world hub, and the dialogue
+//! The story in the client: the quest line on the world screen, and the dialogue
 //! box over whatever screen is showing. The text is content; the server says
 //! how far the player is.
 
@@ -8,25 +8,24 @@ use gpui::{
 };
 use hakurei_client::world::story_service_client::StoryServiceClient;
 use hakurei_client::world::{FinishTalkRequest, GetStoryRequest};
+use hakurei_content::Place;
 use hakurei_content::story::{
     DRAWN, LOST, Line, Objective, Step, current_step, find_step, story_fight,
 };
 use tokio::sync::mpsc;
 
-use crate::net::ProjectionWorld;
+use crate::net::{ProjectionWorld, TokenSlot, auth_interceptor};
 
+/// Pause before asking a server again that did not answer.
+const RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(2);
+
+#[derive(Clone, Copy)]
 pub enum StoryCommand {
     /// Ask how far the player is, because a duel may have moved the story.
     Refresh,
     /// The player heard this step out.
     FinishTalk(&'static str),
 }
-
-/// Where the story task reports the last finished step, and its commands.
-pub type StoryNet = (
-    mpsc::UnboundedSender<Option<String>>,
-    mpsc::UnboundedReceiver<StoryCommand>,
-);
 
 /// Dialogue on screen, one line at a time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,7 +52,7 @@ struct Story {
     /// The last finished step, once the server has answered.
     finished: Option<Option<String>>,
     /// The place the player can use.
-    place: Option<String>,
+    place: Option<&'static Place>,
     scene: Option<Scene>,
     /// The scenario of the story duel being played.
     duel: Option<&'static str>,
@@ -67,7 +66,7 @@ impl Story {
     /// Whether the player is where the current step takes place.
     fn at_step(&self) -> bool {
         self.step()
-            .is_some_and(|s| Some(s.place) == self.place.as_deref())
+            .is_some_and(|s| Some(s.place) == self.place.map(|p| p.id))
     }
 
     /// The server's answer. A step that was just won has something more to say.
@@ -101,8 +100,8 @@ impl Story {
         let duel = self
             .finished
             .as_ref()
-            .zip(self.place.as_deref())
-            .and_then(|(finished, place)| story_fight(finished.as_deref(), place));
+            .zip(self.place)
+            .and_then(|(finished, place)| story_fight(finished.as_deref(), place.id));
         self.duel = duel;
         if duel.is_some() {
             self.scene = self.step().map(|s| Scene::new(s.lines));
@@ -143,14 +142,19 @@ pub struct StoryView {
     /// The battle on screen has ended and was counted.
     over: bool,
     cmd_tx: mpsc::UnboundedSender<StoryCommand>,
+    challenge: mpsc::UnboundedSender<&'static Place>,
 }
 
 impl StoryView {
-    pub fn new(cmd_tx: mpsc::UnboundedSender<StoryCommand>) -> Self {
+    pub fn new(
+        cmd_tx: mpsc::UnboundedSender<StoryCommand>,
+        challenge: mpsc::UnboundedSender<&'static Place>,
+    ) -> Self {
         Self {
             story: Story::default(),
             over: false,
             cmd_tx,
+            challenge,
         }
     }
 
@@ -160,15 +164,21 @@ impl StoryView {
     }
 
     /// The player now stands at `place`, or at none.
-    pub fn moved_to(&mut self, place: Option<String>, cx: &mut Context<Self>) {
+    pub fn moved_to(&mut self, place: Option<&'static Place>, cx: &mut Context<Self>) {
         self.story.place = place;
         cx.notify();
     }
 
-    pub fn open_duel(&mut self, cx: &mut Context<Self>) -> Option<&'static str> {
+    /// The scenario of the current step, if its duel is fought at `place`.
+    pub fn duel_at(&self, place: &Place) -> Option<&'static str> {
+        story_fight(self.story.finished.as_ref()?.as_deref(), place.id)
+    }
+
+    /// A battle starts. Returns whether it is the duel of the current step.
+    pub fn open_duel(&mut self, cx: &mut Context<Self>) -> bool {
         self.over = false;
         cx.notify();
-        self.story.open_duel()
+        self.story.open_duel().is_some()
     }
 
     pub fn battle_changed(&mut self, world: &ProjectionWorld, cx: &mut Context<Self>) {
@@ -291,7 +301,7 @@ impl Render for StoryView {
     }
 }
 
-/// The quest line of the world hub: the chapter, what to do now, and the way
+/// The quest line of the world screen: the chapter, what to do now, and the way
 /// into the conversation once the player is there.
 pub fn goal_line(view: &Entity<StoryView>, cx: &App) -> AnyElement {
     let story = &view.read(cx).story;
@@ -317,11 +327,17 @@ pub fn goal_line(view: &Entity<StoryView>, cx: &App) -> AnyElement {
                 })
                 .into_any_element()
         }
-        Some(Objective::Win(_)) if story.at_step() => gpui::div()
-            .text_sm()
-            .text_color(gpui::rgb(0xffd479))
-            .child("Declare your deck to begin the duel.")
-            .into_any_element(),
+        Some(Objective::Win(_)) if story.at_step() => {
+            let view = view.clone();
+            button("story-duel", "Duel")
+                .on_click(move |_, _, cx| {
+                    let view = view.read(cx);
+                    if let Some(place) = view.story.place {
+                        let _ = view.challenge.send(place);
+                    }
+                })
+                .into_any_element()
+        }
         _ => gpui::div().into_any_element(),
     };
     gpui::div()
@@ -352,10 +368,13 @@ pub fn goal_line(view: &Entity<StoryView>, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// Talk to the StoryService on a thread of its own, like the overworld task.
-pub fn spawn_story_task(addr: String, session: Option<crate::auth::Session>, net: StoryNet) {
-    let (progress_tx, mut cmd_rx) = net;
-    let token = std::sync::Arc::new(std::sync::RwLock::new(session.map(|s| s.id_token)));
+/// Talk to the StoryService on a thread of its own, like the world link.
+pub fn spawn(
+    addr: String,
+    token: TokenSlot,
+    mut commands: mpsc::UnboundedReceiver<StoryCommand>,
+    progress: mpsc::UnboundedSender<Option<String>>,
+) {
     std::thread::spawn(move || {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -370,10 +389,9 @@ pub fn spawn_story_task(addr: String, session: Option<crate::auth::Session>, net
                     return;
                 }
             };
-            let mut client =
-                StoryServiceClient::with_interceptor(channel, crate::net::auth_interceptor(token));
-            let mut command = Some(StoryCommand::Refresh);
-            while let Some(todo) = command {
+            let mut client = StoryServiceClient::with_interceptor(channel, auth_interceptor(token));
+            let mut todo = StoryCommand::Refresh;
+            loop {
                 let answer = match todo {
                     StoryCommand::Refresh => client.get_story(GetStoryRequest {}).await,
                     StoryCommand::FinishTalk(step) => {
@@ -382,12 +400,22 @@ pub fn spawn_story_task(addr: String, session: Option<crate::auth::Session>, net
                     }
                 };
                 match answer {
-                    Ok(progress) => {
-                        let _ = progress_tx.send(progress.into_inner().finished_step);
+                    Ok(answer) => {
+                        let _ = progress.send(answer.into_inner().finished_step);
                     }
-                    Err(e) => eprintln!("story: {e}"),
+                    Err(e) => {
+                        eprintln!("story: {}", e.message());
+                        if e.code() == tonic::Code::Unavailable {
+                            // Both requests are safe to repeat.
+                            tokio::time::sleep(RETRY_AFTER).await;
+                            continue;
+                        }
+                    }
                 }
-                command = cmd_rx.recv().await;
+                todo = match commands.recv().await {
+                    Some(next) => next,
+                    None => return,
+                };
             }
         });
     });
@@ -397,10 +425,14 @@ pub fn spawn_story_task(addr: String, session: Option<crate::auth::Session>, net
 mod tests {
     use super::*;
 
+    fn find(place: &str) -> Option<&'static Place> {
+        hakurei_content::find_place(place).map(|(_, place)| place)
+    }
+
     fn at(finished: Option<&str>, place: &str) -> Story {
         Story {
             finished: Some(finished.map(String::from)),
-            place: Some(place.into()),
+            place: find(place),
             ..Story::default()
         }
     }
@@ -411,7 +443,7 @@ mod tests {
         story.open_talk();
         assert_eq!(story.scene, None, "Reimu is at the shrine");
 
-        story.place = Some("shrine_reimu".into());
+        story.place = find("shrine_reimu");
         story.open_talk();
         let lines = story.scene.unwrap().lines.len();
         for _ in 1..lines {

@@ -34,6 +34,9 @@ DATABASE_URL=postgres://user:pass@localhost:5432/hakurei \
 
 - `--addr` — gRPC bind address (default `0.0.0.0:50051`, which needs SSO or
   `--allow-insecure`)
+- `HAKUREI_SCENARIO` — a scenario that players can practise anywhere, such as
+  `skirmish`. `hakurei-agent` needs it to start battles, because it does not walk
+  to an encounter.
 - `DATABASE_URL` — Postgres URL; omit for in-memory mode. The server does not
   start if it is set and unreachable.
 
@@ -67,13 +70,28 @@ cargo run -p hakurei-app
 **Controls** (player controls Hakurei + Forest of Magic entities; Youkai
 Mountain entities are driven by the server AI):
 
-- Click a highlighted board cell to move the active entity. Only adjacent cells
-  are accepted today.
+- Click a blue board cell to walk there. The client finds the way around other
+  characters.
 - Click a card in the hand, then a board cell, to cast.
 - **End turn** ends the turn. **?** opens the in-game help.
 
-The client currently stops at the prelude screen; see the
-[known gaps](design/architecture.md#11-known-gaps).
+On joining, the client prints `net: joined battle <id>`; an agent joins the same
+battle with `--battle <id>`.
+
+**Run without a screen** (screenshots in a container): the client needs a Vulkan
+driver and a window manager, or its window stays black.
+
+```sh
+Xvfb :7 -screen 0 1280x800x24 &
+export DISPLAY=:7
+openbox &
+cargo run -p hakurei-app &
+import -window root shot.png   # ImageMagick
+```
+
+On Ubuntu the packages are `xvfb openbox imagemagick mesa-vulkan-drivers`, plus
+`libxkbcommon-x11-dev libx11-xcb-dev libfontconfig-dev protobuf-compiler` to
+build.
 
 ### 3. Core (`hakurei-core`)
 

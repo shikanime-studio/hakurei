@@ -1,0 +1,135 @@
+//! The client's link to the overworld: where the player stands, who is around,
+//! and the walks they ask for. It runs from sign-in until the app closes, so it
+//! also keeps the sign-in fresh for the battle connection.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use hakurei_client::world::lobby_service_client::LobbyServiceClient;
+use hakurei_client::world::overworld_service_client::OverworldServiceClient;
+use hakurei_client::world::{
+    self, GetProgressRequest, GetZoneRosterRequest, Location, Occupant, TravelRequest, WalkRequest,
+};
+use hakurei_core::world::grid::Coord;
+use tokio::sync::mpsc;
+
+use crate::auth::{AuthConfig, Session};
+use crate::net::{TokenSlot, auth_interceptor, refresh_if_due};
+use crate::session_store::{self, SessionStore};
+
+/// How often to ask who is around.
+const LOOK_EVERY: Duration = Duration::from_secs(2);
+
+pub enum WorldCommand {
+    Walk(Coord),
+    /// Take the exit to a linked zone, by id.
+    Travel(String),
+    /// The player came back from a battle, which may have moved them and given
+    /// them XP.
+    Return,
+}
+
+pub enum WorldUpdate {
+    /// The answer to a walk.
+    Arrived(Location),
+    /// Where the player stands, from a regular look.
+    Here(Location),
+    Others(Vec<Occupant>),
+    Level(u32),
+    /// The server refused a walk. `Here` with the true position follows.
+    Refused(String),
+    Offline(String),
+}
+
+pub fn spawn(
+    addr: String,
+    token: TokenSlot,
+    mut session: Option<Session>,
+    sso: Option<AuthConfig>,
+    store: Arc<dyn SessionStore>,
+    mut commands: mpsc::UnboundedReceiver<WorldCommand>,
+    updates: mpsc::UnboundedSender<WorldUpdate>,
+) {
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("overworld runtime");
+        runtime.block_on(async move {
+            let endpoint = match hakurei_client::endpoint(&addr) {
+                Ok(endpoint) => endpoint,
+                Err(e) => {
+                    let _ = updates.send(WorldUpdate::Offline(format!("bad address {addr}: {e}")));
+                    return;
+                }
+            };
+            // Connects with the first request, and again after a failure.
+            let channel = endpoint.connect_lazy();
+            let mut overworld = OverworldServiceClient::with_interceptor(
+                channel.clone(),
+                auth_interceptor(token.clone()),
+            );
+            let mut lobby =
+                LobbyServiceClient::with_interceptor(channel, auth_interceptor(token.clone()));
+            let mut look = tokio::time::interval(LOOK_EVERY);
+            look.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            let mut ask_level = true;
+            loop {
+                let command = tokio::select! {
+                    biased;
+                    command = commands.recv() => match command {
+                        Some(command) => Some(command),
+                        None => return,
+                    },
+                    _ = look.tick() => None,
+                };
+                if let Some(new) = refresh_if_due(sso.as_ref(), session.as_ref(), &token).await {
+                    // The provider may replace the refresh token with each use.
+                    session_store::persist(&*store, &new);
+                    session = Some(new);
+                }
+                let moved = match command {
+                    Some(WorldCommand::Walk(Coord { x, y })) => {
+                        let target = Some(world::Coord { x, y });
+                        Some(overworld.walk(WalkRequest { target }).await)
+                    }
+                    Some(WorldCommand::Travel(target_zone)) => {
+                        Some(overworld.travel(TravelRequest { target_zone }).await)
+                    }
+                    Some(WorldCommand::Return) => {
+                        ask_level = true;
+                        None
+                    }
+                    None => None,
+                };
+                match moved {
+                    Some(Ok(there)) => {
+                        let _ = updates.send(WorldUpdate::Arrived(there.into_inner()));
+                        continue;
+                    }
+                    Some(Err(e)) => {
+                        let _ = updates.send(WorldUpdate::Refused(e.message().to_string()));
+                    }
+                    None => {}
+                }
+                match overworld.get_zone_roster(GetZoneRosterRequest {}).await {
+                    Ok(roster) => {
+                        let roster = roster.into_inner();
+                        if let Some(here) = roster.here {
+                            let _ = updates.send(WorldUpdate::Here(here));
+                        }
+                        let _ = updates.send(WorldUpdate::Others(roster.others));
+                    }
+                    Err(e) => {
+                        let _ = updates.send(WorldUpdate::Offline(e.message().to_string()));
+                        continue;
+                    }
+                }
+                if ask_level && let Ok(sheet) = lobby.get_progress(GetProgressRequest {}).await {
+                    ask_level = false;
+                    let _ = updates.send(WorldUpdate::Level(sheet.into_inner().level));
+                }
+            }
+        });
+    });
+}

@@ -80,7 +80,7 @@ anything (ADR needed).
 | Step | Change                                       | Unblocks                 | State |
 | ---- | -------------------------------------------- | ------------------------ | ----- |
 | S1   | One actor per battle                         | concurrent battles (2→N) | Done  |
-| S2   | Overworld presence service (no sim)          | hubs/social              | Open  |
+| S2   | Overworld presence service (no sim)          | hubs/social              | Polls |
 | S3   | Delta snapshots for big battles              | 100+ watcher raids       | Open  |
 | S4   | One saved row per battle                     | restarts, progression    | Done  |
 | S5   | AI decisions inside the battle actor         | wide PvE                 | Done  |

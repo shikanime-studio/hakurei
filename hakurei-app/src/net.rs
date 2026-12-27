@@ -47,6 +47,8 @@ pub enum Command {
         target: hakurei_client::world::Coord,
     },
     EndTurn,
+    /// Stop following the battle, so that another one can start.
+    Leave,
 }
 
 /// #229: minimal progression readout for the HUD.
@@ -72,11 +74,13 @@ pub enum ProjectionUpdate {
     /// carries this battle id.
     Joined(u64),
     /// #401: the join handshake was rejected (bad declaration, subject
-    /// missing, character claimed). The player stays on the world hub and
+    /// missing, nobody to fight). The player returns to the deck screen and
     /// may fix the deck and retry.
     JoinFailed(String),
-    /// Exploration: the overworld task reports the player's current zone id.
-    Location(String),
+    /// The connection broke. A snapshot follows once it is back.
+    Offline,
+    /// The server no longer has the battle.
+    Lost,
 }
 
 /// Simplified snapshot — carries full entity list.
@@ -93,28 +97,17 @@ pub struct ProjectionWorld {
     pub server_version: String,
 }
 
-/// Spawns the background tokio runtime + net task in a dedicated OS thread.
-/// Returns immediately; the thread runs for the app's lifetime. `session`
-/// seeds the shared token slot (None = dev mode); `auth_cfg` drives proactive
-/// token refresh inside the net loop (issue #28); `store` persists any
-/// rotated refresh token so the next launch can resume (#207 box 6).
-/// `join` (#401) performs the SelectCharacter deck-declaration handshake
-/// before the first Subscribe; `join_retry_rx` carries later deck choices so
-/// a rejected declaration can be fixed and retried without respawning the task.
+/// Plays battles on a thread of its own for as long as the app runs. Every
+/// `JoinRequest` starts one; it is followed until `Command::Leave`. The world
+/// link keeps `token` fresh (issue #28).
 pub fn spawn_net_task(
     addr: String,
-    session: Option<crate::auth::Session>,
-    auth_cfg: Option<crate::auth::AuthConfig>,
-    store: std::sync::Arc<dyn crate::session_store::SessionStore>,
-    join: JoinRequest,
-    mut join_retry_rx: mpsc::UnboundedReceiver<JoinRequest>,
+    token: TokenSlot,
+    mut join_rx: mpsc::UnboundedReceiver<JoinRequest>,
     mut cmd_rx: mpsc::UnboundedReceiver<Command>,
     mut reset_rx: mpsc::UnboundedReceiver<()>,
     update_tx: mpsc::UnboundedSender<ProjectionUpdate>,
 ) {
-    let token_slot: TokenSlot = Arc::new(std::sync::RwLock::new(
-        session.as_ref().map(|s| s.id_token.clone()),
-    ));
     thread::spawn(move || {
         let rt = match tokio::runtime::Builder::new_multi_thread()
             .enable_all()
@@ -127,37 +120,23 @@ pub fn spawn_net_task(
             }
         };
         rt.block_on(async move {
-            let mut current = session.clone();
-            // #401: once a join handshake succeeds, later reconnects (Play
-            // Again, a lost connection) return to the same battle.
-            let mut joined_battle_id: Option<u64> = None;
-            loop {
-                // Proactive refresh (#28): rotate the bearer when expiry is
-                // near, before dialing.
-                if let Some(new) =
-                    refresh_if_due(auth_cfg.as_ref(), current.as_ref(), &token_slot).await
-                {
-                    // #207 box 6: the IdP may rotate the refresh token on
-                    // use; persist the latest so a restart can resume.
-                    crate::session_store::persist(&*store, &new);
-                    current = Some(new);
-                }
-                if !net_main(
-                    addr.clone(),
-                    join.clone(),
+            while let Some(join) = join_rx.recv().await {
+                // Left over from the battle before.
+                while cmd_rx.try_recv().is_ok() || reset_rx.try_recv().is_ok() {}
+                // Later connections (Play Again, a lost connection) return to
+                // the same battle.
+                let mut joined_battle_id = None;
+                while net_main(
+                    &addr,
+                    &join,
                     &mut joined_battle_id,
-                    &mut join_retry_rx,
                     &mut cmd_rx,
                     &mut reset_rx,
                     &update_tx,
-                    &token_slot,
+                    &token,
                 )
                 .await
-                {
-                    break;
-                }
-                // Reconnected after a reset; the loop re-runs with a fresh
-                // Subscribe stream.
+                {}
             }
         });
     });
@@ -169,7 +148,7 @@ pub(crate) type TokenSlot = Arc<std::sync::RwLock<Option<String>>>;
 
 /// Rotate the shared token slot when the session is within `skew` of expiry
 /// (issue #28). Returns the new session when rotated. Dev mode is a no-op.
-async fn refresh_if_due(
+pub(crate) async fn refresh_if_due(
     auth_cfg: Option<&crate::auth::AuthConfig>,
     session: Option<&crate::auth::Session>,
     slot: &TokenSlot,
@@ -216,71 +195,63 @@ pub(crate) fn auth_interceptor(
 }
 
 /// One connection lifetime. Returns true when the caller should reconnect
-/// (post-reset), false on shutdown.
+/// (post-reset), false when the battle is left or cannot start.
 async fn net_main(
-    addr: String,
-    join: JoinRequest,
+    addr: &str,
+    join: &JoinRequest,
     joined_battle_id: &mut Option<u64>,
-    join_retry_rx: &mut mpsc::UnboundedReceiver<JoinRequest>,
     cmd_rx: &mut mpsc::UnboundedReceiver<Command>,
     reset_rx: &mut mpsc::UnboundedReceiver<()>,
     update_tx: &mpsc::UnboundedSender<ProjectionUpdate>,
     token_slot: &TokenSlot,
 ) -> bool {
-    let channel = match hakurei_client::endpoint(&addr) {
-        Ok(ch) => ch,
-        Err(e) => {
-            eprintln!("net: bad address {addr}: {e}");
-            return false;
-        }
+    let connected = match hakurei_client::endpoint(addr) {
+        Ok(endpoint) => endpoint.connect().await,
+        Err(e) => Err(e),
     };
-    let channel = match channel.connect().await {
+    let channel = match connected {
         Ok(ch) => ch,
         Err(e) => {
             eprintln!("net: connect to {addr} failed: {e}");
-            return resume(*joined_battle_id).await;
+            if joined_battle_id.is_none() {
+                let msg = "the server does not answer".to_string();
+                let _ = update_tx.send(ProjectionUpdate::JoinFailed(msg));
+            }
+            return resume(*joined_battle_id, update_tx).await;
         }
     };
 
     // #401: the deck-declaration join handshake. A rejection (InvalidArgument
-    // naming the full class kit, unauthenticated subject) goes to the world-hub
-    // status line and the player may fix the deck and retry. A reconnect skips
-    // the handshake and returns to the same battle.
+    // naming the full class kit, nobody to fight here) goes back to the deck
+    // screen, whose next choice is a new request. A reconnect skips the
+    // handshake and returns to the same battle.
     let battle_id = match *joined_battle_id {
         Some(id) => id,
         None => {
-            let mut join_req = join;
-            loop {
-                let mut lobby = LobbyServiceClient::with_interceptor(
-                    channel.clone(),
-                    auth_interceptor(token_slot.clone()),
-                );
-                match lobby
-                    .select_character(hakurei_client::world::SelectCharacterRequest {
-                        class: join_req.class,
-                        declared_cards: join_req.declared_cards.clone(),
-                        spell_points: join_req.spell_points.clone(),
-                        battle_id: None,
-                    })
-                    .await
-                {
-                    Ok(resp) => {
-                        let id = resp.into_inner().battle_id;
-                        *joined_battle_id = Some(id);
-                        let _ = update_tx.send(ProjectionUpdate::Joined(id));
-                        break id;
-                    }
-                    Err(status) => {
-                        let msg = format!("join failed: {status}");
-                        eprintln!("net: {msg}");
-                        let _ = update_tx.send(ProjectionUpdate::JoinFailed(msg));
-                        // Wait for the player to fix the deck and re-enter;
-                        // a closed retry channel ends the task.
-                        match join_retry_rx.recv().await {
-                            Some(next) => join_req = next,
-                            None => return false,
-                        }
-                    }
+            let mut lobby = LobbyServiceClient::with_interceptor(
+                channel.clone(),
+                auth_interceptor(token_slot.clone()),
+            );
+            let request = hakurei_client::world::SelectCharacterRequest {
+                class: join.class,
+                declared_cards: join.declared_cards.clone(),
+                spell_points: join.spell_points.clone(),
+                battle_id: None,
+            };
+            match lobby.select_character(request).await {
+                Ok(resp) => {
+                    let id = resp.into_inner().battle_id;
+                    // A friend or an agent joins with this number.
+                    eprintln!("net: joined battle {id}");
+                    *joined_battle_id = Some(id);
+                    let _ = update_tx.send(ProjectionUpdate::Joined(id));
+                    id
+                }
+                Err(status) => {
+                    eprintln!("net: join failed: {status}");
+                    let msg = status.message().to_string();
+                    let _ = update_tx.send(ProjectionUpdate::JoinFailed(msg));
+                    return false;
                 }
             }
         }
@@ -297,9 +268,21 @@ async fn net_main(
         Ok(s) => s.into_inner(),
         Err(e) => {
             eprintln!("net: subscribe failed: {e}");
-            return e.code() != tonic::Code::NotFound && resume(*joined_battle_id).await;
+            if e.code() == tonic::Code::NotFound {
+                let _ = update_tx.send(ProjectionUpdate::Lost);
+                return false;
+            }
+            return resume(*joined_battle_id, update_tx).await;
         }
     };
+    // Clicks made without a connection were meant for a board that has changed
+    // since.
+    while let Ok(cmd) = cmd_rx.try_recv() {
+        if matches!(cmd, Command::Leave) {
+            return false;
+        }
+    }
+    while reset_rx.try_recv().is_ok() {}
 
     // Outgoing mutation clients (ADR-0007: one RPC per verb).
     let mut move_client = BattleServiceClient::with_interceptor(
@@ -335,11 +318,11 @@ async fn net_main(
                     }
                     Ok(None) => {
                         eprintln!("net: subscribe stream closed by server");
-                        return resume(*joined_battle_id).await;
+                        return resume(*joined_battle_id, update_tx).await;
                     }
                     Err(e) => {
                         eprintln!("net: subscribe stream error: {e}");
-                        return resume(*joined_battle_id).await;
+                        return resume(*joined_battle_id, update_tx).await;
                     }
                 }
             }
@@ -368,6 +351,7 @@ async fn net_main(
                             eprintln!("net: end_turn failed: {e}");
                         }
                     }
+                    Some(Command::Leave) => return false,
                     None => {
                         eprintln!("net: command channel closed, shutting down");
                         return false;
@@ -403,8 +387,12 @@ async fn net_main(
 
 /// Whether to reconnect after losing the server. The server saves every battle,
 /// so a joined one is still there once a server answers again.
-async fn resume(joined_battle_id: Option<u64>) -> bool {
+async fn resume(
+    joined_battle_id: Option<u64>,
+    update_tx: &mpsc::UnboundedSender<ProjectionUpdate>,
+) -> bool {
     if joined_battle_id.is_some() {
+        let _ = update_tx.send(ProjectionUpdate::Offline);
         tokio::time::sleep(std::time::Duration::from_secs(2)).await;
     }
     joined_battle_id.is_some()
@@ -428,65 +416,4 @@ fn handle_snapshot(world: World, update_tx: &mpsc::UnboundedSender<ProjectionUpd
             next_unlock_label: p.next_unlock_label.clone(),
         }),
     }));
-}
-
-/// Spawns a lightweight overworld task (zone location + travel) on its own
-/// tokio runtime thread. Started once the session is known (character select);
-/// reports the current zone via `update_tx` and executes Travel requests from
-/// `travel_rx`. Exploration only — the battle net task is unaffected.
-pub fn spawn_overworld_task(
-    addr: String,
-    session: Option<crate::auth::Session>,
-    update_tx: mpsc::UnboundedSender<ProjectionUpdate>,
-    mut travel_rx: mpsc::UnboundedReceiver<String>,
-) {
-    let token_slot: TokenSlot = std::sync::Arc::new(std::sync::RwLock::new(
-        session.as_ref().map(|s| s.id_token.clone()),
-    ));
-    std::thread::spawn(move || {
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("overworld runtime");
-        rt.block_on(async move {
-            use hakurei_client::world::overworld_service_client::OverworldServiceClient;
-            use hakurei_client::world::{GetLocationRequest, TravelRequest};
-            let channel = match hakurei_client::endpoint(&addr) {
-                Ok(c) => match c.connect().await {
-                    Ok(conn) => conn,
-                    Err(e) => {
-                        eprintln!("overworld: connect failed: {e}");
-                        return;
-                    }
-                },
-                Err(e) => {
-                    eprintln!("overworld: bad addr: {e}");
-                    return;
-                }
-            };
-            let mut client =
-                OverworldServiceClient::with_interceptor(channel, auth_interceptor(token_slot));
-            // Report the starting zone.
-            match client.get_location(GetLocationRequest {}).await {
-                Ok(resp) => {
-                    let _ = update_tx.send(ProjectionUpdate::Location(resp.into_inner().zone_id));
-                }
-                Err(e) => eprintln!("overworld: get_location failed: {e}"),
-            }
-            while let Some(target) = travel_rx.recv().await {
-                match client
-                    .travel(TravelRequest {
-                        target_zone: target,
-                    })
-                    .await
-                {
-                    Ok(resp) => {
-                        let _ =
-                            update_tx.send(ProjectionUpdate::Location(resp.into_inner().zone_id));
-                    }
-                    Err(e) => eprintln!("overworld: travel failed: {e}"),
-                }
-            }
-        });
-    });
 }

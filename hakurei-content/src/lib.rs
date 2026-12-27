@@ -28,7 +28,8 @@ pub use story::{Line, Objective, STEPS, Step, current_step, find_step};
 pub use templates::{Boss, EncounterSpec, MapPreset, MobGroup, build_encounter, kit_overrides};
 pub use tier_scaling::apply_enemy_tier_scaling;
 pub use zones::{
-    Place, PlaceKind, Terrain, ZONE_SHRINE, ZONES, Zone, ZoneRole, find_place, find_zone,
+    Place, PlaceKind, SHRINE_CELL, Terrain, ZONE_SHRINE, ZONES, Zone, ZoneRole, find_place,
+    find_zone,
 };
 
 use hakurei_core::world::character::{ClassId, budget_for_class, spellcards_for_class};

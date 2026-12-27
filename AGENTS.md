@@ -58,7 +58,9 @@ Agent workflow configuration lives in `docs/agents/`:
 - Wire contract is `BattleService` (ADR-0007): GetState / Move / CastSpellcard /
   EndTurn / Subscribe / Reset. No event stream on the wire.
 - A battle starts with `LobbyService.SelectCharacter`, which returns the
-  `battle_id` every `BattleService` call needs. Its encounter is the one of the
-  player's zone, or `HAKUREI_SCENARIO` (default skirmish) where a zone has none.
+  `battle_id` every `BattleService` call needs. It is the battle of the encounter
+  the player stands at. Anywhere else the call is refused, unless
+  `HAKUREI_SCENARIO` names a scenario to practise.
+- Zones, their maps and their places are data in `hakurei-content/src/zones.rs`.
 - Tests start their own server. The Postgres ones need `DATABASE_URL` and
   `cargo test -p hakurei-server -- --include-ignored`.

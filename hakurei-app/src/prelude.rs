@@ -10,12 +10,11 @@ use tokio::sync::mpsc;
 const PRELUDE: &[&str] = &[
     "Gensokyo — the sealed land beyond the border of worlds.",
     "",
-    "Quarrels here are settled by spell card: you call out its name, and only",
-    "then may you cast it. This week, the names have started to go missing.",
+    "Quarrels here are settled by spell card: you call out its name, and only \
+     then may you cast it. This week, the names have started to go missing.",
     "",
-    "You have come to the Hakurei Shrine to keep its records. You brought a",
-    "brush, an empty ledger, and very sensible shoes.",
-    "",
+    "You have come to the Hakurei Shrine to keep its records. You brought a \
+     brush, an empty ledger, and very sensible shoes.",
     "",
     "An unofficial fan work based on Touhou Project by Team Shanghai Alice.",
 ];

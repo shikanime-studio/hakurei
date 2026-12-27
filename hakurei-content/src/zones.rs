@@ -158,7 +158,7 @@ impl Zone {
         })
     }
 
-    /// Where a player appears who does not come from another zone.
+    /// Where a player stands whose own cell is not open ground.
     pub fn entrance(&self) -> Coord {
         self.places
             .iter()
@@ -170,6 +170,9 @@ impl Zone {
 
 /// Login/return point (lore §6: crossing the barrier).
 pub const ZONE_SHRINE: &str = "hakurei_shrine";
+
+/// Where in the shrine that is: on the path between the torii and the hall.
+pub const SHRINE_CELL: Coord = Coord { x: 9, y: 9 };
 
 /// Look up a zone by id.
 pub fn find_zone(id: &str) -> Option<&'static Zone> {
@@ -330,7 +333,7 @@ pub const ZONES: &[Zone] = &[
                 about: "The ninth child of Hieda remembers everything she has ever seen, and writes it down.",
             },
             Place {
-                id: "village_well",
+                id: "village_statue",
                 name: "Dragon statue",
                 pos: (8, 10),
                 kind: PlaceKind::Landmark,
@@ -424,7 +427,7 @@ pub const ZONES: &[Zone] = &[
         role: ZoneRole::Pve,
         source: "TH06",
         about: "At midday the mist is so thick that the far shore is a rumour.",
-        at: (62, 30),
+        at: (64, 31),
         links: &["hakurei_shrine", "forest_of_magic", "scarlet_devil_mansion"],
         ground: &[
             "TTTTTTTT,TTTTTTTTT",
@@ -494,7 +497,7 @@ pub const ZONES: &[Zone] = &[
         role: ZoneRole::Pve,
         source: "TH06",
         about: "A mansion with very few windows and one very important resident.",
-        at: (46, 20),
+        at: (57, 5),
         links: &["misty_lake"],
         ground: &[
             "##################",
@@ -558,7 +561,7 @@ pub const ZONES: &[Zone] = &[
         role: ZoneRole::Pvp,
         source: "TH10",
         about: "The tengu patrol it, the kappa tinker in its rivers, and two gods moved in at the top.",
-        at: (28, 16),
+        at: (24, 14),
         links: &["hakurei_shrine", "former_hell"],
         ground: &[
             "^^^^^^^^^^^^^^^^^^",
@@ -939,6 +942,7 @@ mod tests {
             todo.extend(zone.links.iter().filter(|link| seen.insert(link)));
         }
         assert_eq!(seen.len(), ZONES.len());
+        assert!(find_zone(ZONE_SHRINE).unwrap().walkable(SHRINE_CELL));
     }
 
     #[test]
