@@ -9,8 +9,9 @@ use hakurei_server::world::lobby_service_server::LobbyService;
 use hakurei_server::world::overworld_service_server::OverworldService;
 use hakurei_server::world::{
     EndTurnRequest, GetLocationRequest, GetZoneRosterRequest, GiveUpRequest, Location,
-    ResetRequest, SelectCharacterRequest,
+    ResetRequest, SelectCharacterRequest, SubscribeRequest,
 };
+use tokio_stream::StreamExt;
 use tonic::Code;
 
 async fn location(server: &ServerState, subject: &str) -> Location {
@@ -173,6 +174,11 @@ async fn one_battle_at_a_time(server: impl Fn() -> ServerState) {
     let reset = restarted.battle_service().reset(reset).await.unwrap_err();
     assert_eq!(reset.code(), Code::FailedPrecondition, "no second chance");
 
+    let watch = req("friend", SubscribeRequest { battle_id });
+    let watch = restarted.battle_service().subscribe(watch).await;
+    let mut watch = watch.unwrap().into_inner();
+    assert!(watch.next().await.unwrap().is_ok());
+
     let give_up = || async {
         let there = restarted.overworld_service();
         let there = there.give_up(req(&a, GiveUpRequest {})).await;
@@ -184,6 +190,9 @@ async fn one_battle_at_a_time(server: impl Fn() -> ServerState) {
     let turn = req(&a, EndTurnRequest { battle_id });
     let turn = restarted.battle_service().end_turn(turn).await.unwrap_err();
     assert_eq!(turn.code(), Code::NotFound, "the battle is over");
+    let ends = async { while let Some(Ok(_)) = watch.next().await {} };
+    let ends = tokio::time::timeout(std::time::Duration::from_secs(10), ends).await;
+    ends.expect("a friend who watches is not left with a dead board");
     let lake = travel(&restarted, &a, "misty_lake").await.unwrap();
     assert_eq!(give_up().await, lake, "there is nothing to give up");
 }

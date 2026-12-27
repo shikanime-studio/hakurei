@@ -166,13 +166,14 @@ impl Cluster {
         }
     }
 
-    /// Resolves after every beat, successful or not. Never for a server alone.
+    /// Resolves after every beat, successful or not. A server alone
+    /// keeps the same time.
     pub async fn next_beat(&self) {
         match &self.node {
             Some(node) => {
                 let _ = node.live.subscribe().changed().await;
             }
-            None => std::future::pending().await,
+            None => tokio::time::sleep(BEAT).await,
         }
     }
 }
