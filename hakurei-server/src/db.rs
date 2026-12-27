@@ -3,8 +3,9 @@
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
-/// Connections one server keeps open. Each battle command holds one for a
-/// single short transaction.
+/// Most connections one server opens, unless `HAKUREI_DB_CONNECTIONS` is set.
+/// Each battle command holds one for a single short save. All servers together
+/// have to stay below the limit of the database.
 const MAX_CONNECTIONS: u32 = 16;
 
 /// Connect to `DATABASE_URL` and run the migrations. Without the variable the
@@ -15,8 +16,16 @@ pub async fn connect() -> Result<Option<PgPool>, String> {
         Ok(url) if !url.is_empty() => url,
         _ => return Ok(None),
     };
+    let max_connections = match std::env::var("HAKUREI_DB_CONNECTIONS") {
+        Ok(n) => n
+            .parse()
+            .ok()
+            .filter(|n| *n > 0)
+            .ok_or_else(|| format!("HAKUREI_DB_CONNECTIONS={n} is not a positive number"))?,
+        Err(_) => MAX_CONNECTIONS,
+    };
     let pool = PgPoolOptions::new()
-        .max_connections(MAX_CONNECTIONS)
+        .max_connections(max_connections)
         .connect(&url)
         .await
         .map_err(|e| format!("DATABASE_URL is set but the connection failed: {e}"))?;

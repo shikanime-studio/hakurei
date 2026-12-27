@@ -27,7 +27,6 @@ saves each command to the battle's own row before it answers.
 - Battles are isolated and stay deterministic on their own.
 - There is no shared boot battle any more, and a request without a battle id is
   refused.
-- A battle can move between servers, because its row is complete. The `revision`
-  column stops two servers from overwriting each other, but nothing yet decides
-  which server should own a battle (issue #275). Run one replica until then.
-- Every accepted command waits for one database transaction.
+- A battle can move between servers, because its row is complete. ADR-0011 says
+  which server owns it.
+- Every accepted command waits for one database write.

@@ -37,6 +37,19 @@ DATABASE_URL=postgres://user:pass@localhost:5432/hakurei \
 - `DATABASE_URL` — Postgres URL; omit for in-memory mode. The server does not
   start if it is set and unreachable.
 
+**Run several servers together (ADR-0011):**
+
+```sh
+export DATABASE_URL=postgres://user:pass@localhost:5432/hakurei
+HAKUREI_NODE_URL=http://127.0.0.1:50051 \
+  cargo run -p hakurei-server -- --addr 127.0.0.1:50051
+# In a second terminal, with the same DATABASE_URL:
+HAKUREI_NODE_URL=http://127.0.0.1:50052 \
+  cargo run -p hakurei-server -- --addr 127.0.0.1:50052
+```
+
+Clients can connect to either one.
+
 ### 2. Client (`hakurei-app`)
 
 gpui 2D thin-client (ADR-0008). Connects to the server over gRPC, renders the
@@ -79,8 +92,8 @@ cargo test --workspace
 ```
 
 The tests that need Postgres are marked `ignored`. They use new random players
-and battles, so any development database will do. One of them kills a real
-server several times during a battle:
+and battles, or a schema of their own, so any development database will do. Some
+of them start several real servers, and kill or freeze one during a battle:
 
 ```sh
 DATABASE_URL=postgres://user:pass@localhost:5432/hakurei_test \

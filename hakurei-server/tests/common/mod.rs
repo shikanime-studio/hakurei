@@ -2,6 +2,8 @@
 //! that carry a subject the way the auth interceptor would add it.
 #![allow(dead_code)]
 
+pub mod process;
+
 use std::time::Duration;
 
 use hakurei_server::ServerState;
@@ -15,7 +17,7 @@ pub const MARISA: u32 = hakurei_core::world::MARISA;
 
 /// A server without a database whose enemies act at once.
 pub fn server() -> ServerState {
-    ServerState::new(None, Duration::ZERO)
+    ServerState::in_memory(Duration::ZERO)
 }
 
 pub fn req<T>(subject: &str, message: T) -> Request<T> {
@@ -46,4 +48,9 @@ pub async fn state(server: &ServerState, battle_id: u64) -> World {
         .await
         .expect("get_state")
         .into_inner()
+}
+
+/// A subject no other test or earlier run has used.
+pub fn player(name: &str) -> String {
+    format!("{name}-{}", rand::random::<u32>())
 }

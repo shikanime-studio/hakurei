@@ -3,11 +3,13 @@
 //! The overworld is NOT the tactical sim (world-map.md): travel is a cheap
 //! state change keyed by authenticated subject. Adjacency comes from
 //! `hakurei-content::ZONES`, so adding a region never touches this file.
-//! Positions are in-memory; persistence is #90's concern.
+//! Each position is one database row, so every server sees the same overworld.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
+use sqlx::PgPool;
 use tonic::{Request, Response, Status};
 
 use crate::auth;
@@ -17,37 +19,119 @@ use crate::world::{
     GetZoneRosterRequest, GetZoneRosterResponse, ResolveEncounterRequest, ResolveEncounterResponse,
     TravelRequest, TravelResponse,
 };
-use hakurei_content::{ZONE_SHRINE, find_zone};
+use hakurei_content::{ZONE_SHRINE, Zone, find_zone};
 
 /// Login/return point (lore §6: crossing the barrier).
 pub const LOGIN_ZONE: &str = ZONE_SHRINE;
 
+/// A player who asked for nothing in the overworld for this long is no longer
+/// listed in their zone. They still stand there when they return.
+const PRESENT_FOR: Duration = Duration::from_secs(15 * 60);
+/// Most names one roster lists. The shrine is everyone's login zone.
+const ROSTER_LIMIT: usize = 200;
+
 #[derive(Clone, Default)]
 pub struct OverworldServiceImpl {
-    /// subject -> current zone id. Mutex over HashMap: positions mutate on
-    /// every Travel but never block the battle actor.
-    positions: std::sync::Arc<Mutex<HashMap<String, String>>>,
+    /// Subject to zone and last seen, when there is no database.
+    mem: Arc<Mutex<HashMap<String, (String, Instant)>>>,
+    pool: Option<PgPool>,
+}
+
+fn storage_failed(e: sqlx::Error) -> Status {
+    tracing::error!(error = %e, "overworld storage failed");
+    Status::unavailable("storage failed, try again")
 }
 
 impl OverworldServiceImpl {
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(pool: Option<PgPool>) -> Self {
+        Self {
+            mem: Arc::default(),
+            pool,
+        }
     }
 
-    /// Current zone for a subject, defaulting to the login hub without
-    /// materializing a row (read-only visitors stay lazy).
-    fn location_of(&self, positions: &HashMap<String, String>, subject: &str) -> String {
-        positions
-            .get(subject)
-            .cloned()
-            .unwrap_or_else(|| LOGIN_ZONE.to_string())
+    /// The zone a subject stands in. New subjects start at the login zone.
+    pub async fn zone_of(&self, subject: &str) -> Result<String, Status> {
+        let zone = match &self.pool {
+            Some(pool) => sqlx::query_scalar("SELECT zone FROM location WHERE subject = $1")
+                .bind(subject)
+                .fetch_optional(pool)
+                .await
+                .map_err(storage_failed)?,
+            None => {
+                let mem = self.mem.lock().unwrap();
+                mem.get(subject).map(|(zone, _)| zone.clone())
+            }
+        };
+        Ok(zone.unwrap_or_else(|| LOGIN_ZONE.to_string()))
     }
 
-    /// Zone a subject currently occupies (for battle seeding).
-    pub fn zone_of(&self, subject: &str) -> String {
-        let positions = self.positions.lock().unwrap();
-        self.location_of(&positions, subject)
+    async fn zone(&self, subject: &str) -> Result<&'static Zone, Status> {
+        let id = self.zone_of(subject).await?;
+        find_zone(&id).ok_or_else(|| Status::internal(format!("subject in unknown zone {id:?}")))
     }
+
+    /// Put a subject into `to` and mark them present, if they still stand in
+    /// `from`. Returns whether they did.
+    async fn place(&self, subject: &str, from: &str, to: &str) -> Result<bool, Status> {
+        let Some(pool) = &self.pool else {
+            let mut mem = self.mem.lock().unwrap();
+            let here = mem.get(subject).map_or(LOGIN_ZONE, |(zone, _)| zone);
+            let placed = here == from;
+            if placed {
+                mem.insert(subject.to_string(), (to.to_string(), Instant::now()));
+            }
+            return Ok(placed);
+        };
+        // A subject without a row stands in the login zone, so the insert only
+        // happens for a `from` that allows it.
+        let done = sqlx::query(
+            "INSERT INTO location (subject, zone) SELECT $1, $3 \
+             WHERE $2 = $4 OR EXISTS (SELECT 1 FROM location WHERE subject = $1) \
+             ON CONFLICT (subject) DO UPDATE SET zone = EXCLUDED.zone, seen = now() \
+             WHERE location.zone = $2",
+        )
+        .bind(subject)
+        .bind(from)
+        .bind(to)
+        .bind(LOGIN_ZONE)
+        .execute(pool)
+        .await
+        .map_err(storage_failed)?;
+        Ok(done.rows_affected() == 1)
+    }
+
+    /// Who is present in a zone, sorted, so that every client polling the same
+    /// zone lists the same names.
+    async fn present(&self, zone: &str) -> Result<Vec<String>, Status> {
+        let Some(pool) = &self.pool else {
+            let mem = self.mem.lock().unwrap();
+            let mut names: Vec<_> = mem
+                .iter()
+                .filter(|(_, (z, seen))| z == zone && seen.elapsed() < PRESENT_FOR)
+                .map(|(subject, _)| subject.clone())
+                .collect();
+            names.sort();
+            names.truncate(ROSTER_LIMIT);
+            return Ok(names);
+        };
+        sqlx::query_scalar(
+            "SELECT subject FROM location \
+             WHERE zone = $1 AND seen > now() - make_interval(secs => $2) \
+             ORDER BY subject COLLATE \"C\" LIMIT $3",
+        )
+        .bind(zone)
+        .bind(PRESENT_FOR.as_secs_f64())
+        .bind(ROSTER_LIMIT as i64)
+        .fetch_all(pool)
+        .await
+        .map_err(storage_failed)
+    }
+}
+
+/// Another request of the same player moved them first.
+fn moved_meanwhile() -> Status {
+    Status::aborted("you moved in the meantime, try again")
 }
 
 #[async_trait::async_trait]
@@ -57,9 +141,8 @@ impl OverworldService for OverworldServiceImpl {
         request: Request<GetLocationRequest>,
     ) -> Result<Response<GetLocationResponse>, Status> {
         let subject = auth::require_subject(&request)?;
-        let positions = self.positions.lock().unwrap();
         Ok(Response::new(GetLocationResponse {
-            zone_id: self.location_of(&positions, &subject),
+            zone_id: self.zone_of(&subject).await?,
         }))
     }
 
@@ -74,22 +157,18 @@ impl OverworldService for OverworldServiceImpl {
         let zone = find_zone(&target)
             .ok_or_else(|| Status::invalid_argument(format!("unknown zone {target:?}")))?;
 
-        let mut positions = self.positions.lock().unwrap();
-        let current = self.location_of(&positions, &subject);
-
         // Adjacency-only travel (no teleport; Yukari cards may grant
-        // exceptions later). The login hub counts as adjacent-to-nothing
-        // special case handled by the graph itself.
-        let here = find_zone(&current)
-            .ok_or_else(|| Status::internal(format!("subject in unknown zone {current:?}")))?;
+        // exceptions later).
+        let here = self.zone(&subject).await?;
         if !here.links.contains(&zone.id) {
             return Err(Status::failed_precondition(format!(
                 "{:?} is not adjacent to {:?}",
                 here.id, zone.id
             )));
         }
-
-        positions.insert(subject, zone.id.to_string());
+        if !self.place(&subject, here.id, zone.id).await? {
+            return Err(moved_meanwhile());
+        }
         Ok(Response::new(TravelResponse {
             zone_id: zone.id.to_string(),
         }))
@@ -100,10 +179,7 @@ impl OverworldService for OverworldServiceImpl {
         request: Request<EngageEncounterRequest>,
     ) -> Result<Response<EngageEncounterResponse>, Status> {
         let subject = auth::require_subject(&request)?;
-        let positions = self.positions.lock().unwrap();
-        let current = self.location_of(&positions, &subject);
-        let zone = find_zone(&current)
-            .ok_or_else(|| Status::internal(format!("subject in unknown zone {current:?}")))?;
+        let zone = self.zone(&subject).await?;
 
         // Hub zones have no encounter; engaging one is a client bug.
         let scenario = zone.encounter.ok_or_else(|| {
@@ -121,21 +197,18 @@ impl OverworldService for OverworldServiceImpl {
         request: Request<ResolveEncounterRequest>,
     ) -> Result<Response<ResolveEncounterResponse>, Status> {
         let subject = auth::require_subject(&request)?;
-        let victory = request.into_inner().victory;
-
-        let mut positions = self.positions.lock().unwrap();
-        let current = self.location_of(&positions, &subject);
+        let here = self.zone_of(&subject).await?;
 
         // Non-lethal canon (#85): defeat is a retreat across the barrier —
         // the party wakes at the shrine. Victory keeps them where they fought.
-        let home = if victory {
-            current
-        } else {
-            LOGIN_ZONE.to_string()
-        };
-        positions.insert(subject, home.clone());
-
-        Ok(Response::new(ResolveEncounterResponse { zone_id: home }))
+        let victory = request.into_inner().victory;
+        let home = if victory { &here } else { LOGIN_ZONE };
+        if !self.place(&subject, &here, home).await? {
+            return Err(moved_meanwhile());
+        }
+        Ok(Response::new(ResolveEncounterResponse {
+            zone_id: home.to_string(),
+        }))
     }
 
     async fn get_zone_roster(
@@ -143,27 +216,14 @@ impl OverworldService for OverworldServiceImpl {
         request: Request<GetZoneRosterRequest>,
     ) -> Result<Response<GetZoneRosterResponse>, Status> {
         let subject = auth::require_subject(&request)?;
-        let mut positions = self.positions.lock().unwrap();
-        let here = self.location_of(&positions, &subject);
-
-        // The caller is present at `here` by definition — materialize them so
-        // a brand-new subject still shows up in their own zone's roster
-        // (presence is established by querying it; no separate "login" call).
-        positions.insert(subject, here.clone());
-
-        // Everyone co-located with the caller — including the caller — sorted
-        // so two clients polling the same zone render identical rosters.
-        let mut occupants: Vec<String> = positions
-            .iter()
-            .filter(|(_, z)| z.as_str() == here)
-            .map(|(s, _)| s.clone())
-            .collect();
-        occupants.sort();
-        occupants.dedup();
-
+        let here = self.zone_of(&subject).await?;
+        // Asking who is here is what makes the caller present.
+        if !self.place(&subject, &here, &here).await? {
+            return Err(moved_meanwhile());
+        }
         Ok(Response::new(GetZoneRosterResponse {
+            occupants: self.present(&here).await?,
             zone_id: here,
-            occupants,
         }))
     }
 }
@@ -186,7 +246,7 @@ mod tests {
 
     #[tokio::test]
     async fn login_defaults_to_shrine() {
-        let svc = OverworldServiceImpl::new();
+        let svc = OverworldServiceImpl::default();
         let res = svc
             .get_location(req::<GetLocationRequest>("reimu"))
             .await
@@ -197,7 +257,7 @@ mod tests {
 
     #[tokio::test]
     async fn unknown_zone_rejected() {
-        let svc = OverworldServiceImpl::new();
+        let svc = OverworldServiceImpl::default();
         let mut r = TravelRequest {
             target_zone: "the_moon".into(),
         }
@@ -208,7 +268,7 @@ mod tests {
 
     #[tokio::test]
     async fn non_adjacent_travel_rejected_adjacent_accepted() {
-        let svc = OverworldServiceImpl::new();
+        let svc = OverworldServiceImpl::default();
 
         // shrine -> SDM is not adjacent (the lake sits between): rejected.
         let mut r = TravelRequest {
@@ -241,7 +301,7 @@ mod tests {
 
     #[tokio::test]
     async fn lake_to_sdm_completes_the_chapter_one_spine() {
-        let svc = OverworldServiceImpl::new();
+        let svc = OverworldServiceImpl::default();
         for zone in ["misty_lake", "scarlet_devil_mansion"] {
             let mut r = TravelRequest {
                 target_zone: zone.into(),
@@ -257,7 +317,7 @@ mod tests {
     /// scenario.
     #[tokio::test]
     async fn engage_binds_zone_scenario_and_hubs_reject() {
-        let svc = OverworldServiceImpl::new();
+        let svc = OverworldServiceImpl::default();
 
         // Travel to the lake, then engage: scenario must be "misty_lake".
         let mut t = TravelRequest {
@@ -298,7 +358,7 @@ mod tests {
     /// the SDM -> party retreats to the shrine (non-lethal canon).
     #[tokio::test]
     async fn encounter_resolution_routes_party_win_stay_loss_shrine() {
-        let svc = OverworldServiceImpl::new();
+        let svc = OverworldServiceImpl::default();
 
         // WIN branch: travel lake -> engage -> resolve victory -> still lake.
         let mut t = TravelRequest {
@@ -340,7 +400,7 @@ mod tests {
     /// occupants; travel moves a subject between rosters.
     #[tokio::test]
     async fn zone_roster_lists_colocated_and_tracks_travel() {
-        let svc = OverworldServiceImpl::new();
+        let svc = OverworldServiceImpl::default();
 
         // Both subjects arrive at the shrine (querying the roster is what
         // establishes presence). Each materializes itself on first query.

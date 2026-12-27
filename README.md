@@ -16,7 +16,7 @@ driver (`hakurei-server`), and a gpui desktop client (`hakurei-app`).
   single/cross/radius AoE; Reimu, Marisa, and Cirno kits.
 - **Authoritative server** — one Kameo actor per battle behind Tonic gRPC
   (ADR-0010), every command saved to Postgres when configured (ADR-004),
-  server-side AI for the enemies.
+  server-side AI for the enemies. Add servers to add capacity (ADR-0011).
 - **Thin gpui client** — renders full snapshots from the `Subscribe` stream
   (ADR-0007, ADR-0008): zone map, deck picker, isometric board, turn strip,
   battle hand, "Play again".

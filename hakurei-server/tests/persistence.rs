@@ -3,12 +3,13 @@
 
 mod common;
 
-use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
-use common::{REIMU, req, start, state};
+use common::process::{Process, free_addr};
+use common::{REIMU, player, req, start, state};
 use hakurei_agent::{AgentMode, BattleClient, ScriptedPolicy, run_agent};
 use hakurei_server::ServerState;
+use hakurei_server::cluster::Cluster;
 use hakurei_server::world::battle_service_server::BattleService;
 use hakurei_server::world::{Coord, EndTurnRequest, GetStateRequest, MoveRequest};
 use sqlx::PgPool;
@@ -21,14 +22,13 @@ async fn pool() -> PgPool {
         .expect("set DATABASE_URL to run this test")
 }
 
-/// A subject no other test or earlier run has used.
-fn player(name: &str) -> String {
-    format!("{name}-{}", rand::random::<u32>())
-}
-
 /// A server whose enemies take long enough to be interrupted.
 fn slow(pool: &PgPool) -> ServerState {
-    ServerState::new(Some(pool.clone()), Duration::from_millis(200))
+    ServerState::new(
+        Some(pool.clone()),
+        Duration::from_millis(200),
+        Cluster::alone(),
+    )
 }
 
 async fn end_turn(server: &ServerState, subject: &str, battle_id: u64) -> Result<bool, Code> {
@@ -68,27 +68,29 @@ async fn another_server_continues_a_battle_in_an_enemy_turn() {
 
 #[tokio::test]
 #[ignore = "needs DATABASE_URL"]
-async fn two_servers_cannot_overwrite_each_other() {
+async fn two_servers_holding_one_battle_lose_no_command() {
     let pool = pool().await;
     let player = player("split");
+    // Both are alone, so each believes that it owns every battle.
     let (a, b) = (slow(&pool), slow(&pool));
     let battle_id = start(&a, &player, REIMU).await;
     assert_eq!(state(&b, battle_id).await.tick, 0, "both hold the battle");
 
-    let step = |x, y| MoveRequest {
+    let step = MoveRequest {
         battle_id,
         actor: 0,
-        path: vec![Coord { x, y }],
+        path: vec![Coord { x: 1, y: 0 }],
     };
-    let (svc_a, svc_b) = (a.battle_service(), b.battle_service());
-    let moved = svc_a.r#move(req(&player, step(1, 0))).await.unwrap();
-    assert!(moved.into_inner().accepted);
-
-    let stale = svc_b.r#move(req(&player, step(0, 1))).await.unwrap_err();
-    assert_eq!(stale.code(), Code::Unavailable);
+    let moved = a.battle_service().r#move(req(&player, step)).await;
+    assert!(moved.unwrap().into_inner().accepted);
+    // B's copy is out of date. Its command must land on top of A's move.
+    assert_eq!(end_turn(&b, &player, battle_id).await, Ok(true));
     let seen = state(&b, battle_id).await;
-    assert_eq!(seen.tick, 1, "the refused server caught up");
+    assert_eq!((seen.tick, seen.active_entity), (2, 1));
     assert_eq!(seen.entities[0].pos, Some(Coord { x: 1, y: 0 }));
+    // And A's next one on top of that.
+    assert_eq!(end_turn(&a, &player, battle_id).await, Ok(true));
+    assert_eq!(state(&a, battle_id).await.tick, 3);
 }
 
 #[tokio::test]
@@ -122,54 +124,20 @@ async fn damaged_battle_is_refused() {
     assert_eq!(refused.code(), Code::Unavailable);
 }
 
-struct Server(Child);
-
-impl Server {
-    /// Run the real binary, and wait until it answers.
-    async fn run(addr: &str) -> Self {
-        let child = Command::new(env!("CARGO_BIN_EXE_hakurei-server"))
-            .args(["--addr", addr])
-            .env("HAKUREI_AI_PACE_MS", "20")
-            .stderr(Stdio::null())
-            .stdout(Stdio::null())
-            .spawn()
-            .expect("server binary");
-        let server = Server(child);
-        for _ in 0..200 {
-            if tokio::net::TcpStream::connect(addr).await.is_ok() {
-                return server;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        panic!("the server never listened on {addr}");
-    }
-}
-
-impl Drop for Server {
-    /// SIGKILL: the server gets no chance to save anything.
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
 #[tokio::test]
 #[ignore = "needs DATABASE_URL"]
 async fn killing_the_server_loses_no_answered_command() {
     let pool = pool().await;
     let player = player("survivor");
-    let port = std::net::TcpListener::bind("127.0.0.1:0")
-        .and_then(|l| l.local_addr())
-        .unwrap()
-        .port();
-    let addr = format!("127.0.0.1:{port}");
+    let addr = free_addr();
+    let url = std::env::var("DATABASE_URL").unwrap();
 
     let mut battle_id = 0;
     let mut last_tick = 0;
     let mut winner = None;
     let mut kills = 0;
     for _ in 0..100 {
-        let server = Server::run(&addr).await;
+        let server = Process::start(&addr, &url, false).await;
         let mut client = BattleClient::connect(&addr, &player).await.unwrap();
         if battle_id == 0 {
             client.start_battle(REIMU).await.unwrap();
@@ -190,6 +158,7 @@ async fn killing_the_server_loses_no_answered_command() {
         let now = client.get_state().await.unwrap();
         last_tick = now.tick;
         winner = seen.winner.or(now.winner);
+        // SIGKILL: the server gets no chance to save anything.
         drop(server);
         if winner.is_some() {
             break;
@@ -199,7 +168,7 @@ async fn killing_the_server_loses_no_answered_command() {
     assert!(winner.is_some(), "the battle never ended");
     assert!(kills >= 2, "only {kills} kills before the battle ended");
 
-    let state = ServerState::new(Some(pool), Duration::ZERO);
+    let state = ServerState::new(Some(pool), Duration::ZERO, Cluster::alone());
     let sheet = state.sheets.load(&player).await.unwrap();
     assert_eq!(sheet.plays["skirmish"], 1, "paid exactly once");
     assert!(sheet.xp > 0);

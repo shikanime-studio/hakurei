@@ -1,6 +1,6 @@
-//! The battles this server is running, and how to reach any other.
+//! The battles this server is running.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -15,6 +15,7 @@ use crate::battle::{
     Battle, BattleActor, BattleArgs, BattleError, Claim, Play, Restart, Seat, Seats,
 };
 use crate::battle_store::{BattleStore, StoreError};
+use crate::cluster::Cluster;
 
 /// A battle leaves memory after this long without a request or a subscriber.
 const IDLE_AFTER: Duration = Duration::from_secs(30 * 60);
@@ -26,6 +27,8 @@ struct Running {
     actor: ActorRef<BattleActor>,
     view: watch::Receiver<Arc<World>>,
     last_used: Arc<Mutex<Instant>>,
+    /// The claim this server made when it loaded the battle.
+    claim: i64,
 }
 
 /// A live view of a battle: its current world, then every saved change. While
@@ -37,22 +40,26 @@ pub struct BattleView {
 
 struct Inner {
     store: BattleStore,
+    cluster: Cluster,
     ai_pace: Duration,
     /// One cell per battle, so concurrent requests load a battle once and a
     /// slow load holds up only its own battle.
     running: Mutex<HashMap<u64, Arc<OnceCell<Running>>>>,
 }
 
-/// Starts battles and routes requests to them, loading saved ones on demand.
+/// Starts battles and passes requests to their actors, loading saved battles on
+/// demand. It answers for any battle it is asked about; `cluster` decides which
+/// ones it should be asked about.
 #[derive(Clone)]
 pub struct Battles {
     inner: Arc<Inner>,
 }
 
 impl Battles {
-    pub fn new(store: BattleStore, ai_pace: Duration) -> Self {
+    pub fn new(store: BattleStore, ai_pace: Duration, cluster: Cluster) -> Self {
         let inner = Arc::new(Inner {
             store,
+            cluster: cluster.clone(),
             ai_pace,
             running: Mutex::default(),
         });
@@ -70,6 +77,14 @@ impl Battles {
                 }
             }
         });
+        let weak = Arc::downgrade(&inner);
+        tokio::spawn(async move {
+            loop {
+                cluster.next_beat().await;
+                let Some(inner) = weak.upgrade() else { break };
+                unload_moved(&inner).await;
+            }
+        });
         Self { inner }
     }
 
@@ -78,17 +93,21 @@ impl Battles {
         // Random, so that ids need no coordination between servers and knowing
         // one means being told. The top bit stays clear for Postgres.
         let id = rand::random_range(1..=i64::MAX as u64);
+        let claim = rand::random();
         self.inner
             .store
-            .create(id, &battle)
+            .create(id, claim, &battle)
             .await
             .map_err(store_failed)?;
-        let running = self.start(id, battle, 0);
-        self.inner
-            .running
-            .lock()
-            .unwrap()
-            .insert(id, Arc::new(OnceCell::from(running)));
+        // Another owner loads it with the first request.
+        if self.inner.cluster.is_mine(id) {
+            let running = self.start(id, battle, 0, claim);
+            self.inner
+                .running
+                .lock()
+                .unwrap()
+                .insert(id, Arc::new(OnceCell::from(running)));
+        }
         Ok(id)
     }
 
@@ -132,24 +151,36 @@ impl Battles {
         })
     }
 
-    async fn ask<M, T>(&self, id: u64, mut message: M) -> Result<T, BattleError>
+    async fn ask<M, T>(&self, id: u64, message: M) -> Result<T, BattleError>
     where
         BattleActor: Message<M, Reply = Result<T, BattleError>>,
-        M: Send + Sync + 'static,
+        M: Clone + Send + Sync + 'static,
         T: Send + 'static,
     {
-        // A battle can be unloaded between finding it and asking it. The
-        // message then comes back unread, so asking again is safe.
-        for _ in 0..2 {
+        // A battle can be unloaded or claimed elsewhere between finding it and
+        // asking it. The message then had no effect, so asking again is safe.
+        for _ in 0..3 {
             let running = self.running(id).await?;
-            match running.actor.ask(message).send().await {
+            match running.actor.ask(message.clone()).send().await {
                 Ok(reply) => return Ok(reply),
+                Err(SendError::HandlerError(BattleError::Moved)) => self.forget(id, &running),
                 Err(SendError::HandlerError(e)) => return Err(e),
-                Err(SendError::ActorNotRunning(unread)) => message = unread,
+                Err(SendError::ActorNotRunning(_) | SendError::ActorStopped) => {
+                    self.forget(id, &running);
+                }
                 Err(e) => return Err(BattleError::Unavailable(e.to_string())),
             }
         }
         Err(BattleError::Unavailable("it is restarting".into()))
+    }
+
+    /// Drop `old` from memory, unless the battle has been loaded again since.
+    fn forget(&self, id: u64, old: &Running) {
+        let mut running = self.inner.running.lock().unwrap();
+        let current = running.get(&id).and_then(|c| c.get());
+        if current.is_some_and(|r| r.actor.id() == old.actor.id()) {
+            running.remove(&id);
+        }
     }
 
     async fn running(&self, id: u64) -> Result<Running, BattleError> {
@@ -166,14 +197,15 @@ impl Battles {
         };
         let loaded = cell
             .get_or_try_init(|| async {
+                let claim = rand::random();
                 let (battle, revision) = self
                     .inner
                     .store
-                    .load(id)
+                    .claim(id, claim)
                     .await
                     .map_err(store_failed)?
                     .ok_or(BattleError::NotFound(id))?;
-                Ok(self.start(id, battle, revision))
+                Ok(self.start(id, battle, revision, claim))
             })
             .await;
         match loaded {
@@ -194,7 +226,7 @@ impl Battles {
         }
     }
 
-    fn start(&self, id: u64, battle: Battle, revision: u64) -> Running {
+    fn start(&self, id: u64, battle: Battle, revision: u64, claim: i64) -> Running {
         let (publish, view) = watch::channel(Arc::new(battle.state.world.clone()));
         let actor = BattleActor::spawn(BattleArgs {
             id,
@@ -208,6 +240,7 @@ impl Battles {
             actor,
             view,
             last_used: Arc::new(Mutex::new(Instant::now())),
+            claim,
         }
     }
 
@@ -222,22 +255,53 @@ impl Battles {
     }
 }
 
-/// Stop the battles that nobody used for `idle_after`. Everything they answered
-/// is saved, so they can be loaded again.
+/// Stop the battles that nobody used for `idle_after`.
 async fn unload_idle(inner: &Inner, idle_after: Duration) {
-    let mut idle = Vec::new();
-    inner.running.lock().unwrap().retain(|_, cell| {
+    unload(inner, |_, running| {
+        Arc::strong_count(&running.last_used) == 1
+            && running.last_used.lock().unwrap().elapsed() >= idle_after
+    })
+    .await;
+}
+
+/// Stop the battles that belong to another server now, even while someone
+/// watches. That ends their streams, which then continue from the new owner.
+///
+/// Servers can disagree for a moment about who owns a battle, and another one
+/// may have claimed it and given it back. The claims tell which copies are out
+/// of date because of that.
+async fn unload_moved(inner: &Inner) {
+    let claims = {
+        let running = inner.running.lock().unwrap();
+        let claim = |(id, cell): (&u64, &Arc<OnceCell<Running>>)| Some((*id, cell.get()?.claim));
+        running.iter().filter_map(claim).collect::<HashMap<_, _>>()
+    };
+    let lost = inner.store.lost(&claims).await.unwrap_or_else(|e| {
+        tracing::warn!(error = %e, "could not check the claims");
+        HashSet::new()
+    });
+    unload(inner, |id, running| {
+        let lost = lost.contains(&id) && claims.get(&id) == Some(&running.claim);
+        lost || !inner.cluster.is_mine(id)
+    })
+    .await;
+}
+
+/// Stop the battles that match. Everything they answered is saved, so they can
+/// be loaded again, here or elsewhere.
+async fn unload(inner: &Inner, matches: impl Fn(u64, &Running) -> bool) {
+    let mut stopped = Vec::new();
+    inner.running.lock().unwrap().retain(|id, cell| {
         let Some(running) = cell.get() else {
             return true;
         };
-        let unused = Arc::strong_count(&running.last_used) == 1
-            && running.last_used.lock().unwrap().elapsed() >= idle_after;
-        if unused {
-            idle.push(running.actor.clone());
+        let matches = matches(*id, running);
+        if matches {
+            stopped.push(running.actor.clone());
         }
-        !unused
+        !matches
     });
-    for actor in idle {
+    for actor in stopped {
         let _ = actor.stop_gracefully().await;
     }
 }
@@ -257,7 +321,7 @@ mod tests {
     #[tokio::test]
     async fn idle_battles_leave_memory_and_watched_ones_stay() {
         let store = BattleStore::new(None, SheetStore::default());
-        let battles = Battles::new(store, Duration::ZERO);
+        let battles = Battles::new(store, Duration::ZERO, Cluster::alone());
         let world = hakurei_content::find_scenario("skirmish").build().unwrap();
         let (battle, _) =
             Battle::new("skirmish", world, "a", REIMU, kit_for_tier(REIMU, 1)).unwrap();

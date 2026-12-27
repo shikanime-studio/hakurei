@@ -16,6 +16,9 @@ Every battle has **its own actor and its own database row** (ADR-0010). A battle
 can stop after any command and continue from its row, on the same server or on
 another one. Battles share nothing, so one never waits for another.
 
+Any number of servers can run together on one database, and each battle has one
+owner among them (ADR-0011). Clients connect to any server.
+
 ## 2. Crates
 
 Eight workspace members. Arrows point from a crate to what it depends on.
@@ -119,8 +122,10 @@ flowchart LR
     A2 -->|save, credit XP| PG
 ```
 
-`Battles` finds the actor of a battle by id and loads it from Postgres when it
-is not in memory. Without a database, a battle lives only in its actor.
+`cluster.rs` decides whether this server owns a battle. If not, the service
+passes the request to the owner, which answers it. `Battles` finds the actor of
+a battle by id and loads it from Postgres when it is not in memory. Without a
+database, a battle lives only in its actor.
 
 ### The battle actor
 
@@ -137,8 +142,9 @@ is not in memory. Without a database, a battle lives only in its actor.
 - **Save first.** The actor saves a command before it answers the caller or
   shows subscribers the new world. If the save fails, nothing has changed and
   the caller gets `UNAVAILABLE`.
-- **Revisions.** Each save names the revision it read. If another server saved
-  the battle meanwhile, the save fails and the actor reloads the row.
+- **One owner.** Loading a battle raises its revision, and each save names the
+  revision it read. If another server has loaded the battle meanwhile, the save
+  fails and the actor stops.
 - **AI turns.** After each change the actor schedules a `ServerTurn` for itself
   when an AI entity is active, `HAKUREI_AI_PACE_MS` later. It does the same when
   it loads a battle, so a restart never leaves a battle waiting.
@@ -152,8 +158,9 @@ The wire contract is in [netcode.md](../agents/netcode.md).
 ### Subscriptions
 
 A `Subscribe` stream sends the current snapshot, then the newest one after each
-saved change. A slow client skips snapshots instead of falling behind. Events
-never cross the wire (ADR-0007).
+saved change. A slow client skips snapshots instead of falling behind. When the
+battle moves to another server, the stream continues from there. Events never
+cross the wire (ADR-0007).
 
 ## 5. Desktop client
 
@@ -259,7 +266,8 @@ set and the database cannot be reached, the server does not start.
 | State                   | Lives in         | Survives restart | Table                  |
 | ----------------------- | ---------------- | ---------------- | ---------------------- |
 | Battle: world and seats | `BattleActor`    | Yes              | `battle`               |
-| Zone positions          | shared map       | No               | none                   |
+| Zone positions          | database         | Yes              | `location`             |
+| Live servers            | `Cluster`        | Rebuilt          | `node`                 |
 | XP, level, plays        | `SheetStore`     | Yes              | `character_sheet`      |
 | Spell-point build       | `SheetStore`     | Yes              | `character_sheet`      |
 | Accounts                | `AccountStore`   | Yes              | `account`              |
@@ -273,20 +281,28 @@ row that cannot be read is an error for that battle only.
 
 ### Server
 
-| Variable or flag              | Default         | Effect                                       |
-| ----------------------------- | --------------- | -------------------------------------------- |
-| `--addr`                      | `0.0.0.0:50051` | Bind address                                 |
-| `--tls-cert`, `--tls-key`     | unset           | Serve TLS; both are required together        |
-| `--allow-insecure`            | off             | Allow a public bind in dev mode              |
-| `HAKUREI_SCENARIO`            | `skirmish`      | Encounter for zones without one of their own |
-| `HAKUREI_AI_PACE_MS`          | `600`           | Pause before each AI turn                    |
-| `HAKUREI_MAX_CONCURRENT`      | `1024`          | See [transport-tls.md](../transport-tls.md)  |
-| `HAKUREI_RATE_PER_SEC`        | `100000`        | Request rate limit for the whole process     |
-| `DATABASE_URL`                | unset           | Postgres; unset means in memory              |
-| `SSO_ISSUER_URL`              | unset           | OIDC issuer                                  |
-| `SSO_CLIENT_ID`               | unset           | Expected token audience                      |
-| `SSO_FAIL_CLOSED`             | unset           | `1` refuses to start if the JWKS cannot load |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | unset           | Export traces and metrics                    |
+| Variable or flag              | Default         | Effect                                        |
+| ----------------------------- | --------------- | --------------------------------------------- |
+| `--addr`                      | `0.0.0.0:50051` | Bind address                                  |
+| `--tls-cert`, `--tls-key`     | unset           | Serve TLS; both are required together         |
+| `--allow-insecure`            | off             | Allow a public bind in dev mode               |
+| `HAKUREI_SCENARIO`            | `skirmish`      | Encounter for zones without one of their own  |
+| `HAKUREI_AI_PACE_MS`          | `600`           | Pause before each AI turn                     |
+| `HAKUREI_MAX_CONCURRENT`      | `1024`          | See [transport-tls.md](../transport-tls.md)   |
+| `HAKUREI_RATE_PER_SEC`        | `100000`        | Request rate limit for the whole process      |
+| `DATABASE_URL`                | unset           | Postgres; unset means in memory               |
+| `HAKUREI_NODE_URL`            | unset           | Where other servers reach this one; see below |
+| `HAKUREI_DB_CONNECTIONS`      | `16`            | Most connections to Postgres, plus one        |
+| `SSO_ISSUER_URL`              | unset           | OIDC issuer                                   |
+| `SSO_CLIENT_ID`               | unset           | Expected token audience                       |
+| `SSO_FAIL_CLOSED`             | unset           | `1` refuses to start if the JWKS cannot load  |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | unset           | Export traces and metrics                     |
+
+To run more than one server, give all of them the same `DATABASE_URL` and each
+one its own `HAKUREI_NODE_URL`, such as `http://10.0.0.7:50051`. A server with a
+database but without a node URL believes that it is alone. The connections of
+all servers together must stay below the limit of Postgres, which is 100 by
+default.
 
 For any server that others can reach, set `SSO_ISSUER_URL`, `SSO_CLIENT_ID` and
 `SSO_FAIL_CLOSED=1` together.
@@ -323,16 +339,17 @@ desktop client's own tests run only locally (see
 
 | ADR                                                    | State today                                                                           |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------- |
-| [001](../adr/001-single-universe.md) single universe   | One node only. Ownership across nodes is not built yet (issue #275).                  |
+| [001](../adr/001-single-universe.md) single universe   | Holds. Postgres owns players and zones (ADR-0011).                                    |
 | [002](../adr/002-dofus-baseline.md) Dofus baseline     | Holds.                                                                                |
-| [003](../adr/003-kameo-actors.md) Kameo actors         | Holds inside a node. Nodes do not talk to each other yet.                             |
+| [003](../adr/003-kameo-actors.md) Kameo actors         | Holds.                                                                                |
 | [004](../adr/004-postgres-sqlx.md) Postgres            | Holds. Every battle is saved after each command.                                      |
 | [005](../adr/005-transport-crates.md) transport        | Tonic holds. The Bevy half is superseded by 0008.                                     |
 | [0006](../adr/0006-auth-interceptor.md) interceptor    | Holds. The service it calls `WorldService` is now `BattleService`.                    |
 | [0007](../adr/0007-battle-service-rpcs.md) state RPCs  | Holds.                                                                                |
 | [0008](../adr/0008-gpui-client.md) gpui                | Holds, except that the board uses gpui 2D elements instead of a custom wgpu renderer. |
 | [0009](../adr/0009-workspace-layering.md) layering     | Holds.                                                                                |
-| [0010](../adr/0010-per-battle-actors.md) battle actors | Implemented.                                                                          |
+| [0010](../adr/0010-per-battle-actors.md) battle actors | Holds.                                                                                |
+| [0011](../adr/0011-battle-ownership.md) ownership      | Holds.                                                                                |
 
 ## 11. Known gaps
 
@@ -345,10 +362,10 @@ are listed so nobody mistakes them for features.
    agent support it (`--battle`); the client has no screen for it.
 3. **Longer moves are rejected.** The client highlights every cell within MP
    range, but sends the clicked cell as a one-step path.
-4. **Zone positions are lost on a restart** and are separate on each server.
-5. **Two servers can hold the same battle.** Revisions keep that safe, but
-   subscribers on one server do not see commands sent through the other. Run one
-   replica until battles have one owner across servers (issue #275).
+4. **Servers do not encrypt their calls to each other.** `HAKUREI_NODE_URL` does
+   not work together with `--tls-cert`.
+5. **Connections do not spread by themselves.** Battles move to a new server at
+   once, but a client stays connected to the server it first reached.
 6. **The Kubernetes overlays do not start.** The image binds a public address
    and the overlays set neither SSO nor `--allow-insecure`, so the server exits.
    The deployment also names a different image from the one Skaffold builds.

@@ -18,6 +18,7 @@ use crate::accounts::AccountStore;
 use crate::auth;
 use crate::battle::Battle;
 use crate::battles::Battles;
+use crate::cluster::{self, Cluster};
 use crate::overworld::OverworldServiceImpl;
 use crate::sheet::{CharacterSheet, SheetStore};
 use crate::world::lobby_service_server::LobbyService;
@@ -35,6 +36,7 @@ const SPELL_POINT_CAP: u32 = 5;
 #[derive(Clone)]
 pub struct LobbyServiceImpl {
     pub battles: Battles,
+    pub cluster: Cluster,
     pub sheets: SheetStore,
     pub accounts: AccountStore,
     /// Battles take their scenario from the zone the player stands in.
@@ -69,6 +71,13 @@ impl LobbyService for LobbyServiceImpl {
         let caller = auth::require_subject(&request)?;
         let mut taken = Vec::new();
         if let Some(id) = request.get_ref().battle_id {
+            if let Some(peer) = self.cluster.peer_for(id, &request)? {
+                return cluster::answer(
+                    peer.lobby()
+                        .list_characters(cluster::forward(request))
+                        .await,
+                );
+            }
             let seats = self.battles.seats(id).await?;
             let view = self.battles.view(id).await?;
             let world = view.world.borrow();
@@ -94,6 +103,15 @@ impl LobbyService for LobbyServiceImpl {
         request: Request<SelectCharacterRequest>,
     ) -> Result<Response<SelectCharacterResponse>, Status> {
         let subject = auth::require_subject(&request)?;
+        if let Some(id) = request.get_ref().battle_id
+            && let Some(peer) = self.cluster.peer_for(id, &request)?
+        {
+            return cluster::answer(
+                peer.lobby()
+                    .select_character(cluster::forward(request))
+                    .await,
+            );
+        }
         let req = request.into_inner();
         // The sheet, and the XP this battle will earn, need the account.
         self.accounts
@@ -112,7 +130,7 @@ impl LobbyService for LobbyServiceImpl {
                 (entity, id)
             }
             None => {
-                let zone = hakurei_content::find_zone(&self.overworld.zone_of(&subject));
+                let zone = hakurei_content::find_zone(&self.overworld.zone_of(&subject).await?);
                 let scenario = zone
                     .and_then(|z| z.encounter)
                     .unwrap_or(&self.default_scenario);

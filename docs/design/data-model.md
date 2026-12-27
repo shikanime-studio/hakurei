@@ -137,10 +137,20 @@ erDiagram
     battle {
         bigint id PK
         bigint revision
+        bigint claim
         jsonb start
         jsonb state
         timestamptz created
         timestamptz updated
+    }
+    location {
+        text subject PK
+        text zone
+        timestamptz seen
+    }
+    node {
+        text url PK
+        timestamptz expires
     }
     inventory {
         text subject PK
@@ -164,9 +174,13 @@ erDiagram
     }
 ```
 
-- `battle.id` is random. `revision` counts saves; a save succeeds only if the
-  revision is still the one it read. `state` holds the scenario, the creator,
-  the seats and the world, and `start` the world that "Play again" returns to.
+- `battle.id` is random. `revision` counts saves and loads; a save succeeds only
+  if the revision is still the one it read. `claim` is a random number that
+  changes each time a server loads the battle (ADR-0011). `state` holds the
+  scenario, the creator, the seats and the world, and `start` the world that
+  "Play again" returns to.
+- `node` lists the live servers. `location` has no row for a player who never
+  left the shrine.
 - A `character_sheet` row needs its `account` row first. `SelectCharacter`
   creates it.
 - No RPC reads or writes `inventory`, `recipe` or `market_order`.

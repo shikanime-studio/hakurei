@@ -31,8 +31,11 @@ are in ADR-0007.
 - Every request carries the `battle_id` that `SelectCharacter` returned. An
   unknown id is `NOT_FOUND`. Ids are random, and knowing one is enough to watch.
 - `accepted = true` means the command is saved.
-- `UNAVAILABLE` means the command could not be saved and changed nothing. Read
-  the state again before retrying.
+- `UNAVAILABLE` means the server cannot tell you that the command was saved.
+  Read the state again before retrying. It can last a few seconds after a server
+  crashed.
+- Any server answers for any battle. A `Subscribe` stream survives a battle
+  moving between servers, and ends only if its own server stops.
 - `World.progress` is set by `GetState` only. `Subscribe` leaves it empty.
 - `World.winner` stays unset for a draw, so a client cannot tell a draw from an
   unfinished battle by that field alone.
@@ -60,7 +63,7 @@ the caller's level does not allow is `INVALID_ARGUMENT`.
 | `Travel`           | Move to an adjacent zone                                         |
 | `EngageEncounter`  | Return the scenario name of the current zone; starts no battle   |
 | `ResolveEncounter` | On defeat, move the caller back to the shrine                    |
-| `GetZoneRoster`    | List the subjects in the caller's zone                           |
+| `GetZoneRoster`    | List up to 200 subjects seen in the caller's zone in 15 minutes  |
 
 The desktop client uses only `GetLocation` and `Travel`.
 
