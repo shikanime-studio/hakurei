@@ -600,9 +600,8 @@ impl Render for ZoneMap {
         }
         let banner = self.banner(now);
         let walking = self.me.walking(now);
-        if walking || banner.is_some() || self.others.values().any(|w| w.walking(now)) {
-            window.request_animation_frame();
-        }
+        // The light and the air are never still.
+        window.request_animation_frame();
 
         let mut figures = vec![Figure {
             at: self.me.position(now),
