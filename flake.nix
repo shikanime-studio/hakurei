@@ -299,6 +299,17 @@
                   };
                 in
                 {
+                  treefmt.config.programs.zizmor = {
+                    enable = true;
+                    includes = [
+                      ".github/workflows/*.yml"
+                      ".github/workflows/*.yaml"
+                      ".github/actions/**/*.yml"
+                      ".github/actions/**/*.yaml"
+                      "**/action.yml"
+                      "**/action.yaml"
+                    ];
+                  };
                   treefmt.config.settings.formatter.zizmor.options = lib.mkForce [
                     "--config"
                     "${zizmorConfig}"
