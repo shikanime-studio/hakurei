@@ -38,6 +38,11 @@ const GOLD: u32 = 0xffd479;
 const ALLY: u32 = 0x5aa2ff;
 const FOE: u32 = 0xe8575a;
 
+/// Cells an announced card will hit, and cells of lingering glyphs.
+const DANGER: u32 = 0xff2d95;
+const GLYPH_FOE: u32 = 0x9b3fd6a0;
+const GLYPH_ALLY: u32 = 0x3fc9b8a0;
+
 /// Height kept for the turn strip and prompt, and for the hand.
 const TOP_H: f32 = 92.0;
 const HAND_H: f32 = 158.0;
@@ -129,6 +134,10 @@ fn hand_card(class: u32, info: &SpellcardInfo) -> Spellcard {
         cooldown: info.cooldown,
         declared: info.declared,
     }
+}
+
+fn turns(n: u32) -> String {
+    format!("{n} turn{}", if n == 1 { "" } else { "s" })
 }
 
 impl BattleScreen {
@@ -232,12 +241,36 @@ impl BattleScreen {
     }
 }
 
+/// A card the acting character holds.
+struct HandCard {
+    card: Spellcard,
+    /// Own turns left before it can be cast again.
+    resting: u32,
+}
+
+impl HandCard {
+    fn playable(&self, ap: u32) -> bool {
+        self.card.ap_cost <= ap && self.resting == 0
+    }
+
+    /// When the card can be used, and when it goes off.
+    fn timing(&self) -> String {
+        match (self.resting, self.card.declared, self.card.cooldown) {
+            (n, ..) if n > 0 => format!("resting, {} left", turns(n)),
+            (_, true, _) => "goes off next turn".to_string(),
+            (_, _, 0) => String::new(),
+            (_, _, 1) => "once per turn".to_string(),
+            (_, _, n) => format!("rests {} after use", turns(n)),
+        }
+    }
+}
+
 /// Everything the picture needs about the acting character.
 struct Turn<'a> {
     active: Option<&'a EntityState>,
     /// The acting character is one the player controls and the battle runs.
     mine: bool,
-    hand: Vec<Spellcard>,
+    hand: Vec<HandCard>,
     armed: Option<(usize, Spellcard)>,
     /// Cells the acting character can walk to, with the steps to take.
     paths: HashMap<(i32, i32), Vec<Coord>>,
@@ -253,11 +286,19 @@ impl<'a> Turn<'a> {
             .find(|e| e.alive && e.id == world.active_entity);
         let mine = active.is_some_and(|e| is_player_faction(e.faction))
             && outcome(world.winner, &world.entities).is_none();
-        let hand: Vec<Spellcard> = active
+        let hand: Vec<HandCard> = active
             .filter(|_| mine)
-            .map(|e| e.spellcards.iter().map(|c| hand_card(e.class, c)).collect())
+            .map(|e| {
+                e.spellcards
+                    .iter()
+                    .map(|c| HandCard {
+                        card: hand_card(e.class, c),
+                        resting: c.resting,
+                    })
+                    .collect()
+            })
             .unwrap_or_default();
-        let armed = selected.and_then(|i| hand.get(i).cloned().map(|c| (i, c)));
+        let armed = selected.and_then(|i| hand.get(i).map(|c| (i, c.card.clone())));
         let mut paths = HashMap::new();
         let mut range = HashSet::new();
         if let Some((e, pos)) = active.filter(|_| mine).and_then(|e| Some((e, e.pos?))) {
@@ -313,6 +354,42 @@ impl<'a> Turn<'a> {
             }),
         }
     }
+}
+
+/// Whether a unit of the player's side has this id.
+fn ours(world: &ProjectionWorld, id: u32) -> bool {
+    world
+        .entities
+        .iter()
+        .any(|e| e.id == id && is_player_faction(e.faction))
+}
+
+/// The announced card a player should react to, if there is one. A
+/// foe's comes before the player's own.
+fn warning(world: &ProjectionWorld) -> Option<(String, u32)> {
+    if outcome(world.winner, &world.entities).is_some() {
+        return None;
+    }
+    let d = world
+        .declared
+        .iter()
+        .max_by_key(|d| !ours(world, d.caster))?;
+    let caster = world.entities.iter().find(|e| e.id == d.caster)?;
+    let (name, card) = (character_name(caster.class), &d.card.as_ref()?.name);
+    Some(if is_player_faction(caster.faction) {
+        (
+            format!("{card} goes off when {name}'s next turn starts"),
+            0x8a6a1f,
+        )
+    } else {
+        (
+            format!(
+                "{name} declares {card}! Leave the marked cells, or deal {} damage to {name} to break it",
+                d.guard
+            ),
+            0xa3216a,
+        )
+    })
 }
 
 fn side_color(e: &EntityState) -> u32 {
@@ -378,6 +455,39 @@ fn diamond(
     path.line_to(at(-w, 0.0));
     path.close();
     path.build().ok()
+}
+
+/// A cell an announced card will hit: tinted, hatched and outlined, so that it
+/// stands out by shape as well as by colour.
+fn paint_danger(board: &Board, origin: Point<Pixels>, cell: (i32, i32), window: &mut gpui::Window) {
+    let (cx, cy) = board.center(cell.0, cell.1);
+    let (w, h) = (board.tile_w / 2.0 - 3.0, board.tile_h() / 2.0 - 1.5);
+    let at = |x: f32, y: f32| origin + point(px(cx + x * w), px(cy + y * h));
+    if let Some(path) = diamond(board, origin, cell, 1.5) {
+        window.paint_path(path, rgba(DANGER << 8 | 0x80));
+    }
+    let mut lines = vec![
+        [
+            (0.0, -1.0),
+            (1.0, 0.0),
+            (0.0, 1.0),
+            (-1.0, 0.0),
+            (0.0, -1.0),
+        ]
+        .to_vec(),
+    ];
+    // Hatching parallel to two of the sides.
+    lines.extend([0.25, 0.5, 0.75].map(|t| vec![(t - 1.0, -t), (t, 1.0 - t)]));
+    for (i, line) in lines.into_iter().enumerate() {
+        let mut path = PathBuilder::stroke(px(if i == 0 { 2.5 } else { 1.0 }));
+        path.move_to(at(line[0].0, line[0].1));
+        for (x, y) in &line[1..] {
+            path.line_to(at(*x, *y));
+        }
+        if let Ok(path) = path.build() {
+            window.paint_path(path, rgb(if i == 0 { 0xffd0e8 } else { DANGER }));
+        }
+    }
 }
 
 impl Render for BattleScreen {
@@ -504,7 +614,15 @@ impl BattleScreen {
             .items_center()
             .gap_2()
             .child(div().flex().flex_row().gap_2().children(strip))
-            .child(div().text_sm().text_color(rgb(MUTED)).child(prompt))
+            .child(match warning(world).filter(|_| turn.armed.is_none()) {
+                Some((text, color)) => div()
+                    .px_3()
+                    .rounded_md()
+                    .bg(rgb(color))
+                    .text_sm()
+                    .child(text),
+                None => div().text_sm().text_color(rgb(MUTED)).child(prompt),
+            })
             .into_any_element()
     }
 
@@ -551,6 +669,14 @@ impl BattleScreen {
                 }
             }
         }
+        for g in &world.glyphs {
+            let color = if is_player_faction(g.owner) {
+                GLYPH_ALLY
+            } else {
+                GLYPH_FOE
+            };
+            marks.extend(g.cells.iter().map(|c| ((c.x, c.y), color)));
+        }
         for e in world.entities.iter().filter(|e| e.alive) {
             if let Some(p) = e.pos {
                 let alpha = if e.id == world.active_entity {
@@ -561,6 +687,11 @@ impl BattleScreen {
                 marks.push(((p.x, p.y), side_color(e) << 8 | alpha));
             }
         }
+        let danger: HashSet<(i32, i32)> = world
+            .declared
+            .iter()
+            .flat_map(|d| d.cells.iter().map(|c| (c.x, c.y)))
+            .collect();
         let origin = self.board_origin.clone();
         let overlay = gpui::canvas(
             move |bounds, _, _| origin.set(bounds.origin),
@@ -570,10 +701,45 @@ impl BattleScreen {
                         window.paint_path(path, rgba(color));
                     }
                 }
+                // On top of every other mark: leaving these matters most.
+                for cell in danger {
+                    paint_danger(&board, bounds.origin, cell, window);
+                }
             },
         )
         .absolute()
         .size_full();
+
+        // What a marked cell does: damage of an announced card, or a glyph's
+        // damage and the turns it lasts.
+        let mut labels: HashMap<(i32, i32), String> = HashMap::new();
+        for g in &world.glyphs {
+            for c in &g.cells {
+                labels.insert(
+                    (c.x, c.y),
+                    format!("-{} ({})", g.damage, turns(g.remaining)),
+                );
+            }
+        }
+        for d in &world.declared {
+            let power = d.card.as_ref().map_or(0, |c| c.power);
+            for c in d.cells.iter().filter(|_| power > 0) {
+                labels.insert((c.x, c.y), format!("-{power}"));
+            }
+        }
+        let labels = labels.into_iter().map(move |((x, y), text)| {
+            let (cx, cy) = board.center(x, y);
+            div()
+                .absolute()
+                .left(px(cx - tile_w / 2.0))
+                .top(px(cy - 9.0))
+                .w(px(tile_w))
+                .flex()
+                .justify_center()
+                .text_xs()
+                .font_weight(FontWeight::BOLD)
+                .child(text)
+        });
 
         // Back to front, so nearer figures cover farther ones.
         let mut standing: Vec<_> = world
@@ -614,6 +780,7 @@ impl BattleScreen {
             .cursor_pointer()
             .children(tiles)
             .child(overlay)
+            .children(labels)
             .children(figures)
             .on_mouse_move(move |event, _, cx| {
                 let position = event.position;
@@ -674,7 +841,7 @@ impl BattleScreen {
                 .text_sm()
                 .child(
                     div()
-                        .w(px(24.0))
+                        .min_w(px(24.0))
                         .text_color(rgb(MUTED))
                         .child(label.to_string()),
                 )
@@ -685,11 +852,13 @@ impl BattleScreen {
             .iter()
             .enumerate()
             .map(|(i, card)| self.card(i, card, e.ap));
+        let graze =
+            (e.graze > 0).then(|| stat("Graze", format!("+{} AP next turn", e.graze), GOLD));
         let can_end = turn.mine && !self.is_ending_turn();
         let this = self.this.clone();
         bar.child(
             div()
-                .w(px(190.0))
+                .w(px(240.0))
                 .flex()
                 .flex_row()
                 .items_center()
@@ -707,7 +876,8 @@ impl BattleScreen {
                         )
                         .child(stat("HP", format!("{} / {}", e.hp, e.max_hp), TEXT))
                         .child(stat("AP", e.ap.to_string(), GOLD))
-                        .child(stat("MP", e.mp.to_string(), ALLY)),
+                        .child(stat("MP", e.mp.to_string(), ALLY))
+                        .children(graze),
                 ),
         )
         .child(
@@ -721,7 +891,7 @@ impl BattleScreen {
         )
         .child(
             div()
-                .w(px(190.0))
+                .w(px(240.0))
                 .flex()
                 .items_center()
                 .justify_end()
@@ -744,9 +914,11 @@ impl BattleScreen {
         .into_any_element()
     }
 
-    fn card(&self, i: usize, card: &Spellcard, ap: u32) -> AnyElement {
+    fn card(&self, i: usize, held: &HandCard, ap: u32) -> AnyElement {
+        let card = &held.card;
         let this = self.this.clone();
-        let affordable = card.ap_cost <= ap;
+        let playable = held.playable(ap);
+        let timing = held.timing();
         let selected = self.selected == Some(i);
         div()
             .id(i)
@@ -759,7 +931,7 @@ impl BattleScreen {
             .border_1()
             .border_color(rgb(if selected { GOLD } else { LINE }))
             .bg(rgb(if selected { 0x3a3320 } else { 0x262b35 }))
-            .opacity(if affordable { 1.0 } else { 0.45 })
+            .opacity(if playable { 1.0 } else { 0.45 })
             .cursor_pointer()
             .child(
                 div()
@@ -779,10 +951,11 @@ impl BattleScreen {
                 card.range,
                 aoe_label(&card.aoe)
             )))
+            .child(div().text_xs().text_color(rgb(GOLD)).child(timing))
             .on_click(move |_, _, cx| {
                 if let Some(this) = &this {
                     let _ = this.update(cx, |b, cx| {
-                        b.selected = (affordable && b.selected != Some(i)).then_some(i);
+                        b.selected = (playable && b.selected != Some(i)).then_some(i);
                         cx.notify();
                     });
                 }
@@ -935,6 +1108,8 @@ mod tests {
             height: 10,
             winner: None,
             entities,
+            declared: Vec::new(),
+            glyphs: Vec::new(),
             progression: None,
             server_version: String::new(),
         }
@@ -1017,6 +1192,42 @@ mod tests {
                 assert_eq!(hand_card(class, &info(&card)), card);
             }
         }
+    }
+
+    #[test]
+    fn a_resting_card_says_how_long() {
+        let mut marisa = unit(0, MARISA, 1, 0, 0);
+        marisa.spellcards = spellcards_for_class(MARISA).iter().map(info).collect();
+        marisa.spellcards[0].resting = 2;
+        let w = world(vec![marisa, unit(1, CIRNO, 2, 4, 4)]);
+        let turn = Turn::new(&w, None);
+        assert!(!turn.hand[0].playable(7));
+        assert_eq!(turn.hand[0].timing(), "resting, 2 turns left");
+        assert!(turn.hand[1].playable(7));
+        assert!(!turn.hand[1].playable(2), "too few action points");
+    }
+
+    #[test]
+    fn a_foes_announced_card_is_what_the_banner_warns_about() {
+        let mut w = world(vec![unit(0, MARISA, 1, 0, 0), unit(1, REMILIA, 3, 4, 4)]);
+        let card = |caster, name: &str| hakurei_client::world::DeclaredCard {
+            caster,
+            card: Some(SpellcardInfo {
+                name: name.into(),
+                ..Default::default()
+            }),
+            cells: Vec::new(),
+            guard: 12,
+        };
+        assert!(warning(&w).is_none());
+        w.declared = vec![card(1, "Gungnir"), card(0, "Final Spark")];
+        let (text, _) = warning(&w).expect("a warning");
+        assert!(
+            text.contains("Gungnir") && text.contains("12 damage"),
+            "{text}"
+        );
+        w.declared.remove(0);
+        assert!(warning(&w).expect("a note").0.contains("Final Spark"));
     }
 
     #[test]
