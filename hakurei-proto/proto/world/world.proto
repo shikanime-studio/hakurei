@@ -219,8 +219,9 @@ message SelectCharacterRequest {
   repeated string declared_cards = 2;
   // #317: the player-authored spell-point build. Keys index the RESOLVED
   // declared kit (class-table order), values are invested points (0-5).
-  // Empty = the build saved on the caller's sheet. Values above
-  // the cap or keys outside the resolved kit are InvalidArgument.
+  // Empty = the build saved for this character on the caller's sheet. Values
+  // above the cap, keys outside the resolved kit and more points in total than
+  // the caller's level grants (one per level gained) are InvalidArgument.
   map<uint32, uint32> spell_points = 3;
   // Absent: start a private battle, the one of the encounter the caller stands
   // at. Set: take this

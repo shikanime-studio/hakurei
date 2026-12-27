@@ -24,7 +24,7 @@ pub use land::{Land, land};
 pub use meiling::{MEILING, meiling_kit, meiling_spellcards, sdm_front_garden};
 pub use scenarios::{all_scenarios, find_scenario, scenario_story};
 pub use templates::{Boss, EncounterSpec, MapPreset, MobGroup, build_encounter, kit_overrides};
-pub use tier_scaling::apply_enemy_tier_scaling;
+pub use tier_scaling::{apply_enemy_scaling, apply_enemy_tier_scaling};
 pub use zones::{
     Place, PlaceKind, Road, SHRINE_CELL, Terrain, ZONE_SHRINE, ZONES, Zone, ZoneRole, find_place,
     find_zone,
