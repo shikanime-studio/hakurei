@@ -36,11 +36,11 @@ Architecture decisions are recorded as individual files under `docs/adr/`:
 
 - `docs/adr/000-bootstrapping.md` — ADR-000: bootstrapped from devlib `default`,
   GitHub Issues tracker, Rust edition 2024.
-- `docs/adr/001-single-universe.md` — ADR-001: single authoritative world sim, no
-  sharding.
+- `docs/adr/001-single-universe.md` — ADR-001: one shared world on any number of
+  nodes, one owner for each battle, player and zone.
 - `docs/adr/002-dofus-baseline.md` — ADR-002: Dofus as mechanical baseline.
-- `docs/adr/003-kameo-actors.md` — ADR-003: authoritative server = Kameo actor
-  cluster.
+- `docs/adr/003-kameo-actors.md` — ADR-003: Kameo actors inside a node, gRPC
+  between nodes.
 - `docs/adr/004-postgres-sqlx.md` — ADR-004: persistence = Postgres via sqlx
   (implemented; optional at run time).
 - `docs/adr/005-transport-crates.md` — ADR-005: transport crates (Tonic server,
@@ -54,7 +54,7 @@ Architecture decisions are recorded as individual files under `docs/adr/`:
 - `docs/adr/0009-workspace-layering.md` — ADR-0009: content, client and agent
   crates (recorded retroactively).
 - `docs/adr/0010-per-battle-actors.md` — ADR-0010: one world actor per battle
-  (recorded retroactively, partly implemented).
+  (recorded retroactively).
 
-Kameo, Tonic and sqlx are all in use. The early rule that kept them out until the
-simulation was proven no longer applies.
+Kameo, Tonic and sqlx are all in use. The early rule that kept them out until
+the simulation was proven no longer applies.
