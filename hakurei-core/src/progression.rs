@@ -137,6 +137,8 @@ pub struct CharacterSheet {
     pub level: u32,
     /// Repeat counter per scenario for the diminishing grant (session-scope).
     pub scenario_plays: HashMap<String, u32>,
+    /// Recent losses per scenario, which make its enemies easier.
+    pub scenario_losses: HashMap<String, u32>,
 }
 
 impl CharacterSheet {
@@ -146,6 +148,7 @@ impl CharacterSheet {
             xp: 0,
             level: 1,
             scenario_plays: HashMap::new(),
+            scenario_losses: HashMap::new(),
         }
     }
 
@@ -206,6 +209,17 @@ pub fn enemy_tier_for_level(level: u32) -> u32 {
         7..=8 => 7,
         _ => 9,
     }
+}
+
+/// Losses remembered per scenario. More would only keep a fight easy for longer
+/// once the player starts winning it.
+const MAX_RECENT_LOSSES: u32 = 4;
+
+/// How many steps easier a fight gets for a player with this many recent losses
+/// in it: none for the first loss, then one per loss, up to 3.
+/// `hakurei_content::tier_scaling` decides what a step is.
+pub fn easing_steps(recent_losses: u32) -> u32 {
+    recent_losses.saturating_sub(1).min(3)
 }
 
 /// Why a declared deck (#401) was rejected. Rendered into the join
@@ -368,6 +382,16 @@ pub fn record_battle(sheet: &mut CharacterSheet, outcome: &BattleOutcome) -> (u6
         .or_insert(0);
     let grant = grant_for(outcome.outcome, *plays);
     *plays += 1;
+    // A win takes back one loss only, so the fight stays near the difficulty
+    // the player can just beat. A draw does not get them past it either.
+    let losses = sheet
+        .scenario_losses
+        .entry(outcome.scenario.clone())
+        .or_insert(0);
+    *losses = match outcome.outcome {
+        Outcome::Win => losses.saturating_sub(1),
+        Outcome::Loss | Outcome::Draw => (*losses + 1).min(MAX_RECENT_LOSSES),
+    };
     let levels = sheet.apply_xp(grant);
     (grant, levels)
 }
@@ -477,6 +501,24 @@ mod tests {
             16,
             "deep loss follows the capped win tail"
         );
+    }
+
+    #[test]
+    fn repeated_losses_ease_one_fight() {
+        let mut s = CharacterSheet::new("p");
+        let mut play = |outcome, scenario: &str| {
+            let scenario = scenario.to_string();
+            record_battle(&mut s, &BattleOutcome { outcome, scenario });
+            let losses = |name| s.scenario_losses.get(name).copied().unwrap_or(0);
+            (easing_steps(losses("a")), easing_steps(losses("b")))
+        };
+        assert_eq!(play(Outcome::Loss, "a"), (0, 0), "one loss is no trend");
+        assert_eq!(play(Outcome::Loss, "a"), (1, 0), "only this fight eases");
+        assert_eq!(play(Outcome::Draw, "a"), (2, 0));
+        assert_eq!(play(Outcome::Loss, "a"), (3, 0));
+        assert_eq!(play(Outcome::Loss, "a"), (3, 0), "there is a floor");
+        assert_eq!(play(Outcome::Win, "a"), (2, 0), "a win takes one step back");
+        assert_eq!(play(Outcome::Win, "b"), (2, 0));
     }
 
     #[test]

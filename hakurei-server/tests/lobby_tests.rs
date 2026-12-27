@@ -97,6 +97,22 @@ async fn enemies_scale_with_the_level() {
 }
 
 #[tokio::test]
+async fn enemies_ease_after_repeated_losses() {
+    let server = server();
+    let mut hp = Vec::new();
+    for losses in [0, 1, 2, 4] {
+        let sheet = CharacterSheet {
+            losses: [("skirmish".to_string(), losses)].into(),
+            ..Default::default()
+        };
+        server.sheets.save("a", &sheet).await.unwrap();
+        let id = start(&server, "a", REIMU).await;
+        hp.push(state(&server, id).await.entities[2].max_hp);
+    }
+    assert_eq!(hp, [100, 100, 80, 40]);
+}
+
+#[tokio::test]
 async fn battle_takes_place_where_the_player_stands() {
     let server = server();
     for zone in ["misty_lake", "scarlet_devil_mansion"] {

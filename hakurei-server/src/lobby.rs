@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use hakurei_core::progression::{
-    apply_spell_points, enemy_tier_for_level, milestone_budget_bonus, resolve_declared_kit,
+    apply_spell_points, easing_steps, milestone_budget_bonus, resolve_declared_kit,
     spell_point_allowance,
 };
 use hakurei_core::world::character::{ClassId, is_player_faction, spellcards_for_class};
@@ -124,9 +124,10 @@ impl LobbyService for LobbyServiceImpl {
                 let scenario = zone
                     .and_then(|z| z.encounter)
                     .unwrap_or(&self.default_scenario);
-                let (scenario, mut world) = seed_world(scenario, sheet.level);
+                let (scenario, mut world) = seed_world(scenario, sheet.level, &sheet.losses);
                 equip_party(&mut world, &sheet)?;
-                let (battle, entity) = Battle::new(scenario, world, &subject, req.class, kit)?;
+                let (mut battle, entity) = Battle::new(scenario, world, &subject, req.class, kit)?;
+                battle.state.level = Some(sheet.level);
                 (entity, self.battles.create(battle).await?)
             }
         };
@@ -233,14 +234,20 @@ fn equip_party(world: &mut World, sheet: &CharacterSheet) -> Result<(), Status> 
 }
 
 /// A fresh world for a scenario, with enemies scaled to the player's level
-/// (#364). Unknown names fall back to the skirmish.
-fn seed_world(name: &str, level: u32) -> (&'static str, World) {
+/// (#364) and eased by their recent `losses` in it. Unknown names fall back to the
+/// skirmish.
+pub(crate) fn seed_world(
+    name: &str,
+    level: u32,
+    losses: &HashMap<String, u32>,
+) -> (&'static str, World) {
     let scenario = hakurei_content::find_scenario(name);
     let mut world = scenario
         .build()
         .unwrap_or_else(|e| panic!("shipped scenario is invalid: {e}"));
     hakurei_content::attach_boss_phases(&mut world, 3);
-    let tier = enemy_tier_for_level(level);
-    hakurei_content::apply_enemy_tier_scaling(&mut world, tier, scenario.name);
+    let losses = losses.get(scenario.name).copied().unwrap_or(0);
+    let steps = easing_steps(losses);
+    hakurei_content::apply_enemy_scaling(&mut world, level, steps, scenario.name);
     (scenario.name, world)
 }

@@ -146,8 +146,12 @@ impl BattleService for BattleServiceImpl {
         request: Request<ResetRequest>,
     ) -> Result<Response<ResetResponse>, Status> {
         let subject = auth::require_subject(&request)?;
+        let sheet = self.sheets.load(&subject).await.map_err(|e| {
+            tracing::error!(error = %e, "loading the sheet failed");
+            Status::unavailable("storage failed, try again")
+        })?;
         self.battles
-            .restart(request.get_ref().battle_id, subject)
+            .restart(request.get_ref().battle_id, subject, sheet.losses)
             .await?;
         Ok(Response::new(ResetResponse {}))
     }

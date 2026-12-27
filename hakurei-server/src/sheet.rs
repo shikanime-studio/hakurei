@@ -18,6 +18,8 @@ pub struct CharacterSheet {
     /// #216: per-scenario play counts (the anti-farm decay state). Persisted
     /// so a restart cannot reset diminishing grants and reopen farm routes.
     pub plays: HashMap<String, u32>,
+    /// Recent losses per scenario, which make its enemies easier.
+    pub losses: HashMap<String, u32>,
     /// #183 slice 1: spell-point builds of all characters (card name ->
     /// invested points). Persisted; empty map = uninvested default build.
     pub spell_points: HashMap<String, u32>,
@@ -29,6 +31,7 @@ impl Default for CharacterSheet {
             level: 1,
             xp: 0,
             plays: HashMap::new(),
+            losses: HashMap::new(),
             spell_points: HashMap::new(),
         }
     }
@@ -51,11 +54,13 @@ impl CharacterSheet {
             xp: self.xp,
             level: self.level,
             scenario_plays: std::mem::take(&mut self.plays),
+            scenario_losses: std::mem::take(&mut self.losses),
         };
         let gained = progression::record_battle(&mut sheet, outcome);
         self.xp = sheet.xp;
         self.level = sheet.level;
         self.plays = sheet.scenario_plays;
+        self.losses = sheet.scenario_losses;
         gained
     }
 
@@ -80,6 +85,7 @@ pub struct SheetStore {
 type SheetRow = (
     i64,
     i64,
+    Json<HashMap<String, u32>>,
     Json<HashMap<String, u32>>,
     Json<HashMap<String, u32>>,
 );
@@ -182,7 +188,8 @@ impl SheetStore {
 
     async fn read(db: &mut PgConnection, subject: &str) -> Result<CharacterSheet, sqlx::Error> {
         let row: Option<SheetRow> = sqlx::query_as(
-            "SELECT level, xp, plays, spell_points FROM character_sheet WHERE subject = $1",
+            "SELECT level, xp, plays, losses, spell_points FROM character_sheet \
+             WHERE subject = $1",
         )
         .bind(subject)
         .fetch_optional(db)
@@ -192,7 +199,8 @@ impl SheetStore {
                 level: row.0 as u32,
                 xp: row.1 as u64,
                 plays: row.2.0,
-                spell_points: row.3.0,
+                losses: row.3.0,
+                spell_points: row.4.0,
             }),
         )
     }
@@ -203,16 +211,18 @@ impl SheetStore {
         sheet: &CharacterSheet,
     ) -> Result<(), sqlx::Error> {
         sqlx::query(
-            "INSERT INTO character_sheet (subject, level, xp, plays, spell_points) \
-             VALUES ($1, $2, $3, $4, $5) \
+            "INSERT INTO character_sheet (subject, level, xp, plays, losses, spell_points) \
+             VALUES ($1, $2, $3, $4, $5, $6) \
              ON CONFLICT (subject) DO UPDATE \
              SET level = EXCLUDED.level, xp = EXCLUDED.xp, plays = EXCLUDED.plays, \
-                 spell_points = EXCLUDED.spell_points, updated = now()",
+                 losses = EXCLUDED.losses, spell_points = EXCLUDED.spell_points, \
+                 updated = now()",
         )
         .bind(subject)
         .bind(i64::from(sheet.level))
         .bind(sheet.xp as i64)
         .bind(Json(&sheet.plays))
+        .bind(Json(&sheet.losses))
         .bind(Json(&sheet.spell_points))
         .execute(db)
         .await?;

@@ -125,7 +125,10 @@ async fn builds_are_kept_per_character() {
         let saved = server.sheets.save_build(&player, cards, &points).await;
         saved.unwrap();
     }
-    let sheet = server.sheets.load(&player).await.unwrap();
+    let mut sheet = server.sheets.load(&player).await.unwrap();
+    sheet.losses = build(&[("skirmish", 2)]);
+    server.sheets.save(&player, &sheet).await.unwrap();
+    assert_eq!(server.sheets.load(&player).await.unwrap(), sheet);
     let expected = build(&[("Love Sign", 2), ("Evil-Expelling", 1)]);
     assert_eq!(sheet.spell_points, expected);
 }

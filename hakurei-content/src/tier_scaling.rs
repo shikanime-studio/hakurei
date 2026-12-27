@@ -17,6 +17,7 @@
 //! kit tiers cap card WIDTH only; these rungs also scale enemy HP, budgets
 //! and phase depth.
 
+use hakurei_core::progression::enemy_tier_for_level;
 use hakurei_core::world::character::{
     CIRNO, FACTION_FOREST, FACTION_HAKUREI, FACTION_SDM, REMILIA, SpellEffect, Spellcard,
     budget_for_class, spellcards_for_class,
@@ -77,6 +78,51 @@ fn mob_tier_kit(class: hakurei_core::world::character::ClassId, tier: u32) -> Ki
             })
             .collect(),
         budgets: (budget.0 + ap_bonus, budget.1 + mp_bonus),
+    }
+}
+
+/// The rungs of the ladder, easiest first.
+const RUNGS: [u32; 5] = [1, 3, 5, 7, 9];
+
+/// Enemy HP and damage taken off per easing step, in percent.
+const EASING_PCT: u32 = 20;
+
+/// Apply the rung for a player's `level`, made easier by `steps` (see
+/// `hakurei_core::progression::easing_steps`).
+///
+/// A step goes down one rung, and takes 20% off enemy HP and damage: the lower
+/// rung alone would do nothing for a new player, and less HP alone does not
+/// help a slow player against a boss.
+pub fn apply_enemy_scaling(w: &mut World, level: u32, steps: u32, scenario: &str) {
+    let level_tier = enemy_tier_for_level(level);
+    let rung = RUNGS.iter().position(|t| *t == level_tier).unwrap_or(0);
+    let tier = RUNGS[rung.saturating_sub(steps as usize)];
+    apply_enemy_tier_scaling(w, tier, scenario);
+
+    let pct = 100 - EASING_PCT * steps.min(3);
+    let ease = |n: &mut u32| *n = (*n * pct / 100).max(1);
+    let foes = w.entities.values_mut();
+    for foe in foes.filter(|e| !is_player_team(e.faction)) {
+        ease(&mut foe.max_hp);
+        foe.hp = foe.max_hp;
+        for card in &mut foe.spellcard_set {
+            ease_card(card, ease);
+        }
+    }
+    for phases in w.boss_phases.values_mut() {
+        phases.hp_thresholds.iter_mut().for_each(ease);
+        for card in phases.cards.iter_mut().flatten() {
+            ease_card(card, ease);
+        }
+    }
+}
+
+fn ease_card(card: &mut Spellcard, ease: impl Fn(&mut u32)) {
+    match &mut card.effect {
+        SpellEffect::Damage(damage)
+        | SpellEffect::Drain(damage)
+        | SpellEffect::Glyph { damage, .. } => ease(damage),
+        SpellEffect::Freeze | SpellEffect::Push(_) | SpellEffect::Pull(_) => {}
     }
 }
 
@@ -231,7 +277,6 @@ pub fn apply_enemy_tier_scaling(w: &mut World, tier: u32, scenario: &str) {
 mod tests {
     use super::*;
     use crate::scenarios::find_scenario;
-    use hakurei_core::progression::enemy_tier_for_level;
 
     fn scaled(scenario: &str, tier: u32) -> World {
         let mut w = find_scenario(scenario).build().expect("scenario builds");
@@ -329,6 +374,28 @@ mod tests {
         assert_eq!(enemy_tier_for_level(7), 7);
         assert_eq!(enemy_tier_for_level(8), 7);
         assert_eq!(enemy_tier_for_level(59), 9);
+    }
+
+    #[test]
+    fn easing_goes_below_the_first_rung_and_keeps_phases_in_range() {
+        let eased = |level, steps| {
+            let name = "scarlet_devil_mansion";
+            let mut w = find_scenario(name).build().unwrap();
+            apply_enemy_scaling(&mut w, level, steps, name);
+            w
+        };
+        assert_eq!(eased(7, 0), scaled("scarlet_devil_mansion", 7));
+        assert_eq!(eased(1, 0).entities[&2].max_hp, 220);
+        assert_eq!(eased(1, 3).entities[&2].max_hp, 88);
+        assert_eq!(eased(1, 3).entities[&0], eased(1, 0).entities[&0]);
+        for steps in 0..=3 {
+            let w = eased(9, steps);
+            let mut above = w.entities[&2].max_hp;
+            for &threshold in &w.boss_phases[&2].hp_thresholds {
+                assert!(threshold < above, "phases stay in order");
+                above = threshold;
+            }
+        }
     }
 
     /// The strongest declared card each rung puts in front of the party.
