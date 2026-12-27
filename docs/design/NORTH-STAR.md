@@ -1,20 +1,23 @@
 # North-Star (ratified)
 
-> Ratified at the v1 / alpha-class milestone (2026-08-22). This document is the
-> canonical "North-Star" pointer for project-hakurei. It does not replace the
-> spec; it _blesses_ the spec + ADRs below as the authoritative source of truth
-> that every PR and review must stay consistent with.
+> Ratified at the v1 / alpha-class milestone (2026-08-22). Amended 2026-12-27
+> for ADR-001 and ADR-003. This document is the canonical "North-Star" pointer
+> for project-hakurei. It does not replace the spec; it _blesses_ the spec +
+> ADRs below as the authoritative source of truth that every PR and review must
+> stay consistent with.
 
 ## What is the North-Star
 
 The product defined by **spec issue #1** — a single-universe Touhou MMO with
 Dofus-like tactical combat — and the architecture decisions that make it real:
 
-- **ADR-001** single authoritative world simulation (one process owns Gensokyo;
-  clients are thin viewers issuing commands).
+- **ADR-001** one shared Gensokyo: one overworld and one set of accounts, run by
+  any number of nodes, with exactly one owner for each battle, player and zone.
+  Clients are thin viewers issuing commands.
 - **ADR-002** Dofus combat baseline (isometric tactical grid, AP/MP economy,
   spellcard range/AoE; Touhou is the reskin layer).
-- **ADR-003** kameo actor owning the `World`.
+- **ADR-003** Kameo actors own the state inside a node, and nodes talk over
+  gRPC.
 - **ADR-004** checkpoint/persistence (progression deferred but the seam exists).
 - **ADR-005** transport crates (gRPC surface over the authoritative sim).
 - **ADR-0006** OIDC interceptor gating `Apply`/`Watch`/`Reset`.

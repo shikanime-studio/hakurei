@@ -1,24 +1,38 @@
-# ADR-003: Authoritative server as Kameo actor cluster
+# ADR-003: Authoritative server as Kameo actors
 
-Status: Accepted
+Status: Accepted, amended 2026-12-27
 
 Date: 2026-07-20
 
 ## Context
 
-ADR-001 mandates one authoritative sim. It must be distributable and
-fault-tolerant without reimplementing that machinery.
+ADR-001 asks for one owner for each battle, player and zone, on any number of
+nodes. The server must be distributable and fault-tolerant without writing its
+own actor system.
+
+The first version of this decision expected a Kameo cluster to provide the
+distribution. Trials with Kameo 0.22.2 showed two gaps:
+
+- Two processes could register the same global name, and lookups returned either
+  one. Kameo therefore cannot decide who owns a battle.
+- A burst of remote `tell` messages arrived out of order, and part of it had not
+  arrived after five seconds, with no error reported.
 
 ## Decision
 
-Implement the authoritative sim as Kameo actors; the cluster provides
-distribution and fault tolerance. Clients remain thin command issuers. Keep the
-core `step` function pure and actor-independent (the actor only owns the held
-`World` and calls `step`).
+- Inside a node, run the authoritative state as Kameo actors. An actor owns its
+  state and is the only one to change it.
+- Between nodes, use gRPC calls that wait for a reply. Do not use Kameo remote
+  actors.
+- Decide ownership in Postgres (ADR-004), which every node already needs.
+- Keep `step` pure and independent of actors. Clients remain thin command
+  issuers.
 
 ## Consequences
 
-- Kameo is a hard dependency for the server.
-- Greyboxing note: do not pull Kameo until the sim seam (ADR-002 invariant) is
-  proven in-process. `hakurei-core` owns the actor; `hakurei-server` holds an
-  `ActorRef` and calls `ask(Apply)` / `ask(Snapshot)`.
+- Kameo is a dependency of `hakurei-server` only. `hakurei-core` has no actors
+  and no async runtime.
+- Moving state between nodes and recovering from a lost node are Hakurei's own
+  code, not Kameo's.
+- A node can forward the public gRPC requests, including `Subscribe` streams, to
+  the owner unchanged.
