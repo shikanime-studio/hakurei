@@ -12,6 +12,7 @@ use crate::accounts::{AccountStore, NameError, Player};
 use crate::auth;
 use crate::battles::Battles;
 use crate::cluster::{Cluster, PEER_TIMEOUT};
+use crate::friends::{Asked, FriendStore, Tie};
 use crate::groups::{GroupError, GroupStore, Refusal};
 use crate::locations::LocationStore;
 use crate::post::Post;
@@ -20,10 +21,11 @@ use crate::world::say_request::To;
 use crate::world::social_event::Event;
 use crate::world::social_service_server::SocialService;
 use crate::world::{
-    self, AnswerInvitationRequest, BattleCall, ChatMessage, GetGroupRequest, GetProfileRequest,
-    Group, GroupChanged, GroupMember, InvitationDeclined, InviteRequest, InviteResponse,
-    LeaveGroupRequest, ListenRequest, Location, RenameRequest, SayRequest, SayResponse,
-    SocialEvent,
+    self, AcceptFriendRequest, AnswerInvitationRequest, AskFriendRequest, BattleCall, ChatMessage,
+    Friend, Friends, FriendsChanged, GetFriendsRequest, GetGroupRequest, GetProfileRequest, Group,
+    GroupChanged, GroupMember, InvitationDeclined, InviteRequest, InviteResponse,
+    LeaveGroupRequest, ListenRequest, Location, RemoveFriendRequest, RenameRequest, SayRequest,
+    SayResponse, SocialEvent,
 };
 
 /// Longest message, in characters.
@@ -39,6 +41,7 @@ pub struct SocialServiceImpl {
     pub locations: LocationStore,
     pub sheets: SheetStore,
     pub groups: GroupStore,
+    pub friends: FriendStore,
     pub battles: Battles,
     pub post: Post,
     pub cluster: Cluster,
@@ -150,6 +153,51 @@ impl SocialServiceImpl {
     async fn group(&self, player: i64) -> Result<Response<Group>, Status> {
         let group = self.read_group(player).await.map_err(storage_failed)?;
         Ok(Response::new(group))
+    }
+
+    /// The player's friends as they see them.
+    async fn list_friends(&self, player: i64) -> Result<Response<Friends>, Status> {
+        let friends = self.read_friends(player).await.map_err(storage_failed)?;
+        Ok(Response::new(friends))
+    }
+
+    async fn read_friends(&self, player: i64) -> Result<Friends, sqlx::Error> {
+        let ties = self.friends.list(player).await?;
+        let numbers: Vec<_> = ties.iter().map(|(number, _)| *number).collect();
+        let players = self.accounts.by_number(&numbers).await?;
+        let ties: HashMap<_, _> = ties.into_iter().collect();
+        let (mut friends, mut requests, mut asked) = (Vec::new(), Vec::new(), Vec::new());
+        for (subject, player) in players {
+            match ties[&player.number] {
+                Tie::Friend => friends.push((subject, player)),
+                Tie::AsksPlayer => requests.push(player.into()),
+                Tie::Asked => asked.push(player.into()),
+            }
+        }
+        let subjects: Vec<_> = friends.iter().map(|(subject, _)| subject.clone()).collect();
+        let mut present = self.locations.present_among(&subjects).await?;
+        let levels = self.sheets.levels(&subjects).await?;
+        let friend = |(subject, player): (String, Player)| {
+            let standing = present.remove(&subject);
+            Friend {
+                player: Some(player.into()),
+                level: levels.get(&subject).copied().unwrap_or(1),
+                zone_id: standing.map(|s| s.spot.zone.id.into()).unwrap_or_default(),
+                in_battle: standing.is_some_and(|s| s.battle.is_some()),
+            }
+        };
+        Ok(Friends {
+            friends: friends.into_iter().map(friend).collect(),
+            requests,
+            asked,
+        })
+    }
+
+    /// Let both see that they are friends now, or no more. Also the player's
+    /// other clients.
+    async fn friends_changed(&self, player: i64, other: i64) {
+        let changed = Event::FriendsChanged(FriendsChanged {});
+        self.tell(vec![player, other], changed).await;
     }
 
     /// How to join a battle, if it waits for that.
@@ -331,6 +379,64 @@ impl SocialService for SocialServiceImpl {
             self.tell(told, Event::GroupChanged(GroupChanged {})).await;
         }
         self.group(player.number).await
+    }
+
+    async fn get_friends(
+        &self,
+        request: Request<GetFriendsRequest>,
+    ) -> Result<Response<Friends>, Status> {
+        let (_, player) = self.caller(&request).await?;
+        self.list_friends(player.number).await
+    }
+
+    async fn ask_friend(
+        &self,
+        request: Request<AskFriendRequest>,
+    ) -> Result<Response<Friends>, Status> {
+        let (_, player) = self.caller(&request).await?;
+        self.patience.spend(player.number, Instant::now())?;
+        let name = request.into_inner().name;
+        let name = name.trim();
+        let found = self.accounts.find(name).await.map_err(storage_failed)?;
+        let (_, other) =
+            found.ok_or_else(|| Status::not_found(format!("nobody is called {name}")))?;
+        if other.number == player.number {
+            return Err(Status::invalid_argument("you cannot be your own friend"));
+        }
+        let asked = self.friends.ask(player.number, other.number).await;
+        match asked.map_err(storage_failed)? {
+            Asked::Changed => self.friends_changed(player.number, other.number).await,
+            Asked::Same => {}
+            Asked::Full => return Err(Status::failed_precondition("you have too many friends")),
+        }
+        self.list_friends(player.number).await
+    }
+
+    async fn accept_friend(
+        &self,
+        request: Request<AcceptFriendRequest>,
+    ) -> Result<Response<Friends>, Status> {
+        let (_, player) = self.caller(&request).await?;
+        let other = request.into_inner().number as i64;
+        let accepted = self.friends.accept(player.number, other).await;
+        if !accepted.map_err(storage_failed)? {
+            return Err(Status::not_found("they do not ask any more"));
+        }
+        self.friends_changed(player.number, other).await;
+        self.list_friends(player.number).await
+    }
+
+    async fn remove_friend(
+        &self,
+        request: Request<RemoveFriendRequest>,
+    ) -> Result<Response<Friends>, Status> {
+        let (_, player) = self.caller(&request).await?;
+        let other = request.into_inner().number as i64;
+        let removed = self.friends.remove(player.number, other).await;
+        if removed.map_err(storage_failed)? {
+            self.friends_changed(player.number, other).await;
+        }
+        self.list_friends(player.number).await
     }
 
     type ListenStream = Pin<Box<dyn Stream<Item = Result<SocialEvent, Status>> + Send>>;

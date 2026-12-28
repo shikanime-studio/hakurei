@@ -1,13 +1,14 @@
-//! The client's link to the other players: its own name, what is said, and the
-//! group. It runs from sign-in until the app closes.
+//! The client's link to the other players: its own name, what is said, the group
+//! and the friends. It runs from sign-in until the app closes.
 
 use std::time::Duration;
 
 use hakurei_client::world::social_service_client::SocialServiceClient;
 use hakurei_client::world::{
-    AnswerInvitationRequest, GetGroupRequest, GetProfileRequest, Group, InviteRequest,
-    LeaveGroupRequest, ListenRequest, Player, RenameRequest, SayRequest, SocialEvent, say_request,
-    social_event::Event,
+    AcceptFriendRequest, AnswerInvitationRequest, AskFriendRequest, Friends, FriendsChanged,
+    GetFriendsRequest, GetGroupRequest, GetProfileRequest, Group, GroupChanged, InviteRequest,
+    LeaveGroupRequest, ListenRequest, Player, RemoveFriendRequest, RenameRequest, SayRequest,
+    SocialEvent, say_request, social_event::Event,
 };
 use tokio::sync::mpsc;
 use tokio::time::MissedTickBehavior;
@@ -19,6 +20,8 @@ const RETRY_AFTER: Duration = Duration::from_secs(2);
 /// How often to ask where the others of the group are, and which invitations
 /// are still open. Nothing tells the client about either.
 const GROUP_EVERY: Duration = Duration::from_secs(3);
+/// How often to ask which friends are in the game.
+const FRIENDS_EVERY: Duration = Duration::from_secs(15);
 
 pub enum SocialCommand {
     Say {
@@ -30,6 +33,11 @@ pub enum SocialCommand {
     /// Whose invitation, by number, and whether to join them.
     Answer(u64, bool),
     LeaveGroup,
+    /// By name. Agrees if they asked first.
+    AskFriend(String),
+    /// By number.
+    AcceptFriend(u64),
+    RemoveFriend(u64),
 }
 
 pub enum SocialUpdate {
@@ -39,6 +47,10 @@ pub enum SocialUpdate {
     Event(SocialEvent),
     /// The player's group and invitations, whenever they may have changed.
     Group(Group),
+    /// The player's friends, whenever they may have changed.
+    Friends(Friends),
+    /// The player asked somebody to be friends, or agreed.
+    AskedFriend(String, Friends),
     /// The server has passed on an invitation to this player.
     Invited(String),
     /// The server did not do what the player asked for.
@@ -80,29 +92,55 @@ pub fn spawn(
                         let events = client.listen(ListenRequest {}).await?.into_inner();
                         let me = client.get_profile(GetProfileRequest {}).await?.into_inner();
                         let group = client.get_group(GetGroupRequest {}).await?.into_inner();
-                        Ok::<_, tonic::Status>((events, me, group))
+                        let friends = client.get_friends(GetFriendsRequest {}).await?;
+                        Ok::<_, tonic::Status>((events, me, group, friends.into_inner()))
                     };
                     match listen().await {
-                        Ok((mut events, me, group)) => {
+                        Ok((mut events, me, group, friends)) => {
                             heard = true;
                             let _ = updates.send(SocialUpdate::Me(me));
                             let mut watched = is_anybody(&group);
                             let _ = updates.send(SocialUpdate::Group(group));
+                            let mut befriended = !friends.friends.is_empty();
+                            let _ = updates.send(SocialUpdate::Friends(friends));
+                            let mut greet = tokio::time::interval(FRIENDS_EVERY);
+                            greet.set_missed_tick_behavior(MissedTickBehavior::Delay);
                             let mut look = tokio::time::interval(GROUP_EVERY);
                             look.set_missed_tick_behavior(MissedTickBehavior::Delay);
                             loop {
-                                let event = tokio::select! {
+                                let changed = tokio::select! {
                                     event = events.message() => match event {
-                                        Ok(Some(event)) => Some(event),
+                                        Ok(Some(event)) => event,
                                         _ => break,
                                     },
-                                    _ = look.tick(), if watched => None,
+                                    _ = look.tick(), if watched => SocialEvent {
+                                        event: Some(Event::GroupChanged(GroupChanged {})),
+                                    },
+                                    _ = greet.tick(), if befriended => SocialEvent {
+                                        event: Some(Event::FriendsChanged(FriendsChanged {})),
+                                    },
                                 };
-                                if let Some(event) = event
-                                    && !matches!(event.event, Some(Event::GroupChanged(_)))
-                                {
-                                    let _ = updates.send(SocialUpdate::Event(event));
-                                    continue;
+                                match changed.event {
+                                    Some(Event::GroupChanged(_)) => {}
+                                    Some(Event::FriendsChanged(_)) => {
+                                        match client.get_friends(GetFriendsRequest {}).await {
+                                            Ok(friends) => {
+                                                let friends = friends.into_inner();
+                                                befriended = !friends.friends.is_empty();
+                                                let _ =
+                                                    updates.send(SocialUpdate::Friends(friends));
+                                            }
+                                            Err(e) => {
+                                                befriended = true;
+                                                eprintln!("social: {}", e.message());
+                                            }
+                                        }
+                                        continue;
+                                    }
+                                    _ => {
+                                        let _ = updates.send(SocialUpdate::Event(changed));
+                                        continue;
+                                    }
                                 }
                                 match client.get_group(GetGroupRequest {}).await {
                                     Ok(group) => {
@@ -147,6 +185,21 @@ pub fn spawn(
                             let answer = AnswerInvitationRequest { from, accept };
                             let group = client.answer_invitation(answer).await;
                             group.map(|group| Some(SocialUpdate::Group(group.into_inner())))
+                        }
+                        SocialCommand::AskFriend(name) => {
+                            let request = AskFriendRequest { name: name.clone() };
+                            let asked = client.ask_friend(request).await;
+                            asked.map(|r| Some(SocialUpdate::AskedFriend(name, r.into_inner())))
+                        }
+                        SocialCommand::AcceptFriend(number) => {
+                            let friends = client.accept_friend(AcceptFriendRequest { number });
+                            let friends = friends.await;
+                            friends.map(|r| Some(SocialUpdate::Friends(r.into_inner())))
+                        }
+                        SocialCommand::RemoveFriend(number) => {
+                            let friends = client.remove_friend(RemoveFriendRequest { number });
+                            let friends = friends.await;
+                            friends.map(|r| Some(SocialUpdate::Friends(r.into_inner())))
                         }
                         SocialCommand::LeaveGroup => {
                             let group = client.leave_group(LeaveGroupRequest {}).await;

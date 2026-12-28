@@ -442,6 +442,7 @@ impl ZoneMap {
             number: *number,
             name: name.clone(),
             cell: Some(walker.goal()),
+            here: true,
             at: position,
         })
     }

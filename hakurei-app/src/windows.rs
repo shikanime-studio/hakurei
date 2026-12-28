@@ -27,6 +27,7 @@ pub enum Window {
     Cards,
     Map,
     Journal,
+    Friends,
     Help,
     Menu,
 }
@@ -64,6 +65,7 @@ pub const BAR: &[Entry] = &[
     entry(Window::Cards, "Spell cards", "k", "K", Icon::Cards),
     entry(Window::Map, "Map", "m", "M", Icon::Map),
     entry(Window::Journal, "Journal", "j", "J", Icon::Book),
+    entry(Window::Friends, "Friends", "o", "O", Icon::Friends),
     entry(Window::Help, "How to play", "h", "H", Icon::Help),
     entry(Window::Menu, "Menu", "escape", "Esc", Icon::Menu),
 ];
@@ -113,7 +115,7 @@ const STEPS_TO_PLAY: &[(&str, &str)] = &[
     (
         "Talk",
         "Press Enter to talk to everyone near. Click a player to whisper, or to invite them to \
-         your group.",
+         your group or your friends.",
     ),
     (
         "Challenge",
@@ -225,7 +227,7 @@ impl Shell {
             let open = self.window == Some(entry.window);
             div()
                 .id(entry.title)
-                .w(px(88.0))
+                .w(px(76.0))
                 .py_1()
                 .flex()
                 .flex_col()
@@ -237,7 +239,7 @@ impl Shell {
                 .child(
                     div()
                         .relative()
-                        .w(px(84.0))
+                        .w(px(72.0))
                         .flex()
                         .justify_center()
                         .children(entry.icon.image(26.0).map(|i| img(i).size(px(26.0))))
@@ -297,6 +299,7 @@ impl Shell {
             Window::Cards => self.deck_view.clone().into_any_element(),
             Window::Map => self.zone_view.update(cx, |zone, cx| zone.large_map(cx)),
             Window::Journal => self.journal(cx),
+            Window::Friends => self.friends_view.clone().into_any_element(),
             Window::Help => how_to_play(),
             Window::Menu => self.menu(cx),
         }

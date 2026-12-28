@@ -28,7 +28,7 @@ const GROUP: u32 = 0x9fdc8f;
 
 const HELP: &str = "Type to talk to everyone near. /w Name text whispers to one player. \
                     /g Text talks to your group. /invite Name asks a player to join it. \
-                    /leave leaves it. /name NewName changes your name.";
+                    /leave leaves it. /friend Name asks to be friends. /name NewName changes your name.";
 
 /// One entry of the log. A click on the name starts a whisper.
 struct Entry {
@@ -75,6 +75,7 @@ enum Line {
     Group(String),
     Invite(String),
     Leave,
+    Friend(String),
     Help,
 }
 
@@ -106,6 +107,7 @@ impl Line {
             }
             "g" | "group" if !rest.is_empty() => Self::Group(rest.into()),
             "invite" if !rest.is_empty() => Self::Invite(rest.into()),
+            "friend" if !rest.is_empty() => Self::Friend(rest.into()),
             "leave" => Self::Leave,
             "name" if !rest.is_empty() => Self::Name(rest.into()),
             _ => Self::Help,
@@ -181,13 +183,13 @@ impl Chat {
                 }
                 // The link asks for the group instead, and `None` is from a
                 // newer server.
-                Some(Event::GroupChanged(_)) | None => {}
+                Some(Event::GroupChanged(_) | Event::FriendsChanged(_)) | None => {}
             },
             SocialUpdate::Invited(name) => {
                 self.add(Entry::note(format!("You asked {name} to join you.")));
             }
-            // For the group panel.
-            SocialUpdate::Group(_) => {}
+            // For their panels.
+            SocialUpdate::Group(_) | SocialUpdate::Friends(_) | SocialUpdate::AskedFriend(..) => {}
             SocialUpdate::Refused(why) => self.add(Entry::note(why)),
             SocialUpdate::Silent => self.add(Entry::note("You cannot hear the others any more.")),
         }
@@ -236,6 +238,7 @@ impl Chat {
                 to: To::Group(ToGroup {}),
             },
             Some(Line::Invite(name)) => SocialCommand::Invite(name),
+            Some(Line::Friend(name)) => SocialCommand::AskFriend(name),
             Some(Line::Leave) => SocialCommand::LeaveGroup,
             Some(Line::Name(name)) => SocialCommand::Rename(name),
         };
@@ -353,6 +356,7 @@ mod tests {
                 "/invite Traveller 12",
                 Some(Line::Invite("Traveller 12".into())),
             ),
+            ("/friend Ann", Some(Line::Friend("Ann".into()))),
             ("/leave", Some(Line::Leave)),
             ("/name", Some(Line::Help)),
             ("/dance", Some(Line::Help)),
