@@ -268,8 +268,12 @@ impl BattleService for BattleServiceImpl {
         {
             return cluster::answer(peer.battle().reset(cluster::forward(request)).await);
         }
+        let sheet = self.sheets.load(&subject).await.map_err(|e| {
+            tracing::error!(error = %e, "loading the sheet failed");
+            Status::unavailable("storage failed, try again")
+        })?;
         self.battles
-            .restart(request.get_ref().battle_id, subject)
+            .restart(request.get_ref().battle_id, subject, sheet.losses)
             .await?;
         Ok(Response::new(ResetResponse {}))
     }

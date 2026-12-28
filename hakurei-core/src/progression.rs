@@ -60,6 +60,12 @@ fn point_bonus(base: u32, pts: u32) -> u32 {
     (base * 7 * pts / 100).max(pts)
 }
 
+/// Spell points a player of `level` may spend on one character's deck: one per
+/// level gained. Without a limit, 3 points in every card cost nothing.
+pub fn spell_point_allowance(level: u32) -> u32 {
+    level.saturating_sub(1)
+}
+
 /// #183 slice 1: spell-point build overlay. `points` maps a kit card index
 /// to invested points (cap 5). Effects (#316-normalized):
 /// - Damage/Drain/Glyph: +7% per point (it33 panel rate cut; was +20%),
@@ -131,6 +137,8 @@ pub struct CharacterSheet {
     pub level: u32,
     /// Repeat counter per scenario for the diminishing grant (session-scope).
     pub scenario_plays: HashMap<String, u32>,
+    /// Recent losses per scenario, which make its enemies easier.
+    pub scenario_losses: HashMap<String, u32>,
 }
 
 impl CharacterSheet {
@@ -140,6 +148,7 @@ impl CharacterSheet {
             xp: 0,
             level: 1,
             scenario_plays: HashMap::new(),
+            scenario_losses: HashMap::new(),
         }
     }
 
@@ -187,18 +196,30 @@ pub fn kit_tier_for_level(level: u32) -> usize {
     }
 }
 
-/// #364: the enemy-side difficulty rung a player level meets — the gate's
-/// L1/L3/L7 rungs. Lives beside `kit_tier_for_level` so the server spawn
-/// path and the leveled_balance gate always agree on which rung a level
-/// maps to: levels 1-2 fight the authored intro field, 3-6 the mid ladder,
-/// 7+ the endgame field (enemy bulk/boss factor/ambush tables in
-/// `hakurei_content::tier_scaling`).
+/// #364: the enemy-side difficulty rung a player level meets. Lives beside
+/// `kit_tier_for_level` so the server spawn path and the balance tests always
+/// agree on which rung a level maps to. Rungs 5 and 9 answer the player's third
+/// card and the level 9 milestone; the leveled_balance gate measures 1, 3 and 7.
+/// The tables are in `hakurei_content::tier_scaling`.
 pub fn enemy_tier_for_level(level: u32) -> u32 {
     match level {
         0..=2 => 1,
-        3..=6 => 3,
-        _ => 7,
+        3..=4 => 3,
+        5..=6 => 5,
+        7..=8 => 7,
+        _ => 9,
     }
+}
+
+/// Losses remembered per scenario. More would only keep a fight easy for longer
+/// once the player starts winning it.
+const MAX_RECENT_LOSSES: u32 = 4;
+
+/// How many steps easier a fight gets for a player with this many recent losses
+/// in it: none for the first loss, then one per loss, up to 3.
+/// `hakurei_content::tier_scaling` decides what a step is.
+pub fn easing_steps(recent_losses: u32) -> u32 {
+    recent_losses.saturating_sub(1).min(3)
 }
 
 /// Why a declared deck (#401) was rejected. Rendered into the join
@@ -361,6 +382,16 @@ pub fn record_battle(sheet: &mut CharacterSheet, outcome: &BattleOutcome) -> (u6
         .or_insert(0);
     let grant = grant_for(outcome.outcome, *plays);
     *plays += 1;
+    // A win takes back one loss only, so the fight stays near the difficulty
+    // the player can just beat. A draw does not get them past it either.
+    let losses = sheet
+        .scenario_losses
+        .entry(outcome.scenario.clone())
+        .or_insert(0);
+    *losses = match outcome.outcome {
+        Outcome::Win => losses.saturating_sub(1),
+        Outcome::Loss | Outcome::Draw => (*losses + 1).min(MAX_RECENT_LOSSES),
+    };
     let levels = sheet.apply_xp(grant);
     (grant, levels)
 }
@@ -470,6 +501,32 @@ mod tests {
             16,
             "deep loss follows the capped win tail"
         );
+    }
+
+    #[test]
+    fn repeated_losses_ease_one_fight() {
+        let mut s = CharacterSheet::new("p");
+        let mut play = |outcome, scenario: &str| {
+            let scenario = scenario.to_string();
+            record_battle(&mut s, &BattleOutcome { outcome, scenario });
+            let losses = |name| s.scenario_losses.get(name).copied().unwrap_or(0);
+            (easing_steps(losses("a")), easing_steps(losses("b")))
+        };
+        assert_eq!(play(Outcome::Loss, "a"), (0, 0), "one loss is no trend");
+        assert_eq!(play(Outcome::Loss, "a"), (1, 0), "only this fight eases");
+        assert_eq!(play(Outcome::Draw, "a"), (2, 0));
+        assert_eq!(play(Outcome::Loss, "a"), (3, 0));
+        assert_eq!(play(Outcome::Loss, "a"), (3, 0), "there is a floor");
+        assert_eq!(play(Outcome::Win, "a"), (2, 0), "a win takes one step back");
+        assert_eq!(play(Outcome::Win, "b"), (2, 0));
+    }
+
+    #[test]
+    fn spell_points_come_from_levels() {
+        assert_eq!(spell_point_allowance(0), 0);
+        assert_eq!(spell_point_allowance(1), 0);
+        assert_eq!(spell_point_allowance(2), 1);
+        assert_eq!(spell_point_allowance(7), 6);
     }
 
     /// #184 slice 2: milestone bonuses are monotone and gated at L7/L9.

@@ -12,12 +12,14 @@
 //! diff on landing) and the live join applies the same tables through
 //! `progression::enemy_tier_for_level`.
 //!
-//! `tier` is the gate's difficulty rung (1 / 3 / 7), NOT the kit tier —
+//! `tier` is the difficulty rung (1 / 3 / 5 / 7 / 9; the gate measures 1, 3 and
+//! 7), NOT the kit tier —
 //! kit tiers cap card WIDTH only; these rungs also scale enemy HP, budgets
 //! and phase depth.
 
+use hakurei_core::progression::enemy_tier_for_level;
 use hakurei_core::world::character::{
-    CIRNO, FACTION_FOREST, FACTION_HAKUREI, FACTION_SDM, Spellcard,
+    CIRNO, FACTION_FOREST, FACTION_HAKUREI, FACTION_SDM, REMILIA, SpellEffect, Spellcard,
 };
 use hakurei_core::world::grid::Coord;
 use hakurei_core::world::types::{KitSpec, World};
@@ -80,6 +82,51 @@ fn mob_tier_kit(class: hakurei_core::world::character::ClassId, tier: u32) -> Ki
     }
 }
 
+/// The rungs of the ladder, easiest first.
+const RUNGS: [u32; 5] = [1, 3, 5, 7, 9];
+
+/// Enemy HP and damage taken off per easing step, in percent.
+const EASING_PCT: u32 = 20;
+
+/// Apply the rung for a player's `level`, made easier by `steps` (see
+/// `hakurei_core::progression::easing_steps`).
+///
+/// A step goes down one rung, and takes 20% off enemy HP and damage: the lower
+/// rung alone would do nothing for a new player, and less HP alone does not
+/// help a slow player against a boss.
+pub fn apply_enemy_scaling(w: &mut World, level: u32, steps: u32, scenario: &str) {
+    let level_tier = enemy_tier_for_level(level);
+    let rung = RUNGS.iter().position(|t| *t == level_tier).unwrap_or(0);
+    let tier = RUNGS[rung.saturating_sub(steps as usize)];
+    apply_enemy_tier_scaling(w, tier, scenario);
+
+    let pct = 100 - EASING_PCT * steps.min(3);
+    let ease = |n: &mut u32| *n = (*n * pct / 100).max(1);
+    let foes = w.entities.values_mut();
+    for foe in foes.filter(|e| !is_player_team(e.faction)) {
+        ease(&mut foe.max_hp);
+        foe.hp = foe.max_hp;
+        for card in &mut foe.spellcard_set {
+            ease_card(card, ease);
+        }
+    }
+    for phases in w.boss_phases.values_mut() {
+        phases.hp_thresholds.iter_mut().for_each(ease);
+        for card in phases.cards.iter_mut().flatten() {
+            ease_card(card, ease);
+        }
+    }
+}
+
+fn ease_card(card: &mut Spellcard, ease: impl Fn(&mut u32)) {
+    match &mut card.effect {
+        SpellEffect::Damage(damage)
+        | SpellEffect::Drain(damage)
+        | SpellEffect::Glyph { damage, .. } => ease(damage),
+        SpellEffect::Freeze | SpellEffect::Push(_) | SpellEffect::Pull(_) => {}
+    }
+}
+
 /// HP of a boss's guards, as a share of what the same mob has without a boss.
 const GUARD_HP_PCT: u32 = 70;
 
@@ -106,10 +153,13 @@ pub fn apply_enemy_tier_scaling(w: &mut World, tier: u32, scenario: &str) {
     // scenario's `hp_override` (Remilia's 220) is an authored design number
     // with phase thresholds tuned against it, so bosses scale by FACTOR and
     // mobs by the flat bulk table.
+    // Rung 5 has more HP than rung 7 because its mobs keep their level 1 kit.
     let (mob_bulk, boss_factor): (u32, u32) = match tier {
         0..=2 => (100, 100),
-        3..=6 => (125, 115),
-        _ => (140, 125),
+        3..=4 => (125, 115),
+        5..=6 => (150, 150),
+        7..=8 => (140, 125),
+        _ => (165, 150),
     };
     // SDM gatekeeper threat coupling (#389): after the mansion's one losable
     // cell vanished, the marquee raid had become the SAFEST named scenario —
@@ -120,8 +170,10 @@ pub fn apply_enemy_tier_scaling(w: &mut World, tier: u32, scenario: &str) {
     let is_sdm = scenario == "scarlet_devil_mansion";
     let sdm_boss_factor: u32 = match tier {
         0..=2 => 100,
-        3..=6 => 150,
-        _ => 180,
+        3..=4 => 150,
+        5..=6 => 165,
+        7..=8 => 220,
+        _ => 235,
     };
     let sdm_boss_budget: Option<(u32, u32)> = match tier {
         0..=2 => None,
@@ -193,14 +245,40 @@ pub fn apply_enemy_tier_scaling(w: &mut World, tier: u32, scenario: &str) {
         3..=6 => 3,
         _ => 4,
     };
+    // A Remilia without phases would have no card to dodge.
+    if !is_sdm {
+        for e in w.entities.values_mut().filter(|e| e.class == REMILIA) {
+            e.spellcard_set
+                .push(crate::boss_attachments::star_of_david());
+        }
+    }
     crate::attach_boss_phases(w, boss_phase_count);
+
+    // Players who leave the marked cells never pay for this, so it raises the
+    // price of ignoring declared cards rather than the length of the fight.
+    let declared_pct = match tier {
+        0..=4 => 100,
+        5..=6 => 125,
+        7..=8 => 150,
+        _ => 175,
+    };
+    let opening = w
+        .entities
+        .values_mut()
+        .filter(|e| !is_player_team(e.faction))
+        .flat_map(|e| &mut e.spellcard_set);
+    let phases = w.boss_phases.values_mut().flat_map(|b| &mut b.cards);
+    for card in opening.chain(phases.flatten()).filter(|c| c.declared) {
+        if let SpellEffect::Damage(damage) = &mut card.effect {
+            *damage = *damage * declared_pct / 100;
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::scenarios::find_scenario;
-    use hakurei_core::progression::enemy_tier_for_level;
 
     fn scaled(scenario: &str, tier: u32) -> World {
         let mut w = find_scenario(scenario).build().expect("scenario builds");
@@ -293,8 +371,59 @@ mod tests {
         assert_eq!(enemy_tier_for_level(1), 1);
         assert_eq!(enemy_tier_for_level(2), 1);
         assert_eq!(enemy_tier_for_level(3), 3);
-        assert_eq!(enemy_tier_for_level(6), 3);
+        assert_eq!(enemy_tier_for_level(4), 3);
+        assert_eq!(enemy_tier_for_level(5), 5);
         assert_eq!(enemy_tier_for_level(7), 7);
-        assert_eq!(enemy_tier_for_level(59), 7);
+        assert_eq!(enemy_tier_for_level(8), 7);
+        assert_eq!(enemy_tier_for_level(59), 9);
+    }
+
+    #[test]
+    fn easing_goes_below_the_first_rung_and_keeps_phases_in_range() {
+        let eased = |level, steps| {
+            let name = "scarlet_devil_mansion";
+            let mut w = find_scenario(name).build().unwrap();
+            apply_enemy_scaling(&mut w, level, steps, name);
+            w
+        };
+        assert_eq!(eased(7, 0), scaled("scarlet_devil_mansion", 7));
+        assert_eq!(eased(1, 0).entities[&2].max_hp, 220);
+        assert_eq!(eased(1, 3).entities[&2].max_hp, 88);
+        assert_eq!(eased(1, 3).entities[&0], eased(1, 0).entities[&0]);
+        for steps in 0..=3 {
+            let w = eased(9, steps);
+            let mut above = w.entities[&2].max_hp;
+            for &threshold in &w.boss_phases[&2].hp_thresholds {
+                assert!(threshold < above, "phases stay in order");
+                above = threshold;
+            }
+        }
+    }
+
+    /// The strongest declared card each rung puts in front of the party.
+    #[test]
+    fn declared_cards_hit_harder_on_higher_rungs() {
+        for scenario in ["bamboo_forest", "scarlet_devil_mansion"] {
+            let strongest = |tier| {
+                let w = scaled(scenario, tier);
+                let opening = w.entities.values().flat_map(|e| &e.spellcard_set);
+                let phases = w
+                    .boss_phases
+                    .values()
+                    .flat_map(|b| b.cards.iter().flatten());
+                opening
+                    .chain(phases)
+                    .filter(|c| c.declared && !c.name.contains("Final Spark"))
+                    .filter_map(|c| match c.effect {
+                        SpellEffect::Damage(d) => Some(d),
+                        _ => None,
+                    })
+                    .max()
+                    .expect("a boss has a declared card")
+            };
+            let ladder = [1, 3, 5, 7, 9].map(strongest);
+            assert!(ladder.is_sorted() && ladder[1] < ladder[2], "{ladder:?}");
+            assert!(ladder[4] < 100, "one card must not take a full health bar");
+        }
     }
 }
