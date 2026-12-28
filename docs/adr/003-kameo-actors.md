@@ -30,7 +30,7 @@ distribution. Trials with Kameo 0.22.2 showed two gaps:
 
 ## Consequences
 
-- Kameo is a dependency of `hakurei-server` only. `hakurei-core` has no actors
+- Kameo is a dependency of `hakurei-gameserver` only (ADR-0015). `hakurei-core` has no actors
   and no async runtime.
 - Moving state between nodes and recovering from a lost node are Hakurei's own
   code, not Kameo's.

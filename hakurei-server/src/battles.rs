@@ -1,394 +1,305 @@
-//! The battles this server is running.
+//! Hakurei's battles as rooms of the game server SDK: what a player can ask of
+//! one, when the server acts, and what a battle changes outside itself.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::collections::{BTreeMap, HashMap};
+use std::time::Duration;
 
-use hakurei_core::world::Command;
+use hakurei_core::progression::{BattleOutcome, Outcome};
+use hakurei_core::world::character::ClassId;
 use hakurei_core::world::types::{EntityId, KitSpec};
-use kameo::actor::{ActorRef, Spawn as _};
-use kameo::error::SendError;
-use kameo::message::Message;
-use tokio::sync::{OnceCell, watch};
+use hakurei_core::world::{self, Event, ai, step};
+use hakurei_gameserver::{Command, Game, Rooms, Step, StoreError};
+use sqlx::PgConnection;
 
 use crate::accounts::Player;
-use crate::battle::{
-    Battle, BattleActor, BattleArgs, BattleError, BattleState, Begin, Claim, Leave, Play, Restart,
-    Seat, Seats, StoryStep,
-};
-use crate::battle_store::{BattleStore, StoreError};
-use crate::cluster::Cluster;
-use crate::locations::Spot;
+use crate::battle::{Battle, BattleError};
+use crate::locations::{LocationStore, Spot};
+use crate::obs;
+use crate::sheet::SheetStore;
+use crate::story::StoryStore;
 
-/// A battle leaves memory after this long without a request or a subscriber.
-const IDLE_AFTER: Duration = Duration::from_secs(30 * 60);
-const SWEEP_EVERY: Duration = Duration::from_secs(60);
+pub type Battles = Rooms<BattleRules>;
 
-/// A battle that is in memory.
-#[derive(Clone)]
-struct Running {
-    actor: ActorRef<BattleActor>,
-    view: watch::Receiver<Arc<BattleState>>,
-    last_used: Arc<Mutex<Instant>>,
-    /// The claim this server made when it loaded the battle.
-    claim: i64,
+/// What battles share.
+pub struct BattleRules {
+    /// Pause before the server plays a turn, so a player can follow it.
+    pub ai_pace: Duration,
+    pub sheets: SheetStore,
+    pub story: StoryStore,
+    pub locations: LocationStore,
 }
 
-/// A live view of a battle: its current state, then every saved change. While
-/// it is held, the battle stays in memory.
-pub struct BattleView {
-    pub state: watch::Receiver<Arc<BattleState>>,
-    _in_use: Arc<Mutex<Instant>>,
+/// What a battle changes in the world around it.
+pub enum Effect {
+    /// Its creator started it at an encounter, and cannot leave before it ends.
+    Started(Spot),
+    /// This subject joins its creator, and is tied to it from now on.
+    Joined(String),
+    /// This subject gives up, and the others play on.
+    Left(String),
+    /// It is over, and this is how for each player.
+    Ended(BTreeMap<String, BattleOutcome>),
 }
 
-struct Inner {
-    store: BattleStore,
-    cluster: Cluster,
-    ai_pace: Duration,
-    /// One cell per battle, so concurrent requests load a battle once and a
-    /// slow load holds up only its own battle.
-    running: Mutex<HashMap<u64, Arc<OnceCell<Running>>>>,
+type StepOf<R> = Result<Step<R, Effect>, BattleError>;
+
+/// The story step that this result wins. A battle fought outside the story wins
+/// none, even with the same opponents.
+fn won_step<'a>(battle: &'a Battle, outcome: &BattleOutcome) -> Option<&'a str> {
+    let step = battle.state.story_step.as_deref()?;
+    (outcome.outcome == Outcome::Win).then_some(step)
 }
 
-/// Starts battles and passes requests to their actors, loading saved battles on
-/// demand. It answers for any battle it is asked about; `cluster` decides which
-/// ones it should be asked about.
-#[derive(Clone)]
-pub struct Battles {
-    inner: Arc<Inner>,
+impl BattleRules {
+    fn credit_in_memory(&self, battle: &Battle, results: &BTreeMap<String, BattleOutcome>) {
+        for (subject, outcome) in results {
+            self.sheets.credit_in_memory(subject, outcome);
+            if let Some(step) = won_step(battle, outcome) {
+                self.story.credit_in_memory(subject, step);
+            }
+            if outcome.outcome == Outcome::Loss {
+                self.locations.retreat_in_memory(subject);
+            }
+        }
+    }
 }
 
-impl Battles {
-    pub fn new(store: BattleStore, ai_pace: Duration, cluster: Cluster) -> Self {
-        let inner = Arc::new(Inner {
-            store,
-            cluster: cluster.clone(),
-            ai_pace,
-            running: Mutex::default(),
-        });
-        let weak = Arc::downgrade(&inner);
-        tokio::spawn(async move {
-            let mut ticks = tokio::time::interval(SWEEP_EVERY);
-            for n in 0u64.. {
-                ticks.tick().await;
-                let Some(inner) = weak.upgrade() else { break };
-                unload_idle(&inner, IDLE_AFTER).await;
-                if n % 60 == 0 {
-                    if let Err(e) = inner.store.delete_abandoned().await {
-                        tracing::warn!(error = %e, "could not delete abandoned battles");
+impl Game for BattleRules {
+    type Room = Battle;
+    type Effect = Effect;
+    type Error = BattleError;
+
+    /// A player is paid, free to walk again, and at the shrine after a defeat,
+    /// exactly when the end of the battle is on record.
+    async fn settle(
+        &self,
+        id: u64,
+        battle: &Battle,
+        effect: &Effect,
+        db: Option<&mut PgConnection>,
+    ) -> Result<(), StoreError<BattleError>> {
+        let Some(db) = db else {
+            // Without a database, nobody is tied to a battle.
+            if let Effect::Ended(results) = effect {
+                self.credit_in_memory(battle, results);
+            }
+            return Ok(());
+        };
+        let creator = &battle.state.creator;
+        match effect {
+            Effect::Started(at) => {
+                if !LocationStore::engage(db, creator, *at, id).await? {
+                    return Err(StoreError::Refused(BattleError::Engaged));
+                }
+            }
+            Effect::Joined(subject) => {
+                if !LocationStore::join(db, subject, creator, id).await? {
+                    return Err(StoreError::Refused(BattleError::TooFar));
+                }
+            }
+            Effect::Left(subject) => {
+                LocationStore::release(db, subject, id, true).await?;
+            }
+            Effect::Ended(results) => {
+                // Ordered by subject, so two battles that end together lock the
+                // rows they share in the same order.
+                for (subject, outcome) in results {
+                    SheetStore::credit(db, subject, outcome).await?;
+                    if let Some(step) = won_step(battle, outcome) {
+                        StoryStore::credit(db, subject, step).await?;
                     }
+                    let lost = outcome.outcome == Outcome::Loss;
+                    LocationStore::release(db, subject, id, lost).await?;
                 }
             }
-        });
-        let weak = Arc::downgrade(&inner);
-        tokio::spawn(async move {
-            loop {
-                cluster.next_beat().await;
-                let Some(inner) = weak.upgrade() else { break };
-                unload_moved(&inner).await;
-            }
-        });
-        Self { inner }
-    }
-
-    /// Save and start a battle. Returns its id. `at` is the encounter its
-    /// creator stands at and cannot leave before it ends; practice has none.
-    pub async fn create(&self, mut battle: Battle, at: Option<Spot>) -> Result<u64, BattleError> {
-        battle.state.encounter = at.is_some();
-        // Random, so that ids need no coordination between servers and knowing
-        // one means being told. The top bit stays clear for Postgres.
-        let id = rand::random_range(1..=i64::MAX as u64);
-        let claim = rand::random();
-        self.inner
-            .store
-            .create(id, claim, &battle, at)
-            .await
-            .map_err(store_failed)?;
-        // Another owner loads it with the first request.
-        if self.inner.cluster.is_mine(id) {
-            let running = self.start(id, battle, 0, claim);
-            self.inner
-                .running
-                .lock()
-                .unwrap()
-                .insert(id, Arc::new(OnceCell::from(running)));
         }
-        Ok(id)
+        Ok(())
     }
 
-    pub async fn play(
-        &self,
-        id: u64,
-        subject: String,
-        command: Command,
-    ) -> Result<bool, BattleError> {
-        self.ask(id, Play { subject, command }).await
+    fn settled(&self, battle: &Battle, effect: &Effect) {
+        if let Effect::Ended(_) = effect {
+            let winner = battle.state.world.winner.map_or(-1, i64::from);
+            obs::metrics()
+                .battles_ended
+                .add(1, &[obs::kv("winner_faction", winner)]);
+        }
     }
 
-    pub async fn claim(
-        &self,
-        id: u64,
-        subject: String,
-        player: Player,
-        class: u32,
-        kit: KitSpec,
-    ) -> Result<EntityId, BattleError> {
-        let claim = Claim {
-            subject,
-            player,
-            class,
-            kit,
+    /// The server's own turn, or else the end of a wait or of a player's turn.
+    fn timer(&self, battle: &Battle) -> Option<Duration> {
+        let state = &battle.state;
+        if state.server_acts() {
+            return Some(self.ai_pace);
+        }
+        state.time_left().filter(|_| !state.world.is_over())
+    }
+
+    fn on_timer(&self, battle: &mut Battle) -> Option<Effect> {
+        if battle.state.server_acts() {
+            let world = ai::play_turn(battle.state.world.clone());
+            return battle.advance(world, true, false).map(Effect::Ended);
+        }
+        if battle.state.waiting {
+            battle.stop_waiting();
+            return None;
+        }
+        let (world, _) = step(battle.state.world.clone(), world::Command::EndTurn);
+        battle.advance(world, true, true).map(Effect::Ended)
+    }
+}
+
+/// Apply a player's command. Replies whether the rules allowed it.
+#[derive(Clone)]
+pub struct Play {
+    pub subject: String,
+    pub command: world::Command,
+}
+
+impl Command<BattleRules> for Play {
+    type Reply = bool;
+
+    fn apply(self, _: &BattleRules, battle: &mut Battle) -> StepOf<bool> {
+        let state = &battle.state;
+        let entity = match &self.command {
+            world::Command::Move { actor, .. } => *actor,
+            world::Command::ApplySpellcard { caster, .. } => *caster,
+            world::Command::EndTurn => state.world.active_entity,
         };
-        self.ask(id, claim).await
-    }
-
-    pub async fn restart(
-        &self,
-        id: u64,
-        subject: String,
-        losses: HashMap<String, u32>,
-    ) -> Result<(), BattleError> {
-        self.ask(id, Restart { subject, losses }).await
-    }
-
-    /// Start a battle that waits for its creator's group.
-    pub async fn begin(&self, id: u64, subject: String) -> Result<(), BattleError> {
-        self.ask(id, Begin { subject }).await
-    }
-
-    /// Take a player out of a battle that others play on. False if nobody
-    /// else does.
-    pub async fn leave(&self, id: u64, subject: String) -> Result<bool, BattleError> {
-        self.ask(id, Leave { subject }).await
-    }
-
-    /// The state of a battle that waits for its creator's group.
-    pub async fn waiting(&self, id: u64) -> Result<Option<BattleState>, BattleError> {
-        self.inner.store.waiting(id).await.map_err(store_failed)
-    }
-
-    pub async fn seats(&self, id: u64) -> Result<BTreeMap<EntityId, Seat>, BattleError> {
-        self.ask(id, Seats).await
-    }
-
-    /// The story step whose duel this battle is, if any.
-    pub async fn story_step(&self, id: u64) -> Result<Option<String>, BattleError> {
-        self.ask(id, StoryStep).await
-    }
-
-    pub async fn view(&self, id: u64) -> Result<BattleView, BattleError> {
-        let running = self.running(id).await?;
-        Ok(BattleView {
-            state: running.view,
-            _in_use: running.last_used,
-        })
-    }
-
-    async fn ask<M, T>(&self, id: u64, message: M) -> Result<T, BattleError>
-    where
-        BattleActor: Message<M, Reply = Result<T, BattleError>>,
-        M: Clone + Send + Sync + 'static,
-        T: Send + 'static,
-    {
-        // A battle can be unloaded or claimed elsewhere between finding it and
-        // asking it. The message then had no effect, so asking again is safe.
-        for _ in 0..3 {
-            let running = self.running(id).await?;
-            match running.actor.ask(message.clone()).send().await {
-                Ok(reply) => return Ok(reply),
-                Err(SendError::HandlerError(BattleError::Moved)) => self.forget(id, &running),
-                Err(SendError::HandlerError(e)) => return Err(e),
-                Err(SendError::ActorNotRunning(_) | SendError::ActorStopped) => {
-                    self.forget(id, &running);
-                }
-                Err(e) => return Err(BattleError::Unavailable(e.to_string())),
-            }
+        if !state.commands(&self.subject, entity) {
+            return Err(BattleError::NotYourCharacter(entity));
         }
-        Err(BattleError::Unavailable("it is restarting".into()))
-    }
-
-    /// Drop `old` from memory, unless the battle has been loaded again since.
-    fn forget(&self, id: u64, old: &Running) {
-        let mut running = self.inner.running.lock().unwrap();
-        let current = running.get(&id).and_then(|c| c.get());
-        if current.is_some_and(|r| r.actor.id() == old.actor.id()) {
-            running.remove(&id);
+        if state.waiting {
+            return Err(BattleError::Waiting);
         }
-    }
-
-    async fn running(&self, id: u64) -> Result<Running, BattleError> {
-        let cell = {
-            let mut running = self.inner.running.lock().unwrap();
-            if running
-                .get(&id)
-                .and_then(|c| c.get())
-                .is_some_and(|r| !r.actor.is_alive())
-            {
-                running.remove(&id);
-            }
-            running.entry(id).or_default().clone()
-        };
-        let loaded = cell
-            .get_or_try_init(|| async {
-                let claim = rand::random();
-                let (battle, revision) = self
-                    .inner
-                    .store
-                    .claim(id, claim)
-                    .await
-                    .map_err(store_failed)?
-                    .ok_or(BattleError::NotFound(id))?;
-                Ok(self.start(id, battle, revision, claim))
-            })
-            .await;
-        match loaded {
-            Ok(running) => {
-                *running.last_used.lock().unwrap() = Instant::now();
-                Ok(running.clone())
-            }
-            Err(e) => {
-                let mut running = self.inner.running.lock().unwrap();
-                if running
-                    .get(&id)
-                    .is_some_and(|c| Arc::ptr_eq(c, &cell) && !c.initialized())
-                {
-                    running.remove(&id);
-                }
-                Err(e)
-            }
+        let turn_ends = self.command == world::Command::EndTurn;
+        let (world, events) = step(state.world.clone(), self.command);
+        if events == [Event::Rejected] {
+            return Ok(Step::Unchanged(false));
         }
-    }
-
-    fn start(&self, id: u64, battle: Battle, revision: u64, claim: i64) -> Running {
-        let (publish, view) = watch::channel(Arc::new(battle.state.clone()));
-        let actor = BattleActor::spawn(BattleArgs {
-            id,
-            battle,
-            revision,
-            store: self.inner.store.clone(),
-            ai_pace: self.inner.ai_pace,
-            view: publish,
-        });
-        Running {
-            actor,
-            view,
-            last_used: Arc::new(Mutex::new(Instant::now())),
-            claim,
-        }
-    }
-
-    #[cfg(test)]
-    async fn unload_all(&self) {
-        unload_idle(&self.inner, Duration::ZERO).await;
-    }
-
-    #[cfg(test)]
-    fn in_memory(&self) -> usize {
-        self.inner.running.lock().unwrap().len()
+        let results = battle.advance(world, turn_ends, false);
+        Ok(Step::Changed(true, results.map(Effect::Ended)))
     }
 }
 
-/// Stop the battles that nobody used for `idle_after`.
-async fn unload_idle(inner: &Inner, idle_after: Duration) {
-    unload(inner, |_, running| {
-        Arc::strong_count(&running.last_used) == 1
-            && running.last_used.lock().unwrap().elapsed() >= idle_after
-    })
-    .await;
+/// Take a character over in a battle that has not started.
+#[derive(Clone)]
+pub struct Claim {
+    pub subject: String,
+    pub player: Player,
+    pub class: ClassId,
+    pub kit: KitSpec,
 }
 
-/// Stop the battles that belong to another server now, or that were given up,
-/// even while someone watches. That ends their streams, which then continue from the new owner.
-///
-/// Servers can disagree for a moment about who owns a battle, and another one
-/// may have claimed it and given it back. The claims tell which copies are out
-/// of date because of that.
-async fn unload_moved(inner: &Inner) {
-    let claims = {
-        let running = inner.running.lock().unwrap();
-        let claim = |(id, cell): (&u64, &Arc<OnceCell<Running>>)| Some((*id, cell.get()?.claim));
-        running.iter().filter_map(claim).collect::<HashMap<_, _>>()
-    };
-    if claims.is_empty() {
-        return;
+impl Command<BattleRules> for Claim {
+    type Reply = EntityId;
+
+    fn apply(self, _: &BattleRules, battle: &mut Battle) -> StepOf<EntityId> {
+        let mut seats = battle.state.seats.values();
+        let new = seats.all(|seat| seat.subject != self.subject);
+        let entity = battle.claim(&self.subject, self.class, self.kit)?;
+        battle.state.introduce(&self.subject, &self.player);
+        let joins = new && battle.state.encounter;
+        let effect = joins.then_some(Effect::Joined(self.subject));
+        Ok(Step::Changed(entity, effect))
     }
-    let lost = inner.store.lost(&claims).await.unwrap_or_else(|e| {
-        tracing::warn!(error = %e, "could not check the claims");
-        HashSet::new()
-    });
-    unload(inner, |id, running| {
-        let lost = lost.contains(&id) && claims.get(&id) == Some(&running.claim);
-        lost || !inner.cluster.is_mine(id)
-    })
-    .await;
 }
 
-/// Stop the battles that match. Everything they answered is saved, so they can
-/// be loaded again, here or elsewhere.
-async fn unload(inner: &Inner, matches: impl Fn(u64, &Running) -> bool) {
-    let mut stopped = Vec::new();
-    inner.running.lock().unwrap().retain(|id, cell| {
-        let Some(running) = cell.get() else {
-            return true;
-        };
-        let matches = matches(*id, running);
-        if matches {
-            stopped.push(running.actor.clone());
+/// Stop waiting for the creator's group.
+#[derive(Clone)]
+pub struct Begin {
+    pub subject: String,
+}
+
+impl Command<BattleRules> for Begin {
+    type Reply = ();
+
+    fn apply(self, _: &BattleRules, battle: &mut Battle) -> StepOf<()> {
+        if battle.state.creator != self.subject {
+            return Err(BattleError::NotYourBattle);
         }
-        !matches
-    });
-    for actor in stopped {
-        let _ = actor.stop_gracefully().await;
+        if !battle.state.waiting {
+            return Ok(Step::Unchanged(()));
+        }
+        battle.stop_waiting();
+        Ok(Step::Changed((), None))
     }
 }
 
-fn store_failed(e: StoreError) -> BattleError {
-    if matches!(e, StoreError::Engaged) {
-        return BattleError::Engaged;
+/// Take a player out of a battle that others play on. Replies false if nobody
+/// else plays, or it is over. Then nothing changes.
+#[derive(Clone)]
+pub struct Leave {
+    pub subject: String,
+}
+
+impl Command<BattleRules> for Leave {
+    type Reply = bool;
+
+    fn apply(self, _: &BattleRules, battle: &mut Battle) -> StepOf<bool> {
+        if battle.state.world.is_over() || !battle.state.leave(&self.subject) {
+            return Ok(Step::Unchanged(false));
+        }
+        Ok(Step::Changed(true, Some(Effect::Left(self.subject))))
     }
-    tracing::error!(error = %e, "battle store failed");
-    BattleError::Unavailable("storage failed".into())
+}
+
+/// Play a practice battle again from its start, against enemies eased by the
+/// creator's recent `losses`.
+#[derive(Clone)]
+pub struct Restart {
+    pub subject: String,
+    pub losses: HashMap<String, u32>,
+}
+
+impl Command<BattleRules> for Restart {
+    type Reply = ();
+
+    fn apply(self, _: &BattleRules, battle: &mut Battle) -> StepOf<()> {
+        if battle.state.creator != self.subject {
+            return Err(BattleError::NotYourBattle);
+        }
+        if battle.state.encounter {
+            return Err(BattleError::NoRestart);
+        }
+        battle.restart(&self.losses);
+        Ok(Step::Changed((), None))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::locations::LocationStore;
-    use crate::sheet::SheetStore;
-    use crate::story::StoryStore;
-    use hakurei_core::world::REIMU;
     use hakurei_core::world::sim::kit_for_tier;
+    use hakurei_core::world::{MARISA, REIMU};
+    use hakurei_gameserver::cluster::Cluster;
 
     #[tokio::test]
-    async fn idle_battles_leave_memory_and_watched_ones_stay() {
-        let store = BattleStore::new(
-            None,
-            SheetStore::default(),
-            StoryStore::default(),
-            LocationStore::default(),
-        );
-        let battles = Battles::new(store, Duration::ZERO, Cluster::alone());
+    async fn a_turn_nobody_plays_passes() {
         let world = hakurei_content::find_scenario("skirmish").build().unwrap();
-        let (battle, _) =
+        let (mut battle, _) =
             Battle::new("skirmish", world, "a", REIMU, kit_for_tier(REIMU, 1)).unwrap();
-        let watched = battles.create(battle.clone(), None).await.unwrap();
-        let idle = battles.create(battle, None).await.unwrap();
-        let view = battles.view(watched).await.unwrap();
-        assert!(battles.view(watched ^ idle).await.is_err());
-        assert_eq!(battles.in_memory(), 2, "a failed lookup leaves nothing");
+        battle.state.encounter = true;
+        battle.claim("b", MARISA, kit_for_tier(MARISA, 1)).unwrap();
+        battle.state.deadline = battle.state.deadline.map(|at| at - 59_980);
+        let rules = BattleRules {
+            ai_pace: Duration::ZERO,
+            sheets: SheetStore::default(),
+            story: StoryStore::default(),
+            locations: LocationStore::default(),
+        };
+        let battles = Battles::new(rules, None, Cluster::alone());
+        let id = battles.create(battle, None).await.unwrap();
 
-        battles.unload_all().await;
-        assert_eq!(battles.in_memory(), 1);
-        // Without a database, an unloaded battle is gone.
-        assert!(matches!(
-            battles.seats(idle).await,
-            Err(BattleError::NotFound(_))
-        ));
-        let played = battles.play(watched, "a".into(), Command::EndTurn).await;
-        assert_eq!(played, Ok(true));
-        assert_eq!(view.state.borrow().world.tick, 1);
-        drop(view);
-        battles.unload_all().await;
-        assert_eq!(battles.in_memory(), 0);
+        let mut view = battles.view(id).await.unwrap().state;
+        let next = view.wait_for(|state| state.world.active_entity == 1);
+        let state = next.await.unwrap().clone();
+        assert!(state.seats[&0].absent && !state.seats[&1].absent);
+        let left = state.time_left().unwrap();
+        assert!(left > Duration::from_secs(50), "a whole turn, not {left:?}");
+        let (subject, command) = ("b".to_string(), world::Command::EndTurn);
+        assert_eq!(battles.ask(id, Play { subject, command }).await, Ok(true));
+        let next = view.wait_for(|state| state.world.active_entity == 0);
+        let left = next.await.unwrap().time_left().unwrap();
+        assert!(left <= Duration::from_secs(10), "still away, but {left:?}");
     }
 }

@@ -9,7 +9,8 @@
 Hakurei is a turn-based tactical game with an authoritative server. One pure
 function, `step(world, command) -> (world, events)`, holds all combat rules. A
 Kameo actor owns each battle's `World` and calls `step`. A Tonic server exposes
-the battles over gRPC. Clients send commands and render full snapshots; they
+the battles over gRPC. What is not about Hakurei, such as saving battles and
+finding their server, is an SDK of its own, `hakurei-gameserver` (ADR-0015). Clients send commands and render full snapshots; they
 never compute game state.
 
 Every battle has **its own actor and its own database row** (ADR-0010). A battle
@@ -21,14 +22,15 @@ owner among them (ADR-0011). Clients connect to any server.
 
 ## 2. Crates
 
-Eight workspace members. Arrows point from a crate to what it depends on.
+Nine workspace members. Arrows point from a crate to what it depends on.
 
 ```mermaid
 flowchart BT
     CORE["hakurei-core<br/>rules, AI policy, progression"]
     PROTO["hakurei-proto<br/>world.proto and its generated types"]
     CONTENT["hakurei-content<br/>scenarios, land, campaign, tier scaling"]
-    SERVER["hakurei-server<br/>gRPC, auth, battle actors, persistence"]
+    SDK["hakurei-gameserver<br/>rooms, ownership, events, auth"]
+    SERVER["hakurei-server<br/>gRPC services, battles, what is saved"]
     CLIENT["hakurei-client<br/>gRPC client helpers, no UI"]
     APP["hakurei-app<br/>gpui desktop client"]
     AGENT["hakurei-agent<br/>autonomous player, JSON gateway"]
@@ -38,6 +40,7 @@ flowchart BT
     SERVER --> CORE
     SERVER --> CONTENT
     SERVER --> PROTO
+    SERVER --> SDK
     CLIENT --> PROTO
     APP --> CORE
     APP --> CONTENT
@@ -51,16 +54,19 @@ flowchart BT
 | `hakurei-core`     | library   | none in the workspace | `step`, `ai::decide`, XP rules                  |
 | `hakurei-content`  | library   | core                  | Scenarios, the land, story text, boss phases    |
 | `hakurei-proto`    | library   | none in the workspace | The wire schema and the types generated from it |
-| `hakurei-server`   | lib + bin | core, content, proto  | gRPC services, OIDC, battle actors, Postgres    |
+| `hakurei-gameserver` | library | none in the workspace | Room actors, ownership, events, OIDC, telemetry |
+| `hakurei-server`   | lib + bin | core, content, proto, gameserver | gRPC services, battles, players' tables |
 | `hakurei-client`   | library   | proto                 | Connection helpers, `WorldProjection`           |
 | `hakurei-app`      | binary    | core, content, client | Screens, sign-in, keyring session, net thread   |
 | `hakurei-agent`    | lib + bin | client                | Policies (scripted, random, LLM), stdio gateway |
 | `hakurei-playtest` | lib + bin | agent                 | Campaign runs against spawned servers           |
 
-Three rules hold in the manifests today (ADR-0009):
+Four rules hold in the manifests today (ADR-0009, ADR-0015):
 
 - `hakurei-core` depends on no other workspace crate at run time. It uses
   `hakurei-content` as a dev-dependency only, and has no async runtime.
+- `hakurei-gameserver` depends on no other workspace crate, so the SDK cannot
+  learn a rule of the game.
 - `hakurei-agent` never links the server or the core at run time, so it sees
   only what a player sees.
 - The app uses `hakurei-core` for geometry and card data, not for simulation.
@@ -113,11 +119,11 @@ flowchart LR
         INT --> OS["OverworldService<br/>overworld.rs"]
         INT --> SS["StoryService<br/>story.rs"]
         INT --> SO["SocialService<br/>social.rs"]
-        SO --> PO["Post<br/>post.rs"]
-        BS --> B["Battles<br/>battles.rs"]
+        SO --> PO["Post<br/>SDK"]
+        BS --> B["Battles<br/>Rooms of the SDK"]
         LS -->|create, claim| B
-        B -->|ask| A1["BattleActor"]
-        B -->|ask| A2["BattleActor"]
+        B -->|ask| A1["RoomActor"]
+        B -->|ask| A2["RoomActor"]
         LS -.->|position| OS
     end
     PO <-->|notify| PG
@@ -126,9 +132,9 @@ flowchart LR
     A2 -->|save, credit XP| PG
 ```
 
-`cluster.rs` decides whether this server owns a battle. If not, the service
-passes the request to the owner, which answers it. `Battles` finds the actor of
-a battle by id and loads it from Postgres when it is not in memory. Without a
+The SDK's `Cluster` decides whether this server owns a battle. If not, the
+service passes the request to the owner, which answers it. `Battles` finds the
+actor of a battle by id and loads it from Postgres when it is not in memory. Without a
 database, a battle lives only in its actor.
 
 `Post` carries chat to players on any server through Postgres notifications
@@ -136,18 +142,17 @@ database, a battle lives only in its actor.
 
 ### The battle actor
 
-`battle.rs` holds one actor per battle, the only owner of that battle's state.
+Each battle is a room of the SDK, with one `RoomActor` as the only owner of its
+state. `battle.rs` holds the battle and its rules around `step`. `battles.rs`
+tells the SDK what can be asked of a battle and what follows from it:
 
-| Message      | Effect                                                         | Sent by              |
+| Command      | Effect                                                         | Sent by              |
 | ------------ | -------------------------------------------------------------- | -------------------- |
 | `Play`       | Checks the caller's seat, runs `step`, saves, publishes        | `BattleService`      |
 | `Claim`      | Gives a character to a subject before the first turn           | `SelectCharacter`    |
 | `Begin`      | Stops waiting for the creator's group                          | `Begin` RPC          |
 | `Leave`      | Hands a player's characters to the one who plays on            | `GiveUp` RPC         |
-| `TimeUp`     | Ends a wait or a turn that took too long                       | The actor, to itself |
 | `Restart`    | Puts a practice battle back to its start; only the creator may | `Reset` RPC          |
-| `Seats`      | Returns who commands which character                           | `ListCharacters`     |
-| `ServerTurn` | Plays the turn of an AI entity with `ai::play_turn`            | The actor, to itself |
 
 - **Save first.** The actor saves a command before it answers the caller or
   shows subscribers the new world. If the save fails, nothing has changed and
@@ -155,11 +160,13 @@ database, a battle lives only in its actor.
 - **One owner.** Loading a battle raises its revision, and each save names the
   revision it read. If another server has loaded the battle meanwhile, the save
   fails and the actor stops.
-- **AI turns.** After each change the actor schedules a `ServerTurn` for itself
-  when an AI entity is active, `HAKUREI_AI_PACE_MS` later. It does the same when
-  it loads a battle, so a restart never leaves a battle waiting.
-- **XP.** The save that ends a battle credits every player in it in the same
-  transaction, once per subject.
+- **Timer.** After each change, and after loading a battle, the actor asks
+  `BattleRules::timer` when the battle acts by itself: `HAKUREI_AI_PACE_MS` later
+  for a turn of the AI, or when a wait or a player's turn has taken too long. A
+  restart therefore never leaves a battle waiting.
+- **Effects.** What a battle changes elsewhere goes through
+  `BattleRules::settle`, in the transaction that saves the battle: XP and story
+  progress when it ends, and who is tied to it when players start, join or leave.
 - **Memory.** A battle without requests or subscribers for 30 minutes leaves
   memory. Rows that nobody touched for 7 days are deleted.
 
@@ -230,7 +237,7 @@ sequenceDiagram
     participant UI as gpui view
     participant N as net thread
     participant S as BattleService
-    participant A as BattleActor
+    participant A as RoomActor
     participant D as Postgres
 
     UI->>N: Command::Cast
@@ -296,7 +303,7 @@ set and the database cannot be reached, the server does not start.
 
 | State                   | Lives in         | Survives restart | Table                   |
 | ----------------------- | ---------------- | ---------------- | ----------------------- |
-| Battle: world and seats | `BattleActor`    | Yes              | `battle`                |
+| Battle: world and seats | `RoomActor`      | Yes              | `battle`                |
 | Player positions        | `LocationStore`  | Yes              | `location`              |
 | Live servers            | `Cluster`        | Rebuilt          | `node`                  |
 | Story progress          | `StoryStore`     | Yes              | `story`                 |
@@ -387,6 +394,7 @@ desktop client's own tests run only locally (see
 | [0011](../adr/0011-battle-ownership.md) ownership              | Holds.                                                                                |
 | [0012](../adr/0012-declared-spellcards.md) declared spellcards | Implemented.                                                                          |
 | [0014](../adr/0014-events-between-players.md) player events    | Holds for chat.                                                                       |
+| [0015](../adr/0015-game-server-sdk.md) game server SDK         | Holds. Names, groups and the shared world are not in the SDK.                         |
 
 ## 11. Known gaps
 
