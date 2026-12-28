@@ -16,6 +16,8 @@ use crate::auth;
 use crate::battle::BattleState;
 use crate::battles::{Battles, Begin, Play, Restart};
 use crate::cluster::{self, Cluster};
+use crate::features::Features;
+use crate::lobby::NewDuel;
 use crate::obs;
 use crate::sheet::{CharacterSheet, SheetStore};
 use crate::world::battle_service_client::BattleServiceClient;
@@ -31,6 +33,7 @@ pub struct BattleServiceImpl {
     pub battles: Battles,
     pub cluster: Cluster,
     pub sheets: SheetStore,
+    pub features: Features,
 }
 
 impl BattleServiceImpl {
@@ -225,9 +228,9 @@ impl BattleService for BattleServiceImpl {
             tracing::error!(error = %e, "loading the sheet failed");
             Status::unavailable("storage failed, try again")
         })?;
-        let losses = sheet.losses;
+        let rules = NewDuel::read(&self.features, &subject, sheet.losses).await;
         self.battles
-            .ask(request.get_ref().battle_id, Restart { subject, losses })
+            .ask(request.get_ref().battle_id, Restart { subject, rules })
             .await?;
         Ok(Response::new(ResetResponse {}))
     }

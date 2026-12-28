@@ -199,6 +199,7 @@ fn main() {
             guild_view,
             bag_view,
             picked: None,
+            off: Vec::new(),
             friend: None,
             social_tx,
             auth_view,

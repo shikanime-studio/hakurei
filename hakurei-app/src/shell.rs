@@ -28,6 +28,7 @@ use gpui::{
     Context, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
     Render, StatefulInteractiveElement, Styled,
 };
+use hakurei_client::world::Feature;
 use hakurei_content::{Place, PlaceKind};
 
 /// The gpui-side screen state machine.
@@ -69,6 +70,18 @@ fn digit(key: &str) -> &str {
     found.map_or(key, |(_, digit)| digit)
 }
 
+/// What the chat tells the player when features go off or come back.
+fn switched(before: &[Feature], after: &[Feature]) -> Vec<String> {
+    let news = |text: &str, these: &[Feature], those: &[Feature]| {
+        let new = these.iter().filter(|feature| !those.contains(feature));
+        let new: Vec<_> = new.map(|feature| feature.title()).collect();
+        (!new.is_empty()).then(|| format!("{text}: {}.", new.join(", ")))
+    };
+    let off = news("Switched off for now", after, before);
+    let on = news("Back again", before, after);
+    off.into_iter().chain(on).collect()
+}
+
 /// Root view: holds the per-screen views and moves between them. main.rs feeds
 /// it what the other views and the network tasks report.
 pub struct Shell {
@@ -89,6 +102,8 @@ pub struct Shell {
     pub friends_view: gpui::Entity<FriendsWindow>,
     pub guild_view: gpui::Entity<GuildWindow>,
     pub bag_view: gpui::Entity<BagWindow>,
+    /// What the server has switched off for this player.
+    pub off: Vec<Feature>,
     /// The player whose menu is open.
     pub picked: Option<Picked>,
     /// The battle of a friend that the player declares their deck for.
@@ -235,8 +250,50 @@ impl Shell {
         }
     }
 
+    /// Whether a feature is on, as far as this client knows.
+    pub fn has(&self, feature: Feature) -> bool {
+        !self.off.contains(&feature)
+    }
+
+    fn features_changed(&mut self, off: Vec<Feature>, cx: &mut Context<Self>) {
+        if off == self.off {
+            return;
+        }
+        let news = switched(&self.off, &off);
+        self.off = off;
+        let story = self.has(Feature::Story);
+        self.story_view.update(cx, |s, cx| s.set_on(story, cx));
+        let goal = self.story_view.read(cx).goal();
+        let walking = self.has(Feature::Walking);
+        self.zone_view.update(cx, |z, _| {
+            z.set_goal(goal);
+            z.walking_on = walking;
+        });
+        let points = self.has(Feature::SpellPoints);
+        self.deck_view.update(cx, |d, _| d.points_on = points);
+        let trading = self.has(Feature::Trading);
+        let crafting = self.has(Feature::Crafting);
+        let helps = self.bag_view.update(cx, |bag, _| {
+            bag.trading_on = trading;
+            bag.crafting_on = crafting;
+            bag.helps()
+        });
+        self.deck_view.update(cx, |d, _| d.set_helps(helps));
+        if self.window.is_some_and(|window| !self.offers(window)) {
+            self.close_window(cx);
+        }
+        self.chat_view.update(cx, |chat, cx| {
+            for text in news {
+                chat.note(text, cx);
+            }
+        });
+    }
+
     /// Whether a window makes sense on this screen.
     fn can_open(&self, window: Window) -> bool {
+        if !self.offers(window) {
+            return false;
+        }
         match self.screen {
             Screen::World => true,
             // The deck and the way there can't change now.
@@ -272,6 +329,7 @@ impl Shell {
                 self.level = level;
                 self.xp = sheet.xp;
             }
+            WorldUpdate::Off(off) => self.features_changed(off.clone(), cx),
             WorldUpdate::Offline(_) => self.offline = true,
             WorldUpdate::Arrived(_) | WorldUpdate::Refused(_) | WorldUpdate::Unanswered
                 if self.giving_up == GivingUp::Sent =>
@@ -391,6 +449,11 @@ impl Shell {
     /// The player challenges the encounter they stand at, or whoever the story
     /// has them duel there.
     pub fn challenged(&mut self, place: &'static Place, cx: &mut Context<Self>) {
+        if !self.has(Feature::Duels) {
+            let why = "Nobody can start a duel for now.";
+            self.zone_view.update(cx, |z, _| z.notify(why.into()));
+            return;
+        }
         let scenario = match (self.story_view.read(cx).duel_at(place), place.kind) {
             (Some(duel), _) => duel,
             (None, PlaceKind::Encounter { scenario }) => scenario,
@@ -659,7 +722,7 @@ impl Render for Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::digit;
+    use super::*;
 
     #[test]
     fn the_digit_row_works_on_a_french_keyboard() {
@@ -667,5 +730,19 @@ mod tests {
         assert_eq!(digit("ç"), "9");
         assert_eq!(digit("3"), "3");
         assert_eq!(digit("escape"), "escape");
+    }
+
+    #[test]
+    fn the_player_hears_what_is_switched() {
+        use Feature::{Chat, SharedDuels, Trading};
+        let off = switched(&[], &[Chat, SharedDuels]);
+        assert_eq!(off, ["Switched off for now: chat, shared duels."]);
+        assert_eq!(
+            switched(&[Chat, SharedDuels], &[Chat, Trading]),
+            [
+                "Switched off for now: trading.",
+                "Back again: shared duels."
+            ]
+        );
     }
 }

@@ -47,8 +47,10 @@ pub fn xp_for_level(level: u32) -> u64 {
 
 impl CharacterSheet {
     /// Record one battle result under the core XP rules. Returns the XP
-    /// granted and the levels gained.
-    pub fn record_battle(&mut self, outcome: &BattleOutcome) -> (u64, u32) {
+    /// granted and the levels gained. If it `earns` nothing, it also does not
+    /// make the next grant smaller.
+    pub fn record_battle(&mut self, outcome: &BattleOutcome, earns: bool) -> (u64, u32) {
+        let plays = (!earns).then(|| self.plays.clone());
         let mut sheet = progression::CharacterSheet {
             subject: String::new(),
             xp: self.xp,
@@ -57,10 +59,14 @@ impl CharacterSheet {
             scenario_losses: std::mem::take(&mut self.losses),
         };
         let gained = progression::record_battle(&mut sheet, outcome);
+        self.losses = sheet.scenario_losses;
+        if let Some(plays) = plays {
+            self.plays = plays;
+            return (0, 0);
+        }
         self.xp = sheet.xp;
         self.level = sheet.level;
         self.plays = sheet.scenario_plays;
-        self.losses = sheet.scenario_losses;
         gained
     }
 
@@ -179,6 +185,7 @@ impl SheetStore {
         tx: &mut PgConnection,
         subject: &str,
         outcome: &BattleOutcome,
+        earns: bool,
     ) -> Result<(), sqlx::Error> {
         // Make sure there is a row to lock before reading it.
         sqlx::query(
@@ -189,17 +196,17 @@ impl SheetStore {
         .execute(&mut *tx)
         .await?;
         let mut sheet = Self::read(tx, subject).await?;
-        sheet.record_battle(outcome);
+        sheet.record_battle(outcome, earns);
         Self::write(tx, subject, &sheet).await
     }
 
-    pub(crate) fn credit_in_memory(&self, subject: &str, outcome: &BattleOutcome) {
+    pub(crate) fn credit_in_memory(&self, subject: &str, outcome: &BattleOutcome, earns: bool) {
         self.mem
             .lock()
             .unwrap()
             .entry(subject.to_string())
             .or_default()
-            .record_battle(outcome);
+            .record_battle(outcome, earns);
     }
 
     async fn read(db: &mut PgConnection, subject: &str) -> Result<CharacterSheet, sqlx::Error> {
@@ -264,9 +271,17 @@ mod tests {
         assert_eq!(xp_for_level(3), 300);
 
         let mut s = CharacterSheet::default();
-        assert_eq!(s.record_battle(&win()), (100, 1), "first win reaches L2");
+        assert_eq!(
+            s.record_battle(&win(), true),
+            (100, 1),
+            "first win reaches L2"
+        );
         assert_eq!(s.level, 2);
         assert_eq!(s.plays["skirmish"], 1);
+
+        let before = s.clone();
+        assert_eq!(s.record_battle(&win(), false), (0, 0));
+        assert_eq!((s.xp, s.level, s.plays), (before.xp, 2, before.plays));
     }
 
     /// #184 slice 1: the durable sheet curve and the core progression curve
@@ -295,7 +310,7 @@ mod tests {
     #[tokio::test]
     async fn new_build_keeps_the_xp() {
         let store = SheetStore::default();
-        store.credit_in_memory("alice", &win());
+        store.credit_in_memory("alice", &win(), true);
         let build = HashMap::from([("Dream Seal".to_string(), 3)]);
         store.save_build("alice", &[], &build).await.unwrap();
         let sheet = store.load("alice").await.unwrap();

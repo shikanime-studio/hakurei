@@ -4,6 +4,7 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
+use hakurei_gameserver::flags::Flags;
 use hakurei_gameserver::serve::Gate;
 use hakurei_gameserver::transport::{
     DEFAULT_MAX_CONCURRENT, DEFAULT_RATE_PER_SEC, MESSAGE_SIZE_BOUNDS, TransportGuard,
@@ -20,6 +21,7 @@ use crate::bags::BagStore;
 use crate::battle_service::BattleServiceImpl;
 use crate::battles::{BattleRules, Battles};
 use crate::cluster::Cluster;
+use crate::features::{FeatureServiceImpl, Features};
 use crate::friends::FriendStore;
 use crate::groups::GroupStore;
 use crate::guilds::GuildStore;
@@ -32,6 +34,7 @@ use crate::story::{StoryServiceImpl, StoryStore};
 use crate::trade_service::TradeServiceImpl;
 use crate::trades::TradeStore;
 use crate::world::battle_service_server::BattleServiceServer;
+use crate::world::feature_service_server::FeatureServiceServer;
 use crate::world::lobby_service_server::LobbyServiceServer;
 use crate::world::overworld_service_server::OverworldServiceServer;
 use crate::world::social_service_server::SocialServiceServer;
@@ -58,6 +61,7 @@ pub struct ServerState {
     pub post: Post,
     pub patience: Patience,
     pub practice_scenario: Option<String>,
+    pub features: Features,
 }
 
 impl ServerState {
@@ -79,16 +83,27 @@ impl ServerState {
             }
             (Err(_), _) => Cluster::alone(),
         };
-        let mut state = Self::new(pool, ai_pace, cluster);
+        let features = Features::new(Flags::from_env().await?);
+        let mut state = Self::with_features(pool, ai_pace, cluster, features);
         if let Ok(scenario) = std::env::var("HAKUREI_SCENARIO") {
             state.practice_scenario = Some(scenario);
         }
         Ok(state)
     }
 
+    /// A server with every feature on.
+    pub fn new(pool: Option<PgPool>, ai_pace: Duration, cluster: Cluster) -> Self {
+        Self::with_features(pool, ai_pace, cluster, Features::default())
+    }
+
     /// Must run inside a Tokio runtime. Without a pool, nothing outlives the
     /// process.
-    pub fn new(pool: Option<PgPool>, ai_pace: Duration, cluster: Cluster) -> Self {
+    pub fn with_features(
+        pool: Option<PgPool>,
+        ai_pace: Duration,
+        cluster: Cluster,
+        features: Features,
+    ) -> Self {
         let sheets = SheetStore::new(pool.clone());
         let story = StoryStore::new(pool.clone());
         let locations = LocationStore::new(pool.clone());
@@ -97,6 +112,7 @@ impl ServerState {
             sheets: sheets.clone(),
             story: story.clone(),
             locations: locations.clone(),
+            features: features.clone(),
         };
         Self {
             battles: Battles::new(rules, pool.clone(), cluster.clone()),
@@ -113,6 +129,7 @@ impl ServerState {
             post: Post::new(pool, "social"),
             patience: Patience::default(),
             practice_scenario: None,
+            features,
         }
     }
 
@@ -130,6 +147,7 @@ impl ServerState {
             battles: self.battles.clone(),
             cluster: self.cluster.clone(),
             sheets: self.sheets.clone(),
+            features: self.features.clone(),
         }
     }
 
@@ -139,6 +157,7 @@ impl ServerState {
             accounts: self.accounts.clone(),
             battles: self.battles.clone(),
             cluster: self.cluster.clone(),
+            features: self.features.clone(),
         }
     }
 
@@ -153,6 +172,7 @@ impl ServerState {
             practice_scenario: self.practice_scenario.clone(),
             groups: self.groups.clone(),
             post: self.post.clone(),
+            features: self.features.clone(),
         }
     }
 
@@ -168,6 +188,7 @@ impl ServerState {
             post: self.post.clone(),
             cluster: self.cluster.clone(),
             patience: self.patience.clone(),
+            features: self.features.clone(),
         }
     }
 
@@ -184,6 +205,13 @@ impl ServerState {
         StoryServiceImpl {
             story: self.story.clone(),
             locations: self.locations.clone(),
+            features: self.features.clone(),
+        }
+    }
+
+    pub fn feature_service(&self) -> FeatureServiceImpl {
+        FeatureServiceImpl {
+            features: self.features.clone(),
         }
     }
 }
@@ -198,6 +226,7 @@ pub struct Services {
     pub social: Guarded<SocialServiceServer<SocialServiceImpl>>,
     pub story: Guarded<StoryServiceServer<StoryServiceImpl>>,
     pub trade: Guarded<TradeServiceServer<TradeServiceImpl>>,
+    pub feature: Guarded<FeatureServiceServer<FeatureServiceImpl>>,
 }
 
 /// Build the services over `state`. They require a bearer token when
@@ -255,6 +284,12 @@ pub async fn services(state: &ServerState) -> Result<Services, String> {
             TradeServiceServer::new(state.trade_service())
                 .max_decoding_message_size(decode)
                 .max_encoding_message_size(encode),
+            gate.clone(),
+        ),
+        feature: InterceptedService::new(
+            FeatureServiceServer::new(state.feature_service())
+                .max_decoding_message_size(decode)
+                .max_encoding_message_size(encode),
             gate,
         ),
     })
@@ -274,7 +309,8 @@ pub async fn serve(
         .add_service(services.overworld)
         .add_service(services.social)
         .add_service(services.story)
-        .add_service(services.trade);
+        .add_service(services.trade)
+        .add_service(services.feature);
     hakurei_gameserver::serve::serve(&state.cluster, routes, server, listener, stop).await
 }
 

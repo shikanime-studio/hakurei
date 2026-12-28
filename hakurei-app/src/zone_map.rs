@@ -236,6 +236,8 @@ pub struct ZoneMap {
     /// The cell where the story continues.
     goal: Option<Coord>,
     offline: bool,
+    /// Whether the server lets anybody walk.
+    pub walking_on: bool,
     /// Where the player goes on to when the connection is back.
     heading: Option<Coord>,
     /// Where the land was last painted.
@@ -267,6 +269,7 @@ impl ZoneMap {
             notice: None,
             goal: None,
             offline: false,
+            walking_on: true,
             heading: None,
             view: Rc::default(),
             atlas: atlas::draw(),
@@ -303,7 +306,7 @@ impl ZoneMap {
             }
             WorldUpdate::Here(here) => self.hear(here, now),
             WorldUpdate::Others(others) => self.meet(others, now),
-            WorldUpdate::Sheet(_) => {}
+            WorldUpdate::Sheet(_) | WorldUpdate::Off(_) => {}
             WorldUpdate::Refused(why) => {
                 self.unanswered = self.unanswered.saturating_sub(1);
                 self.notice = Some((why, now));
@@ -393,6 +396,10 @@ impl ZoneMap {
     fn set_out(&mut self, cell: Coord, route: fn(Coord, Coord) -> Option<Vec<Coord>>) {
         let now = Instant::now();
         if !self.arrived {
+            return;
+        }
+        if !self.walking_on {
+            self.notify("Nobody can walk for now.".into());
             return;
         }
         if self.offline {
@@ -914,6 +921,10 @@ mod tests {
         map.apply(WorldUpdate::Refused("no".into()));
         map.apply(WorldUpdate::Here(here(SHRINE_CELL)));
         assert_eq!(map.me.goal(), SHRINE_CELL, "the server has the say");
+
+        map.walking_on = false;
+        map.walk_to(step(0, 2));
+        assert!(sent.try_recv().is_err(), "switched off");
     }
 
     #[test]

@@ -3,6 +3,7 @@
 mod actor;
 pub mod auth;
 pub mod cluster;
+pub mod flags;
 pub mod follow;
 pub mod post;
 mod room;

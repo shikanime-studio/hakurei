@@ -11,7 +11,7 @@ use hakurei_server::world::lobby_service_server::LobbyService;
 use hakurei_server::world::overworld_service_server::OverworldService;
 use hakurei_server::world::trade_service_server::TradeService;
 use hakurei_server::world::{
-    CraftRequest, GetBagRequest, LookAroundRequest, SelectCharacterRequest,
+    CraftRequest, Feature, GetBagRequest, LookAroundRequest, SelectCharacterRequest,
 };
 use sqlx::PgPool;
 use tonic::Code;
@@ -143,4 +143,30 @@ async fn who_joins_brings_an_item_too() {
     assert_eq!(bag(&server, &friend).await, []);
     let again = join("").await;
     assert_eq!(again, Err(Code::FailedPrecondition), "the item stays used");
+}
+
+#[tokio::test]
+#[ignore = "needs DATABASE_URL"]
+async fn nothing_is_lost_while_crafting_is_off() {
+    let (pool, _) = setup().await;
+    let switches = Switches::default();
+    let features = switches.features().await;
+    let server = ServerState::with_features(
+        Some(pool.clone()),
+        Duration::ZERO,
+        Cluster::alone(),
+        features,
+    );
+    let has = [("green_bamboo", 2), ("spider_lily", 1), ("spirit_petal", 1)];
+    let maker = owner(&server, &pool, &has).await;
+    craft(&server, &maker, "paper_ward").await.unwrap();
+    walk_to(&server, &maker, "forest_clearing").await;
+
+    switches.set(Feature::Crafting, false);
+    let made = craft(&server, &maker, "paper_ward").await;
+    assert_eq!(made, Err(Code::FailedPrecondition));
+    let brought = fight(&server, &maker, "paper_ward").await;
+    assert_eq!(brought, Err(Code::FailedPrecondition));
+    assert_eq!(bag(&server, &maker).await, [("paper_ward".into(), 1)]);
+    fight(&server, &maker, "").await.unwrap();
 }
