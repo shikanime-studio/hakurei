@@ -7,8 +7,8 @@
 //! - `battles` — battles as rooms: commands, server turns, what they change
 //! - `battle_service`, `lobby`, `overworld`, `story`, `social` — the gRPC
 //!   services
-//! - `sheet`, `accounts`, `locations`, `groups`, `economy` — what is saved, over
-//!   `db`
+//! - `sheet`, `accounts`, `locations`, `groups`, `friends`, `economy` — what is
+//!   saved, over `db`
 //! - `bootstrap` — wires the services together
 //! - `obs` — the game's metrics
 
@@ -19,6 +19,7 @@ pub mod battles;
 pub mod bootstrap;
 pub mod db;
 pub mod economy;
+pub mod friends;
 pub mod groups;
 pub mod lobby;
 pub mod locations;

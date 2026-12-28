@@ -112,6 +112,22 @@ impl SheetStore {
         }
     }
 
+    /// The levels of those of the subjects who have a sheet.
+    pub async fn levels(&self, subjects: &[String]) -> Result<HashMap<String, u32>, sqlx::Error> {
+        let Some(pool) = &self.pool else {
+            let mem = self.mem.lock().unwrap();
+            let level = |s: &String| Some((s.clone(), mem.get(s)?.level));
+            return Ok(subjects.iter().filter_map(level).collect());
+        };
+        let rows: Vec<(String, i64)> =
+            sqlx::query_as("SELECT subject, level FROM character_sheet WHERE subject = ANY($1)")
+                .bind(subjects)
+                .fetch_all(pool)
+                .await?;
+        let level = |(subject, level)| (subject, level as u32);
+        Ok(rows.into_iter().map(level).collect())
+    }
+
     /// Replace the whole sheet.
     pub async fn save(&self, subject: &str, sheet: &CharacterSheet) -> Result<(), sqlx::Error> {
         match &self.pool {

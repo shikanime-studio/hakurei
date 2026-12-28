@@ -217,6 +217,32 @@ impl LocationStore {
         .await
     }
 
+    /// Where those of the subjects stand who are in the game.
+    pub async fn present_among(
+        &self,
+        subjects: &[String],
+    ) -> Result<HashMap<String, Standing>, sqlx::Error> {
+        let Some(pool) = &self.pool else {
+            let mem = self.mem.lock().unwrap();
+            let standing = |subject: &String| {
+                let (spot, seen) = mem.get(subject)?;
+                (seen.elapsed() < PRESENT_FOR).then(|| (subject.clone(), (*spot).into()))
+            };
+            return Ok(subjects.iter().filter_map(standing).collect());
+        };
+        let rows: Vec<(String, String, i32, i32, Option<i64>)> = sqlx::query_as(
+            "SELECT subject, zone, x, y, battle FROM location \
+             WHERE subject = ANY($1) AND seen > now() - make_interval(secs => $2)",
+        )
+        .bind(subjects)
+        .bind(PRESENT_FOR.as_secs_f64())
+        .fetch_all(pool)
+        .await?;
+        let standing =
+            |(subject, zone, x, y, battle)| (subject, Standing::saved((zone, x, y, battle)));
+        Ok(rows.into_iter().map(standing).collect())
+    }
+
     /// Who else is in sight of a cell, ordered by subject.
     pub async fn others(
         &self,

@@ -15,9 +15,10 @@ use hakurei_server::world::say_request::To;
 use hakurei_server::world::social_event::Event;
 use hakurei_server::world::social_service_server::SocialService;
 use hakurei_server::world::{
-    AnswerInvitationRequest, ChatMessage, GetGroupRequest, GetProfileRequest, Group, InviteRequest,
-    LeaveGroupRequest, ListenRequest, LookAroundRequest, Nearby, Player, RenameRequest, SayRequest,
-    SocialEvent, ToGroup,
+    AcceptFriendRequest, AnswerInvitationRequest, AskFriendRequest, ChatMessage, Friends,
+    GetFriendsRequest, GetGroupRequest, GetProfileRequest, Group, InviteRequest, LeaveGroupRequest,
+    ListenRequest, LookAroundRequest, Nearby, Player, RemoveFriendRequest, RenameRequest,
+    SayRequest, SocialEvent, ToGroup,
 };
 use tonic::{Code, Status};
 
@@ -241,6 +242,77 @@ async fn groups(here: ServerState, there: ServerState) {
     assert!(matches!(event(&mut c.events).await, Event::GroupChanged(_)));
 }
 
+async fn friends(server: &ServerState, subject: &str) -> Friends {
+    let request = req(subject, GetFriendsRequest {});
+    let friends = server.social_service().get_friends(request).await;
+    friends.unwrap().into_inner()
+}
+
+async fn ask(server: &ServerState, subject: &str, name: &str) -> Result<Friends, Code> {
+    let request = req(subject, AskFriendRequest { name: name.into() });
+    let asked = server.social_service().ask_friend(request).await;
+    asked.map(|r| r.into_inner()).map_err(|e| e.code())
+}
+
+/// `here` and `there` may be two servers.
+async fn friendship(here: ServerState, there: ServerState) {
+    let mut a = Ear::open(&here, "a").await;
+    let mut b = Ear::open(&there, "b").await;
+    let own = ask(&here, &a.subject, &a.me.name).await;
+    assert_eq!(own, Err(Code::InvalidArgument));
+    let nobody = ask(&here, &a.subject, "Nobody-at-all").await;
+    assert_eq!(nobody, Err(Code::NotFound));
+
+    let asked = ask(&here, &a.subject, &b.me.name).await.unwrap();
+    assert_eq!(asked.asked, [b.me.clone()]);
+    assert!(asked.friends.is_empty(), "nothing is known about b yet");
+    for ear in [&mut a, &mut b] {
+        let told = event(&mut ear.events).await;
+        assert!(matches!(told, Event::FriendsChanged(_)));
+    }
+    assert_eq!(friends(&there, &b.subject).await.requests, [a.me.clone()]);
+    assert_eq!(ask(&here, &a.subject, &b.me.name).await, Ok(asked), "again");
+
+    let accept = |from: u64| AcceptFriendRequest { number: from };
+    let social = there.social_service();
+    let own = here.social_service();
+    let own = own
+        .accept_friend(req(&a.subject, accept(b.me.number)))
+        .await;
+    assert_eq!(own.unwrap_err().code(), Code::NotFound, "b has to agree");
+    walk_to(&here, &a.subject, "mansion_gate").await;
+    let accepted = social.accept_friend(req(&b.subject, accept(a.me.number)));
+    let accepted = accepted.await.unwrap().into_inner();
+    let [friend] = &accepted.friends[..] else {
+        panic!("{accepted:?}");
+    };
+    assert_eq!(friend.player, Some(a.me.clone()));
+    assert_eq!(
+        (&*friend.zone_id, friend.level),
+        ("scarlet_devil_mansion", 1)
+    );
+    assert!(accepted.requests.is_empty());
+
+    let number = b.me.number;
+    let remove = req(&a.subject, RemoveFriendRequest { number });
+    let left = here.social_service().remove_friend(remove).await;
+    assert_eq!(left.unwrap().into_inner(), Friends::default());
+    assert_eq!(friends(&there, &b.subject).await, Friends::default());
+
+    // Asking somebody who asked is agreeing, also at the same moment.
+    for _ in 0..10 {
+        let (one, other) = tokio::join!(
+            here.friends.ask(a.me.number as i64, b.me.number as i64),
+            there.friends.ask(b.me.number as i64, a.me.number as i64),
+        );
+        assert!(one.is_ok() && other.is_ok(), "{one:?} {other:?}");
+        assert_eq!(friends(&here, &a.subject).await.friends.len(), 1);
+        assert_eq!(friends(&there, &b.subject).await.friends.len(), 1);
+        let removed = here.friends.remove(a.me.number as i64, b.me.number as i64);
+        assert!(removed.await.unwrap());
+    }
+}
+
 /// However the answers and departures fall together, nobody is in a group that
 /// is too large, or alone in one.
 async fn everyone_answers_at_once(server: ServerState) {
@@ -297,6 +369,12 @@ async fn players_form_groups() {
     groups(server.clone(), server).await;
 }
 
+#[tokio::test]
+async fn players_make_friends() {
+    let server = server();
+    friendship(server.clone(), server).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn groups_stay_whole() {
     everyone_answers_at_once(server()).await;
@@ -325,6 +403,7 @@ async fn the_database_agrees() {
     names(server()).await;
     chat(server(), server()).await;
     groups(server(), server()).await;
+    friendship(server(), server()).await;
     everyone_answers_at_once(server()).await;
 }
 

@@ -10,6 +10,7 @@ use crate::char_select::CharSelect;
 use crate::chat::Chat;
 use crate::config::AppConfig;
 use crate::deck::{DeckChoice, DeckScreen};
+use crate::friends::FriendsWindow;
 use crate::group::{GroupPanel, Joining};
 use crate::net::{Command, Join, JoinRequest, ProjectionUpdate};
 use crate::player_menu::Picked;
@@ -83,6 +84,7 @@ pub struct Shell {
     pub story_view: gpui::Entity<StoryView>,
     pub chat_view: gpui::Entity<Chat>,
     pub group_view: gpui::Entity<GroupPanel>,
+    pub friends_view: gpui::Entity<FriendsWindow>,
     /// The player whose menu is open.
     pub picked: Option<Picked>,
     /// The battle of a friend that the player declares their deck for.
@@ -332,10 +334,14 @@ impl Shell {
             let number = me.number;
             self.battle_view.update(cx, |b, _| b.set_me(number));
         }
-        let news = self.group_view.update(cx, |group, cx| {
+        let mut news = self.friends_view.update(cx, |friends, cx| {
+            cx.notify();
+            friends.apply(&update)
+        });
+        news.extend(self.group_view.update(cx, |group, cx| {
             cx.notify();
             group.apply(&update)
-        });
+        }));
         self.chat_view.update(cx, |chat, cx| {
             chat.apply(update, cx);
             for text in news {

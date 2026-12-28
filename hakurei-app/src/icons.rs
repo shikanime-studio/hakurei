@@ -14,6 +14,7 @@ pub enum Icon {
     Cards,
     Map,
     Book,
+    Friends,
     Help,
     Menu,
 }
@@ -34,6 +35,10 @@ impl Icon {
             // The ledger of the shrine.
             Self::Book => {
                 r#"<path d="M12 6c-2-2-5-2-9-2v14c4 0 7 0 9 2 2-2 5-2 9-2V4c-4 0-7 0-9 2zM12 6v14M6 8.5h3M6 12h3M15 8.5h3M15 12h3"/>"#
+            }
+            // Two people side by side.
+            Self::Friends => {
+                r#"<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-4.5 2.5-7 6.5-7s6.5 2.5 6.5 7zM15 4.8a3.5 3.5 0 0 1 0 6.4M17.5 13.5c2.5.8 4 3 4 6.5h-3"/>"#
             }
             Self::Help => {
                 r#"<circle cx="12" cy="12" r="9"/><path d="M9 9.5c0-4 6-4 6-.3 0 2.3-3 2.3-3 4.8M12 17v.3"/>"#

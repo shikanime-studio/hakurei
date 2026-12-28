@@ -11,7 +11,8 @@
 //! - `zone_map`, `zone_art` — the open world: walking, and how a zone looks
 //! - `windows`, `icons` — the bar, the windows it opens and the settings
 //! - `chat`, `text_input` — what players say, and the field they type in
-//! - `group`, `player_menu` — the player's group, and what to do with a player
+//! - `group`, `friends`, `player_menu` — the player's group and friends, and what
+//!   to do with a player
 //! - `story_view` — the story: goal, dialogue and its gRPC task
 //! - `world_link` — background gRPC task for the overworld
 //! - `social_link` — background gRPC task for names, chat and groups
@@ -31,6 +32,7 @@ mod config;
 mod danmaku;
 mod deck;
 mod diorama;
+mod friends;
 mod group;
 mod icons;
 mod net;
@@ -59,6 +61,7 @@ use battle_view::BattleScreen;
 use char_select::CharSelect;
 use chat::Chat;
 use deck::DeckScreen;
+use friends::FriendsWindow;
 use group::GroupPanel;
 use prelude::Prelude;
 use shell::{GivingUp, Screen, Shell};
@@ -165,6 +168,8 @@ fn main() {
         let story_view = cx.new(|_| StoryView::new(story_tx));
         zone_view.update(cx, |z, _| z.story = Some(story_view.clone()));
         let chat_view = cx.new(|cx| Chat::new(social_tx.clone(), cx));
+        let friends_view =
+            cx.new(|cx| FriendsWindow::new(social_tx.clone(), picked_tx.clone(), cx));
         let group_view = cx.new(|_| GroupPanel::new(social_tx.clone(), picked_tx, joining_tx));
         let shell = cx.new(|cx| Shell {
             screen: if dev_mode {
@@ -181,6 +186,7 @@ fn main() {
             story_view,
             chat_view,
             group_view,
+            friends_view,
             picked: None,
             friend: None,
             social_tx,
