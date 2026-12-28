@@ -1,14 +1,16 @@
-//! The client's link to the other players: its own name, what is said, the group
-//! and the friends. It runs from sign-in until the app closes.
+//! The client's link to the other players: its own name, what is said, the group,
+//! the friends and the guild. It runs from sign-in until the app closes.
 
 use std::time::Duration;
 
 use hakurei_client::world::social_service_client::SocialServiceClient;
 use hakurei_client::world::{
-    AcceptFriendRequest, AnswerInvitationRequest, AskFriendRequest, Friends, FriendsChanged,
-    GetFriendsRequest, GetGroupRequest, GetProfileRequest, Group, GroupChanged, InviteRequest,
-    LeaveGroupRequest, ListenRequest, Player, RemoveFriendRequest, RenameRequest, SayRequest,
-    SocialEvent, say_request, social_event::Event,
+    AcceptFriendRequest, AnswerGuildRequest, AnswerInvitationRequest, AskFriendRequest,
+    FoundGuildRequest, Friends, GetFriendsRequest, GetGroupRequest, GetGuildRequest,
+    GetProfileRequest, Group, GuildRank, GuildView, InviteRequest, InviteToGuildRequest,
+    LeaveGroupRequest, LeaveGuildRequest, ListenRequest, Player, RemoveFriendRequest,
+    RemoveFromGuildRequest, RenameRequest, SayRequest, SetGuildRankRequest, SocialEvent,
+    say_request, social_event::Event,
 };
 use tokio::sync::mpsc;
 use tokio::time::MissedTickBehavior;
@@ -20,9 +22,11 @@ const RETRY_AFTER: Duration = Duration::from_secs(2);
 /// How often to ask where the others of the group are, and which invitations
 /// are still open. Nothing tells the client about either.
 const GROUP_EVERY: Duration = Duration::from_secs(3);
-/// How often to ask which friends are in the game.
+/// How often to ask which friends and members of the guild are in the
+/// game.
 const FRIENDS_EVERY: Duration = Duration::from_secs(15);
 
+#[derive(Clone)]
 pub enum SocialCommand {
     Say {
         text: String,
@@ -38,6 +42,15 @@ pub enum SocialCommand {
     /// By number.
     AcceptFriend(u64),
     RemoveFriend(u64),
+    /// By name.
+    FoundGuild(String),
+    InviteToGuild(String),
+    /// Which guild, by id, and whether to join it.
+    AnswerGuild(u64, bool),
+    LeaveGuild,
+    /// By number.
+    RemoveFromGuild(u64),
+    SetGuildRank(u64, GuildRank),
 }
 
 pub enum SocialUpdate {
@@ -51,6 +64,10 @@ pub enum SocialUpdate {
     Friends(Friends),
     /// The player asked somebody to be friends, or agreed.
     AskedFriend(String, Friends),
+    /// The player's guild and invitations, whenever they may have changed.
+    Guild(GuildView),
+    /// The server has passed on an invitation to the guild.
+    InvitedToGuild(String),
     /// The server has passed on an invitation to this player.
     Invited(String),
     /// The server did not do what the player asked for.
@@ -93,66 +110,84 @@ pub fn spawn(
                         let me = client.get_profile(GetProfileRequest {}).await?.into_inner();
                         let group = client.get_group(GetGroupRequest {}).await?.into_inner();
                         let friends = client.get_friends(GetFriendsRequest {}).await?;
-                        Ok::<_, tonic::Status>((events, me, group, friends.into_inner()))
+                        let friends = friends.into_inner();
+                        let guild = client.get_guild(GetGuildRequest {}).await?.into_inner();
+                        Ok::<_, tonic::Status>((events, me, group, friends, guild))
                     };
                     match listen().await {
-                        Ok((mut events, me, group, friends)) => {
+                        Ok((mut events, me, group, friends, guild)) => {
                             heard = true;
                             let _ = updates.send(SocialUpdate::Me(me));
                             let mut watched = is_anybody(&group);
                             let _ = updates.send(SocialUpdate::Group(group));
                             let mut befriended = !friends.friends.is_empty();
                             let _ = updates.send(SocialUpdate::Friends(friends));
+                            let mut enlisted = !guild.members.is_empty();
+                            let _ = updates.send(SocialUpdate::Guild(guild));
                             let mut greet = tokio::time::interval(FRIENDS_EVERY);
                             greet.set_missed_tick_behavior(MissedTickBehavior::Delay);
                             let mut look = tokio::time::interval(GROUP_EVERY);
                             look.set_missed_tick_behavior(MissedTickBehavior::Delay);
                             loop {
-                                let changed = tokio::select! {
+                                // What to read again.
+                                let (mut of_group, mut of_friends, mut of_guild) =
+                                    (false, false, false);
+                                tokio::select! {
                                     event = events.message() => match event {
-                                        Ok(Some(event)) => event,
+                                        Ok(Some(event)) => match event.event {
+                                            Some(Event::GroupChanged(_)) => of_group = true,
+                                            Some(Event::FriendsChanged(_)) => of_friends = true,
+                                            Some(Event::GuildChanged(_)) => of_guild = true,
+                                            _ => {
+                                                let _ = updates.send(SocialUpdate::Event(event));
+                                            }
+                                        },
                                         _ => break,
                                     },
-                                    _ = look.tick(), if watched => SocialEvent {
-                                        event: Some(Event::GroupChanged(GroupChanged {})),
-                                    },
-                                    _ = greet.tick(), if befriended => SocialEvent {
-                                        event: Some(Event::FriendsChanged(FriendsChanged {})),
-                                    },
+                                    _ = look.tick(), if watched => of_group = true,
+                                    _ = greet.tick(), if befriended || enlisted => {
+                                        (of_friends, of_guild) = (befriended, enlisted);
+                                    }
+                                }
+                                // After a failure, try again with the next tick.
+                                let failed = |e: tonic::Status| {
+                                    eprintln!("social: {}", e.message());
+                                    true
                                 };
-                                match changed.event {
-                                    Some(Event::GroupChanged(_)) => {}
-                                    Some(Event::FriendsChanged(_)) => {
+                                if of_group {
+                                    watched = match client.get_group(GetGroupRequest {}).await {
+                                        Ok(group) => {
+                                            let group = group.into_inner();
+                                            let watched = is_anybody(&group);
+                                            let _ = updates.send(SocialUpdate::Group(group));
+                                            watched
+                                        }
+                                        Err(e) => failed(e),
+                                    };
+                                }
+                                if of_friends {
+                                    befriended =
                                         match client.get_friends(GetFriendsRequest {}).await {
                                             Ok(friends) => {
                                                 let friends = friends.into_inner();
-                                                befriended = !friends.friends.is_empty();
+                                                let befriended = !friends.friends.is_empty();
                                                 let _ =
                                                     updates.send(SocialUpdate::Friends(friends));
+                                                befriended
                                             }
-                                            Err(e) => {
-                                                befriended = true;
-                                                eprintln!("social: {}", e.message());
-                                            }
-                                        }
-                                        continue;
-                                    }
-                                    _ => {
-                                        let _ = updates.send(SocialUpdate::Event(changed));
-                                        continue;
-                                    }
+                                            Err(e) => failed(e),
+                                        };
                                 }
-                                match client.get_group(GetGroupRequest {}).await {
-                                    Ok(group) => {
-                                        let group = group.into_inner();
-                                        watched = is_anybody(&group);
-                                        let _ = updates.send(SocialUpdate::Group(group));
-                                    }
-                                    // Try again with the next look.
-                                    Err(e) => {
-                                        watched = true;
-                                        eprintln!("social: {}", e.message());
-                                    }
+                                if of_guild {
+                                    enlisted = match client.get_guild(GetGuildRequest {}).await {
+                                        Ok(guild) => {
+                                            let guild = guild.into_inner();
+                                            let enlisted = !guild.members.is_empty();
+                                            let _ = updates.send(SocialUpdate::Guild(guild));
+                                            enlisted
+                                        }
+                                        Err(e) => failed(e),
+                                    };
                                 }
                             }
                         }
@@ -200,6 +235,35 @@ pub fn spawn(
                             let friends = client.remove_friend(RemoveFriendRequest { number });
                             let friends = friends.await;
                             friends.map(|r| Some(SocialUpdate::Friends(r.into_inner())))
+                        }
+                        SocialCommand::FoundGuild(name) => {
+                            let guild = client.found_guild(FoundGuildRequest { name }).await;
+                            guild.map(|r| Some(SocialUpdate::Guild(r.into_inner())))
+                        }
+                        SocialCommand::InviteToGuild(name) => {
+                            let request = InviteToGuildRequest { name: name.clone() };
+                            let invited = client.invite_to_guild(request).await;
+                            invited.map(|_| Some(SocialUpdate::InvitedToGuild(name)))
+                        }
+                        SocialCommand::AnswerGuild(guild, accept) => {
+                            let answer = AnswerGuildRequest { guild, accept };
+                            let guild = client.answer_guild(answer).await;
+                            guild.map(|r| Some(SocialUpdate::Guild(r.into_inner())))
+                        }
+                        SocialCommand::LeaveGuild => {
+                            let guild = client.leave_guild(LeaveGuildRequest {}).await;
+                            guild.map(|r| Some(SocialUpdate::Guild(r.into_inner())))
+                        }
+                        SocialCommand::RemoveFromGuild(number) => {
+                            let request = RemoveFromGuildRequest { number };
+                            let guild = client.remove_from_guild(request).await;
+                            guild.map(|r| Some(SocialUpdate::Guild(r.into_inner())))
+                        }
+                        SocialCommand::SetGuildRank(number, rank) => {
+                            let rank = rank.into();
+                            let request = SetGuildRankRequest { number, rank };
+                            let guild = client.set_guild_rank(request).await;
+                            guild.map(|r| Some(SocialUpdate::Guild(r.into_inner())))
                         }
                         SocialCommand::LeaveGroup => {
                             let group = client.leave_group(LeaveGroupRequest {}).await;

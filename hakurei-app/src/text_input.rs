@@ -177,6 +177,11 @@ impl Focusable for TextInput {
 
 impl TextInput {
     /// `limit` is the most characters it takes.
+    /// What an empty field asks for.
+    pub fn set_hint(&mut self, hint: &'static str) {
+        self.placeholder = hint.into();
+    }
+
     pub fn new(placeholder: &'static str, limit: usize, cx: &mut Context<Self>) -> Self {
         Self {
             focus: cx.focus_handle(),

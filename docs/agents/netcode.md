@@ -95,7 +95,7 @@ Clients see that in the next answer to `LookAround`.
 | ------------------ | ---------------------------------------------------------------------------- |
 | `GetProfile`       | Return the caller's number and name                                          |
 | `Rename`           | Choose a name; `ALREADY_EXISTS` if somebody has it                           |
-| `Say`              | Speak to everyone in sight or to the group, or whisper to one player by name |
+| `Say`              | Speak to everyone in sight, to the group or to the guild, or whisper to one player by name |
 | `GetGroup`         | Return the caller's group and who invites them to one                        |
 | `Invite`           | Ask a player who is in the game, by name, to form a group                    |
 | `AnswerInvitation` | Join the group of a player who invited the caller, or decline                |
@@ -104,6 +104,13 @@ Clients see that in the next answer to `LookAround`.
 | `AskFriend`        | Ask a player by name to be friends; agree if they asked first                |
 | `AcceptFriend`     | Agree to be friends with a player who asked                                  |
 | `RemoveFriend`     | End a friendship, turn somebody down, or stop asking them                    |
+| `GetGuild` | Return the caller's guild, and who invites them to one |
+| `FoundGuild` | Start a guild; `ALREADY_EXISTS` if another one has the name |
+| `InviteToGuild` | Ask any player by name to join the guild |
+| `AnswerGuild` | Join a guild that invited the caller, or decline |
+| `LeaveGuild` | Leave the guild |
+| `RemoveFromGuild` | Remove a member of lower rank |
+| `SetGuildRank` | Make a member an officer, a plain member, or the leader |
 | `Listen`           | Stream what reaches the caller from now on, on any server                    |
 
 Players know each other by number and name. The number never changes; a name is
@@ -125,6 +132,13 @@ and whether they are in a battle. Players who only asked see nothing. A player
 can have 100 friends, counting those they asked. `FriendsChanged` comes when the
 list changes, not when a friend enters or leaves the game: read `GetFriends` now
 and then for that.
+
+A guild has 50 members at most, and a player is in one guild. Officers and the
+leader invite players and remove those below them; only the leader gives ranks.
+There is always one leader: when they leave, the highest rank takes over, and
+among equals whoever joined first. The guild ends with its last member.
+Members see of each other what friends see. An invitation counts until it is
+answered. `GuildChanged` works like `FriendsChanged`.
 
 Events are not stored. A client that falls 64 events behind, or a fifth client of
 one player on the same server, loses its stream. When a stream ends, listen

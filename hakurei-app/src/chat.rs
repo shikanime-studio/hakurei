@@ -11,7 +11,7 @@ use gpui::{
 };
 use hakurei_client::world::say_request::To;
 use hakurei_client::world::social_event::Event;
-use hakurei_client::world::{ChatMessage, Nearby, Player, ToGroup};
+use hakurei_client::world::{ChatMessage, Nearby, Player, ToGroup, ToGuild};
 use tokio::sync::mpsc;
 
 use crate::social_link::{SocialCommand, SocialUpdate};
@@ -25,10 +25,11 @@ const LONGEST_TEXT: usize = 200;
 const LONGEST_COMMAND: usize = LONGEST_TEXT + 24;
 const WHISPER: u32 = 0xe3a6e8;
 const GROUP: u32 = 0x9fdc8f;
+const GUILD: u32 = 0xf0b27a;
 
 const HELP: &str = "Type to talk to everyone near. /w Name text whispers to one player. \
                     /g Text talks to your group. /invite Name asks a player to join it. \
-                    /leave leaves it. /friend Name asks to be friends. /name NewName changes your name.";
+                    /leave leaves it. /gu Text talks to your guild. /friend Name asks to be friends. /name NewName changes your name.";
 
 /// One entry of the log. A click on the name starts a whisper.
 struct Entry {
@@ -55,6 +56,7 @@ impl Entry {
             Some(to) if mine => ("To ", to.name, WHISPER),
             Some(_) => ("From ", from.name, WHISPER),
             None if message.to_group => ("Group, ", from.name, GROUP),
+            None if message.to_guild => ("Guild, ", from.name, GUILD),
             None => ("", from.name, theme::TEXT),
         };
         let at = lead.len()..lead.len() + name.len();
@@ -73,6 +75,7 @@ enum Line {
     Whisper(String, String),
     Name(String),
     Group(String),
+    Guild(String),
     Invite(String),
     Leave,
     Friend(String),
@@ -106,6 +109,7 @@ impl Line {
                 }
             }
             "g" | "group" if !rest.is_empty() => Self::Group(rest.into()),
+            "gu" | "guild" if !rest.is_empty() => Self::Guild(rest.into()),
             "invite" if !rest.is_empty() => Self::Invite(rest.into()),
             "friend" if !rest.is_empty() => Self::Friend(rest.into()),
             "leave" => Self::Leave,
@@ -181,15 +185,24 @@ impl Chat {
                     let by = declined.by.unwrap_or_default().name;
                     self.add(Entry::note(format!("{by} would rather not join you.")));
                 }
-                // The link asks for the group instead, and `None` is from a
+                // The link asks for what has changed instead, and `None` is from a
                 // newer server.
-                Some(Event::GroupChanged(_) | Event::FriendsChanged(_)) | None => {}
+                Some(
+                    Event::GroupChanged(_) | Event::FriendsChanged(_) | Event::GuildChanged(_),
+                )
+                | None => {}
             },
             SocialUpdate::Invited(name) => {
                 self.add(Entry::note(format!("You asked {name} to join you.")));
             }
+            SocialUpdate::InvitedToGuild(name) => {
+                self.add(Entry::note(format!("You invited {name} to your guild.")));
+            }
             // For their panels.
-            SocialUpdate::Group(_) | SocialUpdate::Friends(_) | SocialUpdate::AskedFriend(..) => {}
+            SocialUpdate::Group(_)
+            | SocialUpdate::Guild(_)
+            | SocialUpdate::Friends(_)
+            | SocialUpdate::AskedFriend(..) => {}
             SocialUpdate::Refused(why) => self.add(Entry::note(why)),
             SocialUpdate::Silent => self.add(Entry::note("You cannot hear the others any more.")),
         }
@@ -236,6 +249,10 @@ impl Chat {
             Some(Line::Group(text)) => SocialCommand::Say {
                 text,
                 to: To::Group(ToGroup {}),
+            },
+            Some(Line::Guild(text)) => SocialCommand::Say {
+                text,
+                to: To::Guild(ToGuild {}),
             },
             Some(Line::Invite(name)) => SocialCommand::Invite(name),
             Some(Line::Friend(name)) => SocialCommand::AskFriend(name),
@@ -357,6 +374,7 @@ mod tests {
                 Some(Line::Invite("Traveller 12".into())),
             ),
             ("/friend Ann", Some(Line::Friend("Ann".into()))),
+            ("/gu hi all", Some(Line::Guild("hi all".into()))),
             ("/leave", Some(Line::Leave)),
             ("/name", Some(Line::Help)),
             ("/dance", Some(Line::Help)),
@@ -377,7 +395,7 @@ mod tests {
             from: player(1, "Ann"),
             text: "hi".into(),
             whisper_to: player(2, "Bob"),
-            to_group: false,
+            ..Default::default()
         };
         let sent = Entry::message(whisper.clone(), Some(1));
         assert_eq!(sent.text.as_str(), "To Bob: hi");

@@ -312,6 +312,7 @@ set and the database cannot be reached, the server does not start.
 | Accounts                | `AccountStore`   | Yes              | `account`               |
 | Groups                  | `GroupStore`     | Yes              | `party`, `party_member` |
 | Friends                 | `FriendStore`    | Yes              | `friendship`            |
+| Guilds                  | `GuildStore`     | Yes              | `guild`, `guild_member` |
 | Chat                    | `Post`           | Never stored     |                         |
 | Inventory, recipes      | `InventoryStore` | Not wired        | `inventory`, `recipe`   |
 | Market orders           | `MarketStore`    | No               | `market_order`, unused  |

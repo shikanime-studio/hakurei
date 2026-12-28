@@ -15,6 +15,7 @@ pub enum Icon {
     Map,
     Book,
     Friends,
+    Guild,
     Help,
     Menu,
 }
@@ -40,6 +41,8 @@ impl Icon {
             Self::Friends => {
                 r#"<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-4.5 2.5-7 6.5-7s6.5 2.5 6.5 7zM15 4.8a3.5 3.5 0 0 1 0 6.4M17.5 13.5c2.5.8 4 3 4 6.5h-3"/>"#
             }
+            // A banner.
+            Self::Guild => r#"<path d="M6 3h12v17l-6-4.5L6 20zM9.5 8h5M12 5.8v6"/>"#,
             Self::Help => {
                 r#"<circle cx="12" cy="12" r="9"/><path d="M9 9.5c0-4 6-4 6-.3 0 2.3-3 2.3-3 4.8M12 17v.3"/>"#
             }
