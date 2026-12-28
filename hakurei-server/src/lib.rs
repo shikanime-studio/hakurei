@@ -5,6 +5,7 @@
 //! - `cluster` — which server owns which battle, and how to reach it
 //! - `battle_store`, `sheet`, `accounts`, `economy` — what is saved, over `db`
 //! - `battle_service`, `lobby`, `overworld`, `story` — the gRPC services
+//! - `social`, `post` — names and chat, and how events reach players anywhere
 //! - `bootstrap` — wires the services together
 //! - `auth`, `transport`, `obs` — bearer tokens, TLS and limits, telemetry
 
@@ -22,7 +23,9 @@ pub mod lobby;
 pub mod locations;
 pub mod obs;
 pub mod overworld;
+pub mod post;
 pub mod sheet;
+pub mod social;
 pub mod story;
 pub mod transport;
 

@@ -279,13 +279,15 @@ message LookAroundRequest {}
 
 message LookAroundResponse {
   Location here = 1;
-  // Sorted by subject, without the caller.
+  // Without the caller.
   repeated Occupant others = 2;
 }
 
 message Occupant {
-  string subject = 1;
+  reserved 1;
+  reserved "subject";
   Coord cell = 2;
+  Player player = 3;
 }
 
 // ---------------------------------------------------------------------------
@@ -310,6 +312,65 @@ message FinishTalkRequest {
 message StoryProgress {
   // The last step the caller finished. Absent: the story has not begun.
   optional string finished_step = 1;
+}
+
+// ---------------------------------------------------------------------------
+// SocialService: names and chat (ADR-0014). Sign-in subjects stay on the server;
+// players know each other by number and name.
+// ---------------------------------------------------------------------------
+
+service SocialService {
+  // The caller's own number and name.
+  rpc GetProfile(GetProfileRequest) returns (Player);
+  // Choose a name: 3 to 16 ASCII letters, digits or dashes, starting with a
+  // letter. ALREADY_EXISTS when somebody has it, in any case.
+  rpc Rename(RenameRequest) returns (Player);
+  rpc Say(SayRequest) returns (SayResponse);
+  // Everything that reaches the caller from now on. Nothing is kept for those
+  // who do not listen. When the stream ends, listen again.
+  rpc Listen(ListenRequest) returns (stream SocialEvent);
+}
+
+message Player {
+  uint64 number = 1; // never changes
+  string name = 2;   // unique, but the player can change it
+}
+
+message GetProfileRequest {}
+
+message RenameRequest {
+  string name = 1;
+}
+
+message SayRequest {
+  string text = 1; // one line, at most 200 characters
+  oneof to {
+    Nearby nearby = 2;
+    // The name of a player who is in the game.
+    string whisper = 3;
+  }
+}
+
+// Everyone the caller can see in the overworld.
+message Nearby {}
+
+message SayResponse {}
+
+message ListenRequest {}
+
+message SocialEvent {
+  // Clients skip a kind that they do not know.
+  oneof event {
+    ChatMessage message = 1;
+  }
+}
+
+// The sender receives their own messages too.
+message ChatMessage {
+  Player from = 1;
+  string text = 2;
+  // Set for a whisper, which only the two of them receive.
+  Player whisper_to = 3;
 }
 
 // #79 progression loop: the caller's account-level sheet.
