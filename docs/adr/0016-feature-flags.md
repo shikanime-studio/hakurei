@@ -16,8 +16,9 @@ minute, and to try a new one with a few players first.
 lists them, and `hakurei-gameserver` holds the generic part.
 
 **The server evaluates the flags itself.** It reads flagd's format from a file, or
-follows a flagd's sync stream. A request never waits for another service, and a
-flag server that is down changes nothing.
+follows a flagd's sync stream. In operation that is a flagd, the standard backend
+of OpenFeature, and the file is for development. A request never waits for another
+service, and a flag server that is down changes nothing.
 
 **The server enforces, the client follows.** The server refuses what is off. The
 client asks `GetFeatures` every 10 seconds and hides it. A modified or old client
@@ -37,9 +38,6 @@ feature is on. But a server whose source is set and cannot be read does not star
   history and access rules, which a file in Git and OpenFeature already have.
 - **Asking a flagd for each evaluation (`rpc`).** It adds a network call to every
   request, and needs an answer for when it fails.
-- **Running a flagd in the cluster now.** With one file and few servers it brings
-  only one more thing to run. The server can already follow one, so this can
-  change without a new build.
 - **Pushing changes to clients through `Listen`.** That stream needs Postgres and
   belongs to one player, while flags can differ between players at any time.
   Ten seconds are soon enough, because the server refuses at once.

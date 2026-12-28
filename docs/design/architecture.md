@@ -346,7 +346,7 @@ row that cannot be read is an error for that battle only.
 | `SSO_ISSUER_URL`              | unset           | OIDC issuer                                   |
 | `SSO_CLIENT_ID`               | unset           | Expected token audience                       |
 | `SSO_FAIL_CLOSED`             | unset           | `1` refuses to start if the JWKS cannot load  |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | unset           | Export traces and metrics                     |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | unset           | Export traces, metrics and logs. See [observability.md](observability.md) |
 | `FLAGD_OFFLINE_FLAG_SOURCE_PATH`, `FLAGD_RESOLVER` | unset | Feature flags; unset means all on. See [feature-flags.md](../feature-flags.md) |
 
 To run more than one server, give all of them the same `DATABASE_URL` and each

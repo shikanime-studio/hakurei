@@ -2,6 +2,7 @@
 
 mod actor;
 pub mod auth;
+mod calls;
 pub mod cluster;
 mod duty;
 pub mod flags;

@@ -3092,13 +3092,18 @@ dependencies = [
 name = "hakurei-gameserver"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "base64 0.22.1",
  "futures",
+ "http",
+ "http-body",
  "jsonwebtoken",
  "kameo",
  "open-feature",
  "open-feature-flagd",
  "opentelemetry",
+ "opentelemetry-appender-tracing",
+ "opentelemetry-http",
  "opentelemetry-otlp",
  "opentelemetry_sdk",
  "prost 0.13.5",
@@ -3112,6 +3117,8 @@ dependencies = [
  "tokio-stream",
  "tonic 0.13.1",
  "tonic-health",
+ "tower-layer",
+ "tower-service",
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
@@ -3155,6 +3162,7 @@ dependencies = [
  "hakurei-proto",
  "open-feature",
  "opentelemetry",
+ "opentelemetry_sdk",
  "rand 0.10.2",
  "rcgen",
  "serde",
@@ -3165,6 +3173,8 @@ dependencies = [
  "tonic 0.13.1",
  "tonic-health",
  "tracing",
+ "tracing-opentelemetry",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -4819,6 +4829,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "opentelemetry-appender-tracing"
+version = "0.32.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2c0080f0dc1d7c786f467cd85a4e395fcab11ee852004f39a29a18ab7c25d837"
+dependencies = [
+ "opentelemetry",
+ "tracing",
+ "tracing-core",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "opentelemetry-http"
 version = "0.32.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4845,6 +4867,9 @@ dependencies = [
  "prost 0.14.4",
  "reqwest 0.13.4",
  "thiserror 2.0.19",
+ "tokio",
+ "tonic 0.14.9",
+ "tonic-types",
 ]
 
 [[package]]
@@ -4856,6 +4881,8 @@ dependencies = [
  "opentelemetry",
  "opentelemetry_sdk",
  "prost 0.14.4",
+ "tonic 0.14.9",
+ "tonic-prost",
 ]
 
 [[package]]
@@ -7862,6 +7889,17 @@ dependencies = [
  "syn 2.0.119",
  "tempfile",
  "tonic-build 0.14.11",
+]
+
+[[package]]
+name = "tonic-types"
+version = "0.14.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ccbb6c31deb8e99dcdf87df19c5289b7838a600da74a8224baa671e52fe7c5ad"
+dependencies = [
+ "prost 0.14.4",
+ "prost-types 0.14.4",
+ "tonic 0.14.9",
 ]
 
 [[package]]

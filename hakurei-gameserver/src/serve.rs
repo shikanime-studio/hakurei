@@ -12,6 +12,7 @@ use tonic_health::ServingStatus;
 use tonic_health::server::HealthReporter;
 
 use crate::auth::Auth;
+use crate::calls::Observe;
 use crate::cluster::Cluster;
 use crate::duty::Duty;
 use crate::transport::TransportGuard;
@@ -83,6 +84,7 @@ pub async fn serve(
     let _reporting = report(cluster, reporter);
     let routes = routes.add_service(health);
     let serving = server
+        .layer(Observe::new(ANSWER_FOR))
         .timeout(ANSWER_FOR)
         // Ends the streams of clients that vanished.
         .http2_keepalive_interval(Some(Duration::from_secs(30)))
