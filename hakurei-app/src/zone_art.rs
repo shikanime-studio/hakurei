@@ -7,17 +7,18 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui::{
-    App, Bounds, ContentMask, Hsla, IntoElement, PathBuilder, Pixels, RenderImage, SharedString,
-    Styled, TextRun, Window, point, px, rgb,
+    App, Bounds, ContentMask, IntoElement, Pixels, RenderImage, SharedString, Styled, TextRun,
+    Window, point, px, rgb,
 };
 use hakurei_content::{Place, PlaceKind, SHRINE_CELL, Terrain, ZONES, land};
 use hakurei_core::world::grid::Coord;
 
 use crate::board::Board;
 use crate::diorama;
+use crate::ground::{self, Clearing, Cover, Soil};
 use crate::people::{self, Facing, Pose, TRAVELLERS};
 use crate::plants;
-use crate::scenery::{self, Ground, Kind, Tint, mix};
+use crate::scenery::{self, Kind, Tint, mix};
 use crate::{art, theme};
 
 /// Size of one cell on the map before scaling (2:1, isometric-view.md).
@@ -93,11 +94,6 @@ pub fn muted(color: u32) -> u32 {
     let [_, r, g, b] = color.to_be_bytes().map(u32::from);
     let grey = (r * 3 + g * 5 + b * 2) / 10;
     mix(color, grey << 16 | grey << 8 | grey, 24)
-}
-
-/// The colour of the grass of a region.
-pub fn grass(zone: &str) -> u32 {
-    palette(zone).at_dusk().grass[0]
 }
 
 fn palette(zone: &str) -> Palette {
@@ -345,8 +341,6 @@ struct Tile {
     grows: Option<Kind>,
     /// The first and the last cell of the hall this wall is part of.
     hall: Option<(Coord, Coord)>,
-    /// The sides (north-east first, then clockwise) where the terrain ends.
-    rims: u8,
     /// A number that is always the same for a cell and tells it from others.
     dice: u32,
 }
@@ -433,20 +427,6 @@ impl Tile {
         colors.grass = colors.grass.map(|c| vary(c, patch, 0xa08a50));
         colors.path = vary(colors.path, worn, 0xc8b490);
 
-        let same = |other: Terrain| match terrain {
-            Terrain::Path => matches!(
-                other,
-                Terrain::Path | Terrain::Floor | Terrain::Place | Terrain::Water | Terrain::Wall
-            ),
-            // A bridge crosses the water without a shore.
-            _ => matches!(other, Terrain::Water | Terrain::Path | Terrain::Floor),
-        };
-        let rims = [(0, -1), (1, 0), (0, 1), (-1, 0)]
-            .into_iter()
-            .enumerate()
-            .filter(|(_, (x, y))| !same(land.terrain(beside(*x, *y))))
-            .fold(0, |rims, (side, _)| rims | 1 << side);
-
         let by_road = || {
             [(1, 0), (-1, 0), (0, 1), (0, -1)]
                 .iter()
@@ -483,9 +463,43 @@ impl Tile {
             },
             grows,
             hall: (terrain == Terrain::Wall).then(|| hall(cell)).flatten(),
-            rims,
             dice,
         }
+    }
+}
+
+/// The ground of a cell.
+pub fn soil(cell: Coord) -> Soil {
+    let Tile {
+        terrain, colors, ..
+    } = tile(cell);
+    let water = |x, y| land().terrain(Coord::new(x, y)) == Terrain::Water;
+    let deck = |x, y| land().terrain(Coord::new(x, y)) == Terrain::Floor;
+    // Water on both sides within a few planks.
+    let over = |dx: i32, dy: i32| {
+        [1, -1].into_iter().all(|to| {
+            (1..5)
+                .map(|i| (cell.x + dx * i * to, cell.y + dy * i * to))
+                .find(|(x, y)| !deck(*x, *y))
+                .is_some_and(|(x, y)| water(x, y))
+        })
+    };
+    let cover = match terrain {
+        Terrain::Path => Cover::Road,
+        Terrain::Floor if over(0, 1) => Cover::BridgeX,
+        Terrain::Floor if over(1, 0) => Cover::BridgeY,
+        Terrain::Floor | Terrain::Wall => Cover::Deck,
+        Terrain::Water => Cover::Water,
+        Terrain::Rock => Cover::Rock,
+        _ => Cover::Grass,
+    };
+    Soil {
+        cover,
+        grass: colors.grass[0],
+        road: colors.path,
+        water: colors.water[0],
+        deck: colors.floor,
+        rock: colors.rock[1],
     }
 }
 
@@ -550,30 +564,6 @@ fn center((x, y): (f32, f32)) -> (f32, f32) {
 }
 
 impl Pen<'_> {
-    /// Fill a polygon given by its offsets from `at`.
-    fn shape(&mut self, at: (f32, f32), points: &[(f32, f32)], color: impl Into<Hsla>) {
-        let View { origin, scale } = self.view;
-        let points: Vec<_> = points
-            .iter()
-            .map(|(x, y)| {
-                point(
-                    px(origin.0 + (at.0 + x) * scale),
-                    px(origin.1 + (at.1 + y) * scale),
-                )
-            })
-            .collect();
-        let mut path = PathBuilder::fill();
-        path.add_polygon(&points, true);
-        if let Ok(path) = path.build() {
-            self.window.paint_path(path, color.into());
-        }
-    }
-
-    fn diamond(&mut self, at: (f32, f32), size: f32, color: impl Into<Hsla>) {
-        let (w, h) = (HALF_W * size, HALF_H * size);
-        self.shape(at, &[(0.0, -h), (w, 0.0), (0.0, h), (-w, 0.0)], color);
-    }
-
     /// Where a point of the map lies in the window.
     fn spot(&self, at: (f32, f32)) -> (f32, f32) {
         let View { origin, scale } = self.view;
@@ -584,7 +574,7 @@ impl Pen<'_> {
         diorama::blur_at(self.spot(at).1, self.bounds)
     }
 
-    /// Pixel art of `size` map units with the middle of its lower edge at `foot`.
+    /// A picture of `size` map units with the middle of its lower edge at `foot`.
     fn sprite(
         &mut self,
         image: Option<Arc<RenderImage>>,
@@ -657,51 +647,23 @@ impl Pen<'_> {
         self.figure(center(here), look, Pose::standing(facing));
     }
 
-    fn ground(&mut self, cell: Coord, tile: &Tile) {
+    /// The light that glitters on the water.
+    fn glitter(&mut self, cell: Coord, tile: &Tile) {
+        if tile.terrain != Terrain::Water || !tile.dice.is_multiple_of(3) {
+            return;
+        }
         let at = center((cell.x as f32, cell.y as f32));
-        let colors = &tile.colors;
-        let color = match tile.terrain {
-            Terrain::Path => colors.path,
-            Terrain::Floor | Terrain::Wall => colors.floor,
-            Terrain::Water => colors.water[0],
-            Terrain::Rock => mix(colors.grass[0], colors.rock[1], 45),
-            _ => colors.grass[0],
-        };
-        // A little larger than the cell, so that no seams show.
-        self.diamond(at, 1.03, rgb(color));
-        if tile.terrain == Terrain::Water && tile.dice.is_multiple_of(3) {
-            // The light glitters on the water.
-            let shine = (diorama::clock() * 1.4 + (tile.dice % 63) as f32 / 10.0).sin();
-            if shine > 0.2 {
-                let x = (tile.dice >> 9) as f32 % 30.0 - 15.0;
-                let sun = diorama::mood(self.region).sun;
-                self.glow((at.0 + x, at.1), (26.0 * shine, 5.0), sun << 8 | 0xe0);
-            }
+        let shine = (diorama::clock() * 1.4 + (tile.dice % 63) as f32 / 10.0).sin();
+        if shine > 0.2 {
+            let x = (tile.dice >> 9) as f32 % 30.0 - 15.0;
+            let sun = diorama::mood(self.region).sun;
+            self.glow((at.0 + x, at.1), (26.0 * shine, 5.0), sun << 8 | 0xe0);
         }
     }
 
-    /// What lies on the ground of a cell, painted after all of the ground.
-    fn detail(&mut self, cell: Coord, tile: &Tile) {
+    /// Light that falls through the leaves here and there.
+    fn sunlight(&mut self, cell: Coord, tile: &Tile) {
         let at = center((cell.x as f32, cell.y as f32));
-        let ground = match tile.terrain {
-            Terrain::Path => Ground::Earth,
-            Terrain::Floor | Terrain::Wall => Ground::Boards,
-            Terrain::Water => Ground::Water,
-            _ => Ground::Grass,
-        };
-        let blur = self.blur(at);
-        let image = scenery::detail(ground, tile.dice / 3 % 5, blur);
-        self.sprite(image, (at.0, at.1 + HALF_H), (HALF_W * 2.0, HALF_H * 2.0));
-        // Grass hangs over the end of a road, and over a bank.
-        if matches!(tile.terrain, Terrain::Path | Terrain::Water) {
-            let water = tile.terrain == Terrain::Water;
-            for side in (0..4).filter(|side| tile.rims & (1 << side) != 0) {
-                let variant = (tile.dice >> (side * 3)) % 4;
-                let image = plants::edge(side, variant, tile.colors.grass[0], water, blur);
-                self.sprite(image, (at.0, at.1 + HALF_H), (HALF_W * 2.0, HALF_H * 2.0));
-            }
-        }
-        // Light falls through the leaves here and there.
         let sun = diorama::mood(self.region).sun;
         match tile.dice % 29 {
             0 => self.glow(
@@ -712,6 +674,13 @@ impl Pen<'_> {
             1 => self.glow(at, (260.0, 120.0), 0x0a08_2060),
             _ => {}
         }
+    }
+
+    /// A round mark on the ground, `wide` map units across.
+    fn ring(&mut self, at: (f32, f32), wide: f32, color: u32) {
+        let (middle, scale) = (self.spot(at), self.view.scale);
+        let size = (wide * scale, wide * scale / 2.0);
+        diorama::paint_at(self.window, diorama::ring(color), middle, size);
     }
 
     /// The shadow of what rises from a cell, away from the sun.
@@ -747,7 +716,13 @@ impl Pen<'_> {
         if tile.terrain == Terrain::Wall {
             let Palette { wall, roof, .. } = tile.colors;
             let window = tile.dice.is_multiple_of(3);
-            let image = scenery::wall(self.region, wall, roof, window, self.blur(at));
+            let image = {
+                let own = |x, y| land().terrain(Coord::new(cell.x + x, cell.y + y));
+                let near = (0..9)
+                    .filter(|i| own(i % 3 - 1, i / 3 - 1) == Terrain::Wall)
+                    .fold(0, |all, i| all | 1 << i);
+                scenery::wall(self.region, wall, roof, window, near, self.blur(at))
+            };
             self.sprite(image, (at.0, at.1 + HALF_H), scenery::WALL_CELL);
             return;
         }
@@ -829,12 +804,16 @@ impl Pen<'_> {
         }
     }
 
-    fn floor(&mut self, cells: &[(Coord, Tile)]) {
+    fn floor(&mut self, cells: &[(Coord, Tile)], clearing: Option<Clearing>) {
+        let View { origin, scale } = self.view;
+        // Until the ground is painted, it has its plain colour.
+        let plain = cells.get(cells.len() / 2).map(|(_, t)| t.colors.grass[0]);
+        let plain = gpui::fill(self.bounds, rgb(plain.unwrap_or(theme::NIGHT)));
+        self.window.paint_quad(plain);
+        ground::show(self.bounds, origin, scale, clearing, self.window, self.cx);
         for (cell, tile) in cells {
-            self.ground(*cell, tile);
-        }
-        for (cell, tile) in cells {
-            self.detail(*cell, tile);
+            self.glitter(*cell, tile);
+            self.sunlight(*cell, tile);
         }
         for (cell, tile) in cells {
             self.shadow(*cell, tile);
@@ -862,9 +841,8 @@ impl Pen<'_> {
         match place.kind {
             PlaceKind::Person => self.resident(cell, Look::of_place(place), player),
             PlaceKind::Encounter { .. } => {
-                // A ring, because the floor of the mansion is red as well.
-                self.diamond(at, 1.0, rgb(theme::FOE));
-                self.diamond(at, 0.84, gpui::rgba(0x3a0c1ec0));
+                self.glow(at, (74.0, 37.0), 0x3a0c_1eff);
+                self.ring(at, 66.0, theme::FOE << 8 | 0xff);
                 self.resident(cell, Look::of_place(place), player);
             }
             PlaceKind::Landmark => match place.id {
@@ -967,13 +945,9 @@ fn paint_land(
         cx,
     };
     let cells: Vec<(Coord, Tile)> = view.cells(bounds).map(|cell| (cell, tile(cell))).collect();
-    pen.floor(&cells);
+    pen.floor(&cells, None);
     if let Some(cell) = hover {
-        pen.diamond(
-            center((cell.x as f32, cell.y as f32)),
-            0.9,
-            gpui::rgba(0xffffff50),
-        );
+        pen.ring(center((cell.x as f32, cell.y as f32)), 52.0, 0xffff_ff90);
     }
     let depth = |f: &Figure| f.at.0 + f.at.1;
     let player = figures.iter().find(|f| f.own).map(|f| f.at);
@@ -985,8 +959,7 @@ fn paint_land(
     let mut draw = |pen: &mut Pen, f: Figure| {
         let at = center(f.at);
         if f.own {
-            pen.diamond(at, 0.7, gpui::rgba(theme::GOLD << 8 | 0xc0));
-            pen.diamond(at, 0.55, gpui::rgba(0x00000040));
+            pen.ring(at, 50.0, theme::GOLD << 8 | 0xe0);
         }
         pen.figure(at, f.look, f.pose);
         if let Some(name) = f.name {
@@ -1019,7 +992,7 @@ fn paint_land(
         if inside < 6 {
             let mist = ((6 - inside) * 34).min(250) as u32;
             let at = center((*x as f32, *y as f32));
-            pen.diamond((at.0, at.1 - 24.0), 1.03, gpui::rgba(0xc9cbe0 << 8 | mist));
+            pen.glow((at.0, at.1 - 24.0), (190.0, 95.0), 0xc9cbe0 << 8 | mist);
         }
     }
     pen.lamps(&cells);
@@ -1072,7 +1045,16 @@ pub fn paint_stage(
         cx,
     };
     let cells: Vec<_> = view.cells(bounds).map(|cell| (cell, tile(cell))).collect();
-    pen.floor(&cells);
+    let clearing = Clearing {
+        first,
+        size: (board.width, board.height),
+        cover: match region {
+            "scarlet_devil_mansion" => Cover::Deck,
+            "netherworld" | "former_hell" => Cover::Road,
+            _ => Cover::Grass,
+        },
+    };
+    pen.floor(&cells, Some(clearing));
     for (cell, tile) in &cells {
         let (x, y) = (cell.x - first.x, cell.y - first.y);
         let within = |v: i32, last: i32, more: i32| (-1..last + more).contains(&v);
@@ -1084,26 +1066,6 @@ pub fn paint_stage(
     }
     pen.lamps(&cells);
     diorama::atmosphere(region, bounds, pen.window);
-}
-
-/// Paint the texture of the ground on a cell of a battle's board.
-pub fn paint_detail(
-    window: &mut Window,
-    region: &str,
-    middle: gpui::Point<Pixels>,
-    tile_w: f32,
-    variant: u32,
-) {
-    let ground = match region {
-        "scarlet_devil_mansion" => Ground::Boards,
-        "netherworld" | "former_hell" => Ground::Earth,
-        _ => Ground::Grass,
-    };
-    let scale = tile_w / (HALF_W * 2.0);
-    let pad = diorama::PAD as f32 * 2.0;
-    let size = ((HALF_W * 2.0 + pad) * scale, (HALF_H * 2.0 + pad) * scale);
-    let image = scenery::detail(ground, variant % 5, 0);
-    diorama::paint_at(window, image, (middle.x.into(), middle.y.into()), size);
 }
 
 #[cfg(test)]

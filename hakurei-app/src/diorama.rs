@@ -1,6 +1,6 @@
-//! Pixel art in a lit scene with depth: every picture of the land becomes pixel
-//! art with light from one side, what is far or very near is out of focus, and
-//! light, haze and motes lie over all of it.
+//! A lit scene with depth: every picture of the land has light from one side,
+//! what is far or very near is out of focus, and light, haze and motes lie over
+//! all of it.
 //!
 //! gpui has no shaders and no blur of its own. So blurred pictures are made
 //! once and kept, and light is a picture that is painted over the others.
@@ -17,11 +17,12 @@ use crate::danmaku::noise;
 use crate::scenery::mix;
 use crate::{art, danmaku};
 
-/// Empty pixels around a picture, for its blur to run into.
+/// Pixels of a picture for each map unit along a side.
+pub const FINE: u32 = 2;
+/// Empty map units around a picture, for its blur to run into.
 pub const PAD: u32 = 7;
-/// Pixels drawn for one pixel of the art, so that its edges stay sharp when the
-/// window is not an exact multiple of it.
-const ENLARGED: u32 = 4;
+/// The same in pixels.
+pub const MARGIN: u32 = PAD * FINE;
 
 /// The light and the air of a region.
 #[derive(Clone, Copy)]
@@ -65,8 +66,6 @@ pub fn mood(region: &str) -> Mood {
 /// How a picture is finished.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Finish {
-    /// Leaves have light and dark clumps.
-    pub leafy: bool,
     /// Without light from the side, such as for the ground.
     pub flat: bool,
     /// Lets show what is behind it.
@@ -98,8 +97,8 @@ fn keep(key: Key, make: impl FnOnce() -> Option<RgbaImage>) -> Option<Arc<Render
     })
 }
 
-/// `svg` as pixel art `high` pixels tall, lit by the light of `region`. The
-/// picture has [`PAD`] empty pixels on every side.
+/// `svg` painted `high` map units tall, in the light of `region`. The picture has
+/// [`PAD`] empty units on every side.
 pub fn sprite(
     region: &'static str,
     name: &'static str,
@@ -109,24 +108,21 @@ pub fn sprite(
     svg: impl FnOnce() -> String,
 ) -> Option<Arc<RenderImage>> {
     keep((region, name, variant, finish), || {
-        const FINE: u32 = 4;
-        let fine = art::raster(&svg(), high * FINE)?;
-        let pixels = shrink(&fine, FINE, finish.flat);
-        let mut pixels = match finish.flat {
-            true => pixels,
-            false => light(&pixels, mood(region), finish.leafy),
-        };
+        let drawn = art::raster(&svg(), high * FINE)?;
+        let (wide, high) = drawn.dimensions();
+        let mut pixels = RgbaImage::new(wide + MARGIN * 2, high + MARGIN * 2);
+        image::imageops::replace(&mut pixels, &drawn, MARGIN.into(), MARGIN.into());
+        if !finish.flat {
+            pixels = light(&pixels, mood(region));
+        }
         if finish.faint {
             pixels.pixels_mut().for_each(|p| p.0[3] /= 3);
         }
-        Some(match finish.blur {
-            0 => enlarge(&pixels),
-            blur => soften(&pixels, 0.55 + f32::from(blur) * 0.75),
-        })
+        Some(focus(pixels, finish.blur))
     })
 }
 
-/// A picture that has [`PAD`] empty pixels on every side and its light already.
+/// A picture that has [`MARGIN`] empty pixels on every side and its light already.
 pub fn made(
     region: &'static str,
     name: &'static str,
@@ -136,15 +132,12 @@ pub fn made(
 ) -> Option<Arc<RenderImage>> {
     keep((region, name, variant, finish), || {
         let pixels = picture()?;
-        Some(match finish.blur {
-            0 => enlarge(&pixels),
-            blur => soften(&pixels, 0.55 + f32::from(blur) * 0.75),
-        })
+        Some(focus(pixels, finish.blur))
     })
 }
 
-/// A finished picture of a person, in the light of `region`, with [`PAD`] empty
-/// pixels on every side.
+/// A finished picture of a person, in the light of `region`, with [`MARGIN`]
+/// empty pixels on every side.
 pub fn person(
     region: &'static str,
     name: &'static str,
@@ -160,7 +153,7 @@ pub fn person(
         let picture = picture()?;
         let mood = mood(region);
         let (wide, high) = picture.dimensions();
-        let mut out = RgbaImage::new(wide + PAD * 2, high + PAD * 2);
+        let mut out = RgbaImage::new(wide + MARGIN * 2, high + MARGIN * 2);
         for (x, y, p) in picture.enumerate_pixels().filter(|(.., p)| p.0[3] > 0) {
             let [b, g, r, a] = p.0;
             // Their own light is painted in, so the air only colours it: bright
@@ -170,46 +163,18 @@ pub fn person(
             let color = mix(color, mood.sun, (bright * mood.strength / 900).min(18));
             let color = mix(color, mood.shade, (255 - bright) / 24);
             let [_, r, g, b] = color.to_be_bytes();
-            out.put_pixel(x + PAD, y + PAD, Rgba([b, g, r, a]));
+            out.put_pixel(x + MARGIN, y + MARGIN, Rgba([b, g, r, a]));
         }
         Some(out)
     })
 }
 
-/// One pixel for each `by` by `by`, and [`PAD`] around them. A pixel is there or
-/// not, as in pixel art, unless `soft`.
-fn shrink(fine: &RgbaImage, by: u32, soft: bool) -> RgbaImage {
-    let (wide, high) = (fine.width() / by, fine.height() / by);
-    let mut out = RgbaImage::new(wide + PAD * 2, high + PAD * 2);
-    for y in 0..high {
-        for x in 0..wide {
-            let mut sum = [0u32; 4];
-            for (dx, dy) in (0..by * by).map(|i| (i % by, i / by)) {
-                let [b, g, r, a] = fine.get_pixel(x * by + dx, y * by + dy).0.map(u32::from);
-                sum = [sum[0] + b * a, sum[1] + g * a, sum[2] + r * a, sum[3] + a];
-            }
-            let cover = sum[3] / (by * by);
-            if cover < if soft { 8 } else { 105 } {
-                continue;
-            }
-            let of = |i: usize| (sum[i] / sum[3]) as u8;
-            let alpha = if soft { cover as u8 } else { 255 };
-            out.put_pixel(x + PAD, y + PAD, Rgba([of(0), of(1), of(2), alpha]));
-        }
-    }
-    out
-}
-
-/// Light from the upper left in a few steps, a bright rim on that side and a
-/// dark one on the other.
-fn light(flat: &RgbaImage, mood: Mood, leafy: bool) -> RgbaImage {
-    const BAYER: [[f32; 2]; 2] = [[-0.375, 0.125], [0.375, -0.125]];
-    let solid = |x: i32, y: i32| {
-        x >= 0
-            && y >= 0
-            && (x as u32) < flat.width()
-            && (y as u32) < flat.height()
-            && flat.get_pixel(x as u32, y as u32).0[3] > 0
+/// Light from the upper left that fades over the picture, a bright rim on that
+/// side and a dark one on the other.
+fn light(flat: &RgbaImage, mood: Mood) -> RgbaImage {
+    let cover = |x: i32, y: i32| match flat.get_pixel_checked(x as u32, y as u32) {
+        Some(p) => f32::from(p.0[3]) / 255.0,
+        None => 0.0,
     };
     let (wide, high) = (flat.width() as f32, flat.height() as f32);
     RgbaImage::from_fn(flat.width(), flat.height(), |px, py| {
@@ -219,21 +184,10 @@ fn light(flat: &RgbaImage, mood: Mood, leafy: bool) -> RgbaImage {
             return *pixel;
         }
         let (x, y) = (px as i32, py as i32);
-        let mut lit = 0.62 - 0.75 * (px as f32 / wide) - 0.45 * (py as f32 / high);
-        if leafy {
-            let clump = noise(px / 3 + (py / 2) * 97, 5) - 0.5;
-            let leaf = noise(px + py * 211, 9) - 0.5;
-            lit += clump * 0.55 + leaf * 0.28;
-        }
-        // Three steps to each side of the plain colour.
-        let step = 0.16;
-        let dither = BAYER[py as usize % 2][px as usize % 2] * 0.7;
-        lit = ((lit / step + dither).round() * step).clamp(-0.64, 0.64);
-        if !solid(x + 1, y) || !solid(x, y + 1) {
-            lit = -0.62;
-        } else if !solid(x - 1, y) || !solid(x, y - 1) {
-            lit = 0.72;
-        }
+        // How much of the space beside it is empty, on the lit side and behind.
+        let open = |by: i32| 1.0 - (cover(x + by, y) + cover(x, y + by)) / 2.0;
+        let lit = 0.50 - 0.60 * (px as f32 / wide) - 0.38 * (py as f32 / high);
+        let lit = lit + 0.5 * open(-2) - 0.5 * open(2);
         let color = u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b);
         let glow = u32::from(r) + u32::from(g) > 420 && b < 170 && r > 235;
         let color = if glow {
@@ -249,13 +203,18 @@ fn light(flat: &RgbaImage, mood: Mood, leafy: bool) -> RgbaImage {
     })
 }
 
-fn enlarge(image: &RgbaImage) -> RgbaImage {
-    image::imageops::resize(
-        image,
-        image.width() * ENLARGED,
-        image.height() * ENLARGED,
-        image::imageops::FilterType::Nearest,
-    )
+/// Bring a picture as far out of focus as `blur` says.
+fn focus(image: RgbaImage, blur: u8) -> RgbaImage {
+    match blur {
+        0 => image,
+        // Twice as many pixels would show nothing more.
+        _ => {
+            let (wide, high) = (image.width() / FINE, image.height() / FINE);
+            let sharp = soften(&image, 1.0);
+            let small = image::imageops::thumbnail(&sharp, wide, high);
+            soften(&small, 0.35 + f32::from(blur) * 0.75)
+        }
+    }
 }
 
 fn soften(image: &RgbaImage, by: f32) -> RgbaImage {
@@ -306,6 +265,24 @@ pub fn glow_of(color: u32) -> Option<Arc<RenderImage>> {
             let at = |v: u32| (v as f32 + 0.5) / SIDE as f32 * 2.0 - 1.0;
             let far = at(x).hypot(at(y)).min(1.0);
             Rgba([b, g, r, ((1.0 - far).powi(2) * f32::from(most)) as u8])
+        }))
+    })
+}
+
+/// A round mark on the ground, seen from the height of the camera: a ring of a
+/// colour and its strength, and less of it inside.
+pub fn ring(color: u32) -> Option<Arc<RenderImage>> {
+    const WIDE: u32 = 256;
+    keep(("", "ring", color, Finish::default()), || {
+        let [r, g, b, most] = color.to_be_bytes();
+        Some(RgbaImage::from_fn(WIDE, WIDE / 2, |x, y| {
+            let at = |v: u32, of: u32| (v as f32 + 0.5) / of as f32 * 2.0 - 1.0;
+            let far = at(x, WIDE).hypot(at(y, WIDE / 2));
+            let line = (1.0 - ((far - 0.86) / 0.075).powi(2)).max(0.0).sqrt();
+            let soft = ((0.99 - far) / 0.13).clamp(0.0, 1.0);
+            let inside = 0.10 + 0.30 * (far / 0.86).min(1.0).powi(2);
+            let part = line.max(inside * soft);
+            Rgba([b, g, r, (part * f32::from(most)) as u8])
         }))
     })
 }
@@ -413,13 +390,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pixel_art_has_hard_edges_and_its_blur_has_none() {
+    fn a_blurred_picture_fits_in_its_margin() {
         let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" fill="#40a040"/></svg>"##;
-        let pixels = shrink(&art::raster(svg, 40).unwrap(), 4, false);
-        assert_eq!(pixels.dimensions(), (10 + PAD * 2, 10 + PAD * 2));
-        assert!(pixels.pixels().all(|p| matches!(p.0[3], 0 | 255)));
-        let soft = soften(&pixels, 2.0);
-        assert!(soft.pixels().any(|p| (1..255).contains(&p.0[3])));
-        assert_eq!(soft.get_pixel(0, 0).0[3], 0, "the blur fits in the picture");
+        let of = |blur| {
+            let finish = Finish {
+                blur,
+                ..Finish::default()
+            };
+            sprite("misty_lake", "test", 0, 10, finish, || svg.into()).expect("drawn")
+        };
+        let side = |image: &RenderImage| image.size(0).width.0 as u32;
+        assert_eq!(side(&of(0)), (10 + PAD * 2) * FINE);
+        assert_eq!(side(&of(2)), 10 + PAD * 2);
+        assert_eq!(of(2).as_bytes(0).expect("one frame")[3], 0);
     }
 }

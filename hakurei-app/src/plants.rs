@@ -10,8 +10,7 @@ use std::sync::Arc;
 use gpui::RenderImage;
 use image::{Rgba, RgbaImage, imageops};
 
-use crate::danmaku::noise;
-use crate::diorama::{self, Finish, Mood, PAD};
+use crate::diorama::{self, FINE, Finish, MARGIN, Mood};
 use crate::people;
 use crate::scenery::{Tint, mix};
 
@@ -97,8 +96,8 @@ pub fn variants(sheet: &str) -> u32 {
     }
 }
 
-/// A plant or a rock in the colours of `region`, with [`PAD`] empty pixels on
-/// every side.
+/// A plant or a rock in the colours of `region`, with [`MARGIN`] empty pixels
+/// on every side.
 pub fn picture(
     region: &'static str,
     sheet: &'static str,
@@ -124,90 +123,20 @@ pub fn picture(
         OPEN.with_borrow_mut(|open| {
             let (_, png) = SHEETS.iter().find(|(name, _)| *name == sheet)?;
             let all = open.entry(sheet).or_insert_with(|| people::pixels(png));
+            let (wide, high) = (wide * FINE, high * FINE);
             let drawing = imageops::crop_imm(all.as_ref()?, variant * wide, 0, wide, high);
-            let mut out = RgbaImage::new(wide + PAD * 2, high + PAD * 2);
+            let mut out = RgbaImage::new(wide + MARGIN * 2, high + MARGIN * 2);
             for (x, y, p) in drawing.to_image().enumerate_pixels() {
                 // Read blue first, so the material is last.
                 let [_, tone, material, a] = p.0;
                 if a > 0 {
                     let [_, r, g, b] = ramps.color(material, tone).to_be_bytes();
-                    let a = if faint { 80 } else { 255 };
-                    out.put_pixel(x + PAD, y + PAD, Rgba([b, g, r, a]));
+                    let a = if faint { a / 3 } else { a };
+                    out.put_pixel(x + MARGIN, y + MARGIN, Rgba([b, g, r, a]));
                 }
             }
             Some(out)
         })
-    })
-}
-
-/// The ragged end of the grass over one side of the cell beside it: a path, or
-/// water with its wet bank. Sides count from the north-east, clockwise. The
-/// picture covers the 64 by 32 units of that cell.
-pub fn edge(
-    side: u32,
-    variant: u32,
-    grass: u32,
-    water: bool,
-    blur: u8,
-) -> Option<Arc<RenderImage>> {
-    // Few enough colours to keep a picture of each.
-    let grass = grass & 0xf8f8f8;
-    let finish = Finish {
-        flat: true,
-        faint: water,
-        blur,
-        ..Finish::default()
-    };
-    let name = ["edge0", "edge1", "edge2", "edge3"][side as usize % 4];
-    diorama::made("", name, grass << 3 | variant, finish, || {
-        let mut out = RgbaImage::new(64 + PAD * 2, 32 + PAD * 2);
-        let seed = side * 1000 + variant * 100;
-        // How far the grass reaches in at `t` along the side.
-        let reach = |t: f32| {
-            let at = |t: f32| {
-                let k = t.max(0.0);
-                let (i, f) = (k as u32, k.fract());
-                noise(seed + i, 21) * (1.0 - f) + noise(seed + i + 1, 21) * f
-            };
-            // The ends are the same everywhere, so that cells join.
-            let ends = (t * (1.0 - t) * 5.0).min(1.0);
-            0.11 + ends * (at(t * 5.0) * 0.17 + at(t * 17.0 + 30.0) * 0.07 - 0.10)
-        };
-        for (x, y) in (0..32u32).flat_map(|y| (0..64u32).map(move |x| (x, y))) {
-            // Along the cell's axes, from 0 to 1.
-            let across = (x as f32 + 0.5 - 32.0) / 64.0;
-            let down = (y as f32 + 0.5) / 32.0;
-            let (u, v) = (down + across, down - across);
-            if !(-0.02..=1.02).contains(&u) || !(-0.02..=1.02).contains(&v) {
-                continue;
-            }
-            let (t, inward) = match side % 4 {
-                0 => (u, v),
-                1 => (v, 1.0 - u),
-                2 => (u, 1.0 - v),
-                _ => (v, u),
-            };
-            let over = reach(t) - inward;
-            let grain = noise(seed + x + y * 71, 22);
-            let (color, alpha) = if over > 0.0 {
-                // Blades at the end of it, lighter and darker.
-                let light = (grain * 26.0) as u32;
-                let color = match grain > 0.55 {
-                    true => mix(grass, 0xd8d090, light - 13),
-                    false => mix(grass, 0x101828, 18 - light),
-                };
-                (color, 255)
-            } else if over > -0.07 {
-                (0x0a_0a1c, if water { 150 } else { 84 })
-            } else if water && over > -0.13 + grain * 0.03 {
-                (0xe4_eef4, 96)
-            } else {
-                continue;
-            };
-            let [_, r, g, b] = color.to_be_bytes();
-            out.put_pixel(x + PAD, y + PAD, Rgba([b, g, r, alpha]));
-        }
-        Some(out)
     })
 }
 
@@ -223,7 +152,8 @@ mod tests {
                 _ => (WIDE, HIGH),
             };
             let size = people::pixels(png).expect(name).dimensions();
-            assert_eq!(size, (wide * variants(name), high), "{name}");
+            let wanted = (wide * variants(name) * FINE, high * FINE);
+            assert_eq!(size, wanted, "{name}");
         }
     }
 

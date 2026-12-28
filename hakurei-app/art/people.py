@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 
 import rig
-from rig import Model, rgb, smooth, turn_x
+from rig import Model, mixc, rgb, smooth, turn_x
 
 ASSETS = Path(__file__).parent.parent / "assets"
 
@@ -44,8 +44,8 @@ def body(m, step, s):
     for side in (-1, 1):
         f = swing * side * stride
         x = 0.042 * side
-        foot = np.array([x, 0.03 + max(0, -f) * 0.035, f * 0.115])
-        knee = np.array([x * 1.05, 0.26, f * 0.075 + 0.02])
+        foot = np.array([x, 0.03 + max(0, -f) * 0.035, f * 0.095])
+        knee = np.array([x * 1.05, 0.26, f * 0.045 + 0.012])
         if g("trousers"):
             m.tube(
                 [(x, hip, 0), knee, foot + [0, 0.03, 0]], [0.066, 0.062, 0.058], skirt
@@ -179,15 +179,36 @@ def head(m, bob, s):
     def paint(v, e, base):
         out = np.broadcast_to(base, v.shape + (3,)).copy()
         a = np.abs(v)
-        # Small eyes under a dark lid, a hint of a mouth, warm cheeks.
-        out[(a > 0.62) & (a < 0.98) & (e < -0.10) & (e > -0.42)] = rgb(0xDCA284)
-        iris = (a > 0.24) & (a < 0.66) & (e < 0.10) & (e > -0.30)
-        out[iris] = eye
-        out[(a > 0.20) & (a < 0.72) & (e >= 0.02) & (e < 0.16)] = rgb(0x2C1F28)
-        out[(a < 0.13) & (e < -0.58) & (e > -0.68)] = rgb(0xB06A58)
+        # Almond eyes under a dark lid, a small mouth and warm cheeks.
+        warm = np.clip(1 - np.hypot((a - 0.78) / 0.26, (e + 0.36) / 0.17), 0, 1)
+        out = mixc(out, rgb(0xE08C78), (warm * 0.55)[..., None])
+        x, h = (a - 0.45) / 0.215, (e + 0.09) / 0.205
+        inside = np.abs(x) ** 2.2 + np.abs(h) ** 2.4 < 1
+        out[inside] = rgb(0xF4ECE8)
+        iris = inside & (np.hypot(x * 1.45, h * 0.92) < 1)
+        light = np.clip(0.95 - 0.55 * h, 0.45, 1.5)
+        out[iris] = np.clip(eye * light[iris][:, None], 0, 255)
+        out[iris & (np.hypot(x * 1.5, h) < 0.45)] = eye * 0.35
+        out[
+            inside & (np.hypot((v - np.sign(v) * 0.45 + 0.055) / 0.055, h - 0.42) < 1)
+        ] = 250
+        lid = 0.13 - 0.15 * x**2 + 0.05 * x
+        out[(np.abs(x) < 1.12) & (e > lid - 0.055) & (e < lid + 0.045)] = rgb(0x2C1F28)
+        brow = 0.36 - 0.07 * x**2
+        out[(np.abs(x) < 0.95) & (np.abs(e - brow) < 0.022)] = rgb(0x6E4C48)
+        smile = -0.60 + 0.9 * a**2
+        out[(a < 0.15) & (np.abs(e - smile) < 0.026)] = rgb(0xA85A50)
+        out[(a < 0.035) & (np.abs(e + 0.34) < 0.03)] = rgb(0xDFA88C)
         return out
 
-    m.ball((0, y, 0.004), (HR * 0.86, HR, HR * 0.90), SKIN, paint=paint, flat=0.74)
+    m.ball(
+        (0, y, 0.004),
+        (HR * 0.86, HR, HR * 0.90),
+        SKIN,
+        paint=paint,
+        n=220,
+        flat=0.74,
+    )
     m.ball(
         (0, y - HR * 0.42, 0.016),
         (HR * 0.56, HR * 0.60, HR * 0.68),
@@ -296,21 +317,22 @@ def bow(m, at, size, c, back=False, tail=0.0):
 def lathe(m, c, prof, col, tilt=0.0, paint=None, oval=1.0, n=90, squeeze=0.0):
     """A hat: (radius, height) from the brim to the top."""
     prof = np.array(prof, float)
+    n, wide = int(n * rig.DENSE), int(160 * rig.DENSE)
     k = np.linspace(0, 1, len(prof))
     t = np.linspace(0, 1, n)
     r, h = smooth(t, k, prof[:, 0]).clip(0.0005), smooth(t, k, prof[:, 1])
-    w = np.linspace(-math.pi, math.pi, 160)
+    w = np.linspace(-math.pi, math.pi, wide)
     p = np.stack(
         [
             r[:, None] * np.sin(w),
-            np.broadcast_to(h[:, None], (n, 160)),
+            np.broadcast_to(h[:, None], (n, wide)),
             r[:, None] * np.cos(w) * oval,
         ],
         2,
     )
     if tilt:
         p = turn_x(p, tilt)
-    tt = np.broadcast_to(t[:, None], (n, 160))
+    tt = np.broadcast_to(t[:, None], (n, wide))
     m.add(p + np.array(c), paint(tt, rgb(col)) if paint else col, two=True)
 
 
@@ -1420,21 +1442,19 @@ SMALL = dict(
 TURNS = [math.radians(a) for a in range(0, 360, 45)]
 
 
-def portrait(name, rows=150):
+def portrait(name, rows=450):
     """Somebody seen from nearer, 3:4, for the screens where they speak."""
     from PIL import Image
 
-    rig.DENSE = 2.6
+    rig.DENSE = 3.9
     m = Model()
     PEOPLE[name](m, 0)
-    rig.DENSE = 1.0
     im = m.render(
         math.radians(24),
-        wide=132,
-        high=176,
+        wide=396,
+        high=528,
         rows=rows * (0.5 + 0.5 * SMALL.get(name, 1)),
-        foot=166,
-        tones=9,
+        foot=498,
     )
     return Image.fromarray(im)
 
@@ -1442,26 +1462,38 @@ def portrait(name, rows=150):
 def sheet(name):
     from PIL import Image
 
+    rig.DENSE = 1.6
     rows = []
     for yaw in TURNS:
         row = []
         for step in (0, 1, 2):
             m = Model()
             PEOPLE[name](m, step)
-            row.append(m.render(yaw, rows=64 * SMALL.get(name, 1.0)))
+            row.append(m.render(yaw, rows=128 * SMALL.get(name, 1.0)))
         rows.append(np.concatenate(row, 1))
     return Image.fromarray(np.concatenate(rows, 0))
 
 
+def few(im):
+    """Fewer steps of each colour than anybody can see, for a smaller file."""
+    a = np.asarray(im) // 4 * 4 + 2
+    a[..., 3] = np.round(np.asarray(im)[..., 3] / 17) * 17
+    a[a[..., 3] == 0] = 0
+    return a
+
+
 def save(name):
-    """The sheet and the portrait, in the few colours they need."""
-    sheet(name).quantize(128, dither=0).save(f"{ASSETS}/people/{name}.png")
+    from PIL import Image
+
+    few_colours = sheet(name).quantize(256, method=2)
+    few_colours.save(f"{ASSETS}/people/{name}.png", optimize=True)
     if not name.startswith("traveller"):
-        portrait(name).quantize(200, dither=0).save(f"{ASSETS}/portraits/{name}.png")
+        near = Image.fromarray(few(portrait(name)))
+        near.save(f"{ASSETS}/portraits/{name}.png", optimize=True)
 
 
 if __name__ == "__main__":
     from multiprocessing import Pool
 
-    with Pool() as p:
+    with Pool(3) as p:
         p.map(save, sys.argv[1:] or list(PEOPLE))

@@ -27,6 +27,7 @@ mod config;
 mod danmaku;
 mod deck;
 mod diorama;
+mod ground;
 mod icons;
 mod net;
 mod people;

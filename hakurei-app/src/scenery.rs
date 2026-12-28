@@ -9,7 +9,6 @@ use std::sync::Arc;
 
 use gpui::RenderImage;
 
-use crate::danmaku::noise;
 use crate::diorama::{self, Finish};
 
 pub const WIDE: f32 = 64.0;
@@ -163,115 +162,10 @@ fn mushrooms_svg(v: f32) -> String {
     out
 }
 
-/// A detail that lies on a cell, 64 by 32: only what is lighter or darker than
-/// the ground, so that it fits every colour.
-pub fn detail(ground: Ground, variant: u32, blur: u8) -> Option<Arc<RenderImage>> {
-    let finish = Finish {
-        flat: true,
-        blur,
-        ..Finish::default()
-    };
-    let name = match ground {
-        Ground::Grass => "grass",
-        Ground::Earth => "earth",
-        Ground::Boards => "boards",
-        Ground::Water => "water",
-    };
-    diorama::sprite("", name, variant, 32, finish, || {
-        detail_svg(ground, variant)
-    })
-}
-
-/// What the ground of a cell is made of.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Ground {
-    Grass,
-    Earth,
-    Boards,
-    Water,
-}
-
-fn detail_svg(ground: Ground, variant: u32) -> String {
-    let seed = variant * 64 + ground as u32 * 4096;
-    let mut out = String::new();
-    let mut speck = |x: f32, y: f32, w: f32, h: f32, light: bool, opacity: f32| {
-        let color = if light { "#fff3c8" } else { "#0c0a24" };
-        out += &format!(
-            r#"<rect x="{}" y="{}" width="{w}" height="{h}" fill="{color}" opacity="{opacity:.2}"/>"#,
-            x.round(),
-            y.round()
-        );
-    };
-    // Spots all over the diamond.
-    let count = match ground {
-        Ground::Grass => 34,
-        Ground::Earth => 30,
-        Ground::Boards => 0,
-        Ground::Water => 9,
-    };
-    for i in 0..count {
-        let (u, v) = (noise(seed + i, 11), noise(seed + i, 12));
-        let (x, y) = (32.0 + (u - v) * 30.0, (u + v) * 15.0 + 1.0);
-        let light = noise(seed + i, 13) > 0.5;
-        match ground {
-            Ground::Grass => {
-                // A blade with its shadow, or a darker patch.
-                if i % 5 == 0 {
-                    speck(x - 2.0, y, 5.0, 2.0, false, 0.12);
-                } else {
-                    speck(x, y - 1.0, 1.0, 2.0, light, if light { 0.2 } else { 0.26 });
-                    speck(x + 1.0, y, 1.0, 1.0, false, 0.18);
-                }
-            }
-            Ground::Earth => {
-                // A stone: light above, dark below.
-                let w = 2.0 + (noise(seed + i, 14) * 4.0).floor();
-                speck(
-                    x - w / 2.0,
-                    y,
-                    w,
-                    2.0,
-                    light,
-                    if light { 0.16 } else { 0.1 },
-                );
-                speck(x - w / 2.0, y + 2.0, w, 1.0, false, 0.22);
-            }
-            _ => {
-                let w = 5.0 + noise(seed + i, 14) * 9.0;
-                speck(
-                    x - w / 2.0,
-                    y,
-                    w,
-                    1.0,
-                    light,
-                    if light { 0.24 } else { 0.18 },
-                );
-            }
-        }
-    }
-    if ground == Ground::Boards {
-        for i in 1..8 {
-            let t = i as f32 / 8.0;
-            let line = |shift: f32, color: &str, opacity: f32| {
-                format!(
-                    r#"<path d="M{} {} L{} {}" stroke="{color}" stroke-width="1" opacity="{opacity}"/>"#,
-                    32.0 * t,
-                    16.0 + 16.0 * t + shift,
-                    32.0 + 32.0 * t,
-                    16.0 * t + shift
-                )
-            };
-            out += &line(0.0, "#0c0a24", 0.34);
-            out += &line(1.2, "#fff3c8", 0.16);
-        }
-    }
-    format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 32">{out}</svg>"#)
-}
-
 /// How far a building's picture reaches above the ground, and over the sides of
 /// the cells it stands on, in map units.
 const WALL: f32 = 40.0;
-pub const EAVES: f32 = 18.0;
+pub const EAVES: f32 = 32.0;
 
 /// Size of the picture of a building of `x` by `y` cells: its width, its height
 /// and how far the middle of its first cell lies under its upper edge.
@@ -416,41 +310,75 @@ fn building_svg(region: &str, size: (i32, i32), walls: [u32; 2], roof: u32) -> S
             [south, east, ridge_b, ridge_a],
         )
     };
-    out += &area(
-        &[north, west, ridge_a, ridge_b, east],
-        mix(roof, mood.shade, 30),
-    );
     let between =
         |a: (f32, f32), b: (f32, f32), t: f32| (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+    // The slopes hang through between ridge and eaves, and the corners of the
+    // eaves rise. `t` runs along the eaves and `s` up the slope.
+    let bent = |[a, b, c, d]: [(f32, f32); 4], t: f32, s: f32| {
+        let (x, y) = between(between(a, b, t), between(d, c, t), s);
+        let corner = (t * 2.0 - 1.0).powi(4) * (1.0 - s).powi(2);
+        (x, y + s * (1.0 - s) * rise * 0.9 - corner * 9.0)
+    };
+    let part = |i: usize, of: usize| i as f32 / of as f32;
+    let thread = |points: &[(f32, f32)], color: u32, w: f32| {
+        let d: Vec<_> = points
+            .iter()
+            .map(|(x, y)| format!("{x:.1} {y:.1}"))
+            .collect();
+        format!(
+            r#"<path d="M{}" fill="none" stroke="{}" stroke-width="{w}" stroke-linejoin="round" stroke-linecap="round"/>"#,
+            d.join(" L"),
+            hex(color)
+        )
+    };
+    let raised = |(x, y): (f32, f32)| (x, y - 9.0);
+    out += &area(
+        &[north, raised(west), ridge_a, ridge_b, raised(east)],
+        mix(roof, mood.shade, 30),
+    );
     let slopes = [
         (sunny, mix(roof, mood.sun, 24), nx),
         (shady, mix(roof, mood.shade, 34), ny),
     ];
-    for ([a, b, c, d], color, cells) in slopes {
-        out += &area(&[a, b, c, d], color);
-        let rows = (cells as u32) * 9;
+    const BENDS: usize = 14;
+    for (slope, color, cells) in slopes {
+        let eaves: Vec<_> = (0..=BENDS)
+            .map(|i| bent(slope, part(i, BENDS), 0.0))
+            .collect();
+        let up = |t: f32| (0..=BENDS).map(move |i| bent(slope, t, part(i, BENDS)));
+        let mut outline = eaves.clone();
+        outline.extend(up(1.0));
+        outline.extend(up(0.0).collect::<Vec<_>>().into_iter().rev());
+        out += &area(&outline, color);
+        let rows = cells as usize * 9;
         for i in 0..=rows {
-            let t = i as f32 / rows as f32;
-            let (foot, head) = (between(a, b, t), between(d, c, t));
-            out += &line(foot, head, mix(color, mood.shade, 34), 1.4);
-            let next = (foot.0 + 1.3, foot.1);
-            out += &line(next, (head.0 + 1.3, head.1), mix(color, mood.sun, 24), 0.8);
+            let row: Vec<_> = up(part(i, rows)).collect();
+            out += &thread(&row, mix(color, mood.shade, 34), 1.4);
+            let beside: Vec<_> = row.iter().map(|(x, y)| (x + 1.3, *y)).collect();
+            out += &thread(&beside, mix(color, mood.sun, 24), 0.8);
         }
         // The edge of the eaves is thick.
-        let drop = |p: (f32, f32)| (p.0, p.1 + 4.0);
-        out += &area(&[a, b, drop(b), drop(a)], mix(color, mood.shade, 48));
-        out += &line(a, b, mix(color, mood.sun, 45), 1.2);
+        let mut edge = eaves.clone();
+        edge.extend(eaves.iter().rev().map(|(x, y)| (*x, y + 4.0)));
+        out += &area(&edge, mix(color, mood.shade, 48));
+        out += &thread(&eaves, mix(color, mood.sun, 45), 1.2);
     }
     let cap = mix(roof, mood.shade, 30);
     let bright = mix(roof, mood.sun, 50);
-    for (a, b) in [
-        (ridge_a, ridge_b),
-        (south, sunny[2]),
-        (west, ridge_a),
-        (east, ridge_b),
+    let hip = |slope: [(f32, f32); 4], t: f32| -> Vec<_> {
+        (0..=BENDS)
+            .map(|i| bent(slope, t, part(i, BENDS)))
+            .collect()
+    };
+    for ridge in [
+        vec![ridge_a, ridge_b],
+        hip(sunny, 1.0),
+        hip(sunny, 0.0),
+        hip(shady, 1.0),
     ] {
-        out += &line(a, b, cap, 5.0);
-        out += &line((a.0, a.1 - 1.8), (b.0, b.1 - 1.8), bright, 1.4);
+        out += &thread(&ridge, cap, 5.0);
+        let above: Vec<_> = ridge.iter().map(|(x, y)| (*x, y - 1.8)).collect();
+        out += &thread(&above, bright, 1.4);
     }
     format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {wide} {high}">{out}</svg>"#)
 }
@@ -607,14 +535,17 @@ pub fn marker(region: &'static str, stone: bool, blur: u8) -> Option<Arc<RenderI
     })
 }
 
-/// One cell of a wall that no roof covers.
-pub const WALL_CELL: (f32, f32) = (64.0, 74.0);
+/// One cell of a building with wings, which no single roof can cover.
+pub const WALL_CELL: (f32, f32) = (64.0, 94.0);
 
+/// `near` tells which cells around it belong to the building as well: bit
+/// `(y + 1) * 3 + x + 1` for the one at `x`, `y` from here.
 pub fn wall(
     region: &'static str,
     walls: [u32; 2],
     roof: u32,
     window: bool,
+    near: u16,
     blur: u8,
 ) -> Option<Arc<RenderImage>> {
     let finish = Finish {
@@ -623,60 +554,149 @@ pub fn wall(
         blur,
         ..Finish::default()
     };
+    let near = near | 1 << 4;
+    let has = move |x: i32, y: i32| near & 1 << ((y + 1) * 3 + x + 1) != 0;
     // Colours blend near a border, and each blend has its own picture.
-    let variant = walls[0] << 1 | u32::from(window);
+    let [_, r, g, b] = walls[0].to_be_bytes().map(|v| u32::from(v) >> 3);
+    let tint = r << 10 | g << 5 | b;
+    let variant = tint << 10 | u32::from(near) << 1 | u32::from(window);
     stand(region, "wall", variant, WALL_CELL, finish, || {
+        const LOW: f32 = 36.0;
+        const TOP: f32 = 54.0;
         let mood = diorama::mood(region);
         let mut body = String::new();
+        // From the middle of the cell, in cells, and up.
+        let at = |x: f32, y: f32, z: f32| ((x - y + 1.0) * 32.0, 78.0 + (x + y) * 16.0 - z);
+        let area = |points: &[(f32, f32)], color: u32| {
+            let d: Vec<_> = points
+                .iter()
+                .map(|(x, y)| format!("{x:.1} {y:.1}"))
+                .collect();
+            path(&format!("M{} Z", d.join(" L")), color)
+        };
         for lit in [true, false] {
-            // Along the side from its left end, and up.
-            let at = |t: f32, z: f32| match lit {
-                true => (32.0 * t, 58.0 + 16.0 * t - z),
-                false => (32.0 + 32.0 * t, 74.0 - 16.0 * t - z),
+            if if lit { has(0, 1) } else { has(1, 0) } {
+                continue;
+            }
+            // Along the side from its left end.
+            let side = |t: f32, z: f32| match lit {
+                true => at(t - 0.5, 0.5, z),
+                false => at(0.5, 0.5 - t, z),
             };
-            let area = |a: f32, b: f32, low: f32, high: f32, color: u32| {
-                let d: Vec<_> = [at(a, low), at(b, low), at(b, high), at(a, high)]
-                    .iter()
-                    .map(|(x, y)| format!("{x} {y}"))
-                    .collect();
-                path(&format!("M{} Z", d.join(" L")), color)
+            let panel = |a: f32, b: f32, low: f32, high: f32, color: u32| {
+                let points = [side(a, low), side(b, low), side(b, high), side(a, high)];
+                area(&points, color)
             };
             let plain = match lit {
                 true => mix(walls[0], mood.sun, 14),
                 false => mix(walls[1], mood.shade, 36),
             };
-            let joint = mix(plain, mood.shade, 34);
-            body += &area(0.0, 1.0, 0.0, 34.0, plain);
-            // Courses of stone.
-            for row in 0..5 {
-                let z = row as f32 * 6.4;
-                body += &area(0.0, 1.0, z, z + 1.1, joint);
-                for i in 0..3 {
-                    let t = (i as f32 + (row % 2) as f32 * 0.5) / 3.0;
-                    body += &area(t, t + 0.03, z, z + 6.4, joint);
+            let joint = mix(plain, mood.shade, 16);
+            body += &panel(0.0, 1.0, 0.0, LOW, plain);
+            for row in 0..7 {
+                let z = 1.0 + row as f32 * 5.0;
+                body += &panel(0.0, 1.0, z, z + 0.7, joint);
+                for i in 0..4 {
+                    let t = (i as f32 + (row % 2) as f32 * 0.5) / 4.0;
+                    body += &panel(t, t + 0.018, z, z + 5.0, joint);
                 }
             }
+            body += &panel(0.0, 1.0, 0.0, 5.0, mix(plain, mood.shade, 34));
             if window {
-                body += &area(0.32, 0.68, 8.0, 26.0, mix(plain, mood.shade, 70));
-                body += &area(0.37, 0.63, 10.0, 24.0, 0xffc46a);
-                body += &area(0.485, 0.515, 10.0, 24.0, mix(plain, mood.shade, 70));
+                // A tall window under a round arch.
+                let arch = |half: f32, low: f32, high: f32, color: u32| {
+                    let mut points = vec![side(0.5 - half, low)];
+                    points.extend((0..=10).map(|i| {
+                        let turn = std::f32::consts::PI * (1.0 - i as f32 / 10.0);
+                        side(0.5 + turn.cos() * half, high + turn.sin() * half * 34.0)
+                    }));
+                    points.push(side(0.5 + half, low));
+                    area(&points, color)
+                };
+                let frame = mix(plain, mood.shade, 64);
+                body += &arch(0.19, 8.0, 21.0, frame);
+                body += &arch(0.14, 9.5, 21.0, 0xffc46a);
+                body += &panel(0.485, 0.515, 9.0, 25.0, frame);
+                body += &panel(0.36, 0.64, 16.0, 17.0, frame);
             }
-            let eaves = mix(roof, if lit { mood.sun } else { mood.shade }, 26);
-            body += &area(0.0, 1.0, 32.0, 42.0, eaves);
-            body += &area(0.0, 1.0, 32.0, 34.0, mix(eaves, mood.shade, 50));
-            body += &area(0.0, 1.0, 41.0, 42.0, mix(eaves, mood.sun, 40));
+            // The eaves keep the light from the top of the wall.
+            for i in 0..5 {
+                let z = LOW - 9.0 + i as f32 * 1.8;
+                let dark = mix(plain, mood.shade, 14 + i * 10);
+                body += &panel(0.0, 1.0, z, z + 1.9, dark);
+            }
         }
-        body += &path("M0 16 L32 0 L64 16 L32 32 Z", mix(roof, mood.shade, 12));
-        for i in 1..6 {
-            let t = i as f32 / 6.0;
+        // The roof rises from the outer edges of the building.
+        let height = |x: i32, y: i32| {
+            let all = has(x, 0) && has(0, y) && has(x, y);
+            if all { TOP } else { LOW }
+        };
+        let point = |x: i32, y: i32| {
+            // It reaches a little over the wall.
+            let over = |v: i32, open: bool| v as f32 * if open { 0.58 } else { 0.5 };
+            let open = height(x, y) == LOW;
+            let (sx, sy) = (over(x, open && !has(x, 0)), over(y, open && !has(0, y)));
+            let drop = if open { 3.0 } else { 0.0 };
+            at(sx, sy, height(x, y) - drop)
+        };
+        const ROUND: [(i32, i32); 8] = [
+            (-1, -1),
+            (0, -1),
+            (1, -1),
+            (1, 0),
+            (1, 1),
+            (0, 1),
+            (-1, 1),
+            (-1, 0),
+        ];
+        let middle = at(0.0, 0.0, TOP);
+        for i in 0..8 {
+            let (a, b) = (ROUND[i], ROUND[(i + 1) % 8]);
+            let (from, to) = (point(a.0, a.1), point(b.0, b.1));
+            let flat = height(a.0, a.1) == TOP && height(b.0, b.1) == TOP;
+            // How much it falls to the lower left and to the lower right.
+            let (p, q) = (height(a.0, a.1) - TOP, height(b.0, b.1) - TOP);
+            let turn = (a.0 * b.1 - a.1 * b.0) as f32;
+            let to_right = -(p * b.1 as f32 - q * a.1 as f32) / turn / (TOP - LOW);
+            let to_left = -(q * a.0 as f32 - p * b.0 as f32) / turn / (TOP - LOW);
+            let lit = to_left * 22.0 - to_right * 30.0 - 4.0;
+            let color = match lit > 0.0 {
+                true => mix(roof, mood.sun, lit as u32),
+                false => mix(roof, mood.shade, -lit as u32),
+            };
+            body += &area(&[from, to, middle], color);
+            // Seams would show between the parts.
             body += &format!(
-                r#"<path d="M{} {} L{} {}" stroke="{}" stroke-width="1"/>"#,
-                32.0 * t,
-                16.0 + 16.0 * t,
-                32.0 + 32.0 * t,
-                16.0 * t,
-                hex(mix(roof, mood.shade, 38))
+                r#"<path d="M{:.1} {:.1} L{:.1} {:.1} L{:.1} {:.1} Z" fill="none" stroke="{}" stroke-width="0.6"/>"#,
+                from.0,
+                from.1,
+                to.0,
+                to.1,
+                middle.0,
+                middle.1,
+                hex(color)
             );
+            // Rows of tiles along the slope.
+            let toward =
+                |p: (f32, f32), t: f32| (p.0 + (middle.0 - p.0) * t, p.1 + (middle.1 - p.1) * t);
+            for row in 1..5 {
+                let t = row as f32 / 5.0;
+                let (p, q) = (toward(from, t), toward(to, t));
+                body += &format!(
+                    r#"<path d="M{:.1} {:.1} L{:.1} {:.1}" stroke="{}" stroke-width="0.8" opacity="0.5"/>"#,
+                    p.0,
+                    p.1,
+                    q.0,
+                    q.1,
+                    hex(mix(color, mood.shade, 36))
+                );
+            }
+            let front = a.1 == 1 && b.1 == 1 || a.0 == 1 && b.0 == 1;
+            if front && !flat && height(a.0, a.1) == LOW && height(b.0, b.1) == LOW {
+                let under = |p: (f32, f32)| (p.0, p.1 + 3.0);
+                let edge = [from, to, under(to), under(from)];
+                body += &area(&edge, mix(color, mood.shade, 48));
+            }
         }
         body
     })

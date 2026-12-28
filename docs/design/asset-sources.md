@@ -61,7 +61,7 @@ Art is compiled into the client, so an installed client needs no asset directory
 The client draws flat pictures, seen from an isometric camera on cells twice as
 wide as high. So these kinds of packs can help:
 
-- 2D isometric scenery (2:1), painted or pixel art.
+- 2D isometric scenery (2:1), painted, not pixel art.
 - 3D models of nature, or of a Japanese village or shrine. We would render them
   once from our camera, as `art/` does with our own models.
 - 2D sprite sheets of effects, such as hits, smoke and magic circles.

@@ -1,4 +1,4 @@
-//! Everybody in Gensokyo as pixel art: small pictures from eight sides with a
+//! Everybody in Gensokyo: small pictures from eight sides with a
 //! walk for the land and the battles, and a larger one for the screens.
 //!
 //! The pictures are renders of small models made for this game. See
@@ -10,9 +10,9 @@ use std::sync::Arc;
 
 use gpui::RenderImage;
 use image::RgbaImage;
-use image::imageops::{self, FilterType};
+use image::imageops;
 
-use crate::diorama;
+use crate::diorama::{self, FINE};
 
 macro_rules! pngs {
     ($dir:literal: $($name:literal),* $(,)?) => {
@@ -47,8 +47,8 @@ pub const TRAVELLERS: [&str; 6] = [
     "traveller5",
 ];
 
-/// One picture of a sheet, in pixels. They stand at the middle of it, with their
-/// feet `BELOW` pixels above its lower edge.
+/// One picture of a sheet, in map units. They stand at the middle of it, with
+/// their feet `BELOW` units above its lower edge.
 pub const WIDE: u32 = 64;
 pub const HIGH: u32 = 96;
 pub const BELOW: u32 = 8;
@@ -134,7 +134,7 @@ pub fn pixels(png: &[u8]) -> Option<RgbaImage> {
 }
 
 /// Somebody in the light of `region`. The picture is [`WIDE`] by [`HIGH`] and
-/// has [`diorama::PAD`] more on every side.
+/// has [`diorama::PAD`] more on every side, in map units.
 pub fn sprite(region: &'static str, name: &str, pose: Pose, blur: u8) -> Option<Arc<RenderImage>> {
     thread_local! {
         static OPEN: RefCell<HashMap<&'static str, Option<RgbaImage>>> = RefCell::default();
@@ -144,7 +144,8 @@ pub fn sprite(region: &'static str, name: &str, pose: Pose, blur: u8) -> Option<
     diorama::person(region, name, column + row * 3, blur, || {
         OPEN.with_borrow_mut(|open| {
             let sheet = open.entry(name).or_insert_with(|| pixels(png)).as_ref()?;
-            let view = imageops::crop_imm(sheet, column * WIDE, row * HIGH, WIDE, HIGH);
+            let (wide, high) = (WIDE * FINE, HIGH * FINE);
+            let view = imageops::crop_imm(sheet, column * wide, row * high, wide, high);
             Some(view.to_image())
         })
     })
@@ -161,8 +162,8 @@ pub fn tall(name: &str) -> u32 {
     KNOWN.with_borrow_mut(|known| {
         *known.entry(name).or_insert_with(|| {
             let top = pixels(png).and_then(|sheet| {
-                let solid = |y: u32| (0..WIDE).any(|x| sheet.get_pixel(x, y).0[3] > 0);
-                (0..HIGH).find(|y| solid(*y))
+                let solid = |y: u32| (0..WIDE * FINE).any(|x| sheet.get_pixel(x, y).0[3] > 99);
+                (0..HIGH).find(|y| solid(*y * FINE))
             });
             top.map_or(TALL, |top| HIGH - BELOW - top)
         })
@@ -180,15 +181,11 @@ pub fn portrait(name: &str, height: u32) -> Option<Arc<RenderImage>> {
         if let Some(image) = drawn.get(&(name, height)) {
             return Some(image.clone());
         }
-        let small = pixels(png)?;
-        // Whole multiples keep the pixels square. gpui shrinks the rest.
-        let by = height.div_ceil(small.height());
-        let image = if height < small.height() {
-            imageops::resize(&small, height * 3 / 4, height, FilterType::Triangle)
-        } else {
-            let (wide, high) = (small.width() * by, small.height() * by);
-            imageops::resize(&small, wide, high, FilterType::Nearest)
-        };
+        let mut image = pixels(png)?;
+        if height < image.height() {
+            // gpui skips pixels when it shrinks a picture by much.
+            image = imageops::thumbnail(&image, height * 3 / 4, height);
+        }
         let image = Arc::new(RenderImage::new(vec![image::Frame::new(image)]));
         drawn.insert((name, height), image.clone());
         Some(image)
@@ -209,10 +206,10 @@ mod tests {
     fn every_picture_opens_in_its_size() {
         for (name, png) in SHEETS {
             let size = pixels(png).expect(name).dimensions();
-            assert_eq!(size, (WIDE * 3, HIGH * 8), "{name}");
+            assert_eq!(size, (WIDE * 3 * FINE, HIGH * 8 * FINE), "{name}");
         }
         for (name, png) in PORTRAITS {
-            assert_eq!(pixels(png).expect(name).dimensions(), (132, 176), "{name}");
+            assert_eq!(pixels(png).expect(name).dimensions(), (396, 528), "{name}");
             assert!(known(name), "{name}");
         }
     }

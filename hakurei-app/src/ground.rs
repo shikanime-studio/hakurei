@@ -1,0 +1,467 @@
+//! The ground of the land as one painted surface: grass, roads, water and decks
+//! with round and uneven edges, so that nobody sees the cells it is made of.
+//!
+//! It is painted by the client itself, in square pieces of [`SIZE`] map units,
+//! away from the thread that draws. A piece is kept while it is near.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+
+use gpui::{App, Bounds, Pixels, RenderImage, Window, point, px, size};
+use hakurei_core::world::grid::Coord;
+use image::{Rgba, RgbaImage};
+
+use crate::zone_art::soil;
+
+/// Side of a piece in map units, and the pixels for each of them.
+const SIZE: i32 = 256;
+const FINE: i32 = 2;
+/// Units that a piece reaches under its neighbours, so that no seams show.
+const LAP: i32 = 1;
+/// Pieces kept. About half of them are in the window.
+const KEPT: usize = 72;
+
+/// What covers a cell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Cover {
+    Grass,
+    Rock,
+    Road,
+    Water,
+    /// A wooden floor on the ground. Its planks lie across the x axis or not.
+    Deck,
+    /// Planks over water, for a way along x or along y.
+    BridgeX,
+    BridgeY,
+}
+
+/// A cell of the ground and its colours.
+#[derive(Clone, Copy)]
+pub struct Soil {
+    pub cover: Cover,
+    pub grass: u32,
+    pub road: u32,
+    pub water: u32,
+    pub deck: u32,
+    pub rock: u32,
+}
+
+/// Even ground for a duel, cut into the land from the cell `first` on.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Clearing {
+    pub first: Coord,
+    pub size: (i32, i32),
+    pub cover: Cover,
+}
+
+impl Clearing {
+    fn holds(&self, cell: Coord) -> bool {
+        let (x, y) = (cell.x - self.first.x, cell.y - self.first.y);
+        (-1..=self.size.0).contains(&x) && (-1..=self.size.1).contains(&y)
+    }
+}
+
+type Color = [f32; 3];
+
+fn color(of: u32) -> Color {
+    let [_, r, g, b] = of.to_be_bytes();
+    [r, g, b].map(f32::from)
+}
+
+fn blend(a: Color, b: Color, part: f32) -> Color {
+    let part = part.clamp(0.0, 1.0);
+    std::array::from_fn(|i| a[i] + (b[i] - a[i]) * part)
+}
+
+fn bright(c: Color, by: f32) -> Color {
+    c.map(|v| v * by)
+}
+
+fn step(from: f32, to: f32, v: f32) -> f32 {
+    let t = ((v - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// A number from 0 to 1 that changes smoothly, about once for each unit.
+fn value(x: f32, y: f32, salt: u32) -> f32 {
+    let (left, top) = (x.floor(), y.floor());
+    let at = |dx: i32, dy: i32| {
+        let mixed = (left as i32 + dx) as u32;
+        let mixed = mixed.wrapping_mul(0x9e37_79b1)
+            ^ ((top as i32 + dy) as u32).wrapping_mul(0x85eb_ca6b)
+            ^ salt.wrapping_mul(0xc2b2_ae35);
+        let mixed = (mixed ^ (mixed >> 15)).wrapping_mul(0x2c1b_3c6d);
+        ((mixed ^ (mixed >> 13)) & 0xffff) as f32 / 65535.0
+    };
+    let ease = |t: f32| t * t * (3.0 - 2.0 * t);
+    let (u, v) = (ease(x - left), ease(y - top));
+    let row = |dy| at(0, dy) * (1.0 - u) + at(1, dy) * u;
+    row(0) * (1.0 - v) + row(1) * v
+}
+
+/// How much of each cover there is at a point, and its colours.
+#[derive(Clone, Copy, Default)]
+struct Mix {
+    water: f32,
+    road: f32,
+    deck: f32,
+    rock: f32,
+    colors: [Color; 5],
+}
+
+struct Cell {
+    mix: Mix,
+    /// Planks lie along x.
+    planks_x: bool,
+}
+
+/// The cells around a piece.
+struct Patch {
+    from: (i32, i32),
+    wide: i32,
+    cells: Vec<Cell>,
+}
+
+impl Patch {
+    fn new(from: (i32, i32), to: (i32, i32), clearing: Option<Clearing>) -> Self {
+        let cells = (from.1..=to.1)
+            .flat_map(|y| (from.0..=to.0).map(move |x| Coord::new(x, y)))
+            .map(|cell| {
+                let mut soil = soil(cell);
+                if let Some(c) = clearing.filter(|c| c.holds(cell)) {
+                    soil.cover = c.cover;
+                }
+                let of = |yes: bool| f32::from(u8::from(yes));
+                let bridge = matches!(soil.cover, Cover::BridgeX | Cover::BridgeY);
+                // A bridge begins on the land.
+                let head = soil.cover == Cover::Road && clearing.is_none_or(|c| !c.holds(cell));
+                let beside = |x, y| crate::zone_art::soil(Coord::new(cell.x + x, cell.y + y)).cover;
+                let along_x = head && [1, -1].iter().any(|d| beside(*d, 0) == Cover::BridgeX);
+                let along_y = head && [1, -1].iter().any(|d| beside(0, *d) == Cover::BridgeY);
+                Cell {
+                    mix: Mix {
+                        water: of(soil.cover == Cover::Water || bridge),
+                        road: of(matches!(soil.cover, Cover::Road | Cover::Deck)),
+                        deck: of(soil.cover == Cover::Deck || bridge || along_x || along_y),
+                        rock: of(soil.cover == Cover::Rock),
+                        colors: [soil.grass, soil.road, soil.water, soil.deck, soil.rock]
+                            .map(color),
+                    },
+                    planks_x: soil.cover != Cover::BridgeX && !along_x,
+                }
+            })
+            .collect();
+        Self {
+            from,
+            wide: to.0 - from.0 + 1,
+            cells,
+        }
+    }
+
+    fn cell(&self, x: i32, y: i32) -> &Cell {
+        let high = self.cells.len() as i32 / self.wide;
+        let x = (x - self.from.0).clamp(0, self.wide - 1);
+        let y = (y - self.from.1).clamp(0, high - 1);
+        &self.cells[(y * self.wide + x) as usize]
+    }
+
+    /// Add up the cells around a point. The nearest counts the most.
+    /// `sharp` cells keep more of their corners.
+    fn sum<T>(
+        &self,
+        (x, y): (f32, f32),
+        sharp: f32,
+        start: T,
+        mut add: impl FnMut(&mut T, &Mix, f32),
+    ) -> T {
+        let weights = |f: f32| {
+            let side = 0.5 - (0.5 - f.abs()) * sharp;
+            let f = side.max(0.0) * f.signum();
+            let (a, b) = (0.5 - f, 0.5 + f);
+            [a * a / 2.0, 0.75 - f * f, b * b / 2.0]
+        };
+        let (cx, cy) = (x.round(), y.round());
+        let (across, down) = (weights(x - cx), weights(y - cy));
+        let mut all = start;
+        for (j, v) in down.iter().enumerate() {
+            for (i, u) in across.iter().enumerate() {
+                let cell = self.cell(cx as i32 + i as i32 - 1, cy as i32 + j as i32 - 1);
+                add(&mut all, &cell.mix, u * v);
+            }
+        }
+        all
+    }
+
+    fn at(&self, x: f32, y: f32) -> Mix {
+        self.sum((x, y), 1.0, Mix::default(), |all, m, w| {
+            all.water += m.water * w;
+            all.road += m.road * w;
+            all.rock += m.rock * w;
+            for (to, from) in all.colors.iter_mut().zip(&m.colors) {
+                for (to, from) in to.iter_mut().zip(from) {
+                    *to += from * w;
+                }
+            }
+        })
+    }
+
+    fn one(&self, x: f32, y: f32, of: impl Fn(&Mix) -> f32) -> f32 {
+        self.sum((x, y), 1.0, 0.0, |all, m, w| *all += of(m) * w)
+    }
+
+    /// The colour of a point of the map.
+    fn paint(&self, left: f32, top: f32) -> Color {
+        let (x, y) = (
+            (left / 32.0 + top / 16.0) / 2.0,
+            (top / 16.0 - left / 32.0) / 2.0,
+        );
+        // Edges wander away from the cells.
+        let stray = |salt| {
+            (value(x * 0.8, y * 0.8, salt) - 0.5) * 0.75
+                + (value(x * 2.6, y * 2.6, salt + 1) - 0.5) * 0.22
+        };
+        let (wx, wy) = (x + stray(1), y + stray(3));
+        let mix = self.at(wx, wy);
+        let [grass, road, water, deck, rock] = mix.colors;
+        // A point `up` units higher on the screen.
+        let above = |up: f32, of: fn(&Mix) -> f32| self.one(wx - up / 32.0, wy - up / 32.0, of);
+
+        // Rolling ground, lit from the upper left, with strokes of grass.
+        let swell = |x: f32, y: f32| value(x * 0.5, y * 0.5, 7) + value(x * 1.3, y * 1.3, 8) * 0.4;
+        let slope = swell(x - 0.25, y) - swell(x + 0.25, y);
+        let tuft = value(x * 1.7, y * 1.7, 9);
+        let sway = value(left * 0.03, top * 0.03, 10) * 9.0;
+        let blade = value(left * 0.5 + (top + sway) * 0.09, (top + sway) * 0.2, 11) - 0.5;
+        // Single blades stand out where the grass is thick.
+        let spike = value(left * 0.62 - top * 0.05, top * 0.21, 23);
+        let spike = step(0.74, 0.90, spike) - step(0.24, 0.10, spike) * 0.8;
+        let lum = 1.0
+            + slope * 0.30
+            + (tuft - 0.5) * 0.16
+            + blade * (0.05 + tuft * 0.14)
+            + spike * step(0.35, 0.8, tuft) * 0.17;
+        let wide = value(x * 0.21, y * 0.21, 12);
+        let tone = blend(grass, [178.0, 160.0, 96.0], (wide - 0.45) * 0.42);
+        let tone = blend(tone, [24.0, 34.0, 52.0], (0.5 - wide) * 0.5);
+        let mut out = bright(tone, lum);
+        if mix.rock > 0.05 {
+            let grit = value(left * 0.16, top * 0.3, 13);
+            let stony = bright(rock, 0.8 + grit * 0.35 + slope * 0.4);
+            out = blend(
+                out,
+                stony,
+                step(0.25, 0.8, mix.rock + (grit - 0.5) * 0.4) * 0.6,
+            );
+        }
+
+        // Roads are worn in the middle, and grass hangs over their sides.
+        let edge = mix.road + blade * 0.10 + (tuft - 0.5) * 0.06;
+        if edge > 0.36 {
+            let dirt = value(left * 0.11, top * 0.21, 14);
+            let grit = value(left * 0.17, top * 0.31, 15);
+            let worn = step(0.5, 0.85, mix.road);
+            let mut way = bright(
+                road,
+                0.86 + worn * 0.13 + (dirt - 0.5) * 0.16 + slope * 0.12,
+            );
+            // Flat stones here and there.
+            let stone = step(0.70, 0.78, grit) * step(0.4, 0.7, dirt);
+            way = blend(way, bright(road, 1.14), stone * 0.4);
+            way = blend(way, bright(road, 0.72), step(0.30, 0.16, grit) * 0.16);
+            let dip = step(0.52, 0.42, above(3.0, |m| m.road));
+            way = blend(way, [22.0, 20.0, 34.0], dip * 0.30);
+            out = blend(out, bright(out, 0.72), step(0.36, 0.49, edge) * 0.6);
+            out = blend(out, way, step(0.47, 0.53, edge));
+        }
+
+        // Water lies lower, so that its far bank shows its earth.
+        let deep = mix.water + blade * 0.02;
+        if deep > 0.40 {
+            const BANK: f32 = 6.0;
+            let ripple = value(left * 0.045 + sway * 0.08, top * 0.32, 16);
+            let ripple = ripple * 0.7 + value(left * 0.12, top * 0.7, 17) * 0.3;
+            let far = step(0.5, 0.95, mix.water);
+            let shallow = blend(water, [150.0, 190.0, 178.0], 0.30);
+            let mut pool = blend(shallow, bright(water, 0.80), far);
+            pool = blend(pool, [214.0, 236.0, 240.0], step(0.62, 0.74, ripple) * 0.17);
+            pool = blend(pool, [14.0, 22.0, 46.0], step(0.40, 0.28, ripple) * 0.20);
+            let foam = value(left * 0.09, top * 0.18, 18) * 0.05;
+            let line = step(0.51, 0.54, deep) * step(0.60 + foam, 0.55 + foam, deep);
+            pool = blend(pool, [222.0, 238.0, 236.0], line * 0.30);
+            let back = above(BANK, |m| m.water);
+            if back < 0.52 {
+                let part = ((deep - 0.5) / (deep - back).max(0.02)).clamp(0.0, 1.0);
+                let grain = value(left * 0.3, top * 0.08, 19);
+                let earth = blend(road, [44.0, 34.0, 44.0], 0.42 + part * 0.34);
+                let earth = bright(earth, 0.82 + grain * 0.3);
+                pool = blend(pool, earth, step(0.52, 0.48, back));
+            } else {
+                let wash = step(0.60, 0.52, back);
+                pool = blend(pool, [226.0, 240.0, 238.0], wash * 0.32);
+            }
+            out = blend(out, bright(out, 0.78), step(0.40, 0.49, deep) * 0.5);
+            out = blend(out, pool, step(0.485, 0.515, deep));
+        }
+
+        // Decks and bridges are the work of people, so their sides are straight.
+        let near = self.cell(x.round() as i32, y.round() as i32);
+        let along = if near.planks_x { y } else { x };
+        let plank = (along * 5.5).floor();
+        let own = value(plank * 7.3, 3.0, 20) - 0.5;
+        let on = |up: f32| {
+            let at = (x - up / 32.0, y - up / 32.0);
+            let deck = self.sum(at, 1.5, 0.0, |all, m, w| *all += m.deck * w);
+            deck + own * 0.10 - 0.5
+        };
+        let here = on(0.0);
+        if here > -0.5 || on(13.0) > -0.02 {
+            out = blend(out, [10.0, 10.0, 26.0], step(-0.02, 0.16, on(13.0)) * 0.5);
+            if on(5.0) > 0.0 {
+                let side = bright(deck, 0.46 + own * 0.16);
+                out = blend(out, side, step(-0.015, 0.015, on(5.0)));
+            }
+            let gap = ((along * 5.5).fract() - 0.5).abs();
+            let grain = value(
+                if near.planks_x { x * 3.0 } else { y * 3.0 } + plank * 9.0,
+                along * 26.0,
+                21,
+            );
+            let mut wood = bright(deck, 0.98 + own * 0.2 + (grain - 0.5) * 0.16);
+            wood = blend(wood, [26.0, 20.0, 30.0], step(0.43, 0.49, gap) * 0.55);
+            wood = blend(wood, bright(deck, 1.3), step(0.10, 0.03, here) * 0.35);
+            out = blend(out, wood, step(-0.015, 0.015, here));
+        }
+        out
+    }
+}
+
+/// Paint one piece, blue first as gpui wants.
+fn piece((px, py): (i32, i32), clearing: Option<Clearing>) -> RgbaImage {
+    let (left, top) = (px * SIZE - LAP, py * SIZE - LAP);
+    let side = SIZE + LAP * 2;
+    // The cells that lie in it, and two more for the stray edges.
+    let cell = |x: i32, y: i32| (x as f32 / 64.0, y as f32 / 32.0);
+    let ((l, t), (r, b)) = (cell(left, top), cell(left + side, top + side));
+    let from = ((l + t).floor() as i32 - 3, (t - r).floor() as i32 - 3);
+    let to = ((r + b).ceil() as i32 + 3, (b - l).ceil() as i32 + 3);
+    let patch = Patch::new(from, to, clearing);
+    let pixels = (side * FINE) as u32;
+    RgbaImage::from_fn(pixels, pixels, |x, y| {
+        let at = |v: u32, from: i32| from as f32 + (v as f32 + 0.5) / FINE as f32;
+        let [r, g, b] = patch
+            .paint(at(x, left), at(y, top))
+            .map(|v| v.clamp(0.0, 255.0) as u8);
+        Rgba([b, g, r, 255])
+    })
+}
+
+type Key = ((i32, i32), Option<Clearing>);
+
+type Done = (Key, RgbaImage);
+
+struct Store {
+    /// `None` while it is painted. The number is when it was last wanted.
+    pieces: HashMap<Key, (Option<Arc<RenderImage>>, u64)>,
+    now: u64,
+    done: (Sender<Done>, Receiver<Done>),
+}
+
+thread_local! {
+    static STORE: RefCell<Store> = RefCell::new(Store {
+        pieces: HashMap::new(),
+        now: 0,
+        done: channel(),
+    });
+}
+
+/// Paint the ground in `bounds`. The map's origin lies at `origin`, and `scale`
+/// pixels are one map unit. A piece that is not ready yet shows at a later frame.
+pub fn show(
+    bounds: Bounds<Pixels>,
+    origin: (f32, f32),
+    scale: f32,
+    clearing: Option<Clearing>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let part = |v: Pixels, from: f32| ((f32::from(v) - from) / scale / SIZE as f32).floor() as i32;
+    let (left, right) = (
+        part(bounds.left(), origin.0),
+        part(bounds.right(), origin.0),
+    );
+    let (top, bottom) = (
+        part(bounds.top(), origin.1),
+        part(bounds.bottom(), origin.1),
+    );
+    let seen = |x: i32, y: i32| (left..=right).contains(&x) && (top..=bottom).contains(&y);
+    // What is in the window first, and then what is next to it.
+    let mut wanted: Vec<_> = (top - 1..=bottom + 1)
+        .flat_map(|y| (left - 1..=right + 1).map(move |x| (x, y)))
+        .collect();
+    wanted.sort_by_key(|(x, y)| !seen(*x, *y));
+    STORE.with_borrow_mut(|store| {
+        store.now += 1;
+        while let Ok((key, image)) = store.done.1.try_recv() {
+            if let Some((slot, _)) = store.pieces.get_mut(&key) {
+                let frame = image::Frame::new(image);
+                *slot = Some(Arc::new(RenderImage::new(vec![frame])));
+            }
+        }
+        for (x, y) in wanted {
+            let key = ((x, y), clearing);
+            let (image, used) = store.pieces.entry(key).or_insert_with(|| {
+                let done = store.done.0.clone();
+                cx.background_executor()
+                    .spawn(async move {
+                        // Nobody waits for it when the client closes.
+                        let _ = done.send((key, piece(key.0, key.1)));
+                    })
+                    .detach();
+                (None, 0)
+            });
+            *used = store.now;
+            let Some(image) = image.clone().filter(|_| seen(x, y)) else {
+                continue;
+            };
+            let at = |v: i32, from: f32| px(from + (v * SIZE - LAP) as f32 * scale);
+            let side = px((SIZE + LAP * 2) as f32 * scale);
+            let place = Bounds::new(point(at(x, origin.0), at(y, origin.1)), size(side, side));
+            // Its outermost pixels would mix with what is beside it in memory.
+            let mask = gpui::ContentMask {
+                bounds: place.inset(px(scale * LAP as f32 * 0.6)),
+            };
+            window.with_content_mask(Some(mask), |window| {
+                let _ = window.paint_image(place, Default::default(), image, 0, false);
+            });
+        }
+        while store.pieces.len() > KEPT {
+            let oldest = store.pieces.iter().min_by_key(|(_, (_, used))| *used);
+            let Some((key, _)) = oldest.filter(|(_, (_, used))| *used < store.now) else {
+                break;
+            };
+            let key = *key;
+            if let Some((Some(image), _)) = store.pieces.remove(&key) {
+                cx.drop_image(image, Some(window));
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pieces_join_without_a_seam() {
+        let (a, b) = (piece((3, 9), None), piece((4, 9), None));
+        let lap = (LAP * 2 * FINE) as u32;
+        for y in (0..a.height()).step_by(7) {
+            for x in 0..lap {
+                let left = a.get_pixel(a.width() - lap + x, y);
+                assert_eq!(left, b.get_pixel(x, y), "{x} {y}");
+            }
+        }
+    }
+}

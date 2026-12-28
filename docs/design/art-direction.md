@@ -1,8 +1,8 @@
 # Art Direction
 
 How Hakurei looks and feels. The code is in `hakurei-app/src/theme.rs` (colours,
-type, buttons, cards), `people.rs`, `plants.rs`, `scenery.rs`, `zone_art.rs`
-(the land) and `danmaku.rs`.
+type, buttons, cards), `people.rs`, `plants.rs`, `scenery.rs`, `zone_art.rs`,
+`ground.rs` (the land) and `danmaku.rs`.
 
 ## Idea
 
@@ -28,15 +28,20 @@ look at.
 - **The land is behind every screen**, slowly swaying (`zone_art::vista`). A shade
   over it keeps the text readable.
 
-## Pixel art in a lit scene
+## A painted, lit scene
 
-The land and the duels look like a small stage: pixel art in soft light, sharp
-in the middle and out of focus near and far. The idea is known from HD-2D games.
-No art, layout or effect is taken from one.
+The land and the duels look like a small painted stage in soft light, sharp in
+the middle and out of focus near and far. No art, layout or effect is taken from
+another game.
 
-- **One pixel of art is one map unit**, for people, plants and buildings alike.
-  People and plants are renders of our own small models. `diorama.rs` makes pixel
-  art of our own SVGs for buildings and landmarks.
+- **Nobody sees the cells.** The rules need squares, but the land does not show
+  them. Shores, banks and roads wander, roofs hang and rise at their corners, and
+  marks on the ground are round. Only a duel shows its cells, as thin lines.
+- **No pixels.** Pictures have two pixels for each map unit and smooth edges.
+  People and plants are renders of our own small models, and `diorama.rs` paints
+  our own SVGs for buildings and landmarks.
+- **The ground is one surface.** `ground.rs` paints it in pieces away from the
+  thread that draws, and keeps the pieces that are near.
 - **People turn.** Each has eight sides and a walk. They look where they walk, at
   the target of their card, and at a player who comes near.
 - **The light comes from the upper left.** Its side gets a bright rim, the other
@@ -44,12 +49,11 @@ No art, layout or effect is taken from one.
 - **Every region has its own light, shade and motes** (`diorama::mood`): a low
   sun and petals at the shrine, green light and fireflies in the Forest of
   Magic.
-- **Depth is blur.** What lies near the upper and lower edge of the window is
+- **Depth is blur.** What stands near the upper and lower edge of the window is
   out of focus.
-- **A duel is fought where it is met**, on a terrace above the land around it.
+- **A duel is fought where it is met**, on ground that is cleared for it.
 - gpui has no shaders. Blurred pictures are made once and kept, and light is a
-  picture over the others. So the light can't follow a person, and the land has
-  no hills.
+  picture over the others. So the light can't follow a person.
 
 ## Dialogue
 
