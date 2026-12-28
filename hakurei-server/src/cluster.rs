@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use hakurei_proto::world::battle_service_client::BattleServiceClient;
 use hakurei_proto::world::lobby_service_client::LobbyServiceClient;
+use hakurei_proto::world::overworld_service_client::OverworldServiceClient;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use tokio::sync::watch;
@@ -272,6 +273,10 @@ pub struct Peer {
 impl Peer {
     pub fn battle(&self) -> BattleServiceClient<Channel> {
         BattleServiceClient::new(self.channel.clone())
+    }
+
+    pub fn overworld(&self) -> OverworldServiceClient<Channel> {
+        OverworldServiceClient::new(self.channel.clone())
     }
 
     pub fn lobby(&self) -> LobbyServiceClient<Channel> {

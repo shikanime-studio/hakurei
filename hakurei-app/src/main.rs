@@ -10,8 +10,11 @@
 //! - `auth_screen`, `char_select`, `deck`, `battle_view` — the per-screen UIs
 //! - `zone_map`, `zone_art` — the open world: walking, and how a zone looks
 //! - `windows`, `icons` — the bar, the windows it opens and the settings
+//! - `chat`, `text_input` — what players say, and the field they type in
+//! - `group`, `player_menu` — the player's group, and what to do with a player
 //! - `story_view` — the story: goal, dialogue and its gRPC task
 //! - `world_link` — background gRPC task for the overworld
+//! - `social_link` — background gRPC task for names, chat and groups
 //! - `net` — background gRPC task for battles, framework-agnostic
 //! - `auth`, `session_store`, `config` — session/config plumbing
 
@@ -23,21 +26,26 @@ mod auth_screen;
 mod battle_view;
 mod board;
 mod char_select;
+mod chat;
 mod config;
 mod danmaku;
 mod deck;
 mod diorama;
 mod ground;
+mod group;
 mod icons;
 mod net;
 mod people;
 mod plants;
+mod player_menu;
 mod prelude;
 mod scenery;
 mod session_store;
 mod shell;
+mod social_link;
 mod stances;
 mod story_view;
+mod text_input;
 mod theme;
 mod windows;
 mod world_link;
@@ -50,7 +58,9 @@ use auth::{AuthConfig, Session};
 use auth_screen::AuthScreen;
 use battle_view::BattleScreen;
 use char_select::CharSelect;
+use chat::Chat;
 use deck::DeckScreen;
+use group::GroupPanel;
 use prelude::Prelude;
 use shell::{GivingUp, Screen, Shell};
 use story_view::StoryView;
@@ -108,6 +118,10 @@ fn main() {
     let (challenge_tx, challenge_rx) = mpsc::unbounded_channel();
     let (story_tx, story_rx) = mpsc::unbounded_channel();
     let (progress_tx, progress_rx) = mpsc::unbounded_channel();
+    let (social_tx, social_rx) = mpsc::unbounded_channel();
+    let (social_update_tx, social_update_rx) = mpsc::unbounded_channel();
+    let (picked_tx, picked_rx) = mpsc::unbounded_channel();
+    let (joining_tx, joining_rx) = mpsc::unbounded_channel();
     let (deck_tx, deck_rx) = mpsc::unbounded_channel();
     let (join_tx, join_rx) = mpsc::unbounded_channel();
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
@@ -130,6 +144,7 @@ fn main() {
         Some(Box::new(move |session| {
             *token.write().unwrap() = session.as_ref().map(|s| s.id_token.clone());
             story_view::spawn(addr.clone(), token.clone(), story_rx, progress_tx);
+            social_link::spawn(addr.clone(), token.clone(), social_rx, social_update_tx);
             world_link::spawn(addr, token, session, cfg, store, world_rx, world_update_tx);
         }));
     if dev_mode && let Some(enter_world) = enter_world.take() {
@@ -138,6 +153,7 @@ fn main() {
 
     Application::new().run(move |cx| {
         theme::init(cx);
+        text_input::init(cx);
         let auth_view = cx.new(|_| AuthScreen::new(sso, login_tx));
         auth_view.update(cx, |v, cx| v.this = Some(cx.weak_entity()));
         let char_view = cx.new(|_| CharSelect::new(select_tx));
@@ -146,9 +162,11 @@ fn main() {
         let battle_view = cx.new(|_| BattleScreen::new(cmd_tx.clone(), again_tx, leave_tx));
         battle_view.update(cx, |v, cx| v.this = Some(cx.weak_entity()));
         let prelude_view = cx.new(|_| Prelude::new(prelude_tx));
-        let zone_view = cx.new(|_| ZoneMap::new(world_tx.clone(), challenge_tx));
+        let zone_view = cx.new(|_| ZoneMap::new(world_tx.clone(), challenge_tx, picked_tx.clone()));
         let story_view = cx.new(|_| StoryView::new(story_tx));
         zone_view.update(cx, |z, _| z.story = Some(story_view.clone()));
+        let chat_view = cx.new(|cx| Chat::new(social_tx.clone(), cx));
+        let group_view = cx.new(|_| GroupPanel::new(social_tx.clone(), picked_tx, joining_tx));
         let shell = cx.new(|cx| Shell {
             screen: if dev_mode {
                 Screen::Prelude
@@ -162,6 +180,11 @@ fn main() {
             prelude_view,
             zone_view,
             story_view,
+            chat_view,
+            group_view,
+            picked: None,
+            friend: None,
+            social_tx,
             auth_view,
             login_error: None,
             char_view,
@@ -185,6 +208,9 @@ fn main() {
         forward(&shell, cx, select_rx, Shell::character_picked);
         forward(&shell, cx, world_update_rx, Shell::world_changed);
         forward(&shell, cx, progress_rx, Shell::story_changed);
+        forward(&shell, cx, social_update_rx, Shell::social_changed);
+        forward(&shell, cx, picked_rx, Shell::player_picked);
+        forward(&shell, cx, joining_rx, Shell::join_friend);
         forward(&shell, cx, challenge_rx, Shell::challenged);
         forward(&shell, cx, deck_rx, Shell::deck_declared);
         forward(&shell, cx, update_rx, Shell::battle_changed);

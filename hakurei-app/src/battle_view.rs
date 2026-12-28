@@ -49,6 +49,8 @@ const END_TURN_WAIT: Duration = Duration::from_secs(3);
 const END_TURN_SETTLE: Duration = Duration::from_millis(600);
 
 pub struct BattleScreen {
+    /// The player's own number, once the server has told it.
+    me: Option<u64>,
     world: Option<ProjectionWorld>,
     /// Armed hand card (click a card, then a board cell to cast).
     selected: Option<usize>,
@@ -262,6 +264,7 @@ impl BattleScreen {
         leave_tx: mpsc::UnboundedSender<()>,
     ) -> Self {
         Self {
+            me: None,
             world: None,
             selected: None,
             intro: None,
@@ -337,6 +340,10 @@ impl BattleScreen {
         self.world = Some(world);
     }
 
+    pub fn set_me(&mut self, number: u64) {
+        self.me = Some(number);
+    }
+
     /// Whether there is still something to give up.
     pub fn running(&self) -> bool {
         self.world
@@ -386,10 +393,15 @@ impl BattleScreen {
         .detach();
     }
 
+    /// Stop waiting for the group.
+    fn begin(&self) {
+        let _ = self.cmd_tx.send(Command::Begin);
+    }
+
     /// Pick a card up, or put it back.
     fn pick(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some(world) = &self.world else { return };
-        let turn = Turn::new(world, None);
+        let turn = Turn::new(world, None, self.me);
         let ap = turn.active.map_or(0, |e| e.ap);
         let playable = turn.hand.get(i).is_some_and(|card| card.playable(ap));
         self.selected = (playable && self.selected != Some(i)).then_some(i);
@@ -422,8 +434,10 @@ impl BattleScreen {
                 cx.notify();
             }
             "space" => {
-                let mine = self.world.as_ref().is_some_and(|w| Turn::new(w, None).mine);
-                if mine {
+                let world = self.world.as_ref();
+                if world.is_some_and(|w| w.waiting) {
+                    self.begin();
+                } else if world.is_some_and(|w| Turn::new(w, None, self.me).mine) {
                     self.end_turn(cx);
                 }
             }
@@ -465,6 +479,12 @@ impl HandCard {
     }
 }
 
+/// The name of the other player who commands this character.
+fn friend(e: &EntityState, me: Option<u64>) -> Option<&str> {
+    let player = e.player.as_ref()?;
+    (player.number != me?).then_some(&player.name)
+}
+
 /// Everything the picture needs about the acting character.
 struct Turn<'a> {
     active: Option<&'a EntityState>,
@@ -478,13 +498,15 @@ struct Turn<'a> {
 }
 
 impl<'a> Turn<'a> {
-    fn new(world: &'a ProjectionWorld, selected: Option<usize>) -> Self {
+    /// `me` is the player's own number, if it is known.
+    fn new(world: &'a ProjectionWorld, selected: Option<usize>, me: Option<u64>) -> Self {
         let bounds = (world.width as i32, world.height as i32);
         let active = world
             .entities
             .iter()
             .find(|e| e.alive && e.id == world.active_entity);
-        let mine = active.is_some_and(|e| is_player_faction(e.faction))
+        let mine = active.is_some_and(|e| is_player_faction(e.faction) && friend(e, me).is_none())
+            && !world.waiting
             && outcome(world.winner, &world.entities).is_none();
         let hand: Vec<HandCard> = active
             .filter(|_| mine)
@@ -757,7 +779,7 @@ impl Render for BattleScreen {
                 .into_any_element();
         };
         // A card shows its reach before it is picked up.
-        let turn = Turn::new(world, self.selected.or(self.hover_card));
+        let turn = Turn::new(world, self.selected.or(self.hover_card), self.me);
         let ended = outcome(world.winner, &world.entities);
         // The light and the air are never still.
         window.request_animation_frame();
@@ -1164,7 +1186,7 @@ impl BattleScreen {
         let Some((world, cell)) = self.world.as_ref().zip(cell) else {
             return;
         };
-        let turn = Turn::new(world, self.selected);
+        let turn = Turn::new(world, self.selected, self.me);
         let command = turn.command(cell);
         if let Some(command) = command {
             let from = turn.active.and_then(|e| e.pos).unwrap_or_default();
@@ -1226,6 +1248,8 @@ mod tests {
             entities,
             declared: Vec::new(),
             glyphs: Vec::new(),
+            waiting: false,
+            ends_at: None,
             progression: None,
             server_version: String::new(),
         }
@@ -1270,7 +1294,7 @@ mod tests {
     #[test]
     fn a_far_cell_is_walked_one_step_at_a_time_around_others() {
         let w = world(vec![unit(0, REIMU, 0, 0, 0), unit(1, MARISA, 1, 1, 1)]);
-        let turn = Turn::new(&w, None);
+        let turn = Turn::new(&w, None, None);
         // (3,3) needs three diagonal steps through (1,1), which is taken.
         assert!(turn.command((3, 3)).is_none());
         let Some(Command::Move { path, .. }) = turn.command((3, 2)) else {
@@ -1283,7 +1307,7 @@ mod tests {
     #[test]
     fn nothing_can_be_clicked_on_an_enemy_turn() {
         let w = world(vec![unit(0, CIRNO, 2, 5, 5), unit(1, REIMU, 0, 1, 1)]);
-        let turn = Turn::new(&w, None);
+        let turn = Turn::new(&w, None, None);
         assert!(!turn.mine);
         assert!(turn.command((5, 6)).is_none());
     }
@@ -1293,7 +1317,7 @@ mod tests {
         let mut reimu = unit(0, REIMU, 0, 0, 0);
         reimu.spellcards = vec![info(&spellcards_for_class(REIMU)[0])];
         let w = world(vec![reimu, unit(1, CIRNO, 2, 4, 4)]);
-        let turn = Turn::new(&w, Some(0));
+        let turn = Turn::new(&w, Some(0), None);
         assert!(matches!(
             turn.command((4, 4)),
             Some(Command::Cast { card_index: 0, .. })
@@ -1387,7 +1411,7 @@ mod tests {
         marisa.spellcards = spellcards_for_class(MARISA).iter().map(info).collect();
         marisa.spellcards[0].resting = 2;
         let w = world(vec![marisa, unit(1, CIRNO, 2, 4, 4)]);
-        let turn = Turn::new(&w, None);
+        let turn = Turn::new(&w, None, None);
         assert!(!turn.hand[0].playable(7));
         assert_eq!(turn.hand[0].timing(), "resting, 2 turns left");
         assert!(turn.hand[1].playable(7));
@@ -1501,5 +1525,23 @@ mod tests {
         }
         assert_eq!(lines.len(), 1);
         assert!(log.len() < 20 && log.last() == lines.last());
+    }
+
+    #[test]
+    fn a_friend_plays_their_own_character() {
+        let mut reimu = unit(0, REIMU, 0, 1, 1);
+        reimu.player = Some(hakurei_client::world::Player {
+            number: 7,
+            name: "Kosuzu".into(),
+        });
+        let mut world = world(vec![reimu, unit(1, CIRNO, 4, 5, 5)]);
+        assert!(Turn::new(&world, None, Some(7)).mine);
+        assert!(!Turn::new(&world, None, Some(8)).mine);
+        assert_eq!(friend(&world.entities[0], Some(8)), Some("Kosuzu"));
+        world.waiting = true;
+        assert!(
+            !Turn::new(&world, None, Some(7)).mine,
+            "not before it starts"
+        );
     }
 }

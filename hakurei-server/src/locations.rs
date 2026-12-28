@@ -181,6 +181,25 @@ impl LocationStore {
         Ok(done.rows_affected() == 1)
     }
 
+    /// Whether players can be tied to battles, and so find one another there.
+    pub fn knows_battles(&self) -> bool {
+        self.pool.is_some()
+    }
+
+    /// Whether somebody else is tied to this battle.
+    pub async fn is_shared(&self, battle: u64, subject: &str) -> Result<bool, sqlx::Error> {
+        let Some(pool) = &self.pool else {
+            return Ok(false);
+        };
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM location WHERE battle = $1 AND subject <> $2)",
+        )
+        .bind(battle as i64)
+        .bind(subject)
+        .fetch_one(pool)
+        .await
+    }
+
     /// Whether a subject has been around lately.
     pub async fn present(&self, subject: &str) -> Result<bool, sqlx::Error> {
         let Some(pool) = &self.pool else {
@@ -258,6 +277,30 @@ impl LocationStore {
         .bind(at.cell.x)
         .bind(at.cell.y)
         .bind(battle as i64)
+        .execute(tx)
+        .await?;
+        Ok(done.rows_affected() == 1)
+    }
+
+    /// Tie a player to the battle that `host` is in, inside the caller's
+    /// transaction. False when they are out of sight of each other, or the
+    /// player is in a battle already.
+    pub(crate) async fn join(
+        tx: &mut PgConnection,
+        subject: &str,
+        host: &str,
+        battle: u64,
+    ) -> Result<bool, sqlx::Error> {
+        let done = sqlx::query(
+            "UPDATE location SET battle = $3 FROM location host \
+             WHERE location.subject = $1 AND host.subject = $2 AND host.battle = $3 \
+             AND location.battle IS NULL \
+             AND GREATEST(abs(location.x - host.x), abs(location.y - host.y)) <= $4",
+        )
+        .bind(subject)
+        .bind(host)
+        .bind(battle as i64)
+        .bind(SIGHT)
         .execute(tx)
         .await?;
         Ok(done.rows_affected() == 1)

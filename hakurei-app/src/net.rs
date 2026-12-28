@@ -16,8 +16,8 @@ use std::sync::Arc;
 use std::thread;
 
 use hakurei_client::world::{
-    CastRequest, DeclaredCard, EndTurnRequest, EntityState, GetStateRequest, Glyph, MoveRequest,
-    SubscribeRequest, World, battle_service_client::BattleServiceClient,
+    BeginRequest, CastRequest, DeclaredCard, EndTurnRequest, EntityState, GetStateRequest, Glyph,
+    MoveRequest, SubscribeRequest, World, battle_service_client::BattleServiceClient,
     lobby_service_client::LobbyServiceClient,
 };
 use tokio::sync::mpsc;
@@ -32,6 +32,8 @@ pub struct JoinRequest {
     /// #317: the authored spell-point build (deck index -> points, cap 5).
     /// Empty = the stored sheet build applies.
     pub spell_points: std::collections::HashMap<u32, u32>,
+    /// The battle of a friend to join, instead of starting one.
+    pub friend: Option<u64>,
 }
 
 /// Which battle to play.
@@ -54,6 +56,8 @@ pub enum Command {
         target: hakurei_client::world::Coord,
     },
     EndTurn,
+    /// Stop waiting for the group.
+    Begin,
     /// Stop following the battle, so that another one can start.
     Leave,
 }
@@ -102,6 +106,10 @@ pub struct ProjectionWorld {
     pub declared: Vec<DeclaredCard>,
     /// Zones that hurt whoever starts a turn in them.
     pub glyphs: Vec<Glyph>,
+    /// The battle waits for the group, and nobody can act yet.
+    pub waiting: bool,
+    /// When the wait or the turn ends by itself.
+    pub ends_at: Option<std::time::Instant>,
     /// #229: account progression for the authenticated subject.
     pub progression: Option<ProgressionInfo>,
     /// #208: server build version from the snapshot (negotiation check).
@@ -246,7 +254,8 @@ async fn net_main(
                 class: join.class,
                 declared_cards: join.declared_cards.clone(),
                 spell_points: join.spell_points.clone(),
-                battle_id: None,
+                battle_id: join.friend,
+                with_group: true,
             };
             match lobby.select_character(request).await {
                 Ok(resp) => {
@@ -356,6 +365,11 @@ async fn net_main(
                             eprintln!("net: end_turn failed: {e}");
                         }
                     }
+                    Some(Command::Begin) => {
+                        if let Err(e) = turn_client.begin(BeginRequest { battle_id }).await {
+                            eprintln!("net: begin failed: {e}");
+                        }
+                    }
                     Some(Command::Leave) => return false,
                     None => {
                         eprintln!("net: command channel closed, shutting down");
@@ -398,6 +412,10 @@ fn handle_snapshot(world: World, update_tx: &mpsc::UnboundedSender<ProjectionUpd
         entities: world.entities,
         declared: world.declared,
         glyphs: world.glyphs,
+        waiting: world.waiting,
+        ends_at: world
+            .time_left_ms
+            .map(|left| std::time::Instant::now() + std::time::Duration::from_millis(left.into())),
         server_version: world.server_version,
         progression: world.progress.as_ref().map(|p| ProgressionInfo {
             level: p.level,

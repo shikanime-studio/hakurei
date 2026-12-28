@@ -147,6 +147,8 @@ mod tests {
             declared: Vec::new(),
             glyphs: Vec::new(),
             progression: None,
+            waiting: false,
+            ends_at: None,
             server_version: String::new(),
         }
     }

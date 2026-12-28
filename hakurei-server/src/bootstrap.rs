@@ -124,6 +124,8 @@ impl ServerState {
         OverworldServiceImpl {
             locations: self.locations.clone(),
             accounts: self.accounts.clone(),
+            battles: self.battles.clone(),
+            cluster: self.cluster.clone(),
         }
     }
 
@@ -136,6 +138,8 @@ impl ServerState {
             story: self.story.clone(),
             locations: self.locations.clone(),
             practice_scenario: self.practice_scenario.clone(),
+            groups: self.groups.clone(),
+            post: self.post.clone(),
         }
     }
 
@@ -145,6 +149,7 @@ impl ServerState {
             locations: self.locations.clone(),
             sheets: self.sheets.clone(),
             groups: self.groups.clone(),
+            battles: self.battles.clone(),
             post: self.post.clone(),
             cluster: self.cluster.clone(),
             patience: self.patience.clone(),

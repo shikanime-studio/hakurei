@@ -6,7 +6,7 @@ use common::{REIMU, player, req, server, start, walk_to};
 use hakurei_content::story::{Objective, STEPS, current_step, story_fight};
 use hakurei_core::progression::{BattleOutcome, Outcome};
 use hakurei_server::ServerState;
-use hakurei_server::battle_store::BattleStore;
+use hakurei_server::battle_store::{BattleStore, Company};
 use hakurei_server::world::story_service_server::StoryService;
 use hakurei_server::world::{FinishTalkRequest, GetStoryRequest, StoryProgress};
 use std::collections::BTreeMap;
@@ -77,7 +77,9 @@ async fn record(
         scenario: scenario.into(),
     };
     let results = BTreeMap::from([(subject.to_string(), result)]);
-    store.save(id, 0, &battle, false, results).await.unwrap();
+    let same = Company::Same;
+    let saved = store.save(id, 0, &battle, false, results, same).await;
+    saved.unwrap();
 }
 
 async fn play_the_story(server: ServerState, store: BattleStore) {

@@ -111,8 +111,14 @@ const STEPS_TO_PLAY: &[(&str, &str)] = &[
         "Click the ground or a person. Click the map to walk far away.",
     ),
     (
+        "Talk",
+        "Press Enter to talk to everyone near. Click a player to whisper, or to invite them to \
+         your group.",
+    ),
+    (
         "Challenge",
-        "Walk up to somebody on a red cell, challenge them, and declare your spell cards.",
+        "Walk up to somebody on a red cell, challenge them, and declare your spell cards. The \
+         duel waits a minute for your group.",
     ),
     (
         "Move",
@@ -174,10 +180,7 @@ impl Shell {
         theme::night()
             .id("player")
             .occlude()
-            .absolute()
-            .top_4()
-            .left_4()
-            .w(px(220.0))
+            .w_full()
             .p_2()
             .flex()
             .items_center()
