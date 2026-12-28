@@ -25,6 +25,7 @@ mod char_select;
 mod config;
 mod danmaku;
 mod deck;
+mod diorama;
 mod net;
 mod prelude;
 mod scenery;

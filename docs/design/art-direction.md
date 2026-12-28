@@ -24,6 +24,25 @@ look at.
   feet at the bottom centre. Backdrops have no outline, so figures stand out.
   Bands of mist, as on painted screens, tie the backdrops together.
 
+## Pixel art in a lit scene
+
+The land and the duels look like a small stage: pixel art in soft light, sharp in
+the middle and out of focus near and far. The idea is known from HD-2D games. No
+art, layout or effect is taken from one.
+
+- **One pixel of art is one map unit**, for people, plants and buildings alike.
+  `diorama.rs` makes pixel art of our own SVGs, so there is one source for each.
+- **The light comes from the upper left.** Its side gets a bright rim, the other
+  side a dark one, and shadows fall to the lower right.
+- **Every region has its own light, shade and motes** (`diorama::mood`): a low sun
+  and petals at the shrine, green light and fireflies in the Forest of Magic.
+- **Depth is blur.** What lies near the upper and lower edge of the window is out
+  of focus.
+- **A duel is fought where it is met**, on a terrace above the land around it.
+- gpui has no shaders. Blurred pictures are made once and kept, and light is a
+  picture over the others. So the light can't follow a person, and the land has
+  no hills.
+
 ## Dialogue
 
 Whoever speaks stands beside a sheet of paper with what they say. Narration has
@@ -31,7 +50,7 @@ no figure. The quest line on top of the world is night with the chapter in gold.
 
 ## World map
 
-- **The land is dusk, the people are not.** `zone_art.rs` dims every colour of
+- **The land is dim, the people are not.** `zone_art.rs` dims every colour of
   the land towards the night, so that figures and names stand out.
 - **Gold is the player, a red ring starts a duel.** Nothing else on the land uses
   either as a mark.
@@ -43,7 +62,8 @@ no figure. The quest line on top of the world is night with the chapter in gold.
   can walk.
 - **Other players are travellers** in a straw hat and a robe of their own colour,
   so that nobody is taken for a character of the story.
-- `scenery.rs` draws plants, rocks and lanterns as pictures, once for each region.
+- `scenery.rs` draws plants, rocks, buildings and landmarks as pictures, once for
+  each region.
   A picture paints much faster than the shapes it is made of.
 
 ## Danmaku
@@ -61,6 +81,8 @@ colour is never the only cue.
 | Youmu   | Blade  | Green      |
 | Yuyuko  | Butterfly | Pink    |
 | Others  | Orb    | Violet     |
+
+Bullets are lights: each has a halo, and a hit lights up its cell.
 
 A cast declares its card by name, sends bullets from the caster to the cells it
 hits, and bursts there with the damage. It takes about a second and never blocks

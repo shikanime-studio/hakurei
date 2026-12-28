@@ -51,6 +51,12 @@ pub fn set_scale(scale: f32) {
 
 /// Draw an SVG `height` pixels tall.
 pub fn draw(svg: &str, height: u32) -> Option<RenderImage> {
+    let image = raster(svg, height)?;
+    Some(RenderImage::new(vec![image::Frame::new(image)]))
+}
+
+/// The pixels of an SVG drawn `height` pixels tall, blue first as gpui wants.
+pub fn raster(svg: &str, height: u32) -> Option<image::RgbaImage> {
     let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).ok()?;
     let scale = height as f32 / tree.size().height();
     let width = (tree.size().width() * scale).round() as u32;
@@ -69,8 +75,7 @@ pub fn draw(svg: &str, height: u32) -> Option<RenderImage> {
             [c.blue(), c.green(), c.red(), c.alpha()]
         })
         .collect();
-    let buffer = image::RgbaImage::from_raw(width, height, bgra)?;
-    Some(RenderImage::new(vec![image::Frame::new(buffer)]))
+    image::RgbaImage::from_raw(width, height, bgra)
 }
 
 fn load(
@@ -93,6 +98,11 @@ fn load(
 /// centre), to be shown `height` logical pixels tall.
 pub fn figure(name: &str, height: f32) -> Option<Arc<RenderImage>> {
     load(FIGURES, name, pixels(height))
+}
+
+/// The drawing of a character, to be made into pixel art.
+pub fn figure_svg(name: &str) -> Option<(&'static str, &'static str)> {
+    FIGURES.iter().find(|(n, _)| *n == name).copied()
 }
 
 /// How many pixels tall to draw what is shown `height` logical pixels tall.

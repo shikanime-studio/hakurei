@@ -4,6 +4,7 @@
 use std::f32::consts::TAU;
 use std::time::Duration;
 
+use crate::diorama;
 use gpui::{
     Animation, AnimationExt, Bounds, IntoElement, ParentElement, PathBuilder, Pixels, Point,
     Styled, Window, canvas, div, point, px, rgba,
@@ -186,6 +187,11 @@ pub fn volley(
     age: f32,
 ) {
     let count = if targets.len() > 1 { 7 } else { 11 };
+    // Bullets are lights: each has a halo, and the burst lights up its cell.
+    let halo = |window: &mut Window, at: Point<Pixels>, side: f32, strength: u32| {
+        let image = diorama::glow_of(style.color << 8 | strength);
+        diorama::paint_at(window, image, (at.x.into(), at.y.into()), (side, side));
+    };
     for (n, to) in targets.iter().enumerate() {
         let (dx, dy) = (f32::from(to.x - from.x), f32::from(to.y - from.y));
         if age < FLIGHT {
@@ -197,6 +203,7 @@ pub fn volley(
                 let bow = spread * (t * TAU / 2.0).sin() * size * 1.9;
                 let len = dx.hypot(dy).max(1.0);
                 let at = from + point(px(dx * t - dy / len * bow), px(dy * t + dx / len * bow));
+                halo(window, at, size * 1.0, 0x48);
                 bullet(window, style, at, size * 0.2, dy.atan2(dx), 1.0);
             }
         } else {
@@ -205,6 +212,9 @@ pub fn volley(
                 continue;
             }
             let ease = 1.0 - (1.0 - t).powi(3);
+            // In a few steps, because every strength is a picture of its own.
+            let flash = ((1.0 - t) * 6.0).ceil() as u32 * 0x24;
+            halo(window, *to, size * (2.0 + ease * 2.4), flash.min(0xff));
             for ring in 0..2 {
                 let radius = size * (0.25 + ease * (0.55 + ring as f32 * 0.45));
                 for i in 0..10 {
