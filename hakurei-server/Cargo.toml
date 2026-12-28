@@ -38,6 +38,7 @@ tonic = { workspace = true, features = ["tls-ring"] }
 tracing = "0.1.44"
 
 [dev-dependencies]
+tonic-health.workspace = true
 anyhow.workspace = true
 hakurei-agent.workspace = true
 hakurei-client.workspace = true

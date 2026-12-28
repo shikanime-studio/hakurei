@@ -162,6 +162,9 @@ tells the SDK what can be asked of a battle and what follows from it:
 - **One owner.** Loading a battle raises its revision, and each save names the
   revision it read. If another server has loaded the battle meanwhile, the save
   fails and the actor stops.
+- **Restarts.** When the rules panic or a save is uncertain, the actor fails, and
+  its supervisor starts it again from the row. A battle that keeps failing rests
+  for 30 seconds (ADR-0017).
 - **Timer.** After each change, and after loading a battle, the actor asks
   `BattleRules::timer` when the battle acts by itself: `HAKUREI_AI_PACE_MS` later
   for a turn of the AI, or when a wait or a player's turn has taken too long. A
@@ -370,7 +373,7 @@ For any server that others can reach, set `SSO_ISSUER_URL`, `SSO_CLIENT_ID` and
 The Nix flake packages the server, agent and app, plus an OCI image of the
 server. `skaffold.yaml` builds that image and renders the Kustomize overlays in
 `manifests/overlays/` (`local` and `nishir`). Each overlay runs one replica with
-TCP probes.
+probes that ask the server's gRPC health service.
 
 Every push to `main` moves the server image's `latest` tag. The nishir cluster
 follows that tag from
@@ -402,6 +405,7 @@ desktop client's own tests run only locally (see
 | [0014](../adr/0014-events-between-players.md) player events    | Holds for chat.                                                                       |
 | [0015](../adr/0015-game-server-sdk.md) game server SDK         | Holds. Names, groups and the shared world are not in the SDK.                         |
 | [0016](../adr/0016-feature-flags.md) feature flags | Holds. |
+| [0017](../adr/0017-fault-tolerance.md) fault tolerance         | Implemented.                                                                          |
 
 ## 11. Known gaps
 

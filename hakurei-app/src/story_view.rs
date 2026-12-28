@@ -390,14 +390,18 @@ pub fn spawn(
             .expect("story runtime");
         rt.block_on(async move {
             // Connects with the first request, and again after losing the server.
-            let channel = match hakurei_client::endpoint(&addr) {
-                Ok(endpoint) => endpoint.connect_lazy(),
+            let endpoint = match hakurei_client::endpoint(&addr) {
+                Ok(endpoint) => endpoint,
                 Err(e) => {
                     eprintln!("story: bad address: {e}");
                     return;
                 }
             };
-            let mut client = StoryServiceClient::with_interceptor(channel, auth_interceptor(token));
+            let connect = || {
+                let interceptor = auth_interceptor(token.clone());
+                StoryServiceClient::with_interceptor(endpoint.connect_lazy(), interceptor)
+            };
+            let mut client = connect();
             let mut todo = StoryCommand::Refresh;
             loop {
                 let answer = match todo {
@@ -416,6 +420,8 @@ pub fn spawn(
                         if e.code() == tonic::Code::Unavailable {
                             // Both requests are safe to repeat.
                             tokio::time::sleep(RETRY_AFTER).await;
+                            // This server may be cut off while others work.
+                            client = connect();
                             continue;
                         }
                     }

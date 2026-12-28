@@ -51,7 +51,10 @@ impl BattleServiceImpl {
             .instrument(tracing::info_span!("battle.play", kind))
             .await
             .inspect_err(|e| {
-                if matches!(e, RoomError::Unavailable(_)) {
+                if matches!(
+                    e,
+                    RoomError::Unavailable(_) | RoomError::Crashed | RoomError::Broken
+                ) {
                     obs::metrics().errors.add(1, &[obs::kv("op", kind)]);
                 }
             })?;

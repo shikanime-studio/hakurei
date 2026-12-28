@@ -36,6 +36,7 @@ tokio = "1"
 tokio-stream = "0.1"
 tonic = "0.13"
 tonic-build = "0.13"
+tonic-health = "0.13"
 hakurei-agent = { path = "hakurei-agent" }
 hakurei-client = { path = "hakurei-client" }
 hakurei-content = { path = "hakurei-content" }

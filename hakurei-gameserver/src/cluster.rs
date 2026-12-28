@@ -12,10 +12,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use sqlx::PgPool;
-use sqlx::postgres::PgPoolOptions;
 use tokio::sync::watch;
 use tonic::transport::{Channel, Endpoint};
 use tonic::{Code, Request, Response, Status};
+
+use crate::duty::Duty;
+use crate::pg::pool_options;
 
 /// How often a server renews its row and reads the others.
 pub const BEAT: Duration = Duration::from_secs(1);
@@ -45,6 +47,8 @@ struct Node {
     live: watch::Sender<Live>,
     leaving: AtomicBool,
     peers: Mutex<HashMap<String, Channel>>,
+    /// Renews the lease, from joining on.
+    beating: Mutex<Option<Duty>>,
 }
 
 /// The servers that were running at the last beat.
@@ -73,7 +77,7 @@ impl Cluster {
             ));
         }
         Endpoint::from_shared(url.to_string()).map_err(|e| format!("node URL {url:?}: {e}"))?;
-        let db = PgPoolOptions::new()
+        let db = pool_options()
             .max_connections(1)
             .connect_lazy_with((*pool.connect_options()).clone());
         let live = Live {
@@ -87,6 +91,7 @@ impl Cluster {
             live: watch::Sender::new(live),
             leaving: AtomicBool::new(false),
             peers: Mutex::default(),
+            beating: Mutex::default(),
         }));
         Ok(cluster)
     }
@@ -97,18 +102,22 @@ impl Cluster {
             return Ok(());
         };
         node.beat().await.map_err(|e| format!("join: {e}"))?;
-        let node = Arc::downgrade(node);
-        tokio::spawn(async move {
-            loop {
-                tokio::time::sleep(BEAT).await;
-                let Some(node) = node.upgrade() else { break };
-                if let Err(e) = node.beat().await {
-                    tracing::warn!(error = %e, "could not renew this server's lease");
-                    // Wakes those who have to notice that the lease ran out.
-                    node.live.send_modify(|_| {});
+        let weak = Arc::downgrade(node);
+        let beating = Duty::new("renew the lease", move || {
+            let node = weak.clone();
+            async move {
+                loop {
+                    tokio::time::sleep(BEAT).await;
+                    let Some(node) = node.upgrade() else { break };
+                    if let Err(e) = node.beat().await {
+                        tracing::warn!(error = %e, "could not renew this server's lease");
+                        // Wakes those who have to notice that the lease ran out.
+                        node.live.send_modify(|_| {});
+                    }
                 }
             }
         });
+        *node.beating.lock().unwrap() = Some(beating);
         Ok(())
     }
 
@@ -131,6 +140,15 @@ impl Cluster {
         async move {
             let _ = stopping.wait_for(|stopping| *stopping).await;
         }
+    }
+
+    /// Whether players should connect to this server: it has a lease, and is not
+    /// about to stop.
+    pub fn is_ready(&self) -> bool {
+        let leased = |node: &Arc<Node>| {
+            !node.leaving.load(Ordering::SeqCst) && node.live.borrow().until > Instant::now()
+        };
+        !*self.stopping.borrow() && self.node.as_ref().is_none_or(leased)
     }
 
     /// Whether this server owns the room.

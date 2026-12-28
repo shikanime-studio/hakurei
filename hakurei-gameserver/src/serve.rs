@@ -8,9 +8,12 @@ use tokio_stream::wrappers::TcpListenerStream;
 use tonic::service::{Interceptor, Routes};
 use tonic::transport::Server;
 use tonic::{Request, Status};
+use tonic_health::ServingStatus;
+use tonic_health::server::HealthReporter;
 
 use crate::auth::Auth;
 use crate::cluster::Cluster;
+use crate::duty::Duty;
 use crate::transport::TransportGuard;
 
 /// Checks every request before it reaches a service: first the load, then who
@@ -37,8 +40,38 @@ impl Interceptor for Gate {
 /// How long open requests may take to finish once the server stops.
 const DRAIN_FOR: Duration = Duration::from_secs(10);
 
+/// Longest wait for the answer to a request. Longer than a server waits for
+/// another one, and than that one waits for the database. The answers of a stream
+/// may take any time.
+const ANSWER_FOR: Duration = Duration::from_secs(12);
+
+/// The name under which the health service tells whether players should connect
+/// to this server. Without a name, it tells whether the process works at all.
+pub const READY: &str = "ready";
+
+/// Keep telling whether this server can be used.
+fn report(cluster: &Cluster, health: HealthReporter) -> Duty {
+    let cluster = cluster.clone();
+    Duty::new("report readiness", move || {
+        let (cluster, health) = (cluster.clone(), health.clone());
+        async move {
+            loop {
+                let status = match cluster.is_ready() {
+                    true => ServingStatus::Serving,
+                    false => ServingStatus::NotServing,
+                };
+                health.set_service_status(READY, status).await;
+                cluster.next_beat().await;
+            }
+        }
+    })
+}
+
 /// Serve `routes` on `listener` until `stop` resolves. Then hand the rooms to
 /// the other servers, and finish what is still open.
+///
+/// The standard gRPC health service comes with it, for the probes of an
+/// orchestrator. It needs no sign-in.
 pub async fn serve(
     cluster: &Cluster,
     routes: Routes,
@@ -46,7 +79,11 @@ pub async fn serve(
     listener: TcpListener,
     stop: impl Future<Output = ()>,
 ) -> Result<(), String> {
+    let (reporter, health) = tonic_health::server::health_reporter();
+    let _reporting = report(cluster, reporter);
+    let routes = routes.add_service(health);
     let serving = server
+        .timeout(ANSWER_FOR)
         // Ends the streams of clients that vanished.
         .http2_keepalive_interval(Some(Duration::from_secs(30)))
         .add_routes(routes)

@@ -42,7 +42,9 @@ server-side, not just in the terminal.
 - `BattleRules::settled` — `battles_ended` counter when the save that ends a
   battle succeeds
 - Room actor, in `hakurei-gameserver` — `gameserver.storage_errors` counter and
-  an error log when a room cannot be saved or loaded
+  an error log when a room cannot be saved or loaded, `gameserver.broken_rooms`
+  when a room failed so often that it rests (ADR-0017). Kameo logs every panic of
+  an actor as an error
 
 The client (`hakurei-app`) does not export OTLP; that is a follow-up (the server
 is the authoritative data path today).

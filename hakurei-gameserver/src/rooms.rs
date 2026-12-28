@@ -2,41 +2,40 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use kameo::actor::{ActorRef, Spawn as _};
 use kameo::error::SendError;
 use sqlx::PgPool;
 use tokio::sync::{OnceCell, watch};
+use tokio::time::Instant;
 use tokio_stream::StreamExt as _;
 use tokio_stream::wrappers::WatchStream;
 
-use crate::actor::{Ask, RoomActor, RoomArgs, StateOf, store_failed};
-use crate::cluster::Cluster;
+use crate::actor::{Ask, Started, StateOf, start, store_failed};
+use crate::cluster::{Cluster, PEER_TIMEOUT};
+use crate::duty::Duty;
 use crate::follow::Updates;
-use crate::room::{Command, Game, Room as _, RoomError};
+use crate::room::{Command, Game, RoomError};
 use crate::store::Store;
 
 /// A room leaves memory after this long without a request or a subscriber.
 const IDLE_AFTER: Duration = Duration::from_secs(30 * 60);
 const SWEEP_EVERY: Duration = Duration::from_secs(60);
 
+/// Longest wait for a room. Shorter than a server waits for another one.
+const ASK_FOR: Duration = PEER_TIMEOUT.saturating_sub(Duration::from_millis(500));
+
 /// A room that is in memory.
 struct Running<G: Game> {
-    actor: ActorRef<RoomActor<G>>,
-    view: watch::Receiver<Arc<StateOf<G>>>,
+    room: Started<G>,
     last_used: Arc<Mutex<Instant>>,
-    /// The claim this server made when it loaded the room.
-    claim: i64,
 }
 
 impl<G: Game> Clone for Running<G> {
     fn clone(&self) -> Self {
         Self {
-            actor: self.actor.clone(),
-            view: self.view.clone(),
+            room: self.room.clone(),
             last_used: self.last_used.clone(),
-            claim: self.claim,
         }
     }
 }
@@ -61,12 +60,15 @@ struct Inner<G: Game> {
 /// should be asked about. Clones share the rooms.
 pub struct Rooms<G: Game> {
     inner: Arc<Inner<G>>,
+    /// Unloading rooms that are idle, and those that moved.
+    _duties: Arc<[Duty; 2]>,
 }
 
 impl<G: Game> Clone for Rooms<G> {
     fn clone(&self) -> Self {
         Self {
             inner: self.inner.clone(),
+            _duties: self._duties.clone(),
         }
     }
 }
@@ -83,28 +85,37 @@ impl<G: Game> Rooms<G> {
             running: Mutex::default(),
         });
         let weak = Arc::downgrade(&inner);
-        tokio::spawn(async move {
-            let mut ticks = tokio::time::interval(SWEEP_EVERY);
-            for n in 0u64.. {
-                ticks.tick().await;
-                let Some(inner) = weak.upgrade() else { break };
-                unload_idle(&inner, IDLE_AFTER).await;
-                if n % 60 == 0 {
-                    if let Err(e) = inner.store.delete_abandoned().await {
-                        tracing::warn!(error = %e, "could not delete abandoned rooms");
+        let idle = Duty::new("unload idle rooms", move || {
+            let weak = weak.clone();
+            async move {
+                let mut ticks = tokio::time::interval(SWEEP_EVERY);
+                for n in 0u64.. {
+                    ticks.tick().await;
+                    let Some(inner) = weak.upgrade() else { break };
+                    unload_idle(&inner, IDLE_AFTER).await;
+                    if n % 60 == 0 {
+                        if let Err(e) = inner.store.delete_abandoned().await {
+                            tracing::warn!(error = %e, "could not delete abandoned rooms");
+                        }
                     }
                 }
             }
         });
         let weak = Arc::downgrade(&inner);
-        tokio::spawn(async move {
-            loop {
-                cluster.next_beat().await;
-                let Some(inner) = weak.upgrade() else { break };
-                unload_moved(&inner).await;
+        let moved = Duty::new("unload moved rooms", move || {
+            let (weak, cluster) = (weak.clone(), cluster.clone());
+            async move {
+                loop {
+                    cluster.next_beat().await;
+                    let Some(inner) = weak.upgrade() else { break };
+                    unload_moved(&inner).await;
+                }
             }
         });
-        Self { inner }
+        Self {
+            inner,
+            _duties: Arc::new([idle, moved]),
+        }
     }
 
     /// Save and start a room, and settle `effect` with it. Returns its id.
@@ -123,7 +134,7 @@ impl<G: Game> Rooms<G> {
         }
         // Another owner loads it with the first request.
         if self.inner.cluster.is_mine(id) {
-            let running = self.start(id, room, 0, claim);
+            let running = self.start(id, room, 0, claim).await;
             self.inner
                 .running
                 .lock()
@@ -144,7 +155,7 @@ impl<G: Game> Rooms<G> {
     pub async fn view(&self, id: u64) -> Result<View<StateOf<G>>, G> {
         let running = self.running(id).await?;
         Ok(View {
-            state: running.view,
+            state: running.room.view,
             _in_use: running.last_used,
         })
     }
@@ -173,28 +184,43 @@ impl<G: Game> Rooms<G> {
     /// to the older copy is then made again on the newer one, but a refusal can
     /// still come from the older copy.
     pub async fn ask<C: Command<G>>(&self, id: u64, command: C) -> Result<C::Reply, G> {
+        let until = Instant::now() + ASK_FOR;
         // A room can be unloaded or claimed elsewhere between finding it and
         // asking it. The command then had no effect, so asking again is safe.
         for _ in 0..3 {
             let running = self.running(id).await?;
-            match running.actor.ask(Ask(command.clone())).send().await {
+            let command = command.clone();
+            let left = until.saturating_duration_since(Instant::now());
+            let ask = running.room.actor.ask(Ask { command, until });
+            match ask.mailbox_timeout(left).reply_timeout(left).send().await {
                 Ok(reply) => return Ok(reply),
-                Err(SendError::HandlerError(RoomError::Moved)) => self.forget(id, &running),
-                Err(SendError::HandlerError(e)) => return Err(e),
-                Err(SendError::ActorNotRunning(_) | SendError::ActorStopped) => {
+                Err(SendError::HandlerError(RoomError::Moved) | SendError::ActorNotRunning(_)) => {
                     self.forget(id, &running);
                 }
-                Err(e) => return Err(RoomError::Unavailable(e.to_string())),
+                Err(SendError::HandlerError(e)) => return Err(e),
+                Err(SendError::ActorRestarting(_)) => {}
+                // It died over this command, unless it was just being stopped.
+                Err(SendError::ActorStopped) => {
+                    if running.room.actor.is_alive() || running.room.slot.is_broken() {
+                        return Err(RoomError::Crashed);
+                    }
+                    self.forget(id, &running);
+                }
+                Err(SendError::Timeout(_) | SendError::MailboxFull(_)) => {
+                    return Err(RoomError::Unavailable("it did not answer in time".into()));
+                }
             }
         }
         Err(RoomError::Unavailable("it is restarting".into()))
     }
 
-    /// Drop `old` from memory, unless the room has been loaded again since.
+    /// Drop `old` from memory, unless the room has been loaded again since, or
+    /// has to rest.
     fn forget(&self, id: u64, old: &Running<G>) {
         let mut running = self.inner.running.lock().unwrap();
         let current = running.get(&id).and_then(|c| c.get());
-        if current.is_some_and(|r| r.actor.id() == old.actor.id()) {
+        let is_old = |r: &Running<G>| Arc::ptr_eq(&r.room.slot, &old.room.slot);
+        if current.is_some_and(is_old) && !old.room.slot.is_broken() {
             running.remove(&id);
         }
     }
@@ -202,11 +228,14 @@ impl<G: Game> Rooms<G> {
     async fn running(&self, id: u64) -> Result<Running<G>, G> {
         let cell = {
             let mut running = self.inner.running.lock().unwrap();
-            if running
+            let stopped = running
                 .get(&id)
                 .and_then(|c| c.get())
-                .is_some_and(|r| !r.actor.is_alive())
-            {
+                .filter(|r| !r.room.actor.is_alive());
+            if let Some(stopped) = stopped {
+                if stopped.room.slot.is_broken() {
+                    return Err(RoomError::Broken);
+                }
                 running.remove(&id);
             }
             running.entry(id).or_default().clone()
@@ -221,7 +250,7 @@ impl<G: Game> Rooms<G> {
                     .await
                     .map_err(|e| store_failed(id, e))?
                     .ok_or(RoomError::NotFound(id))?;
-                Ok(self.start(id, room, revision, claim))
+                Ok(self.start(id, room, revision, claim).await)
             })
             .await;
         match loaded {
@@ -242,20 +271,10 @@ impl<G: Game> Rooms<G> {
         }
     }
 
-    fn start(&self, id: u64, room: G::Room, revision: u64, claim: i64) -> Running<G> {
-        let (publish, view) = watch::channel(Arc::new(room.state().clone()));
-        let actor = RoomActor::spawn(RoomArgs {
-            id,
-            room,
-            revision,
-            store: self.inner.store.clone(),
-            view: publish,
-        });
+    async fn start(&self, id: u64, room: G::Room, revision: u64, claim: i64) -> Running<G> {
         Running {
-            actor,
-            view,
+            room: start(id, claim, self.inner.store.clone(), room, revision).await,
             last_used: Arc::new(Mutex::new(Instant::now())),
-            claim,
         }
     }
 
@@ -288,7 +307,9 @@ async fn unload_idle<G: Game>(inner: &Inner<G>, idle_after: Duration) {
 async fn unload_moved<G: Game>(inner: &Inner<G>) {
     let claims = {
         let running = inner.running.lock().unwrap();
-        let claim = |(id, cell): (&u64, &Arc<OnceCell<Running<G>>>)| Some((*id, cell.get()?.claim));
+        let claim = |(id, cell): (&u64, &Arc<OnceCell<Running<G>>>)| {
+            Some((*id, cell.get()?.room.slot.claim))
+        };
         running.iter().filter_map(claim).collect::<HashMap<_, _>>()
     };
     if claims.is_empty() {
@@ -299,7 +320,7 @@ async fn unload_moved<G: Game>(inner: &Inner<G>) {
         HashSet::new()
     });
     unload(inner, |id, running| {
-        let lost = lost.contains(&id) && claims.get(&id) == Some(&running.claim);
+        let lost = lost.contains(&id) && claims.get(&id) == Some(&running.room.slot.claim);
         lost || !inner.cluster.is_mine(id)
     })
     .await;
@@ -315,12 +336,12 @@ async fn unload<G: Game>(inner: &Inner<G>, matches: impl Fn(u64, &Running<G>) ->
         };
         let matches = matches(*id, running);
         if matches {
-            stopped.push(running.actor.clone());
+            stopped.push(running.room.keeper.clone());
         }
         !matches
     });
-    for actor in stopped {
-        let _ = actor.stop_gracefully().await;
+    for keeper in stopped {
+        let _ = keeper.stop_gracefully().await;
     }
 }
 

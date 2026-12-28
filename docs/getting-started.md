@@ -37,8 +37,8 @@ DATABASE_URL=postgres://user:pass@localhost:5432/hakurei \
 - `HAKUREI_SCENARIO` — a scenario that players can practise anywhere, such as
   `skirmish`. `hakurei-agent` needs it to start battles, because it does not
   walk to an encounter.
-- `DATABASE_URL` — Postgres URL; omit for in-memory mode. The server does not
-  start if it is set and unreachable.
+- `DATABASE_URL` — Postgres URL; omit for in-memory mode. The server waits
+  a minute for it, and then exits.
 - `FLAGD_OFFLINE_FLAG_SOURCE_PATH` — a file of feature flags, such as
   `manifests/base/flags.json`. The server follows changes to it
   ([feature-flags.md](feature-flags.md)). Omit it to have every feature on.

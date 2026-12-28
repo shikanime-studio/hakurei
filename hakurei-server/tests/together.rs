@@ -14,7 +14,7 @@ use hakurei_server::world::overworld_service_server::OverworldService;
 use hakurei_server::world::social_service_server::SocialService;
 use hakurei_server::world::{
     AnswerInvitationRequest, BattleCall, BeginRequest, EndTurnRequest, GetGroupRequest,
-    GetLocationRequest, GetProfileRequest, GiveUpRequest, InviteRequest, Location,
+    GetLocationRequest, GetProfileRequest, GetStateRequest, GiveUpRequest, InviteRequest, Location,
     LookAroundRequest, SelectCharacterRequest,
 };
 use tonic::{Code, Status};
@@ -192,4 +192,42 @@ async fn nobody_waits_longer_than_they_want() {
     walk_to(&server, &b, "mansion_hall").await;
     let own = call(&server, &b).await;
     assert!(!state(&server, own).await.waiting);
+}
+
+/// A bug that strikes with every turn of the server leaves nothing to play.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs DATABASE_URL"]
+async fn players_can_leave_a_battle_that_only_crashes() {
+    let pool = hakurei_server::db::connect().await.unwrap();
+    let server = || ServerState::new(pool.clone(), Duration::ZERO, Cluster::alone());
+    let before = server();
+    let (a, b) = group(&before).await;
+    for subject in [&a, &b] {
+        walk_to(&before, subject, "mansion_hall").await;
+    }
+    let battle_id = call(&before, &a).await;
+    join(&before, &b, battle_id).await.unwrap();
+
+    // It is the server's turn, and the counter of turns overflows.
+    let overflow = "UPDATE battle SET revision = revision + 1, state = jsonb_set(jsonb_set(state, \
+         '{world,active_entity}', '99'), '{world,tick}', '18446744073709551615') WHERE id = $1";
+    let changed = sqlx::query(overflow).bind(battle_id as i64);
+    let changed = changed.execute(pool.as_ref().unwrap()).await.unwrap();
+    assert_eq!(changed.rows_affected(), 1);
+    let server = server();
+    let look = || req(&a, GetStateRequest { battle_id });
+    let mut looks = 0;
+    let broken = loop {
+        match server.battle_service().get_state(look()).await {
+            Ok(_) => tokio::time::sleep(Duration::from_millis(20)).await,
+            Err(e) => break e,
+        }
+        looks += 1;
+        assert!(looks < 200, "the battle goes on");
+    };
+    assert_eq!(broken.code(), Code::Unavailable, "{broken}");
+
+    for subject in [&a, &b] {
+        assert_eq!(give_up(&server, subject).await.battle_id, None);
+    }
 }

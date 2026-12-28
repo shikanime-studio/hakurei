@@ -18,6 +18,7 @@
 pub use hakurei_proto::world;
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 /// A command the client wants the server to apply (ADR-0007: one RPC per verb
 /// instead of a generic Apply envelope). Mirrors `hakurei-app/src/net.rs`.
@@ -89,8 +90,17 @@ impl WorldProjection {
 
 /// The endpoint at `addr`. An `https://` address uses TLS and trusts the public
 /// certificate authorities; `Endpoint::from_shared` alone would refuse it.
+///
+/// A server that vanished without a word is noticed within about 15 seconds,
+/// also under an open stream.
 pub fn endpoint(addr: &str) -> Result<tonic::transport::Endpoint, tonic::transport::Error> {
-    tonic::transport::Endpoint::new(addr.to_string())
+    let endpoint = tonic::transport::Endpoint::new(addr.to_string())?;
+    Ok(endpoint
+        .connect_timeout(Duration::from_secs(5))
+        // For the start of an answer. A stream then takes as long as it likes.
+        .timeout(Duration::from_secs(15))
+        .http2_keep_alive_interval(Duration::from_secs(10))
+        .keep_alive_timeout(Duration::from_secs(5)))
 }
 
 /// Connect to a hakurei-server at `addr` and return a `BattleServiceClient`.

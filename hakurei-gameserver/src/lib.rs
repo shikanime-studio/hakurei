@@ -3,8 +3,10 @@
 mod actor;
 pub mod auth;
 pub mod cluster;
+mod duty;
 pub mod flags;
 pub mod follow;
+pub mod pg;
 pub mod post;
 mod room;
 mod rooms;
