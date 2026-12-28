@@ -11,7 +11,7 @@ use hakurei_agent::{AgentMode, BattleClient, run_agent};
 #[tokio::test]
 async fn live_campaign_resolves_through_subscribe_bridge() {
     // Without a database, and with enemies that act at once.
-    let server = hakurei_server::ServerState::new(None, std::time::Duration::ZERO);
+    let server = hakurei_server::ServerState::in_memory(std::time::Duration::ZERO);
     let (addr, _task) = hakurei_server::serve_ephemeral(&server)
         .await
         .expect("server");

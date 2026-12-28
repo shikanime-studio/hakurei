@@ -21,6 +21,15 @@ spec:
       containers:
         - image: ghcr.io/shikanime-studio/hakurei-server-oci
           name: server
+          env:
+            # Where the other replicas reach this one. More than one replica
+            # also needs DATABASE_URL (ADR-0011).
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: HAKUREI_NODE_URL
+              value: http://$(POD_IP):50051
           ports:
             - containerPort: 50051
               name: grpc

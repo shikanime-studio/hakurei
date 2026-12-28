@@ -51,7 +51,7 @@ async fn tls_roundtrip() {
 
     let tls = hakurei_server::transport::load_server_tls(&cert, &key).expect("tls config");
     std::fs::remove_dir_all(&dir).unwrap();
-    let state = hakurei_server::ServerState::new(None, std::time::Duration::ZERO);
+    let state = hakurei_server::ServerState::in_memory(std::time::Duration::ZERO);
     let battle_id = common::start(&state, "dev", common::REIMU).await;
     let services = hakurei_server::services(&state).await.expect("services");
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")

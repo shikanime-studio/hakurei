@@ -77,3 +77,11 @@ SSO_ISSUER_URL=https://your-idp.example.com \
 ./hakurei-server --addr 0.0.0.0:50051 \
   --tls-cert /etc/hakurei/tls.crt --tls-key /etc/hakurei/tls.key
 ```
+
+## Between servers
+
+Servers that share a database pass requests on to each other in plain HTTP, with
+the player's token (ADR-0011). There is no built-in TLS for this: the server
+refuses to start with both `--tls-cert` and `HAKUREI_NODE_URL`. Terminate TLS in
+front of the servers (option B), and keep the network between them private or
+encrypt it with a service mesh (option C).

@@ -6,7 +6,7 @@ use hakurei_server::ServerState;
 
 #[tokio::test]
 async fn match_runs_to_a_winner() {
-    let server = ServerState::new(None, std::time::Duration::ZERO);
+    let server = ServerState::in_memory(std::time::Duration::ZERO);
     let (addr, _task) = hakurei_server::serve_ephemeral(&server)
         .await
         .expect("server");

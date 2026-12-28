@@ -6,18 +6,39 @@
 
 ## Load model today
 
-One server process runs many battles, each in its own actor (ADR-0010). Every
-accepted command is one short Postgres transaction, and every subscriber then
-gets a full snapshot (ADR-0007). Any server can load any battle from its row.
+Any number of servers run together. Each battle is one actor on one of them
+(ADR-0010, ADR-0011), and a server that joins takes over its share of the
+battles. Every accepted command is one short Postgres write, and every
+subscriber then gets a full snapshot (ADR-0007).
+
+## What a server adds
+
+Measured on 2026-12-27 with release builds on one 4-core machine. Each server
+was limited to 0.2 of a core, 200 battles were played as fast as possible, and
+Postgres shared two other cores with the load generator. The numbers are the
+means of two runs.
+
+| Servers | Commands per second | Median latency |
+| ------- | ------------------- | -------------- |
+| 1       | 1,144               | 90 ms          |
+| 2       | 1,777               | 56 ms          |
+| 3       | 2,716               | 25 ms          |
+| 4       | 3,188               | 16 ms          |
+
+With a whole core for each server and one core for Postgres, one server reached
+3,418 commands per second and two reached 3,924. Postgres was then the limit.
+
+These numbers compare server counts. They are not a player count: everything ran
+on one machine without network delay, and real players pause between commands.
 
 ## Constraint ladder (in order of first failure)
 
-### 1. One owner per battle — breaks with a second server
+### 1. One Postgres — breaks at a few thousand commands per second
 
-Two servers can load the same battle. Revisions stop them from overwriting each
-other, but players connected to different servers do not see each other's
-commands. **Fix direction:** give each battle one owning server and forward
-requests to it (issue #275). Until then, run one replica.
+Every command is a write to one database, and the servers wait for it. **Fix
+direction:** a larger database first. Then save several battles of one server in
+one write, and only then split battles over several databases, which their
+random ids allow.
 
 ### 2. Full-snapshot fan-out — breaks ~50–100 watchers per battle
 
@@ -28,10 +49,11 @@ interest management (subscribers only get entities in their zone/battle). The
 ADR-0007 "events never cross the wire" rule stays; only the snapshot payload
 shrinks.
 
-### 3. In-memory zone positions — break on process restart
+### 3. Uneven connections — breaks when servers join a busy cluster
 
-Battles and progression are saved. The zone a player stands in is not, and it is
-separate on each server. **Fix direction:** one small row per subject.
+Battles move to a new server, but open connections stay where they are. The old
+servers keep all the streams and forward them. **Fix direction:** limit how long
+a connection lives, so that clients reconnect and spread out.
 
 ### 4. Turn-based AI pacing — slows wide encounters
 
@@ -40,12 +62,11 @@ an encounter with many enemies has long pauses. The wait holds up only its own
 battle. **Fix direction:** keep pacing as a presentation-layer concern in
 clients instead of a server delay.
 
-### 5. Single process — breaks on host failure / region scale
+### 5. One region — breaks with players far away
 
-One boxed deployment means one blast radius and one geography. **Fix
-direction:** horizontal sharding by battle instance (natural once #1 lands);
-zones don't shard — they're data. Cross-server presence is a later, separate
-problem (ADR needed before building).
+All servers share one database, so they have to be close to it. **Fix
+direction:** decide what "one Gensokyo" means across regions before building
+anything (ADR needed).
 
 ## What does NOT need scaling work
 
@@ -63,12 +84,11 @@ problem (ADR needed before building).
 | S3   | Delta snapshots for big battles              | 100+ watcher raids       | Open  |
 | S4   | One saved row per battle                     | restarts, progression    | Done  |
 | S5   | AI decisions inside the battle actor         | wide PvE                 | Done  |
-| S6   | One owning server per battle, many processes | regions, HA              | Open  |
+| S6   | One owning server per battle, many processes | capacity, HA             | Done  |
+| S7   | Grouped saves                                | more commands per second | Open  |
 
 ## Honest limits of this assessment
 
-Numbers are order-of-magnitude reasoning from the architecture, not load-test
-results — no benchmark suite exists yet. Before trusting any threshold, add a
-headless soak: N bots × M battles through the gRPC surface measuring p99 turn
-latency (the playtest harness population runner is the natural seed for it, once
-the Windows live-harness timing race is fixed).
+Apart from the table above, thresholds are reasoning from the architecture, not
+load-test results. Before trusting any of them, measure with servers on separate
+machines, realistic pauses between commands, and many watchers.

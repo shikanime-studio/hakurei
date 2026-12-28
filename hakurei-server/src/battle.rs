@@ -180,6 +180,8 @@ pub enum BattleError {
     NoSuchCharacter(ClassId),
     CharacterTaken(ClassId),
     AlreadyStarted,
+    /// This actor no longer owns the battle. Nothing was changed.
+    Moved,
     /// Nothing was changed; the caller may try again.
     Unavailable(String),
 }
@@ -195,6 +197,7 @@ impl std::fmt::Display for BattleError {
                 write!(f, "character class {c} already claimed by another player")
             }
             Self::AlreadyStarted => write!(f, "the battle has already started"),
+            Self::Moved => write!(f, "the battle moved to another server, try again"),
             Self::Unavailable(why) => write!(f, "battle unavailable, try again: {why}"),
         }
     }
@@ -212,7 +215,7 @@ impl From<BattleError> for tonic::Status {
             }
             BattleError::CharacterTaken(_) => Self::already_exists(message),
             BattleError::AlreadyStarted => Self::failed_precondition(message),
-            BattleError::Unavailable(_) => Self::unavailable(message),
+            BattleError::Moved | BattleError::Unavailable(_) => Self::unavailable(message),
         }
     }
 }
@@ -251,7 +254,7 @@ impl kameo::Actor for BattleActor {
 #[messages]
 impl BattleActor {
     /// Apply a player's command. Returns whether the rules allowed it.
-    #[message]
+    #[message(derive(Clone))]
     pub async fn play(&mut self, subject: String, command: Command) -> Result<bool, BattleError> {
         let state = &self.args.battle.state;
         let entity = match &command {
@@ -271,7 +274,7 @@ impl BattleActor {
     }
 
     /// Take a character over in a battle that has not started.
-    #[message]
+    #[message(derive(Clone))]
     pub async fn claim(
         &mut self,
         subject: String,
@@ -285,7 +288,7 @@ impl BattleActor {
     }
 
     /// Play the battle again from its start.
-    #[message]
+    #[message(derive(Clone))]
     pub async fn restart(
         &mut self,
         subject: String,
@@ -299,7 +302,7 @@ impl BattleActor {
         self.save(next, true).await
     }
 
-    #[message]
+    #[message(derive(Clone))]
     pub fn seats(&self) -> Result<BTreeMap<EntityId, Seat>, BattleError> {
         Ok(self.args.battle.state.seats.clone())
     }
@@ -311,9 +314,13 @@ impl BattleActor {
         if revision != self.args.revision || !state.server_acts() {
             return;
         }
-        if let Err(e) = self.commit(ai::play_turn(state.world.clone())).await {
-            tracing::warn!(battle = self.args.id, error = %e, "server turn not saved; will retry");
-            self.schedule_server_turn(RETRY_DELAY);
+        match self.commit(ai::play_turn(state.world.clone())).await {
+            // The new owner plays it.
+            Ok(()) | Err(BattleError::Moved) => {}
+            Err(e) => {
+                tracing::warn!(battle = self.args.id, error = %e, "server turn not saved; will retry");
+                self.schedule_server_turn(RETRY_DELAY);
+            }
         }
     }
 }
@@ -357,15 +364,16 @@ impl BattleActor {
                 Ok(())
             }
             Err(StoreError::Conflict) => {
-                // Another server saved this battle, or our last save went
-                // through without us hearing of it. The row is the truth.
-                let (saved, revision) = store
-                    .load(id)
-                    .await
-                    .map_err(|e| self.store_failed(e))?
-                    .ok_or(BattleError::NotFound(id))?;
-                self.adopt(saved, revision);
-                Err(BattleError::Unavailable("it changed elsewhere".into()))
+                // Another server owns the battle now, or our last save went
+                // through without us hearing of it. Either way this copy is
+                // out of date. Stopping also ends the streams that show it.
+                let me = self.me.clone();
+                tokio::spawn(async move {
+                    if let Some(me) = me.upgrade() {
+                        let _ = me.stop_gracefully().await;
+                    }
+                });
+                Err(BattleError::Moved)
             }
             Err(e) => Err(self.store_failed(e)),
         }

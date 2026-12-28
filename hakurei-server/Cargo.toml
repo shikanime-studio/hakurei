@@ -32,11 +32,13 @@ sqlx = { version = "0.8", features = [
 ] }
 tokio = { workspace = true, features = [
   "macros",
+  "net",
   "rt-multi-thread",
+  "signal",
   "sync",
   "time",
 ] }
-tokio-stream = { workspace = true, features = ["sync"] }
+tokio-stream = { workspace = true, features = ["net", "sync"] }
 # #211: TLS transport (rustls + ring provider; ring is already in the tree and
 # builds cleanly on the windows-gnu cross target).
 tonic = { workspace = true, features = ["tls-ring"] }
@@ -45,6 +47,7 @@ tracing-opentelemetry = "0.33.0"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
 [dev-dependencies]
+anyhow.workspace = true
 base64.workspace = true
 hakurei-agent.workspace = true
 hakurei-client.workspace = true

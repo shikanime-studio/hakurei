@@ -2,6 +2,7 @@
 //! Clients receive whole `World` snapshots, never event deltas.
 
 use std::pin::Pin;
+use std::time::Duration;
 
 use futures::Stream;
 use hakurei_core::progression::xp_to_reach;
@@ -9,14 +10,17 @@ use hakurei_core::world as core;
 use hakurei_core::world::Command;
 use hakurei_core::world::character::{SpellEffect, Spellcard};
 use hakurei_core::world::grid::AoeShape;
+use tokio::sync::mpsc;
 use tokio_stream::StreamExt as _;
-use tokio_stream::wrappers::WatchStream;
-use tonic::{Request, Response, Status, async_trait};
+use tokio_stream::wrappers::{ReceiverStream, WatchStream};
+use tonic::metadata::MetadataMap;
+use tonic::{Code, Request, Response, Status, async_trait};
 use tracing::Instrument;
 
 use crate::auth;
 use crate::battle::BattleError;
 use crate::battles::Battles;
+use crate::cluster::{self, Cluster};
 use crate::obs;
 use crate::sheet::{CharacterSheet, SheetStore};
 use crate::world::battle_service_server::BattleService;
@@ -29,6 +33,7 @@ use crate::world::{
 #[derive(Clone)]
 pub struct BattleServiceImpl {
     pub battles: Battles,
+    pub cluster: Cluster,
     pub sheets: SheetStore,
 }
 
@@ -56,6 +61,83 @@ impl BattleServiceImpl {
     }
 }
 
+type Worlds = Pin<Box<dyn Stream<Item = Result<World, Status>> + Send>>;
+
+/// How long a stream looks for the new owner of its battle before it gives up.
+/// Longer than it takes to notice that a server died.
+const FOLLOW_FOR: Duration = Duration::from_secs(15);
+const FOLLOW_RETRY: Duration = Duration::from_millis(200);
+
+impl BattleServiceImpl {
+    /// The battle's worlds, from this server's own actor. Ends when the battle
+    /// leaves this server.
+    async fn watch_here(&self, battle_id: u64) -> Result<Worlds, Status> {
+        let view = self.battles.view(battle_id).await?;
+        // A slow client skips to the newest world instead of falling behind.
+        let worlds = WatchStream::new(view.world.clone()).map(move |world| {
+            let _keep_in_memory = &view;
+            Ok(wire_world(&world))
+        });
+        Ok(Box::pin(worlds))
+    }
+
+    /// The battle's worlds, from whichever server owns it now.
+    async fn watch(&self, battle_id: u64, headers: &MetadataMap) -> Result<Worlds, Status> {
+        let Some(peer) = self.cluster.owner(battle_id)? else {
+            return self.watch_here(battle_id).await;
+        };
+        let request = cluster::forward_stream(headers, SubscribeRequest { battle_id });
+        let answer = tokio::time::timeout(cluster::PEER_TIMEOUT, peer.battle().subscribe(request))
+            .await
+            .map_err(|_| Status::unavailable("the battle's server did not answer"))?;
+        Ok(Box::pin(cluster::answer(answer)?.into_inner()))
+    }
+
+    /// Send `worlds` to the client. When they end because the battle moved or
+    /// its server died, go on with the new owner's.
+    async fn follow(
+        self,
+        battle_id: u64,
+        headers: MetadataMap,
+        mut worlds: Worlds,
+        client: mpsc::Sender<Result<World, Status>>,
+    ) {
+        let mut stopped = std::pin::pin!(self.cluster.stopped());
+        loop {
+            loop {
+                let next = tokio::select! {
+                    next = worlds.next() => next,
+                    () = client.closed() => return,
+                    () = &mut stopped => {
+                        let e = Status::unavailable("this server is stopping, connect again");
+                        let _ = client.send(Err(e)).await;
+                        return;
+                    }
+                };
+                let Some(Ok(world)) = next else { break };
+                if client.send(Ok(world)).await.is_err() {
+                    return;
+                }
+            }
+            let give_up = tokio::time::Instant::now() + FOLLOW_FOR;
+            worlds = loop {
+                match self.watch(battle_id, &headers).await {
+                    Ok(worlds) => break worlds,
+                    Err(e)
+                        if e.code() != Code::Unavailable
+                            || tokio::time::Instant::now() > give_up =>
+                    {
+                        let _ = client.send(Err(e)).await;
+                        return;
+                    }
+                    Err(_) if client.is_closed() => return,
+                    Err(_) => tokio::time::sleep(FOLLOW_RETRY).await,
+                }
+            };
+        }
+    }
+}
+
 fn coord(c: &Coord) -> core::Coord {
     core::Coord::new(c.x, c.y)
 }
@@ -67,6 +149,12 @@ impl BattleService for BattleServiceImpl {
         request: Request<GetStateRequest>,
     ) -> Result<Response<World>, Status> {
         let subject = auth::require_subject(&request)?;
+        if let Some(peer) = self
+            .cluster
+            .peer_for(request.get_ref().battle_id, &request)?
+        {
+            return cluster::answer(peer.battle().get_state(cluster::forward(request)).await);
+        }
         let view = self.battles.view(request.get_ref().battle_id).await?;
         let mut world = wire_world(&view.world.borrow());
         // #229: the HUD shows the caller's account progression during play.
@@ -82,6 +170,12 @@ impl BattleService for BattleServiceImpl {
 
     async fn r#move(&self, request: Request<MoveRequest>) -> Result<Response<MoveResult>, Status> {
         let subject = auth::require_subject(&request)?;
+        if let Some(peer) = self
+            .cluster
+            .peer_for(request.get_ref().battle_id, &request)?
+        {
+            return cluster::answer(peer.battle().r#move(cluster::forward(request)).await);
+        }
         let req = request.into_inner();
         let command = Command::Move {
             actor: req.actor,
@@ -96,6 +190,16 @@ impl BattleService for BattleServiceImpl {
         request: Request<CastRequest>,
     ) -> Result<Response<CastResult>, Status> {
         let subject = auth::require_subject(&request)?;
+        if let Some(peer) = self
+            .cluster
+            .peer_for(request.get_ref().battle_id, &request)?
+        {
+            return cluster::answer(
+                peer.battle()
+                    .cast_spellcard(cluster::forward(request))
+                    .await,
+            );
+        }
         let req = request.into_inner();
         let target = req
             .target
@@ -117,6 +221,12 @@ impl BattleService for BattleServiceImpl {
         request: Request<EndTurnRequest>,
     ) -> Result<Response<EndTurnResult>, Status> {
         let subject = auth::require_subject(&request)?;
+        if let Some(peer) = self
+            .cluster
+            .peer_for(request.get_ref().battle_id, &request)?
+        {
+            return cluster::answer(peer.battle().end_turn(cluster::forward(request)).await);
+        }
         let battle_id = request.get_ref().battle_id;
         let accepted = self
             .play(battle_id, subject, Command::EndTurn, "end_turn")
@@ -124,21 +234,27 @@ impl BattleService for BattleServiceImpl {
         Ok(Response::new(EndTurnResult { accepted }))
     }
 
-    type SubscribeStream = Pin<Box<dyn Stream<Item = Result<World, Status>> + Send>>;
+    type SubscribeStream = Worlds;
 
     async fn subscribe(
         &self,
         request: Request<SubscribeRequest>,
     ) -> Result<Response<Self::SubscribeStream>, Status> {
         auth::require_subject(&request)?;
-        let view = self.battles.view(request.get_ref().battle_id).await?;
-        obs::metrics().watch_streams.add(1, &[]);
-        // A slow client skips to the newest world instead of falling behind.
-        let worlds = WatchStream::new(view.world.clone()).map(move |world| {
-            let _keep_in_memory = &view;
-            Ok(wire_world(&world))
-        });
-        Ok(Response::new(Box::pin(worlds)))
+        let battle_id = request.get_ref().battle_id;
+        if self.cluster.peer_for(battle_id, &request)?.is_none() {
+            obs::metrics().watch_streams.add(1, &[]);
+        }
+        if request.metadata().contains_key(cluster::FORWARDED) {
+            // The server that forwarded this follows the battle.
+            return Ok(Response::new(self.watch_here(battle_id).await?));
+        }
+        let headers = request.metadata().clone();
+        let first = self.watch(battle_id, &headers).await?;
+        let (tx, rx) = mpsc::channel(1);
+        let service = self.clone();
+        tokio::spawn(async move { service.follow(battle_id, headers, first, tx).await });
+        Ok(Response::new(Box::pin(ReceiverStream::new(rx))))
     }
 
     async fn reset(
@@ -146,6 +262,12 @@ impl BattleService for BattleServiceImpl {
         request: Request<ResetRequest>,
     ) -> Result<Response<ResetResponse>, Status> {
         let subject = auth::require_subject(&request)?;
+        if let Some(peer) = self
+            .cluster
+            .peer_for(request.get_ref().battle_id, &request)?
+        {
+            return cluster::answer(peer.battle().reset(cluster::forward(request)).await);
+        }
         let sheet = self.sheets.load(&subject).await.map_err(|e| {
             tracing::error!(error = %e, "loading the sheet failed");
             Status::unavailable("storage failed, try again")

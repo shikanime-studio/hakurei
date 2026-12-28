@@ -2,11 +2,15 @@
 //! the OIDC interceptor (ADR-006).
 
 use std::net::SocketAddr;
+use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
 
 use sqlx::PgPool;
+use tokio::net::TcpListener;
+use tokio_stream::wrappers::TcpListenerStream;
 use tonic::service::interceptor::{InterceptedService, Interceptor};
+use tonic::transport::Server;
 use tonic::{Request, Status};
 
 use crate::accounts::AccountStore;
@@ -14,6 +18,7 @@ use crate::auth::Auth;
 use crate::battle_service::BattleServiceImpl;
 use crate::battle_store::BattleStore;
 use crate::battles::Battles;
+use crate::cluster::Cluster;
 use crate::lobby::LobbyServiceImpl;
 use crate::overworld::OverworldServiceImpl;
 use crate::sheet::SheetStore;
@@ -28,6 +33,7 @@ const DEFAULT_AI_PACE: Duration = Duration::from_millis(600);
 #[derive(Clone)]
 pub struct ServerState {
     pub battles: Battles,
+    pub cluster: Cluster,
     pub sheets: SheetStore,
     pub accounts: AccountStore,
     pub overworld: OverworldServiceImpl,
@@ -44,7 +50,16 @@ impl ServerState {
             ),
             Err(_) => DEFAULT_AI_PACE,
         };
-        let mut state = Self::new(crate::db::connect().await?, ai_pace);
+        let pool = crate::db::connect().await?;
+        let cluster = match (std::env::var("HAKUREI_NODE_URL"), &pool) {
+            (Ok(url), Some(pool)) => Cluster::new(pool, &url)?,
+            (Ok(_), None) => {
+                tracing::warn!("HAKUREI_NODE_URL has no effect without DATABASE_URL");
+                Cluster::alone()
+            }
+            (Err(_), _) => Cluster::alone(),
+        };
+        let mut state = Self::new(pool, ai_pace, cluster);
         if let Ok(scenario) = std::env::var("HAKUREI_SCENARIO") {
             state.default_scenario = scenario;
         }
@@ -53,21 +68,28 @@ impl ServerState {
 
     /// Must run inside a Tokio runtime. Without a pool, nothing outlives the
     /// process.
-    pub fn new(pool: Option<PgPool>, ai_pace: Duration) -> Self {
+    pub fn new(pool: Option<PgPool>, ai_pace: Duration, cluster: Cluster) -> Self {
         let sheets = SheetStore::new(pool.clone());
         let store = BattleStore::new(pool.clone(), sheets.clone());
         Self {
-            battles: Battles::new(store, ai_pace),
+            battles: Battles::new(store, ai_pace, cluster.clone()),
+            cluster,
             sheets,
-            accounts: AccountStore::new(pool),
-            overworld: OverworldServiceImpl::new(),
+            accounts: AccountStore::new(pool.clone()),
+            overworld: OverworldServiceImpl::new(pool),
             default_scenario: "skirmish".into(),
         }
+    }
+
+    /// A server alone, without a database.
+    pub fn in_memory(ai_pace: Duration) -> Self {
+        Self::new(None, ai_pace, Cluster::alone())
     }
 
     pub fn battle_service(&self) -> BattleServiceImpl {
         BattleServiceImpl {
             battles: self.battles.clone(),
+            cluster: self.cluster.clone(),
             sheets: self.sheets.clone(),
         }
     }
@@ -75,6 +97,7 @@ impl ServerState {
     pub fn lobby_service(&self) -> LobbyServiceImpl {
         LobbyServiceImpl {
             battles: self.battles.clone(),
+            cluster: self.cluster.clone(),
             sheets: self.sheets.clone(),
             accounts: self.accounts.clone(),
             overworld: self.overworld.clone(),
@@ -103,11 +126,6 @@ pub struct Services {
     pub battle: Guarded<BattleServiceServer<BattleServiceImpl>>,
     pub lobby: Guarded<LobbyServiceServer<LobbyServiceImpl>>,
     pub overworld: Guarded<OverworldServiceServer<OverworldServiceImpl>>,
-}
-
-/// Build the services from the environment.
-pub async fn serve() -> Result<Services, String> {
-    services(&ServerState::from_env().await?).await
 }
 
 /// Build the services over `state`. They require a bearer token when
@@ -150,24 +168,57 @@ pub async fn services(state: &ServerState) -> Result<Services, String> {
     })
 }
 
+/// How long open requests may take to finish once the server stops.
+const DRAIN_FOR: Duration = Duration::from_secs(10);
+
+/// Serve `state` on `listener` until `stop` resolves. Then hand the battles to
+/// the other servers, and finish what is still open.
+pub async fn serve(
+    state: &ServerState,
+    server: Server,
+    listener: TcpListener,
+    stop: impl Future<Output = ()>,
+) -> Result<(), String> {
+    let services = services(state).await?;
+    let serving = server
+        // Ends the streams of clients that vanished.
+        .http2_keepalive_interval(Some(Duration::from_secs(30)))
+        .add_service(services.battle)
+        .add_service(services.lobby)
+        .add_service(services.overworld)
+        .serve_with_incoming_shutdown(TcpListenerStream::new(listener), state.cluster.stopped());
+    let mut serving = pin!(serving);
+    // The listener already accepts, so requests from other servers just wait.
+    state.cluster.join().await?;
+    tokio::select! {
+        ended = &mut serving => return ended.map_err(|e| e.to_string()),
+        () = stop => {}
+    }
+    tracing::info!("stopping");
+    // Keep answering while the others take over.
+    let leave = async {
+        state.cluster.leave().await;
+        tokio::time::sleep(DRAIN_FOR).await;
+    };
+    tokio::select! {
+        ended = serving => ended.map_err(|e| e.to_string()),
+        () = leave => Ok(()),
+    }
+}
+
 /// Serve `state` on a free local port, for tests that need a real server.
 /// Returns its address and the task that runs it.
 pub async fn serve_ephemeral(
     state: &ServerState,
 ) -> Result<(SocketAddr, tokio::task::JoinHandle<()>), String> {
-    let services = services(state).await?;
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+    let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .map_err(|e| format!("bind failed: {e}"))?;
     let addr = listener.local_addr().map_err(|e| e.to_string())?;
+    let state = state.clone();
     let handle = tokio::spawn(async move {
-        if let Err(e) = tonic::transport::Server::builder()
-            .add_service(services.battle)
-            .add_service(services.lobby)
-            .add_service(services.overworld)
-            .serve_with_incoming(tokio_stream::wrappers::TcpListenerStream::new(listener))
-            .await
-        {
+        let never = std::future::pending();
+        if let Err(e) = serve(&state, Server::builder(), listener, never).await {
             tracing::error!(error = %e, "test server exited");
         }
     });

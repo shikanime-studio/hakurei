@@ -1,5 +1,5 @@
 use clap::Parser;
-use hakurei_server::serve;
+use hakurei_server::ServerState;
 
 #[derive(Parser)]
 #[command(about = "Hakurei world-sim server")]
@@ -66,18 +66,35 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
 
-    let services = serve().await?;
-    // #211: TLS first (sync), then services; message bounds are set on the
-    // generated server structs inside `serve`-wrapped types below.
-    let mut server = match tls {
+    let clustered = std::env::var_os("HAKUREI_NODE_URL").is_some();
+    if clustered && tls.is_some() {
+        return Err("HAKUREI_NODE_URL does not work with --tls-cert yet; \
+                    end TLS in front of the servers instead"
+            .into());
+    }
+
+    let server = match tls {
         Some(tls_config) => tonic::transport::Server::builder().tls_config(tls_config)?,
         None => tonic::transport::Server::builder(),
     };
-    server
-        .add_service(services.battle)
-        .add_service(services.lobby)
-        .add_service(services.overworld)
-        .serve(addr)
-        .await?;
+    let state = ServerState::from_env().await?;
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    hakurei_server::serve(&state, server, listener, stop_signal()).await?;
     Ok(())
+}
+
+/// Resolves when the process is asked to stop: Ctrl-C, or SIGTERM from an
+/// orchestrator.
+async fn stop_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut terminate = signal(SignalKind::terminate()).expect("SIGTERM handler");
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = terminate.recv() => {}
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = tokio::signal::ctrl_c().await;
 }

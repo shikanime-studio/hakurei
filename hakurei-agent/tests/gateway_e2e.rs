@@ -52,7 +52,7 @@ fn decide_json(view: &WorldView, me: EntityId) -> Option<String> {
 #[tokio::test]
 async fn external_gateway_driver_completes_battle() {
     // Without a database, and with enemies that act at once.
-    let server = hakurei_server::ServerState::new(None, std::time::Duration::ZERO);
+    let server = hakurei_server::ServerState::in_memory(std::time::Duration::ZERO);
     let (addr, _task) = hakurei_server::serve_ephemeral(&server)
         .await
         .expect("server");
