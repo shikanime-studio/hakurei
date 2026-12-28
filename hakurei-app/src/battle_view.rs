@@ -24,7 +24,9 @@ use crate::art;
 use crate::board::Board;
 use crate::danmaku::{self, VOLLEY};
 use crate::net::{Command, ProjectionWorld};
+use crate::people::{self, Facing, Pose};
 use crate::scenery::mix;
+use crate::stances::Stances;
 use crate::theme::{self, NIGHT, TEXT};
 use hakurei_client::world::{DeclaredCard, EntityState, SpellcardInfo};
 use hakurei_content::{Place, Zone};
@@ -82,6 +84,8 @@ pub struct BattleScreen {
     casting: Option<Casting>,
     /// The spell being shown.
     spell: Option<Spell>,
+    /// Where everybody looks and walks.
+    stances: Stances,
     pub(crate) this: Option<WeakEntity<BattleScreen>>,
 }
 
@@ -103,6 +107,14 @@ struct Spell {
     cells: Vec<(i32, i32)>,
     /// Damage by the cell it was taken on.
     hits: Vec<((i32, i32), u32)>,
+}
+
+impl Spell {
+    /// What its caster looks at: the first one hit, or the middle of its cells.
+    fn target(&self) -> Option<(i32, i32)> {
+        let hit = self.hits.first().map(|(cell, _)| *cell);
+        hit.or_else(|| self.cells.get(self.cells.len() / 2).copied())
+    }
 }
 
 /// What happened between two snapshots, as a spell of whoever was acting. The
@@ -269,6 +281,7 @@ impl BattleScreen {
             board_origin: Rc::default(),
             casting: None,
             spell: None,
+            stances: Stances::default(),
             this: None,
         }
     }
@@ -276,6 +289,7 @@ impl BattleScreen {
     /// Forget the last battle and wait for the first snapshot of a new one.
     pub fn open(&mut self, scenario: &str) {
         self.world = None;
+        self.stances = Stances::default();
         self.selected = None;
         self.hover = None;
         self.hover_unit = None;
@@ -304,10 +318,22 @@ impl BattleScreen {
         }
         self.notice = None;
         let casting = self.casting.take();
+        let mut turned = None;
         if let Some(old) = &self.world {
             let spell = spell_between(old, &world, casting);
+            if let Some(spell) = &spell {
+                let caster = world.entities.iter().find(|e| e.class == spell.caster);
+                if let Some((caster, target)) = caster.zip(spell.target()) {
+                    turned = Some((caster.id, target));
+                }
+            }
             hud::log(&mut self.log, log_between(old, &world, spell.as_ref()));
             self.spell = spell.or(self.spell.take());
+        }
+        self.stances
+            .see(self.world.as_ref(), &world, Instant::now());
+        if let Some((caster, target)) = turned {
+            self.stances.turn(caster, target);
         }
         self.world = Some(world);
     }
@@ -566,15 +592,25 @@ fn figure(e: &EntityState, width: f32) -> AnyElement {
     }
 }
 
-/// A class's figure as pixel art, `unit` logical pixels for each of its own.
-fn pixel_figure(e: &EntityState, zone: &'static str, width: f32, unit: f32) -> AnyElement {
-    let image =
-        art::class_name(e.class).and_then(|name| crate::zone_art::pixel_figure(zone, name, 0));
-    let Some(image) = image else {
-        return figure(e, width);
+/// Somebody on the board as pixel art, `unit` logical pixels for each of its own.
+/// Their feet are at the middle of the lower edge of a box of this size.
+fn standing_figure(
+    e: &EntityState,
+    zone: &'static str,
+    pose: Pose,
+    (wide, high): (f32, f32),
+    unit: f32,
+) -> AnyElement {
+    let name = art::class_name(e.class);
+    let Some(image) = name.and_then(|name| people::sprite(zone, name, pose, 0)) else {
+        return figure(e, wide);
     };
-    let pad = crate::diorama::PAD as f32 * unit;
-    let (wide, high) = (width, width * 4.0 / 3.0);
+    let pad = crate::diorama::PAD * 2;
+    let size = (
+        (people::WIDE + pad) as f32 * unit,
+        (people::HIGH + pad) as f32 * unit,
+    );
+    let below = (people::BELOW + pad / 2) as f32 * unit;
     let shadow = crate::diorama::glow_of(crate::diorama::SHADOW);
     div()
         .relative()
@@ -583,19 +619,19 @@ fn pixel_figure(e: &EntityState, zone: &'static str, width: f32, unit: f32) -> A
         .children(shadow.map(|image| {
             gpui::img(image)
                 .absolute()
-                .left(px(wide * 0.12))
-                .top(px(high * 0.8))
-                .w(px(wide * 1.5))
-                .h(px(high * 0.42))
+                .left(px(wide * 0.5 - 24.0 * unit))
+                .top(px(high - 14.0 * unit))
+                .w(px(58.0 * unit))
+                .h(px(26.0 * unit))
                 .object_fit(gpui::ObjectFit::Fill)
         }))
         .child(
             gpui::img(image)
                 .absolute()
-                .left(px(-pad))
-                .top(px(-pad))
-                .w(px(wide + pad * 2.0))
-                .h(px(high + pad * 2.0)),
+                .left(px((wide - size.0) / 2.0))
+                .top(px(high + below - size.1))
+                .w(px(size.0))
+                .h(px(size.1)),
         )
         .into_any_element()
 }
@@ -690,11 +726,19 @@ fn paint_ground(
             }
         }
     }
-    let tiles = ground.tiles.map(|c| mix(c, mood.shade, 38));
+    let tiles = ground.tiles.map(|c| {
+        let color = mix(crate::zone_art::muted(c), mood.shade, 36);
+        // Nearly even: the lines between the cells show where they are.
+        mix(color, crate::zone_art::grass(zone), 40)
+    });
     for y in 0..board.height {
         for x in 0..board.width {
+            let tile = tiles[((x + y) % 2) as usize];
             if let Some(path) = diamond(board, origin, (x, y), 0.0) {
-                window.paint_path(path, rgb(tiles[((x + y) % 2) as usize]));
+                window.paint_path(path, rgb(mix(tile, mood.shade, 34)));
+            }
+            if let Some(path) = diamond(board, origin, (x, y), 1.0) {
+                window.paint_path(path, rgb(tile));
             }
             let (cx, cy) = board.center(x, y);
             let middle = origin + point(px(cx), px(cy));
@@ -986,23 +1030,42 @@ impl BattleScreen {
         });
 
         // Back to front, so nearer figures cover farther ones.
+        let now = Instant::now();
+        // Whoever is about to cast looks at the cell under the mouse.
+        let aim = self
+            .hover
+            .filter(|cell| turn.armed.is_some() && turn.range.contains(cell));
         let mut standing: Vec<_> = world
             .entities
             .iter()
             .filter(|e| e.alive)
-            .filter_map(|e| Some((e, e.pos?)))
+            .filter_map(|e| {
+                let cell = e.pos.map(|p| (p.x, p.y))?;
+                let (at, mut pose) = self.stances.at(e.id, cell, now);
+                if let Some(facing) = aim
+                    .filter(|_| e.id == world.active_entity)
+                    .and_then(|aim| Facing::towards(cell, aim))
+                {
+                    pose = Pose::standing(facing);
+                }
+                Some((e, at, pose))
+            })
             .collect();
-        standing.sort_by_key(|(_, p)| p.x + p.y);
+        standing.sort_by(|(_, a, _), (_, b, _)| (a.0 + a.1).total_cmp(&(b.0 + b.1)));
         // As large as the pixels of the land around them.
         let unit = tile_w / 64.0;
-        let figure_w = 62.0 * 0.75 * unit;
-        let figure_h = figure_w * 4.0 / 3.0;
-        let figures = standing.into_iter().map(move |(e, p)| {
-            let (cx, cy) = board.center(p.x, p.y);
+        let figure_w = 46.0 * unit;
+        let figure_h = people::TALL as f32 * unit;
+        let figures = standing.into_iter().map(move |(e, at, pose)| {
+            let (cx, cy) = board.middle(at);
+            // The bar is close above whoever is small, too.
+            let name = art::class_name(e.class);
+            let head = name.map_or(0, |name| people::TALL.saturating_sub(people::tall(name)));
+            let head = head as f32 * unit;
             div()
                 .absolute()
                 .left(px(cx - tile_w / 2.0))
-                .top(px(cy + tile_h * 0.22 - figure_h - 10.0))
+                .top(px(cy + tile_h * 0.06 - figure_h - 13.0 + head))
                 .w(px(tile_w))
                 .flex()
                 .flex_col()
@@ -1010,9 +1073,9 @@ impl BattleScreen {
                 .child(hp_bar(e, tile_w * 0.6, 7.0))
                 .child(
                     div()
-                        .mt(px(3.0))
+                        .mt(px(6.0 - head))
                         .opacity(if e.frozen { 0.6 } else { 1.0 })
-                        .child(pixel_figure(e, zone, figure_w, unit)),
+                        .child(standing_figure(e, zone, pose, (figure_w, figure_h), unit)),
                 )
         });
 

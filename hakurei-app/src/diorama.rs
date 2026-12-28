@@ -126,6 +126,56 @@ pub fn sprite(
     })
 }
 
+/// A picture that has [`PAD`] empty pixels on every side and its light already.
+pub fn made(
+    region: &'static str,
+    name: &'static str,
+    variant: u32,
+    finish: Finish,
+    picture: impl FnOnce() -> Option<RgbaImage>,
+) -> Option<Arc<RenderImage>> {
+    keep((region, name, variant, finish), || {
+        let pixels = picture()?;
+        Some(match finish.blur {
+            0 => enlarge(&pixels),
+            blur => soften(&pixels, 0.55 + f32::from(blur) * 0.75),
+        })
+    })
+}
+
+/// A finished picture of a person, in the light of `region`, with [`PAD`] empty
+/// pixels on every side.
+pub fn person(
+    region: &'static str,
+    name: &'static str,
+    variant: u32,
+    blur: u8,
+    picture: impl FnOnce() -> Option<RgbaImage>,
+) -> Option<Arc<RenderImage>> {
+    let finish = Finish {
+        blur,
+        ..Finish::default()
+    };
+    made(region, name, variant, finish, || {
+        let picture = picture()?;
+        let mood = mood(region);
+        let (wide, high) = picture.dimensions();
+        let mut out = RgbaImage::new(wide + PAD * 2, high + PAD * 2);
+        for (x, y, p) in picture.enumerate_pixels().filter(|(.., p)| p.0[3] > 0) {
+            let [b, g, r, a] = p.0;
+            // Their own light is painted in, so the air only colours it: bright
+            // parts by the sun, and dark ones by the shade.
+            let bright = (u32::from(r) + u32::from(g) + u32::from(b)) / 3;
+            let color = u32::from_be_bytes([0, r, g, b]);
+            let color = mix(color, mood.sun, (bright * mood.strength / 900).min(18));
+            let color = mix(color, mood.shade, (255 - bright) / 24);
+            let [_, r, g, b] = color.to_be_bytes();
+            out.put_pixel(x + PAD, y + PAD, Rgba([b, g, r, a]));
+        }
+        Some(out)
+    })
+}
+
 /// One pixel for each `by` by `by`, and [`PAD`] around them. A pixel is there or
 /// not, as in pixel art, unless `soft`.
 fn shrink(fine: &RgbaImage, by: u32, soft: bool) -> RgbaImage {

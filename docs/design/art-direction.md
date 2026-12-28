@@ -1,7 +1,8 @@
 # Art Direction
 
 How Hakurei looks and feels. The code is in `hakurei-app/src/theme.rs` (colours,
-type, buttons, cards), `art.rs` (figures and backdrops) and `danmaku.rs`.
+type, buttons, cards), `people.rs`, `plants.rs`, `scenery.rs`, `zone_art.rs`
+(the land) and `danmaku.rs`.
 
 ## Idea
 
@@ -20,9 +21,12 @@ look at.
   decorate, but never carries meaning that is not also in English.
 - **Every zone has its own view and ground**, tied to its incident: scarlet dusk
   at the mansion, pale cherry and snow in the Netherworld.
-- **Flat shapes, one ink outline, one shade.** Figures are chibi, 3:4, with the
-  feet at the bottom centre. Backdrops have no outline, so figures stand out.
-  Bands of mist, as on painted screens, tie the backdrops together.
+- **Grown, not cute.** People have natural proportions, about six heads tall, with
+  small faces. Colours are those of cloth and leaves outdoors, never pure.
+- **Nothing is even.** Trees, rocks and the ends of roads are irregular, and no
+  two next to each other look the same.
+- **The land is behind every screen**, slowly swaying (`zone_art::vista`). A shade
+  over it keeps the text readable.
 
 ## Pixel art in a lit scene
 
@@ -31,7 +35,10 @@ in the middle and out of focus near and far. The idea is known from HD-2D games.
 No art, layout or effect is taken from one.
 
 - **One pixel of art is one map unit**, for people, plants and buildings alike.
-  `diorama.rs` makes pixel art of our own SVGs, so there is one source for each.
+  People and plants are renders of our own small models. `diorama.rs` makes pixel
+  art of our own SVGs for buildings and landmarks.
+- **People turn.** Each has eight sides and a walk. They look where they walk, at
+  the target of their card, and at a player who comes near.
 - **The light comes from the upper left.** Its side gets a bright rim, the other
   side a dark one, and shadows fall to the lower right.
 - **Every region has its own light, shade and motes** (`diorama::mood`): a low
@@ -72,31 +79,42 @@ no figure.
 - **Gold is the player, a red ring starts a duel.** Nothing else on the land
   uses either as a mark.
 - **Every region has its own plants**: pines and mushrooms in the Forest of
-  Magic, autumn trees on Youkai Mountain, cherries in the Netherworld, bare
-  trees at Muenzuka. Near a border both regions' plants mix and the ground
-  changes little by little, so that no line shows.
-- **Roads are lit.** Stone lanterns stand beside them, only on cells where
-  nobody can walk.
-- **Other players are travellers** in a straw hat and a robe of their own
-  colour, so that nobody is taken for a character of the story.
-- `scenery.rs` draws plants, rocks, buildings and landmarks as pictures, once
-  for each region. A picture paints much faster than the shapes it is made of.
+  Magic, autumn trees on Youkai Mountain, cherries in the Netherworld, bare trees
+  at Muenzuka. Near a border both regions' plants mix and the ground changes
+  little by little, so that no line shows.
+- **Roads are lit.** Stone lanterns stand beside them, only on cells where nobody
+  can walk.
+- **Other players are travellers** in a straw hat and a robe of their own colour,
+  so that nobody is taken for a character of the story.
+- `plants.rs` gives the plants, rocks and grass the colours of each region.
+  `scenery.rs` draws buildings and landmarks as pictures, once for each region.
+  A picture paints much faster than the shapes it is made of.
 
 ## Danmaku
 
 A caster is known by the shape of the bullets first and their colour second, so
 colour is never the only cue.
 
-| Caster  | Shape     | Colour   |
-| ------- | --------- | -------- |
-| Reimu   | Amulet    | Red      |
-| Marisa  | Star      | Yellow   |
-| Cirno   | Shard     | Ice blue |
-| Remilia | Bat       | Crimson  |
-| Meiling | Drop      | Orange   |
-| Youmu   | Blade     | Green    |
-| Yuyuko  | Butterfly | Pink     |
-| Others  | Orb       | Violet   |
+| Caster  | Shape  | Colour     |
+| ------- | ------ | ---------- |
+| Reimu   | Amulet | Red        |
+| Marisa  | Star   | Yellow     |
+| Cirno   | Shard  | Ice blue   |
+| Remilia | Bat    | Crimson    |
+| Meiling | Drop   | Orange     |
+| Youmu   | Blade  | Green      |
+| Yuyuko  | Butterfly | Pink    |
+| Momiji  | Blade  | Grey       |
+| Nitori  | Drop   | Blue       |
+| Yuugi   | Orb    | Orange     |
+| Parsee  | Petal  | Green      |
+| Komachi | Orb    | Gold       |
+| Mokou   | Flame  | Fire red   |
+| Reisen  | Round  | Rose       |
+| Tewi    | Clover | Leaf green |
+| Kaguya  | Jewel  | Lilac      |
+| Eirin   | Arrow  | Blue       |
+| Others  | Orb    | Violet     |
 
 Bullets are lights: each has a halo, and a hit lights up its cell.
 

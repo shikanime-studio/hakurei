@@ -9,11 +9,12 @@ only), so the repo vendors only openly licensed assets and original drawings.
 Everything is original or openly licensed. Nothing comes from the games, their
 music, or other fan artists.
 
-- `hakurei-app/assets/figures/*.svg`: original fan drawings of the characters,
-  made for this project (characters © ZUN / Team Shanghai Alice, used under the
-  fan-work guidelines below). The SVGs are what the client loads.
-- `hakurei-app/assets/backdrops/*.svg`: original views of the zones and the
-  title screen, made for this project.
+- `hakurei-app/assets/people/*.png` and `portraits/*.png`: original pictures of
+  the characters (characters © ZUN / Team Shanghai Alice, used under the fan-work
+  guidelines below). `hakurei-app/art/people.py` models and renders them.
+- `hakurei-app/assets/plants/*.png`: original plants and rocks, made by
+  `hakurei-app/art/plants.py`. Red is the material and green the tone, and the
+  client gives them the colours of a region.
 - `hakurei-app/assets/fonts/ShipporiMincho-SemiBold.ttf`: Shippori Mincho
   (<https://github.com/fontdasu/ShipporiMincho>), **SIL OFL 1.1**.
 - `hakurei-app/assets/fonts/ZenKakuGothicNew-*.ttf`: Zen Kaku Gothic New
@@ -46,10 +47,25 @@ shows. To add kanji, cut the full font from Google Fonts again with
 
 ## Adding art
 
-Art is compiled into the client by `hakurei-app/src/art.rs`, so an installed
-client needs no asset directory.
+Art is compiled into the client, so an installed client needs no asset directory.
 
 1. Draw it, or find a CC0 asset. `art-direction.md` describes the style.
 2. Record the source and license in this file before importing.
-3. Add the SVG under `hakurei-app/assets/` and its name to `art.rs`. A class
-   without a figure is drawn as a disc in its side's colour.
+3. For a person, add a function to `hakurei-app/art/people.py`, run it with their
+   name (it needs `numpy` and `pillow`), and add the name to `people.rs`. A class
+   without a picture is drawn as a disc in its side's colour.
+4. For a plant, do the same with `plants.py` and `plants.rs`.
+
+## Packs that would fit
+
+The client draws flat pictures, seen from an isometric camera on cells twice as
+wide as high. So these kinds of packs can help:
+
+- 2D isometric scenery (2:1), painted or pixel art.
+- 3D models of nature, or of a Japanese village or shrine. We would render them
+  once from our camera, as `art/` does with our own models.
+- 2D sprite sheets of effects, such as hits, smoke and magic circles.
+
+Unreal materials, Niagara effects, landscapes, blueprints and side-view tilesets
+do not fit. A pack from a store must not enter this public repository, because its
+license forbids handing the files on. Check the license of each one.

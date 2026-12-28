@@ -1,5 +1,6 @@
-//! Trees, rocks and lanterns of the open world. They are drawn as pictures
-//! once for each region, because pictures paint much faster than shapes do.
+//! Lanterns, buildings and landmarks of the open world, and what lies on its
+//! ground. They are drawn as pictures once for each region, because pictures
+//! paint much faster than shapes do. Trees and rocks are in `plants`.
 //!
 //! One picture is 64 by 112 map units, as wide as a cell. What it shows stands
 //! on the middle of its cell, [`FOOT`] units above the lower edge.
@@ -14,9 +15,6 @@ use crate::diorama::{self, Finish};
 pub const WIDE: f32 = 64.0;
 pub const HIGH: f32 = 112.0;
 pub const FOOT: f32 = 18.0;
-/// How many pictures there are of each kind.
-pub const VARIANTS: u32 = 3;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
     /// A round tree, with a crown of leaves or of blossom.
@@ -28,6 +26,7 @@ pub enum Kind {
     Rock,
     /// Rock with fire in its cracks.
     Ember,
+    Bush,
     Lantern,
     Mushroom,
     /// Blades of grass.
@@ -44,28 +43,42 @@ pub struct Tint {
     /// The left side, the right side and the top of a rock.
     pub rock: [u32; 3],
     pub flowers: u32,
+    pub grass: u32,
 }
 
-/// The picture of something that grows in `region`, or the ground texture or
-/// building part of that name.
-pub fn picture(
-    region: &'static str,
-    kind: Kind,
-    variant: u32,
-    tint: Tint,
-    faint: bool,
-    blur: u8,
-) -> Option<Arc<RenderImage>> {
+impl Kind {
+    /// The sheet in `plants` that shows it. The others are drawn here.
+    pub fn sheet(self) -> Option<&'static str> {
+        match self {
+            Kind::Round => Some("broad"),
+            Kind::Pine => Some("pine"),
+            Kind::Bare => Some("bare"),
+            Kind::Bamboo => Some("bamboo"),
+            Kind::Rock | Kind::Ember => Some("rock"),
+            Kind::Bush => Some("bush"),
+            Kind::Tuft => Some("tuft"),
+            Kind::Flowers => Some("flowers"),
+            Kind::Lantern | Kind::Mushroom => None,
+        }
+    }
+}
+
+pub fn lantern(region: &'static str, tint: Tint, blur: u8) -> Option<Arc<RenderImage>> {
     let finish = Finish {
-        leafy: matches!(kind, Kind::Round | Kind::Pine),
-        flat: matches!(kind, Kind::Tuft | Kind::Flowers),
-        faint,
         blur,
+        ..Finish::default()
     };
-    let variant = variant + kind as u32 * VARIANTS;
-    diorama::sprite(region, "grows", variant, HIGH as u32, finish, || {
-        svg(kind, variant % VARIANTS, tint)
-    })
+    let body = || lantern_svg(tint.rock);
+    stand(region, "lantern", 0, (WIDE, HIGH), finish, body)
+}
+
+pub fn mushrooms(region: &'static str, variant: u32, blur: u8) -> Option<Arc<RenderImage>> {
+    let finish = Finish {
+        blur,
+        ..Finish::default()
+    };
+    let body = || mushrooms_svg(variant as f32);
+    stand(region, "mushrooms", variant, (WIDE, HIGH), finish, body)
 }
 
 fn hex(color: u32) -> String {
@@ -92,295 +105,62 @@ fn path(d: &str, color: u32) -> String {
     format!(r#"<path d="{d}" fill="{}"/>"#, hex(color))
 }
 
-fn svg(kind: Kind, variant: u32, tint: Tint) -> String {
-    let Tint {
-        leaves: [dark, light],
-        trunk,
-        rock,
-        flowers,
-    } = tint;
-    let v = variant as f32;
-    let bright = mix(light, 0xfff2d8, 16);
-    let body = match kind {
-        Kind::Round => {
-            let top = 34.0 - v * 5.0;
-            [
-                path("M29 95 Q31 78 29 62 L36 62 Q35 78 38 95 Z", trunk),
-                path(
-                    "M33 95 Q35 78 33 62 L36 62 Q35 78 38 95 Z",
-                    mix(trunk, 0x140c20, 35),
-                ),
-                oval(19.0, 62.0, 13.5, 11.0, dark),
-                oval(46.0, 61.0, 14.0, 11.5, dark),
-                oval(33.0, 66.0, 15.0, 10.0, mix(dark, 0x140c20, 18)),
-                oval(33.0, top + 16.0, 19.0, 19.0, dark),
-                oval(20.0, 57.0, 10.0, 7.5, light),
-                oval(29.0, top + 11.0, 14.5, 13.0, light),
-                oval(44.0, 55.0, 8.0, 5.5, light),
-                oval(25.0, top + 6.0, 7.5, 5.5, bright),
-                oval(16.5, 54.5, 4.5, 2.8, bright),
-            ]
-            .concat()
-        }
-        Kind::Pine => {
-            let top = 14.0 - v * 5.0;
-            let mut out = path("M30 95 L30 80 L36 80 L36 95 Z", trunk);
-            for (i, wide) in [21.0, 17.0, 12.5].into_iter().enumerate() {
-                let base = 86.0 - i as f32 * (19.0 + v);
-                let tip = if i == 2 { top } else { base - 34.0 };
-                let (left, right) = (33.0 - wide, 33.0 + wide);
-                let hem = base + 4.0;
-                out += &path(
-                    &format!(
-                        "M33 {tip} Q{} {} {left} {base} Q33 {} {right} {base} Q{} {} 33 {tip} Z",
-                        33.0 - wide * 0.35,
-                        base - 10.0,
-                        hem + 4.0,
-                        33.0 + wide * 0.35,
-                        base - 10.0
-                    ),
-                    dark,
-                );
-                out += &path(
-                    &format!(
-                        "M33 {tip} Q{} {} {left} {base} Q{} {hem} {} {hem} Q31 {} 33 {tip} Z",
-                        33.0 - wide * 0.35,
-                        base - 10.0,
-                        33.0 - wide * 0.6,
-                        33.0 - wide * 0.2,
-                        base - 14.0
-                    ),
-                    light,
-                );
-            }
-            out
-        }
-        Kind::Bare => {
-            let lean = v * 3.0 - 3.0;
-            let limb = |d: String, wide: f32| {
-                format!(
-                    r#"<path d="{d}" fill="none" stroke="{}" stroke-width="{wide}" stroke-linecap="round"/>"#,
-                    hex(trunk)
-                )
-            };
-            [
-                path(
-                    &format!(
-                        "M27 95 Q32 80 {} 52 L{} 52 Q35 80 40 95 Z",
-                        31.0 + lean,
-                        35.0 + lean
-                    ),
-                    trunk,
-                ),
-                limb(
-                    format!(
-                        "M{} 56 Q{} 42 {} 26",
-                        33.0 + lean,
-                        34.0 + lean,
-                        30.0 + lean * 2.0
-                    ),
-                    3.2,
-                ),
-                limb("M32 66 Q20 58 15 42 M20 55 Q14 52 9 52".into(), 2.4),
-                limb("M34 60 Q46 54 50 36 M46 49 Q53 47 57 40".into(), 2.4),
-                limb(format!("M{} 40 Q40 32 42 22", 33.0 + lean), 1.8),
-            ]
-            .concat()
-        }
-        Kind::Bamboo => {
-            let mut out = String::new();
-            for (i, x) in [12.0, 23.0, 34.0, 46.0].into_iter().enumerate() {
-                let foot = [92.0, 87.0, 97.0, 91.0][i];
-                let top = 10.0 + ((variant as usize * 2 + i * 3) % 5) as f32 * 5.0;
-                let color = if i % 2 == 0 { dark } else { light };
-                out += &format!(
-                    r#"<rect x="{x}" y="{top}" width="4" height="{}" rx="1.5" fill="{}"/>"#,
-                    foot - top,
-                    hex(color)
-                );
-                let mut joint = top + 14.0;
-                while joint < foot - 6.0 {
-                    out += &format!(
-                        r#"<rect x="{}" y="{joint}" width="5" height="1.6" fill="{}"/>"#,
-                        x - 0.5,
-                        hex(bright)
-                    );
-                    joint += 15.0;
-                }
-                let (cx, low) = (x + 2.0, top + 9.0);
-                out += &path(
-                    &format!(
-                        "M{cx} {top} Q{} {} {} {} Q{} {} {cx} {} Z",
-                        cx + 7.0,
-                        top - 1.0,
-                        cx + 13.0,
-                        top + 6.0,
-                        cx + 6.0,
-                        top + 6.0,
-                        top + 4.0
-                    ),
-                    light,
-                );
-                out += &path(
-                    &format!(
-                        "M{cx} {low} Q{} {} {} {} Q{} {} {cx} {} Z",
-                        cx - 6.0,
-                        low - 2.0,
-                        cx - 11.0,
-                        low + 7.0,
-                        cx - 4.0,
-                        low + 5.0,
-                        low + 4.0
-                    ),
-                    bright,
-                );
-            }
-            out
-        }
-        Kind::Rock | Kind::Ember => {
-            let [left, right, top] = rock;
-            let peak = 58.0 - v * 9.0;
-            let (px, shoulder) = (30.0 + v * 2.0, peak + 12.0);
-            let mut out = [
-                path(
-                    &format!(
-                        "M1 94 L10 {} L{px} {peak} L{} {shoulder} L63 94 L33 110 Z",
-                        shoulder + 6.0,
-                        px + 16.0
-                    ),
-                    left,
-                ),
-                path(
-                    &format!(
-                        "M33 110 L{} {} L{} {shoulder} L63 94 Z",
-                        px + 3.0,
-                        peak + 22.0,
-                        px + 16.0
-                    ),
-                    right,
-                ),
-                path(
-                    &format!(
-                        "M10 {} L{px} {peak} L{} {shoulder} L{} {} Z",
-                        shoulder + 6.0,
-                        px + 16.0,
-                        px + 3.0,
-                        peak + 22.0
-                    ),
-                    top,
-                ),
-            ]
-            .concat();
-            if kind == Kind::Ember {
-                out += r##"<path d="M14 98 L21 88 L18 80 M44 101 L48 91 L44 85 L50 78" fill="none" stroke="#e8662a" stroke-width="2" stroke-linejoin="round"/>"##;
-            }
-            out
-        }
-        Kind::Lantern => {
-            let (stone, side) = (mix(rock[2], 0xd8d0dc, 25), rock[1]);
-            [
-                path("M22 97 L42 97 L39 91 L25 91 Z", side),
-                path("M28 92 L36 92 L36 76 L28 76 Z", stone),
-                path("M32 92 L36 92 L36 76 L32 76 Z", side),
-                path("M23 77 L41 77 L39 73 L25 73 Z", stone),
-                path("M25 73 L39 73 L39 60 L25 60 Z", 0xffd98a),
-                path(
-                    "M25 73 L27.5 73 L27.5 60 L25 60 Z M36.5 73 L39 73 L39 60 L36.5 60 Z",
-                    side,
-                ),
-                path("M17 61 Q26 58 32 48 Q38 58 47 61 Z", stone),
-                path("M32 48 Q38 58 47 61 L32 61 Z", side),
-                oval(32.0, 47.0, 2.4, 2.4, stone),
-            ]
-            .concat()
-        }
-        Kind::Mushroom => {
-            let mut out = String::new();
-            let cap = mix(0xa35fc4, 0x2c2458, 18);
-            for (x, y, r) in [
-                (21.0, 93.0, 9.0 + v),
-                (43.0, 97.0, 7.0),
-                (33.0, 88.0, 14.0 + v * 2.0),
-            ] {
-                let up = y - r * 1.9;
-                out += &path(
-                    &format!(
-                        "M{} {y} L{} {up} L{} {up} L{} {y} Z",
-                        x - r * 0.25,
-                        x - r * 0.18,
-                        x + r * 0.18,
-                        x + r * 0.25
-                    ),
-                    0xcfc4c8,
-                );
-                out += &path(
-                    &format!(
-                        "M{} {} Q{x} {} {} {} Q{x} {} {} {} Z",
-                        x - r,
-                        up + r * 0.2,
-                        up - r * 1.7,
-                        x + r,
-                        up + r * 0.2,
-                        up + r * 0.7,
-                        x - r,
-                        up + r * 0.2
-                    ),
-                    cap,
-                );
-                out += &oval(x - r * 0.35, up - r * 0.35, r * 0.17, r * 0.13, 0xead6f2);
-                out += &oval(x + r * 0.25, up - r * 0.15, r * 0.13, r * 0.1, 0xead6f2);
-            }
-            out
-        }
-        Kind::Tuft => {
-            let x = 22.0 + v * 9.0;
-            let blade = |from: f32, to: f32, high: f32, color| {
-                path(
-                    &format!(
-                        "M{} 96 Q{} {} {} {} Q{} {} {} 96 Z",
-                        x + from,
-                        x + from,
-                        96.0 - high * 0.6,
-                        x + to,
-                        96.0 - high,
-                        x + from + 2.0,
-                        96.0 - high * 0.5,
-                        x + from + 2.4
-                    ),
-                    color,
-                )
-            };
-            blade(-3.0, -7.0, 8.0, light)
-                + &blade(0.0, 0.5, 11.0, bright)
-                + &blade(2.5, 7.0, 7.5, light)
-        }
-        Kind::Flowers => {
-            let mut out = String::new();
-            for (i, (x, y)) in [
-                (17.0, 95.0),
-                (31.0, 87.0),
-                (45.0, 95.0),
-                (33.0, 102.0),
-                (24.0, 90.0),
-            ]
-            .into_iter()
-            .enumerate()
-            .skip(variant as usize % 2)
-            {
-                let y = y + ((variant as usize + i) % 3) as f32;
-                out += &path(
-                    &format!("M{} {y} L{} {} L{} {y} Z", x - 0.7, x, y - 7.0, x + 0.7),
-                    light,
-                );
-                for (dx, dy) in [(-1.9, 0.0), (1.9, 0.0), (0.0, -1.7), (0.0, 1.7)] {
-                    out += &oval(x + dx, y - 7.5 + dy, 1.9, 1.7, flowers);
-                }
-                out += &oval(x, y - 7.5, 1.2, 1.1, 0xfff0c0);
-            }
-            out
-        }
-    };
-    format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDE} {HIGH}">{body}</svg>"#)
+fn lantern_svg(rock: [u32; 3]) -> String {
+    let (stone, side) = (mix(rock[2], 0xd8d0dc, 25), rock[1]);
+    [
+        path("M22 97 L42 97 L39 91 L25 91 Z", side),
+        path("M28 92 L36 92 L36 76 L28 76 Z", stone),
+        path("M32 92 L36 92 L36 76 L32 76 Z", side),
+        path("M23 77 L41 77 L39 73 L25 73 Z", stone),
+        path("M25 73 L39 73 L39 60 L25 60 Z", 0xffd98a),
+        path(
+            "M25 73 L27.5 73 L27.5 60 L25 60 Z M36.5 73 L39 73 L39 60 L36.5 60 Z",
+            side,
+        ),
+        path("M17 61 Q26 58 32 48 Q38 58 47 61 Z", stone),
+        path("M32 48 Q38 58 47 61 L32 61 Z", side),
+        oval(32.0, 47.0, 2.4, 2.4, stone),
+    ]
+    .concat()
+}
+
+fn mushrooms_svg(v: f32) -> String {
+    let mut out = String::new();
+    let cap = mix(0xa35fc4, 0x2c2458, 18);
+    for (x, y, r) in [
+        (21.0, 93.0, 9.0 + v),
+        (43.0, 97.0, 7.0),
+        (33.0, 88.0, 14.0 + v * 2.0),
+    ] {
+        let up = y - r * 1.9;
+        out += &path(
+            &format!(
+                "M{} {y} L{} {up} L{} {up} L{} {y} Z",
+                x - r * 0.25,
+                x - r * 0.18,
+                x + r * 0.18,
+                x + r * 0.25
+            ),
+            0xcfc4c8,
+        );
+        out += &path(
+            &format!(
+                "M{} {} Q{x} {} {} {} Q{x} {} {} {} Z",
+                x - r,
+                up + r * 0.2,
+                up - r * 1.7,
+                x + r,
+                up + r * 0.2,
+                up + r * 0.7,
+                x - r,
+                up + r * 0.2
+            ),
+            cap,
+        );
+        out += &oval(x - r * 0.35, up - r * 0.35, r * 0.17, r * 0.13, 0xead6f2);
+        out += &oval(x + r * 0.25, up - r * 0.15, r * 0.13, r * 0.1, 0xead6f2);
+    }
+    out
 }
 
 /// A detail that lies on a cell, 64 by 32: only what is lighter or darker than
@@ -792,44 +572,6 @@ fn stand(
     })
 }
 
-/// The cherry tree of the Netherworld, which is larger than any other.
-pub const GREAT_TREE: (f32, f32) = (150.0, 156.0);
-
-pub fn great_tree(region: &'static str, tint: Tint, blur: u8) -> Option<Arc<RenderImage>> {
-    let finish = Finish {
-        leafy: true,
-        blur,
-        ..Finish::default()
-    };
-    stand(region, "great tree", 0, GREAT_TREE, finish, || {
-        let [dark, light] = tint.leaves;
-        let trunk = mix(tint.trunk, 0x2a1c30, 30);
-        let mut body = path(
-            "M56 154 Q66 146 66 112 Q60 92 42 78 L48 74 Q64 84 71 96 Q72 80 70 62 L80 62 Q79 82 83 98 Q92 86 106 78 L111 83 Q94 95 88 114 Q87 146 98 154 L84 151 L76 155 L68 151 Z",
-            trunk,
-        );
-        for (x, y, r) in [
-            (32.0, 76.0, 27.0),
-            (118.0, 78.0, 27.0),
-            (52.0, 54.0, 32.0),
-            (100.0, 54.0, 32.0),
-            (75.0, 36.0, 34.0),
-        ] {
-            body += &oval(x, y, r, r * 0.74, dark);
-        }
-        for (x, y, r) in [
-            (26.0, 71.0, 19.0),
-            (112.0, 72.0, 19.0),
-            (46.0, 48.0, 23.0),
-            (94.0, 47.0, 22.0),
-            (69.0, 29.0, 25.0),
-        ] {
-            body += &oval(x, y, r, r * 0.66, light);
-        }
-        body
-    })
-}
-
 /// A signpost, or a standing stone.
 pub const MARKER: (f32, f32) = (46.0, 48.0);
 
@@ -862,33 +604,6 @@ pub fn marker(region: &'static str, stone: bool, blur: u8) -> Option<Arc<RenderI
             ]
             .concat()
         }
-    })
-}
-
-/// Another player: a stranger in a wide straw hat.
-pub const TRAVELLER: (f32, f32) = (46.0, 60.0);
-
-pub fn traveller(region: &'static str, robe: u32, blur: u8) -> Option<Arc<RenderImage>> {
-    let finish = Finish {
-        blur,
-        ..Finish::default()
-    };
-    stand(region, "traveller", robe, TRAVELLER, finish, || {
-        let ink = 0x2a2230;
-        [
-            path("M16 28 L30 28 L38 60 L8 60 Z", ink),
-            path("M17 29 L29 29 L36 58 L10 58 Z", robe),
-            path("M24 29 L29 29 L36 58 L28 58 Z", mix(robe, ink, 25)),
-            path("M15 41 L31 41 L32 45 L14 45 Z", mix(robe, ink, 55)),
-            oval(23.0, 22.0, 11.5, 11.0, ink),
-            oval(23.0, 22.0, 10.3, 9.8, 0xf6ddc8),
-            oval(19.0, 25.0, 1.4, 2.2, ink),
-            oval(27.0, 25.0, 1.4, 2.2, ink),
-            path("M1 21 L23 0 L45 21 Q23 27 1 21 Z", ink),
-            path("M3.5 20 L23 1.8 L42.5 20 Q23 25 3.5 20 Z", 0xd9b878),
-            path("M23 1.8 L42.5 20 Q33 23 26 23 Z", 0xb08c50),
-        ]
-        .concat()
     })
 }
 
@@ -972,22 +687,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn everything_that_grows_can_be_drawn() {
-        let tint = Tint {
-            leaves: [0x224433, 0x336644],
-            trunk: 0x553322,
-            rock: [0x666666, 0x444444, 0x888888],
-            flowers: 0xffccdd,
+    fn everything_drawn_here_shows_something() {
+        let whole = |body: String| {
+            format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDE} {HIGH}">{body}</svg>"#
+            )
         };
-        use Kind::*;
-        for kind in [
-            Round, Pine, Bare, Bamboo, Rock, Ember, Lantern, Mushroom, Tuft, Flowers,
-        ] {
-            for variant in 0..VARIANTS {
-                let image = crate::art::draw(&svg(kind, variant, tint), 112).expect("drawn");
-                let shown = image.as_bytes(0).unwrap().iter().any(|byte| *byte != 0);
-                assert!(shown, "{kind:?} {variant} is empty");
-            }
+        let bodies = (0..3)
+            .map(|variant| mushrooms_svg(variant as f32))
+            .chain([lantern_svg([0x666666, 0x444444, 0x888888])]);
+        for body in bodies {
+            let image = crate::art::raster(&whole(body), 112).expect("drawn");
+            assert!(image.as_raw().iter().any(|byte| *byte != 0));
         }
     }
 }
