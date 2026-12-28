@@ -35,8 +35,8 @@ DATABASE_URL=postgres://user:pass@localhost:5432/hakurei \
 - `--addr` — gRPC bind address (default `0.0.0.0:50051`, which needs SSO or
   `--allow-insecure`)
 - `HAKUREI_SCENARIO` — a scenario that players can practise anywhere, such as
-  `skirmish`. `hakurei-agent` needs it to start battles, because it does not walk
-  to an encounter.
+  `skirmish`. `hakurei-agent` needs it to start battles, because it does not
+  walk to an encounter.
 - `DATABASE_URL` — Postgres URL; omit for in-memory mode. The server does not
   start if it is set and unreachable.
 
@@ -72,8 +72,10 @@ Mountain entities are driven by the server AI):
 
 - Click a blue board cell to walk there. The client finds the way around other
   characters.
-- Click a card in the hand, then a board cell, to cast.
-- **End turn** ends the turn. **?** opens the in-game help.
+- Click a card in the hand or press its number, then click a board cell, to
+  cast.
+- **Space** ends the turn. **H** opens the in-game help, and the README lists
+  the other keys.
 
 On joining, the client prints `net: joined battle <id>`; an agent joins the same
 battle with `--battle <id>`.

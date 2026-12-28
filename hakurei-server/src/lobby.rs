@@ -198,6 +198,7 @@ impl LobbyService for LobbyServiceImpl {
         Ok(Response::new(GetProgressResponse {
             xp: sheet.xp,
             level: sheet.level,
+            spell_points: sheet.spell_points,
         }))
     }
 }

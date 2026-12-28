@@ -7,17 +7,19 @@ use crate::auth::Session;
 use crate::auth_screen::AuthScreen;
 use crate::battle_view::BattleScreen;
 use crate::char_select::CharSelect;
+use crate::config::AppConfig;
 use crate::deck::{DeckChoice, DeckScreen};
 use crate::net::{Command, Join, JoinRequest, ProjectionUpdate};
 use crate::prelude::Prelude;
-use crate::story_view::{StoryView, goal_line};
+use crate::story_view::{StoryView, goal_panel};
 use crate::theme;
+use crate::windows::{BAR, Window};
 use crate::world_link::{WorldCommand, WorldUpdate};
 use crate::zone_map::ZoneMap;
 
 use gpui::{
-    Context, InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement,
-    Styled, WeakEntity,
+    Context, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Render,
+    StatefulInteractiveElement, Styled,
 };
 use hakurei_content::{Place, PlaceKind};
 
@@ -43,16 +45,37 @@ pub enum GivingUp {
     Sent,
 }
 
+/// A French keyboard writes these where others have the digits.
+fn digit(key: &str) -> &str {
+    const DIGITS: [(&str, &str); 9] = [
+        ("&", "1"),
+        ("é", "2"),
+        ("\"", "3"),
+        ("'", "4"),
+        ("(", "5"),
+        ("-", "6"),
+        ("è", "7"),
+        ("_", "8"),
+        ("ç", "9"),
+    ];
+    let found = DIGITS.iter().find(|(written, _)| *written == key);
+    found.map_or(key, |(_, digit)| digit)
+}
+
 /// Root view: holds the per-screen views and moves between them. main.rs feeds
 /// it what the other views and the network tasks report.
 pub struct Shell {
     pub screen: Screen,
-    pub this: Option<WeakEntity<Shell>>,
-    /// Help overlay visible (? button top-right toggles it).
-    pub show_help: bool,
+    /// The window over the world or the battle.
+    pub window: Option<Window>,
+    /// Keys the player presses go here, unless they are typing somewhere.
+    pub focus: FocusHandle,
+    pub config: AppConfig,
+    /// Whether there is a sign-in to end.
+    pub signed_in: bool,
     pub prelude_view: gpui::Entity<Prelude>,
     pub zone_view: gpui::Entity<ZoneMap>,
-    /// The quest line in the world, and the dialogue over any screen.
+    /// The goal in the world, and the dialogue over any screen.
     pub story_view: gpui::Entity<StoryView>,
     pub auth_view: gpui::Entity<AuthScreen>,
     /// Last login outcome error (shown on the login screen).
@@ -64,6 +87,7 @@ pub struct Shell {
     pub class: u32,
     /// The player's level, which sets the size of the deck.
     pub level: u32,
+    pub xp: u64,
     /// The scenario of the encounter the player challenges.
     pub scenario: &'static str,
     /// Why the server refused the last deck.
@@ -80,10 +104,11 @@ pub struct Shell {
 }
 
 impl Shell {
-    pub fn signed_in(&mut self, outcome: Result<Session, String>, _: &mut Context<Self>) {
+    pub fn sign_in_ended(&mut self, outcome: Result<Session, String>, _: &mut Context<Self>) {
         match outcome {
             Ok(session) => {
                 self.login_error = None;
+                self.signed_in = true;
                 crate::session_store::persist(&*self.session_store, &session);
                 if let Some(enter_world) = self.enter_world.take() {
                     enter_world(Some(session));
@@ -101,21 +126,116 @@ impl Shell {
     }
 
     pub fn character_picked(&mut self, class: u32, cx: &mut Context<Self>) {
+        self.set_character(class, cx);
+        self.screen = Screen::World;
+    }
+
+    pub fn set_character(&mut self, class: u32, cx: &mut Context<Self>) {
         self.class = class;
         self.zone_view.update(cx, |z, _| z.set_character(class));
+    }
+
+    /// Keep the decks for the next launch.
+    pub fn remember_decks(&mut self, cx: &mut Context<Self>) {
+        let decks = self.deck_view.read(cx).decks();
+        if self.config.decks != *decks {
+            self.config.decks = decks.clone();
+            crate::config::save(&self.config);
+        }
+    }
+
+    pub fn set_full_screen(&mut self, full: bool, window: &gpui::Window) {
+        if window.is_fullscreen() != full {
+            window.toggle_fullscreen();
+        }
+        self.config.full_screen = full;
+        crate::config::save(&self.config);
+    }
+
+    fn key_pressed(&mut self, event: &KeyDownEvent, window: &gpui::Window, cx: &mut Context<Self>) {
+        let held = event.keystroke.modifiers;
+        // Whoever types into a field has the focus instead.
+        if !self.focus.is_focused(window) || held.control || held.alt || held.platform {
+            return;
+        }
+        let key = digit(&event.keystroke.key);
+        if self.story_view.read(cx).speaking() {
+            if matches!(key, "space" | "enter") {
+                self.story_view.update(cx, |story, cx| story.go_on(cx));
+            }
+            return;
+        }
+        if key == "escape" && self.window.is_some() {
+            self.close_window(cx);
+            return;
+        }
+        let used = match self.screen {
+            Screen::Prelude if matches!(key, "space" | "enter") => {
+                self.prelude_read((), cx);
+                cx.notify();
+                true
+            }
+            // Space must not end the turn behind an open window.
+            Screen::Battle if self.window.is_none() => {
+                self.battle_view.update(cx, |b, cx| b.key(key, cx))
+            }
+            Screen::World if self.window == Some(Window::Cards) => {
+                self.deck_view.update(cx, |d, cx| d.key(key, cx))
+            }
+            Screen::World if key == "f" => {
+                self.zone_view.update(cx, |z, cx| z.act(cx));
+                true
+            }
+            Screen::Deck if key == "escape" => {
+                self.leave_deck(cx);
+                true
+            }
+            Screen::Deck => self.deck_view.update(cx, |d, cx| d.key(key, cx)),
+            _ => false,
+        };
+        if used {
+            return;
+        }
+        if let Some(entry) = BAR.iter().find(|e| e.key == key)
+            && self.can_open(entry.window)
+        {
+            self.toggle_window(entry.window, cx);
+        }
+    }
+
+    /// Whether a window makes sense on this screen.
+    fn can_open(&self, window: Window) -> bool {
+        match self.screen {
+            Screen::World => true,
+            // The deck and the way there can't change now.
+            Screen::Battle => matches!(window, Window::Help | Window::Menu),
+            _ => window == Window::Menu,
+        }
+    }
+
+    fn leave_deck(&mut self, cx: &mut Context<Self>) {
+        self.remember_decks(cx);
         self.screen = Screen::World;
+        cx.notify();
     }
 
     pub fn world_changed(&mut self, update: WorldUpdate, cx: &mut Context<Self>) {
         let mut unfinished = None;
         match &update {
-            WorldUpdate::Level(level) => {
-                // The last win can have widened the deck being declared.
-                if self.level != *level && self.screen == Screen::Deck {
-                    let class = self.class;
-                    self.deck_view.update(cx, |d, _| d.set_class(class, *level));
+            WorldUpdate::Sheet(sheet) => {
+                let gained = sheet.xp.saturating_sub(self.xp);
+                if self.screen == Screen::Battle && gained > 0 {
+                    let level = (sheet.level > self.level).then_some(sheet.level);
+                    self.battle_view
+                        .update(cx, |b, _| b.set_reward(gained, level));
                 }
-                self.level = *level;
+                let (class, level) = (self.class, sheet.level);
+                self.deck_view.update(cx, |d, _| {
+                    d.set_points(sheet.spell_points.clone());
+                    d.set_class(class, level);
+                });
+                self.level = level;
+                self.xp = sheet.xp;
             }
             WorldUpdate::Offline(_) => self.offline = true,
             WorldUpdate::Arrived(_) | WorldUpdate::Refused(_) | WorldUpdate::Unanswered
@@ -154,6 +274,7 @@ impl Shell {
 
     fn enter_battle(&mut self, scenario: &'static str, join: Join, cx: &mut Context<Self>) {
         self.scenario = scenario;
+        self.close_window(cx);
         self.giving_up = GivingUp::No;
         self.battle_view.update(cx, |b, _| {
             b.open(scenario);
@@ -167,11 +288,12 @@ impl Shell {
     }
 
     /// The first click asks, the second one gives up.
-    fn give_up(&mut self, cx: &mut Context<Self>) {
+    pub fn give_up(&mut self, cx: &mut Context<Self>) {
         if self.giving_up == GivingUp::No {
             self.giving_up = GivingUp::Asked;
         } else {
             let _ = self.world_tx.send(WorldCommand::GiveUp);
+            self.window = None;
             self.battle_left((), cx);
             self.giving_up = GivingUp::Sent;
         }
@@ -216,16 +338,21 @@ impl Shell {
     fn declare_for(&mut self, scenario: &'static str, cx: &mut Context<Self>) {
         self.scenario = scenario;
         self.join_error = None;
+        self.close_window(cx);
         let (class, level) = (self.class, self.level);
-        self.deck_view.update(cx, |d, _| d.set_class(class, level));
+        self.deck_view.update(cx, |d, _| {
+            d.set_class(class, level);
+            d.set_scenario(Some(scenario));
+        });
         self.screen = Screen::Deck;
     }
 
     pub fn deck_declared(&mut self, choice: DeckChoice, cx: &mut Context<Self>) {
+        self.remember_decks(cx);
         let join = JoinRequest {
             class: choice.class,
             declared_cards: choice.declared_cards,
-            spell_points: std::collections::HashMap::new(),
+            spell_points: choice.spell_points,
         };
         self.enter_battle(self.scenario, Join::New(join), cx);
         if self.story_view.update(cx, |s, cx| s.open_duel(cx)) {
@@ -239,10 +366,17 @@ impl Shell {
             ProjectionUpdate::Snapshot(world) => {
                 self.story_view
                     .update(cx, |s, cx| s.battle_changed(&world, cx));
-                self.battle_view.update(cx, |b, cx| {
+                let ended = self.battle_view.update(cx, |b, cx| {
+                    let running = b.running();
                     b.set_world(world);
                     cx.notify();
+                    running && !b.running()
                 });
+                if ended {
+                    // How much XP it brought.
+                    let _ = self.world_tx.send(WorldCommand::Return);
+                    self.close_window(cx);
+                }
             }
             ProjectionUpdate::Joined(_) => {}
             ProjectionUpdate::Offline => self.battle_view.update(cx, |b, cx| {
@@ -273,9 +407,10 @@ impl Shell {
 impl Render for Shell {
     fn render(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::art::set_scale(window.scale_factor());
-        let this = self.this.clone();
-        let this_toggle = this.clone();
-        let show_help = self.show_help;
+        window.set_rem_size(gpui::px(self.config.text_size.rem()));
+        if window.focused(cx).is_none() {
+            window.focus(&self.focus);
+        }
         let body: gpui::AnyElement = match self.screen {
             Screen::Login => gpui::div()
                 .size_full()
@@ -297,20 +432,30 @@ impl Render for Shell {
                 .size_full()
                 .child(self.char_view.clone())
                 .into_any_element(),
-            Screen::World => gpui::div()
-                .size_full()
-                .flex()
-                .flex_col()
-                .child(goal_line(&self.story_view, cx))
-                .child(
-                    gpui::div()
-                        .flex_1()
-                        .min_h_0()
-                        // The land goes on past the edge of the screen.
-                        .overflow_hidden()
-                        .child(self.zone_view.clone()),
-                )
-                .into_any_element(),
+            Screen::World => {
+                let map = self.zone_view.update(cx, |zone, cx| zone.small_map(cx));
+                gpui::div()
+                    .size_full()
+                    .relative()
+                    // The land goes on past the edge of the screen.
+                    .overflow_hidden()
+                    .child(self.zone_view.clone())
+                    .child(self.player_frame(cx))
+                    .child(
+                        gpui::div()
+                            .absolute()
+                            .top_4()
+                            .right_4()
+                            .w(gpui::px(306.0))
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .child(map)
+                            .children(goal_panel(self.story_view.read(cx))),
+                    )
+                    .child(self.menu_bar(cx))
+                    .into_any_element()
+            }
             Screen::Deck => gpui::div()
                 .size_full()
                 .relative()
@@ -320,10 +465,7 @@ impl Render for Shell {
                         .absolute()
                         .top_4()
                         .left_4()
-                        .on_click(cx.listener(|shell, _, _, cx| {
-                            shell.screen = Screen::World;
-                            cx.notify();
-                        })),
+                        .on_click(cx.listener(|shell, _, _, cx| shell.leave_deck(cx))),
                 )
                 .children(self.join_error.as_ref().map(|why| {
                     gpui::div()
@@ -340,18 +482,20 @@ impl Render for Shell {
                 .size_full()
                 .relative()
                 .child(self.battle_view.clone())
-                .children(self.battle_view.read(cx).running().then(|| {
-                    let label = match self.giving_up {
-                        GivingUp::Asked => "Really give up? You lose.",
-                        _ => "Give up",
-                    };
-                    theme::secondary("give-up", label)
+                .child(
+                    theme::secondary("battle-menu", "Menu")
                         .occlude()
                         .absolute()
                         .top_4()
                         .left_4()
-                        .on_click(cx.listener(|shell, _, _, cx| shell.give_up(cx)))
-                }))
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(theme::keycap("Esc"))
+                        .on_click(
+                            cx.listener(|shell, _, _, cx| shell.toggle_window(Window::Menu, cx)),
+                        ),
+                )
                 .into_any_element(),
             Screen::Prelude => gpui::div()
                 .size_full()
@@ -359,6 +503,11 @@ impl Render for Shell {
                 .into_any_element(),
         };
         gpui::div()
+            .id("shell")
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|shell, event, window, cx| {
+                shell.key_pressed(event, window, cx);
+            }))
             .size_full()
             .flex()
             .flex_col()
@@ -367,119 +516,20 @@ impl Render for Shell {
             .bg(gpui::rgb(theme::NIGHT))
             .text_color(gpui::rgb(theme::TEXT))
             .child(body)
+            .children(self.open_window(cx))
             .child(self.story_view.clone())
-            .child(
-                // Last, so that it stays above every screen's backdrop.
-                gpui::div()
-                    .id("help-toggle")
-                    .occlude()
-                    .absolute()
-                    .top_3()
-                    .right_3()
-                    .size(gpui::px(34.0))
-                    .rounded_full()
-                    .bg(gpui::rgb(theme::PAPER))
-                    .border_2()
-                    .border_color(gpui::rgb(theme::PAPER_EDGE))
-                    .hover(|s| s.border_color(gpui::rgb(theme::GOLD)))
-                    .text_color(gpui::rgb(theme::SUMI))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .child(theme::title("?"))
-                    .on_click(move |_, _, cx| {
-                        if let Some(this) = &this_toggle {
-                            let _ = this.update(cx, |shell, cx| {
-                                shell.show_help = !shell.show_help;
-                                cx.notify();
-                            });
-                        }
-                    }),
-            )
-            .child(if show_help {
-                help_overlay(this)
-            } else {
-                gpui::div().into_any_element()
-            })
     }
 }
 
-/// How-to-play overlay (shown by the ? button).
-fn help_overlay(this: Option<WeakEntity<Shell>>) -> gpui::AnyElement {
-    const STEPS: &[(&str, &str)] = &[
-        (
-            "Walk",
-            "Click the ground or a person. Click the map of Gensokyo to walk far away.",
-        ),
-        (
-            "Challenge",
-            "Walk up to somebody on a red cell, challenge them, and pick the spell cards you may use.",
-        ),
-        (
-            "Move",
-            "On your turn, click a blue cell to walk there. Each step costs one MP.",
-        ),
-        (
-            "Cast",
-            "Click a card in your hand, then a red cell. Orange cells are the ones it will hit. \
-             Casting costs AP.",
-        ),
-        (
-            "Dodge",
-            "Leave pink cells before your turn ends. A boss marks them when she declares a card, \
-             and when you take the HP shown under her name in one round.",
-        ),
-        (
-            "End turn",
-            "AP and MP come back on your next turn, so spend what is useful.",
-        ),
-        (
-            "Win",
-            "Bring every opponent to 0 HP. If you lose or give up, you wake up at the shrine. If \
-             you close the game, the battle waits for you.",
-        ),
-    ];
-    let steps = STEPS.iter().map(|(name, text)| {
-        gpui::div()
-            .flex()
-            .gap_4()
-            .child(
-                theme::title(*name)
-                    .w(gpui::px(84.0))
-                    .flex_none()
-                    .text_color(gpui::rgb(theme::VERMILION)),
-            )
-            .child(gpui::div().flex_1().min_w_0().child(*text))
-    });
-    gpui::div()
-        .absolute()
-        .inset_0()
-        .occlude()
-        .bg(gpui::rgba(theme::NIGHT << 8 | 0xc8))
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(
-            theme::paper()
-                .border_color(gpui::rgb(theme::VERMILION))
-                .w(gpui::px(560.0))
-                .p_8()
-                .flex()
-                .flex_col()
-                .gap_4()
-                .child(theme::title("How to play").text_3xl())
-                .children(steps)
-                .child(gpui::div().mt_2().flex().child(
-                    theme::primary("help-close", "Got it").on_click(move |_, _, cx| {
-                        if let Some(this) = &this {
-                            let _ = this.update(cx, |shell, cx| {
-                                shell.show_help = false;
-                                cx.notify();
-                            });
-                        }
-                    }),
-                )),
-        )
-        .into_any_element()
+#[cfg(test)]
+mod tests {
+    use super::digit;
+
+    #[test]
+    fn the_digit_row_works_on_a_french_keyboard() {
+        assert_eq!(digit("&"), "1");
+        assert_eq!(digit("ç"), "9");
+        assert_eq!(digit("3"), "3");
+        assert_eq!(digit("escape"), "escape");
+    }
 }

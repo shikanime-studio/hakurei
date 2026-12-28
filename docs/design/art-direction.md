@@ -15,8 +15,8 @@ look at.
   or choose is a sheet of paper with ink on it.
 - **Vermilion is for acting.** One vermilion button per screen: the main action.
 - **Gold is for now.** It marks whose turn it is and what is selected.
-- **Serif for names, sans serif for reading.** Shippori Mincho sets titles, names
-  and spell cards. Zen Kaku Gothic New sets everything else. A kanji may
+- **Serif for names, sans serif for reading.** Shippori Mincho sets titles,
+  names and spell cards. Zen Kaku Gothic New sets everything else. A kanji may
   decorate, but never carries meaning that is not also in English.
 - **Every zone has its own view and ground**, tied to its incident: scarlet dusk
   at the mansion, pale cherry and snow in the Netherworld.
@@ -26,18 +26,19 @@ look at.
 
 ## Pixel art in a lit scene
 
-The land and the duels look like a small stage: pixel art in soft light, sharp in
-the middle and out of focus near and far. The idea is known from HD-2D games. No
-art, layout or effect is taken from one.
+The land and the duels look like a small stage: pixel art in soft light, sharp
+in the middle and out of focus near and far. The idea is known from HD-2D games.
+No art, layout or effect is taken from one.
 
 - **One pixel of art is one map unit**, for people, plants and buildings alike.
   `diorama.rs` makes pixel art of our own SVGs, so there is one source for each.
 - **The light comes from the upper left.** Its side gets a bright rim, the other
   side a dark one, and shadows fall to the lower right.
-- **Every region has its own light, shade and motes** (`diorama::mood`): a low sun
-  and petals at the shrine, green light and fireflies in the Forest of Magic.
-- **Depth is blur.** What lies near the upper and lower edge of the window is out
-  of focus.
+- **Every region has its own light, shade and motes** (`diorama::mood`): a low
+  sun and petals at the shrine, green light and fireflies in the Forest of
+  Magic.
+- **Depth is blur.** What lies near the upper and lower edge of the window is
+  out of focus.
 - **A duel is fought where it is met**, on a terrace above the land around it.
 - gpui has no shaders. Blurred pictures are made once and kept, and light is a
   picture over the others. So the light can't follow a person, and the land has
@@ -46,49 +47,64 @@ art, layout or effect is taken from one.
 ## Dialogue
 
 Whoever speaks stands beside a sheet of paper with what they say. Narration has
-no figure. The quest line on top of the world is night with the chapter in gold.
+no figure.
+
+## Interface
+
+- **Night for what stays, paper for what is read.** Frames, bars and windows are
+  night, so that the land stays the brightest thing. Cards, dialogue and
+  information that comes and goes are paper.
+- **The middle is free.** The player is at the top left, the map and the story
+  goal at the top right, the menu bar at the bottom centre. Chat has the bottom
+  left, and a group stands under the player.
+- **Every button that is used often has a key**, written beside it
+  (`theme::keycap`).
+- **A window never stops the world.** `windows.rs` holds the windows and the bar
+  that opens them, and says how to add one.
+- **Nothing is hidden in a duel.** Pointing at anybody shows their health and
+  cards, and an aimed card shows what it will do to whom, friends included.
+- **A player is a chosen name**, never the subject of their sign-in.
 
 ## World map
 
 - **The land is dim, the people are not.** `zone_art.rs` dims every colour of
   the land towards the night, so that figures and names stand out.
-- **Gold is the player, a red ring starts a duel.** Nothing else on the land uses
-  either as a mark.
+- **Gold is the player, a red ring starts a duel.** Nothing else on the land
+  uses either as a mark.
 - **Every region has its own plants**: pines and mushrooms in the Forest of
-  Magic, autumn trees on Youkai Mountain, cherries in the Netherworld, bare trees
-  at Muenzuka. Near a border both regions' plants mix and the ground changes
-  little by little, so that no line shows.
-- **Roads are lit.** Stone lanterns stand beside them, only on cells where nobody
-  can walk.
-- **Other players are travellers** in a straw hat and a robe of their own colour,
-  so that nobody is taken for a character of the story.
-- `scenery.rs` draws plants, rocks, buildings and landmarks as pictures, once for
-  each region.
-  A picture paints much faster than the shapes it is made of.
+  Magic, autumn trees on Youkai Mountain, cherries in the Netherworld, bare
+  trees at Muenzuka. Near a border both regions' plants mix and the ground
+  changes little by little, so that no line shows.
+- **Roads are lit.** Stone lanterns stand beside them, only on cells where
+  nobody can walk.
+- **Other players are travellers** in a straw hat and a robe of their own
+  colour, so that nobody is taken for a character of the story.
+- `scenery.rs` draws plants, rocks, buildings and landmarks as pictures, once
+  for each region. A picture paints much faster than the shapes it is made of.
 
 ## Danmaku
 
 A caster is known by the shape of the bullets first and their colour second, so
 colour is never the only cue.
 
-| Caster  | Shape  | Colour     |
-| ------- | ------ | ---------- |
-| Reimu   | Amulet | Red        |
-| Marisa  | Star   | Yellow     |
-| Cirno   | Shard  | Ice blue   |
-| Remilia | Bat    | Crimson    |
-| Meiling | Drop   | Orange     |
-| Youmu   | Blade  | Green      |
-| Yuyuko  | Butterfly | Pink    |
-| Others  | Orb    | Violet     |
+| Caster  | Shape     | Colour   |
+| ------- | --------- | -------- |
+| Reimu   | Amulet    | Red      |
+| Marisa  | Star      | Yellow   |
+| Cirno   | Shard     | Ice blue |
+| Remilia | Bat       | Crimson  |
+| Meiling | Drop      | Orange   |
+| Youmu   | Blade     | Green    |
+| Yuyuko  | Butterfly | Pink     |
+| Others  | Orb       | Violet   |
 
 Bullets are lights: each has a halo, and a hit lights up its cell.
 
 A cast declares its card by name, sends bullets from the caster to the cells it
 hits, and bursts there with the damage. It takes about a second and never blocks
-input. An announced card shows its name at once and its bullets when it goes off.
-Until then its cells carry the same mark for every caster and in every zone:
-magenta, hatched and outlined, with the damage. Nothing else is magenta.
+input. An announced card shows its name at once and its bullets when it goes
+off. Until then its cells carry the same mark for every caster and in every
+zone: magenta, hatched and outlined, with the damage. Nothing else is magenta.
 
 ## Fan work
 

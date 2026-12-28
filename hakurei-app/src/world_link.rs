@@ -8,7 +8,8 @@ use std::time::Duration;
 use hakurei_client::world::lobby_service_client::LobbyServiceClient;
 use hakurei_client::world::overworld_service_client::OverworldServiceClient;
 use hakurei_client::world::{
-    self, GetProgressRequest, GiveUpRequest, Location, LookAroundRequest, Occupant, WalkRequest,
+    self, GetProgressRequest, GetProgressResponse, GiveUpRequest, Location, LookAroundRequest,
+    Occupant, WalkRequest,
 };
 use hakurei_core::world::grid::Coord;
 use tokio::sync::mpsc;
@@ -24,8 +25,8 @@ pub enum WorldCommand {
     Walk(Coord),
     /// Give up the battle the player is in.
     GiveUp,
-    /// The player came back from a battle, which may have moved them and given
-    /// them XP.
+    /// A battle ended or the player came back from it. It may have moved them and
+    /// given them XP.
     Return,
 }
 
@@ -35,7 +36,8 @@ pub enum WorldUpdate {
     /// Where the player stands, from a regular look.
     Here(Location),
     Others(Vec<Occupant>),
-    Level(u32),
+    /// The player's XP, level and builds, at the start and after each battle.
+    Sheet(GetProgressResponse),
     /// The server refused a walk. `Here` with the true position follows.
     Refused(String),
     /// The server could not be reached with a walk.
@@ -130,7 +132,7 @@ pub fn spawn(
                 }
                 if ask_level && let Ok(sheet) = lobby.get_progress(GetProgressRequest {}).await {
                     ask_level = false;
-                    let _ = updates.send(WorldUpdate::Level(sheet.into_inner().level));
+                    let _ = updates.send(WorldUpdate::Sheet(sheet.into_inner()));
                 }
             }
         });

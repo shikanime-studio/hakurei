@@ -9,7 +9,8 @@
 //!   CharacterSelect → World ⇄ Deck → Battle → World)
 //! - `auth_screen`, `char_select`, `deck`, `battle_view` — the per-screen UIs
 //! - `zone_map`, `zone_art` — the open world: walking, and how a zone looks
-//! - `story_view` — the story: quest line, dialogue and its gRPC task
+//! - `windows`, `icons` — the bar, the windows it opens and the settings
+//! - `story_view` — the story: goal, dialogue and its gRPC task
 //! - `world_link` — background gRPC task for the overworld
 //! - `net` — background gRPC task for battles, framework-agnostic
 //! - `auth`, `session_store`, `config` — session/config plumbing
@@ -26,6 +27,7 @@ mod config;
 mod danmaku;
 mod deck;
 mod diorama;
+mod icons;
 mod net;
 mod prelude;
 mod scenery;
@@ -33,6 +35,7 @@ mod session_store;
 mod shell;
 mod story_view;
 mod theme;
+mod windows;
 mod world_link;
 mod zone_art;
 mod zone_map;
@@ -80,8 +83,9 @@ fn forward<T: 'static>(
 fn main() {
     // #207 box 5: `HAKUREI_SERVER` still overrides, but an env-free launch
     // reuses the address persisted by the previous launch (see
-    // config::startup_server_address).
-    let addr = config::startup_server_address();
+    // config::startup).
+    let config = config::startup();
+    let addr = config.server_address.clone();
     let sso = AuthConfig::from_env();
     // Without SSO_ISSUER_URL, the player is a local guest and skips the login
     // screen.
@@ -134,21 +138,23 @@ fn main() {
         auth_view.update(cx, |v, cx| v.this = Some(cx.weak_entity()));
         let char_view = cx.new(|_| CharSelect::new(select_tx));
         char_view.update(cx, |v, cx| v.this = Some(cx.weak_entity()));
-        let deck_view = cx.new(|_| DeckScreen::new(hakurei_core::world::REIMU, 1, deck_tx));
-        deck_view.update(cx, |v, cx| v.this = Some(cx.weak_entity()));
+        let deck_view = cx.new(|_| DeckScreen::new(config.decks.clone(), deck_tx));
         let battle_view = cx.new(|_| BattleScreen::new(cmd_tx.clone(), again_tx, leave_tx));
         battle_view.update(cx, |v, cx| v.this = Some(cx.weak_entity()));
         let prelude_view = cx.new(|_| Prelude::new(prelude_tx));
-        let zone_view = cx.new(|_| ZoneMap::new(world_tx.clone(), challenge_tx.clone()));
-        let story_view = cx.new(|_| StoryView::new(story_tx, challenge_tx));
+        let zone_view = cx.new(|_| ZoneMap::new(world_tx.clone(), challenge_tx));
+        let story_view = cx.new(|_| StoryView::new(story_tx));
+        zone_view.update(cx, |z, _| z.story = Some(story_view.clone()));
         let shell = cx.new(|cx| Shell {
             screen: if dev_mode {
                 Screen::Prelude
             } else {
                 Screen::Login
             },
-            this: Some(cx.weak_entity()),
-            show_help: false,
+            window: None,
+            focus: cx.focus_handle(),
+            config,
+            signed_in: false,
             prelude_view,
             zone_view,
             story_view,
@@ -159,6 +165,7 @@ fn main() {
             battle_view,
             class: hakurei_core::world::REIMU,
             level: 1,
+            xp: 0,
             scenario: "skirmish",
             join_error: None,
             offline: false,
@@ -169,7 +176,7 @@ fn main() {
             join_tx,
             cmd_tx,
         });
-        forward(&shell, cx, login_rx, Shell::signed_in);
+        forward(&shell, cx, login_rx, Shell::sign_in_ended);
         forward(&shell, cx, prelude_rx, Shell::prelude_read);
         forward(&shell, cx, select_rx, Shell::character_picked);
         forward(&shell, cx, world_update_rx, Shell::world_changed);
@@ -180,10 +187,14 @@ fn main() {
         forward(&shell, cx, again_rx, Shell::fight_again);
         forward(&shell, cx, leave_rx, Shell::battle_left);
 
+        let full_screen = shell.read(cx).config.full_screen;
         let bounds = Bounds::centered(None, gpui::size(gpui::px(1280.0), gpui::px(720.0)), cx);
         cx.open_window(
             WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_bounds: Some(match full_screen {
+                    true => WindowBounds::Fullscreen(bounds),
+                    false => WindowBounds::Windowed(bounds),
+                }),
                 titlebar: Some(TitlebarOptions {
                     title: Some("Hakurei".into()),
                     ..Default::default()
