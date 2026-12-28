@@ -2988,6 +2988,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "hakurei-gameserver"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "futures",
+ "jsonwebtoken",
+ "kameo",
+ "opentelemetry",
+ "opentelemetry-otlp",
+ "opentelemetry_sdk",
+ "prost 0.13.5",
+ "rand 0.10.2",
+ "reqwest 0.12.28",
+ "rsa 0.10.0",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+ "tracing",
+ "tracing-opentelemetry",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "hakurei-playtest"
 version = "0.1.0"
 dependencies = [
@@ -3015,24 +3041,17 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
- "base64 0.22.1",
  "clap",
  "futures",
  "hakurei-agent",
  "hakurei-client",
  "hakurei-content",
  "hakurei-core",
+ "hakurei-gameserver",
  "hakurei-proto",
- "jsonwebtoken",
- "kameo",
  "opentelemetry",
- "opentelemetry-otlp",
- "opentelemetry_sdk",
- "prost 0.13.5",
  "rand 0.10.2",
  "rcgen",
- "reqwest 0.12.28",
- "rsa 0.10.0",
  "serde",
  "serde_json",
  "sqlx",
@@ -3040,8 +3059,6 @@ dependencies = [
  "tokio-stream",
  "tonic",
  "tracing",
- "tracing-opentelemetry",
- "tracing-subscriber",
 ]
 
 [[package]]

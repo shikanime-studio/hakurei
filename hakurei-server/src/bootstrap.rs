@@ -2,22 +2,22 @@
 //! the OIDC interceptor (ADR-006).
 
 use std::net::SocketAddr;
-use std::pin::pin;
-use std::sync::Arc;
 use std::time::Duration;
 
+use hakurei_gameserver::serve::Gate;
+use hakurei_gameserver::transport::{
+    DEFAULT_MAX_CONCURRENT, DEFAULT_RATE_PER_SEC, MESSAGE_SIZE_BOUNDS, TransportGuard,
+};
 use sqlx::PgPool;
 use tokio::net::TcpListener;
-use tokio_stream::wrappers::TcpListenerStream;
-use tonic::service::interceptor::{InterceptedService, Interceptor};
+use tonic::service::Routes;
+use tonic::service::interceptor::InterceptedService;
 use tonic::transport::Server;
-use tonic::{Request, Status};
 
 use crate::accounts::AccountStore;
 use crate::auth::Auth;
 use crate::battle_service::BattleServiceImpl;
-use crate::battle_store::BattleStore;
-use crate::battles::Battles;
+use crate::battles::{BattleRules, Battles};
 use crate::cluster::Cluster;
 use crate::friends::FriendStore;
 use crate::groups::GroupStore;
@@ -25,9 +25,8 @@ use crate::guilds::GuildStore;
 use crate::lobby::LobbyServiceImpl;
 use crate::locations::LocationStore;
 use crate::overworld::OverworldServiceImpl;
-use crate::post::Post;
 use crate::sheet::SheetStore;
-use crate::social::{Patience, SocialServiceImpl};
+use crate::social::{Patience, Post, SocialServiceImpl};
 use crate::story::{StoryServiceImpl, StoryStore};
 use crate::world::battle_service_server::BattleServiceServer;
 use crate::world::lobby_service_server::LobbyServiceServer;
@@ -87,14 +86,14 @@ impl ServerState {
         let sheets = SheetStore::new(pool.clone());
         let story = StoryStore::new(pool.clone());
         let locations = LocationStore::new(pool.clone());
-        let store = BattleStore::new(
-            pool.clone(),
-            sheets.clone(),
-            story.clone(),
-            locations.clone(),
-        );
+        let rules = BattleRules {
+            ai_pace,
+            sheets: sheets.clone(),
+            story: story.clone(),
+            locations: locations.clone(),
+        };
         Self {
-            battles: Battles::new(store, ai_pace, cluster.clone()),
+            battles: Battles::new(rules, pool.clone(), cluster.clone()),
             cluster,
             sheets,
             story,
@@ -103,7 +102,7 @@ impl ServerState {
             groups: GroupStore::new(pool.clone()),
             friends: FriendStore::new(pool.clone()),
             guilds: GuildStore::new(pool.clone()),
-            post: Post::new(pool),
+            post: Post::new(pool, "social"),
             patience: Patience::default(),
             practice_scenario: None,
         }
@@ -172,20 +171,7 @@ impl ServerState {
     }
 }
 
-/// Concrete interceptor type so the served services can be stored in a struct
-/// (a bare `impl Trait` closure is not a valid field type).
-#[derive(Clone)]
-pub struct AuthInterceptor {
-    inner: Arc<dyn Fn(Request<()>) -> Result<Request<()>, Status> + Send + Sync>,
-}
-
-impl Interceptor for AuthInterceptor {
-    fn call(&mut self, req: Request<()>) -> Result<Request<()>, Status> {
-        (self.inner)(req)
-    }
-}
-
-type Guarded<S> = InterceptedService<S, AuthInterceptor>;
+type Guarded<S> = InterceptedService<S, Gate>;
 
 /// All gRPC services, each wrapped in the shared OIDC interceptor.
 pub struct Services {
@@ -202,54 +188,53 @@ pub async fn services(state: &ServerState) -> Result<Services, String> {
     let auth = Auth::from_env().await.inspect_err(|e| {
         tracing::error!(error = %e, "auth init failed (SSO_FAIL_CLOSED)");
     })?;
-    // #211: transport guard (concurrency cap + token-bucket rate) shared by
-    // every service; sheds with ResourceExhausted when exceeded.
-    let guard = crate::transport::TransportGuard::from_env();
-    let interceptor = AuthInterceptor {
-        inner: Arc::new(move |req| {
-            let _slot = guard.acquire()?;
-            auth.interceptor()(req)
-        }),
+    // #211: every service shares one gate, which sheds load with
+    // ResourceExhausted.
+    let limit = |name, default| {
+        let set = std::env::var(name).ok().and_then(|v| v.parse().ok());
+        set.unwrap_or(default)
     };
+    let guard = TransportGuard::new(
+        limit("HAKUREI_MAX_CONCURRENT", DEFAULT_MAX_CONCURRENT),
+        limit("HAKUREI_RATE_PER_SEC", DEFAULT_RATE_PER_SEC),
+    );
+    let gate = Gate::new(auth, guard);
     // #211: message-size bounds go on before the interceptor wraps the server,
     // because the wrapper does not expose them.
-    let (decode, encode) = crate::transport::MESSAGE_SIZE_BOUNDS;
+    let (decode, encode) = MESSAGE_SIZE_BOUNDS;
     Ok(Services {
         battle: InterceptedService::new(
             BattleServiceServer::new(state.battle_service())
                 .max_decoding_message_size(decode)
                 .max_encoding_message_size(encode),
-            interceptor.clone(),
+            gate.clone(),
         ),
         lobby: InterceptedService::new(
             LobbyServiceServer::new(state.lobby_service())
                 .max_decoding_message_size(decode)
                 .max_encoding_message_size(encode),
-            interceptor.clone(),
+            gate.clone(),
         ),
         overworld: InterceptedService::new(
             OverworldServiceServer::new(state.overworld_service())
                 .max_decoding_message_size(decode)
                 .max_encoding_message_size(encode),
-            interceptor.clone(),
+            gate.clone(),
         ),
         social: InterceptedService::new(
             SocialServiceServer::new(state.social_service())
                 .max_decoding_message_size(decode)
                 .max_encoding_message_size(encode),
-            interceptor.clone(),
+            gate.clone(),
         ),
         story: InterceptedService::new(
             StoryServiceServer::new(state.story_service())
                 .max_decoding_message_size(decode)
                 .max_encoding_message_size(encode),
-            interceptor,
+            gate,
         ),
     })
 }
-
-/// How long open requests may take to finish once the server stops.
-const DRAIN_FOR: Duration = Duration::from_secs(10);
 
 /// Serve `state` on `listener` until `stop` resolves. Then hand the battles to
 /// the other servers, and finish what is still open.
@@ -260,32 +245,12 @@ pub async fn serve(
     stop: impl Future<Output = ()>,
 ) -> Result<(), String> {
     let services = services(state).await?;
-    let serving = server
-        // Ends the streams of clients that vanished.
-        .http2_keepalive_interval(Some(Duration::from_secs(30)))
-        .add_service(services.battle)
+    let routes = Routes::new(services.battle)
         .add_service(services.lobby)
         .add_service(services.overworld)
         .add_service(services.social)
-        .add_service(services.story)
-        .serve_with_incoming_shutdown(TcpListenerStream::new(listener), state.cluster.stopped());
-    let mut serving = pin!(serving);
-    // The listener already accepts, so requests from other servers just wait.
-    state.cluster.join().await?;
-    tokio::select! {
-        ended = &mut serving => return ended.map_err(|e| e.to_string()),
-        () = stop => {}
-    }
-    tracing::info!("stopping");
-    // Keep answering while the others take over.
-    let leave = async {
-        state.cluster.leave().await;
-        tokio::time::sleep(DRAIN_FOR).await;
-    };
-    tokio::select! {
-        ended = serving => ended.map_err(|e| e.to_string()),
-        () = leave => Ok(()),
-    }
+        .add_service(services.story);
+    hakurei_gameserver::serve::serve(&state.cluster, routes, server, listener, stop).await
 }
 
 /// Serve `state` on a free local port, for tests that need a real server.

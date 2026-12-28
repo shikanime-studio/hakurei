@@ -59,7 +59,8 @@ battle ends, **Fight again** starts another one.
 | `hakurei-core`     | Pure deterministic simulation library (no binary)    |
 | `hakurei-content`  | Scenarios, zones, campaign and tier scaling data     |
 | `hakurei-proto`    | The gRPC schema and the types generated from it      |
-| `hakurei-server`   | Tonic gRPC server, one actor per battle, Postgres    |
+| `hakurei-gameserver` | Game server SDK: saved rooms on any number of nodes |
+| `hakurei-server`   | Hakurei's gRPC services and battles, on the SDK      |
 | `hakurei-client`   | Headless gRPC client shared by the app and the agent |
 | `hakurei-app`      | gpui desktop client                                  |
 | `hakurei-agent`    | Autonomous player and stdin/stdout gateway           |

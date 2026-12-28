@@ -1,19 +1,16 @@
-//! Which server owns which battle (ADR-0011).
+//! Which server owns which room (ADR-0011).
 //!
 //! Every server renews a row in the `node` table and reads the others'. From
-//! that list each one computes the same owner for a battle id, so there is no
+//! that list each one computes the same owner for a room id, so there is no
 //! coordinator, and a server that joins takes over its share by itself. Lists
-//! can differ for a moment. That is safe, because loading a battle locks its
-//! previous owner out (see `battle_store`).
+//! can differ for a moment. That is safe, because loading a room locks its
+//! previous owner out (see `store`).
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use hakurei_proto::world::battle_service_client::BattleServiceClient;
-use hakurei_proto::world::lobby_service_client::LobbyServiceClient;
-use hakurei_proto::world::overworld_service_client::OverworldServiceClient;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use tokio::sync::watch;
@@ -22,7 +19,7 @@ use tonic::{Code, Request, Response, Status};
 
 /// How often a server renews its row and reads the others.
 pub const BEAT: Duration = Duration::from_secs(1);
-/// A server that has not renewed its row for this long has lost its battles.
+/// A server that has not renewed its row for this long has lost its rooms.
 const LEASE: Duration = Duration::from_secs(5);
 /// Longest wait for a peer's answer. A frozen peer still accepts connections.
 pub const PEER_TIMEOUT: Duration = Duration::from_secs(5);
@@ -36,14 +33,14 @@ const KEPT_HEADERS: [&str; 2] = ["authorization", "x-hakurei-subject"];
 
 #[derive(Clone)]
 pub struct Cluster {
-    /// `None` for a server on its own, which owns every battle.
+    /// `None` for a server on its own, which owns every room.
     node: Option<Arc<Node>>,
     stopping: Arc<watch::Sender<bool>>,
 }
 
 struct Node {
     url: String,
-    /// One connection of its own, so that busy battles cannot delay a beat.
+    /// One connection of its own, so that busy rooms cannot delay a beat.
     db: PgPool,
     live: watch::Sender<Live>,
     leaving: AtomicBool,
@@ -58,7 +55,7 @@ struct Live {
 }
 
 impl Cluster {
-    /// A server that shares its battles with nobody.
+    /// A server that shares its rooms with nobody.
     pub fn alone() -> Self {
         Self {
             node: None,
@@ -94,7 +91,7 @@ impl Cluster {
         Ok(cluster)
     }
 
-    /// Start owning battles. Call it once the server accepts connections.
+    /// Start owning rooms. Call it once the server accepts connections.
     pub async fn join(&self) -> Result<(), String> {
         let Some(node) = &self.node else {
             return Ok(());
@@ -115,7 +112,7 @@ impl Cluster {
         Ok(())
     }
 
-    /// Hand every battle to the other servers. Returns once they know.
+    /// Hand every room to the other servers. Returns once they know.
     pub async fn leave(&self) {
         if let Some(node) = &self.node {
             node.leaving.store(true, Ordering::SeqCst);
@@ -136,23 +133,23 @@ impl Cluster {
         }
     }
 
-    /// Whether this server owns the battle.
-    pub fn is_mine(&self, battle: u64) -> bool {
-        matches!(self.owner(battle), Ok(None))
+    /// Whether this server owns the room.
+    pub fn is_mine(&self, room: u64) -> bool {
+        matches!(self.owner(room), Ok(None))
     }
 
-    /// The server to pass a request about `battle` on to, or `None` to answer
+    /// The server to pass a request about `room` on to, or `None` to answer
     /// it here.
-    pub fn peer_for<T>(&self, battle: u64, request: &Request<T>) -> Result<Option<Peer>, Status> {
-        let owner = self.owner(battle)?;
+    pub fn peer_for<T>(&self, room: u64, request: &Request<T>) -> Result<Option<Peer>, Status> {
+        let owner = self.owner(room)?;
         if request.metadata().contains_key(FORWARDED) {
             return Ok(None);
         }
         Ok(owner)
     }
 
-    /// The other server that owns `battle`, or `None` if this one does.
-    pub fn owner(&self, battle: u64) -> Result<Option<Peer>, Status> {
+    /// The other server that owns `room`, or `None` if this one does.
+    pub fn owner(&self, room: u64) -> Result<Option<Peer>, Status> {
         let Some(node) = &self.node else {
             return Ok(None);
         };
@@ -160,7 +157,7 @@ impl Cluster {
         if live.until < Instant::now() {
             return Err(Status::unavailable("this server lost its database lease"));
         }
-        match owner_of(battle, &live.urls) {
+        match owner_of(room, &live.urls) {
             Some(url) if url != node.url => Ok(Some(node.peer(url))),
             // Nobody else is left: serve until the process ends.
             _ => Ok(None),
@@ -243,22 +240,22 @@ impl Node {
     }
 }
 
-/// Rendezvous hashing: the server with the highest score for this battle. A
+/// Rendezvous hashing: the server with the highest score for this room. A
 /// server that joins or leaves moves only its own share.
-pub fn owner_of(battle: u64, urls: &[String]) -> Option<&str> {
+pub fn owner_of(room: u64, urls: &[String]) -> Option<&str> {
     urls.iter()
-        .max_by_key(|url| score(battle, url))
+        .max_by_key(|url| score(room, url))
         .map(String::as_str)
 }
 
 /// Every server must compute the same score, also while two versions run side
 /// by side, so this cannot use the standard library's unspecified hasher.
-fn score(battle: u64, url: &str) -> u64 {
+fn score(room: u64, url: &str) -> u64 {
     // FNV-1a over the URL, then the SplitMix64 finalizer over both.
     let url = url.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
     });
-    let mut x = battle ^ url;
+    let mut x = room ^ url;
     x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     x ^ (x >> 31)
@@ -271,16 +268,9 @@ pub struct Peer {
 }
 
 impl Peer {
-    pub fn battle(&self) -> BattleServiceClient<Channel> {
-        BattleServiceClient::new(self.channel.clone())
-    }
-
-    pub fn overworld(&self) -> OverworldServiceClient<Channel> {
-        OverworldServiceClient::new(self.channel.clone())
-    }
-
-    pub fn lobby(&self) -> LobbyServiceClient<Channel> {
-        LobbyServiceClient::new(self.channel.clone())
+    /// The connection to it, for the client of any gRPC service.
+    pub fn channel(&self) -> Channel {
+        self.channel.clone()
     }
 }
 
@@ -311,9 +301,9 @@ pub fn answer<T>(result: Result<Response<T>, Status>) -> Result<Response<T>, Sta
     match result {
         Ok(response) => Ok(Response::new(response.into_inner())),
         Err(e) => Err(match e.code() {
-            Code::Unknown | Code::Cancelled | Code::DeadlineExceeded => Status::unavailable(
-                format!("the battle's server did not answer: {}", e.message()),
-            ),
+            Code::Unknown | Code::Cancelled | Code::DeadlineExceeded => {
+                Status::unavailable(format!("the room's server did not answer: {}", e.message()))
+            }
             _ => Status::new(e.code(), e.message()),
         }),
     }
@@ -329,8 +319,8 @@ mod tests {
 
     fn shares(urls: &[String]) -> HashMap<&str, usize> {
         let mut shares = HashMap::new();
-        for battle in 0..10_000 {
-            *shares.entry(owner_of(battle, urls).unwrap()).or_default() += 1;
+        for room in 0..10_000 {
+            *shares.entry(owner_of(room, urls).unwrap()).or_default() += 1;
         }
         shares
     }
@@ -352,15 +342,15 @@ mod tests {
     }
 
     #[test]
-    fn joining_server_takes_battles_from_the_others_and_moves_no_other() {
+    fn joining_server_takes_rooms_from_the_others_and_moves_no_other() {
         let (three, four) = (urls(3), urls(4));
-        for battle in 0..10_000 {
-            let (before, after) = (owner_of(battle, &three), owner_of(battle, &four));
+        for room in 0..10_000 {
+            let (before, after) = (owner_of(room, &three), owner_of(room, &four));
             assert!(after == before || after == Some(&four[3]));
         }
     }
 
-    /// Changing the hash would split battles between old and new servers
+    /// Changing the hash would split rooms between old and new servers
     /// during an update.
     #[test]
     fn scores_never_change() {

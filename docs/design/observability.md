@@ -10,7 +10,7 @@ be running to develop.
 | Signal           | Source                              | Examples                                                                                                         |
 | ---------------- | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | Logs / traces    | `tracing` spans: `battle.play`      | command latency, command mix, failures                                                                           |
-| Business metrics | OTel counters from `obs::metrics()` | `hakurei.commands{kind}`, `hakurei.battles_ended{winner_faction}`, `hakurei.watch_streams`, `hakurei.errors{op}` |
+| Business metrics | OTel counters from `obs::metrics()` and the SDK | `hakurei.commands{kind}`, `hakurei.battles_ended{winner_faction}`, `hakurei.watch_streams`, `hakurei.errors{op}`, `gameserver.storage_errors` |
 
 ## Enabling OTLP export
 
@@ -29,8 +29,8 @@ attached automatically (`service.name` etc.).
 
 ## Logging filters
 
-`RUST_LOG` filters the console/OTLP log level (`hakurei_server=debug,info`
-default). Everything emitted with `tracing` is structured — fields become
+`RUST_LOG` filters the console/OTLP log level (default:
+`hakurei_server=debug,hakurei_gameserver=debug,info`). Everything emitted with `tracing` is structured — fields become
 span/log attributes in the collector, so filtering and correlation work
 server-side, not just in the terminal.
 
@@ -39,8 +39,10 @@ server-side, not just in the terminal.
 - `battle.play` — span per player command, counter by kind, error counter when
   the command could not be saved
 - `Subscribe` — counter per opened stream
-- Battle actor — `battles_ended` counter when the save that ends a battle
-  succeeds, `battle_store` error counter and an error log on storage failures
+- `BattleRules::settled` — `battles_ended` counter when the save that ends a
+  battle succeeds
+- Room actor, in `hakurei-gameserver` — `gameserver.storage_errors` counter and
+  an error log when a room cannot be saved or loaded
 
 The client (`hakurei-app`) does not export OTLP; that is a follow-up (the server
 is the authoritative data path today).
