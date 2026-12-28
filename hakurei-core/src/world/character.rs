@@ -25,6 +25,9 @@ pub const FACTION_MOUNTAIN: FactionId = 2;
 /// Scarlet Devil Mansion (#128): TH06's antagonist house, distinct from
 /// Youkai Mountain so chapter antagonists match canon geography.
 pub const FACTION_SDM: FactionId = 3;
+/// People on nobody's side, such as the fairies of Misty Lake. Those who fight
+/// together in one battle still do not hurt each other on purpose.
+pub const FACTION_UNALIGNED: FactionId = 4;
 
 /// The two player-side factions fight as ONE alliance (#359): scenarios
 /// spawn Hakurei and Forest units side by side and no mechanic targets
@@ -125,6 +128,11 @@ pub fn factions() -> &'static [Faction] {
                 (FACTION_FOREST, Relation::Rival),
                 (FACTION_MOUNTAIN, Relation::Rival),
             ],
+        },
+        Faction {
+            id: FACTION_UNALIGNED,
+            name: "Unaligned",
+            relations: &[],
         },
     ]
 }

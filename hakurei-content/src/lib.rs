@@ -14,6 +14,7 @@ pub mod campaign;
 pub mod land;
 pub mod meiling;
 pub mod netherworld;
+pub mod residents;
 pub mod scenarios;
 pub mod story;
 pub mod templates;
@@ -25,6 +26,7 @@ pub use campaign::{CHAPTERS, Chapter, Progress, available_chapters, complete, fi
 pub use land::{Land, land};
 pub use meiling::{MEILING, meiling_kit, meiling_spellcards, sdm_front_garden};
 pub use netherworld::{YOUMU, YUYUKO};
+pub use residents::{KOMACHI, MOMIJI, NITORI, PARSEE, YUUGI};
 pub use scenarios::{all_scenarios, find_scenario, scenario_story};
 pub use story::{Line, Objective, STEPS, Step, current_step, find_step};
 pub use templates::{Boss, EncounterSpec, MapPreset, MobGroup, build_encounter, kit_overrides};
@@ -43,6 +45,11 @@ pub fn kit_for_class(class: ClassId) -> KitSpec {
         MEILING => meiling_kit(),
         YOUMU => netherworld::youmu_kit(),
         YUYUKO => netherworld::yuyuko_kit(),
+        MOMIJI => residents::momiji_kit(),
+        NITORI => residents::nitori_kit(),
+        YUUGI => residents::yuugi_kit(),
+        PARSEE => residents::parsee_kit(),
+        KOMACHI => residents::komachi_kit(),
         _ => KitSpec {
             spellcards: spellcards_for_class(class),
             budgets: budget_for_class(class),

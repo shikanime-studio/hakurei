@@ -10,8 +10,9 @@
 - **Hakurei:** Shrine / boundary keepers — Neutral arbiters (Hakurei Shrine).
 - **Forest of Magic:** Magicians — Expansionist (Forest of Magic).
 - **Youkai Mountain:** Tengu / kappa / oni — Militant (Youkai Mountain).
-- **Misty Lake fairies:** Unaligned, and on nobody's side (Misty Lake). Not in
-  the code yet.
+- **Scarlet Devil Mansion:** Remilia's household, with Meiling at its gate.
+- **Unaligned:** On nobody's side. The fairies of Misty Lake, the residents of
+  the Netherworld and Former Hell, and Komachi.
 
 Relations: Forest of Magic ↔ Youkai Mountain are rivals; Hakurei is neutral (but
 Reimu resolves incidents between them).
@@ -44,9 +45,6 @@ Reimu resolves incidents between them).
 
 ### Cirno — class `Cirno`, unaligned fairy of Misty Lake
 
-The code still gives her the `Youkai Mountain` faction. That changes with the
-faction work.
-
 - **AP budget:** 7, **MP budget:** 6.
 - **Spellcard set:**
 
@@ -72,7 +70,20 @@ turns after it. The rest of her kits is in
 | 2, 3  | Divine Spear "Spear the Gungnir"    | Beam(12)  | 20     |
 | 4     | "Scarlet Gensokyo"                  | Radius(3) | 18     |
 
-## 4. Design notes
+## 4. Residents
+
+These opponents belong to no chapter of the story. Their cards, with names of
+our own, are in `hakurei-content/src/residents.rs`.
+
+| Opponent | Where           | How they fight                                      |
+| -------- | --------------- | --------------------------------------------------- |
+| Momiji   | Youkai Mountain | Runs a duelist down and stays next to them          |
+| Nitori   | Youkai Mountain | Keeps away, and declares a beam down the lane       |
+| Yuugi    | Former Hell     | Pulls people close, hits hard there; boss, 2 phases |
+| Parsee   | Former Hell     | Drains health and burns the ground people stand on  |
+| Komachi  | Muenzuka        | Decides the distance, then mows; boss, 3 phases     |
+
+## 5. Design notes
 
 - Cooldowns, beams and lingering zones come from the Dofus baseline (ADR-002).
   Declared cards and graze come from Touhou (ADR-0012).
