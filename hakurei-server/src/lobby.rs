@@ -20,13 +20,14 @@ use tonic::{Request, Response, Status};
 use crate::accounts::AccountStore;
 use crate::auth;
 use crate::battle::Battle;
-use crate::battles::Battles;
+use crate::battles::{Battles, Claim, Effect};
 use crate::cluster::{self, Cluster};
 use crate::groups::GroupStore;
 use crate::locations::LocationStore;
-use crate::post::Post;
 use crate::sheet::{CharacterSheet, SheetStore};
+use crate::social::Post;
 use crate::story::StoryStore;
+use crate::world::lobby_service_client::LobbyServiceClient;
 use crate::world::lobby_service_server::LobbyService;
 use crate::world::social_event::Event;
 use crate::world::{
@@ -119,18 +120,18 @@ impl LobbyService for LobbyServiceImpl {
         if let Some(id) = request.get_ref().battle_id {
             if let Some(peer) = self.cluster.peer_for(id, &request)? {
                 return cluster::answer(
-                    peer.lobby()
+                    LobbyServiceClient::new(peer.channel())
                         .list_characters(cluster::forward(request))
                         .await,
                 );
             }
-            let seats = self.battles.seats(id).await?;
             let view = self.battles.view(id).await?;
-            let world = &view.state.borrow().world;
-            taken = seats
+            let battle = view.state.borrow();
+            taken = battle
+                .seats
                 .iter()
                 .filter(|(_, seat)| seat.picked && seat.subject != caller)
-                .filter_map(|(entity, _)| world.entities.get(entity).map(|e| e.class))
+                .filter_map(|(entity, _)| battle.world.entities.get(entity).map(|e| e.class))
                 .collect();
         }
         let characters = ROSTER
@@ -153,7 +154,7 @@ impl LobbyService for LobbyServiceImpl {
             && let Some(peer) = self.cluster.peer_for(id, &request)?
         {
             return cluster::answer(
-                peer.lobby()
+                LobbyServiceClient::new(peer.channel())
                     .select_character(cluster::forward(request))
                     .await,
             );
@@ -177,11 +178,13 @@ impl LobbyService for LobbyServiceImpl {
 
         let (entity, battle_id) = match req.battle_id {
             Some(id) => {
-                let entity = self
-                    .battles
-                    .claim(id, subject.clone(), player, req.class, kit)
-                    .await?;
-                (entity, id)
+                let claim = Claim {
+                    subject: subject.clone(),
+                    player,
+                    class: req.class,
+                    kit,
+                };
+                (self.battles.ask(id, claim).await?, id)
             }
             None => {
                 let standing = self
@@ -218,6 +221,7 @@ impl LobbyService for LobbyServiceImpl {
                     .and(current_step(finished.as_deref()))
                     .map(|s| s.id.to_string());
                 battle.state.introduce(&subject, &player);
+                battle.state.encounter = at.is_some();
                 let called = if req.with_group && at.is_some() {
                     self.free_company(player.number)
                         .await
@@ -228,7 +232,7 @@ impl LobbyService for LobbyServiceImpl {
                 if !called.is_empty() {
                     battle.state.wait_for_group();
                 }
-                let id = self.battles.create(battle, at).await?;
+                let id = self.battles.create(battle, at.map(Effect::Started)).await?;
                 self.call(called).await;
                 (entity, id)
             }

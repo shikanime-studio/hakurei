@@ -14,14 +14,12 @@ use std::time::Duration;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use futures::Stream;
-use prost::Message as _;
+use prost::Message;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use sqlx::postgres::{PgListener, PgPoolOptions};
 use tokio::sync::{mpsc, watch};
 use tokio::task::AbortHandle;
-
-use crate::world::SocialEvent;
 
 /// Events that wait for a slow client. One that falls further behind is cut
 /// off, and has to listen again.
@@ -30,14 +28,27 @@ const WAITING: usize = 64;
 const CLIENTS_PER_PLAYER: usize = 4;
 const RETRY: Duration = Duration::from_secs(1);
 
-#[derive(Default)]
-struct Listeners {
+struct Listeners<E> {
     next_id: u64,
-    by_player: HashMap<i64, Vec<(u64, mpsc::Sender<SocialEvent>)>>,
+    by_player: HashMap<i64, Vec<(u64, mpsc::Sender<E>)>>,
 }
 
-impl Listeners {
-    fn deliver(&mut self, to: &[i64], event: &SocialEvent) {
+impl<E> Default for Listeners<E> {
+    fn default() -> Self {
+        Self {
+            next_id: 0,
+            by_player: HashMap::new(),
+        }
+    }
+}
+
+/// What can be sent: any Protobuf message.
+pub trait Event: Message + Default + Clone + 'static {}
+
+impl<E: Message + Default + Clone + 'static> Event for E {}
+
+impl<E: Event> Listeners<E> {
+    fn deliver(&mut self, to: &[i64], event: &E) {
         for player in to {
             if let Some(clients) = self.by_player.get_mut(player) {
                 clients.retain(|(_, client)| client.try_send(event.clone()).is_ok());
@@ -46,18 +57,27 @@ impl Listeners {
     }
 }
 
-type Shared = Arc<Mutex<Listeners>>;
+type Shared<E> = Arc<Mutex<Listeners<E>>>;
 
 /// The post office. Clones share it.
-#[derive(Clone)]
-pub struct Post {
-    listeners: Shared,
+pub struct Post<E> {
+    listeners: Shared<E>,
     line: Option<Arc<Line>>,
+}
+
+impl<E> Clone for Post<E> {
+    fn clone(&self) -> Self {
+        Self {
+            listeners: self.listeners.clone(),
+            line: self.line.clone(),
+        }
+    }
 }
 
 /// The connection to the other servers.
 struct Line {
     pool: PgPool,
+    topic: &'static str,
     /// The notification channel, once this server hears it.
     channel: watch::Receiver<Option<String>>,
     task: AbortHandle,
@@ -73,25 +93,26 @@ impl Drop for Line {
 #[derive(Serialize, Deserialize)]
 struct Letter {
     to: Vec<i64>,
-    /// The encoded [`SocialEvent`]. A server that does not know its kind yet
+    /// The encoded event. A server that does not know its kind yet
     /// still passes it on.
     event: String,
 }
 
-impl Post {
-    /// Must run inside a Tokio runtime. Without a pool, only players of this
-    /// server hear each other.
-    pub fn new(pool: Option<PgPool>) -> Self {
-        let listeners = Shared::default();
+impl<E: Event> Post<E> {
+    /// Events of different types need different topics. Must run inside a Tokio
+    /// runtime. Without a pool, only players of this server hear each other.
+    pub fn new(pool: Option<PgPool>, topic: &'static str) -> Self {
+        let listeners = Shared::<E>::default();
         let line = pool.map(|pool| {
             let (heard, channel) = watch::channel(None);
             // Listening holds a connection for good, so it has its own.
             let own = PgPoolOptions::new()
                 .max_connections(1)
                 .connect_lazy_with((*pool.connect_options()).clone());
-            let task = tokio::spawn(receive(own, listeners.clone(), heard)).abort_handle();
+            let task = tokio::spawn(receive(own, topic, listeners.clone(), heard)).abort_handle();
             Arc::new(Line {
                 pool,
+                topic,
                 channel,
                 task,
             })
@@ -100,14 +121,15 @@ impl Post {
     }
 
     /// Show `event` to these players, if they are listening anywhere.
-    pub async fn send(&self, to: Vec<i64>, event: &SocialEvent) -> Result<(), sqlx::Error> {
+    pub async fn send(&self, to: Vec<i64>, event: &E) -> Result<(), sqlx::Error> {
         let Some(line) = &self.line else {
             self.listeners.lock().unwrap().deliver(&to, event);
             return Ok(());
         };
         let event = BASE64.encode(event.encode_to_vec());
         let letter = serde_json::to_string(&Letter { to, event }).expect("plain data");
-        sqlx::query("SELECT pg_notify('social_' || current_schema(), $1)")
+        sqlx::query("SELECT pg_notify($1 || '_' || current_schema(), $2)")
+            .bind(line.topic)
             .bind(letter)
             .execute(&line.pool)
             .await?;
@@ -116,7 +138,7 @@ impl Post {
 
     /// Everything sent to `player` from now on. Resolves once this server
     /// hears the others.
-    pub async fn listen(&self, player: i64) -> Listening {
+    pub async fn listen(&self, player: i64) -> Listening<E> {
         if let Some(line) = &self.line {
             let _ = line.channel.clone().wait_for(Option::is_some).await;
         }
@@ -139,9 +161,14 @@ impl Post {
 }
 
 /// Deliver what any server sends, until the task is stopped.
-async fn receive(pool: PgPool, listeners: Shared, heard: watch::Sender<Option<String>>) {
+async fn receive<E: Event>(
+    pool: PgPool,
+    topic: &'static str,
+    listeners: Shared<E>,
+    heard: watch::Sender<Option<String>>,
+) {
     loop {
-        let e = match receive_until_failure(&pool, &listeners, &heard).await {
+        let e = match receive_until_failure(&pool, topic, &listeners, &heard).await {
             Ok(never) => match never {},
             Err(e) => e,
         };
@@ -150,14 +177,16 @@ async fn receive(pool: PgPool, listeners: Shared, heard: watch::Sender<Option<St
     }
 }
 
-async fn receive_until_failure(
+async fn receive_until_failure<E: Event>(
     pool: &PgPool,
-    listeners: &Shared,
+    topic: &str,
+    listeners: &Shared<E>,
     heard: &watch::Sender<Option<String>>,
 ) -> Result<std::convert::Infallible, sqlx::Error> {
     // Notifications reach the whole database, so servers with tables in
     // different schemas need different channels.
-    let channel: String = sqlx::query_scalar("SELECT 'social_' || current_schema()")
+    let channel: String = sqlx::query_scalar("SELECT $1 || '_' || current_schema()")
+        .bind(topic)
         .fetch_one(pool)
         .await?;
     let mut line = PgListener::connect_with(pool).await?;
@@ -169,7 +198,7 @@ async fn receive_until_failure(
         let letter = serde_json::from_str::<Letter>(notification.payload()).ok();
         let opened = letter.and_then(|Letter { to, event }| {
             let event = BASE64.decode(event).ok()?;
-            Some((to, SocialEvent::decode(&*event).ok()?))
+            Some((to, E::decode(&*event).ok()?))
         });
         match opened {
             Some((to, event)) => listeners.lock().unwrap().deliver(&to, &event),
@@ -179,22 +208,22 @@ async fn receive_until_failure(
 }
 
 /// The events of one client. Dropping it ends the listening.
-pub struct Listening {
-    listeners: Shared,
+pub struct Listening<E> {
+    listeners: Shared<E>,
     player: i64,
     id: u64,
-    events: mpsc::Receiver<SocialEvent>,
+    events: mpsc::Receiver<E>,
 }
 
-impl Stream for Listening {
-    type Item = SocialEvent;
+impl<E> Stream for Listening<E> {
+    type Item = E;
 
-    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<SocialEvent>> {
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<E>> {
         self.events.poll_recv(cx)
     }
 }
 
-impl Drop for Listening {
+impl<E> Drop for Listening<E> {
     fn drop(&mut self) {
         let mut listeners = self.listeners.lock().unwrap();
         if let Some(clients) = listeners.by_player.get_mut(&self.player) {
@@ -213,8 +242,8 @@ mod tests {
 
     #[tokio::test]
     async fn clients_come_and_go() {
-        let post = Post::new(None);
-        let event = SocialEvent::default();
+        let post = Post::new(None, "test");
+        let event = String::from("hello");
         let mut first = post.listen(1).await;
         let mut others = Vec::new();
         for _ in 0..CLIENTS_PER_PLAYER {

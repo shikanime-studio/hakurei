@@ -40,20 +40,6 @@ pub struct TransportGuard {
 }
 
 impl TransportGuard {
-    /// Build from env (`HAKUREI_MAX_CONCURRENT`, `HAKUREI_RATE_PER_SEC`) with
-    /// the defaults above when unset or unparsable.
-    pub fn from_env() -> Self {
-        let max_concurrent = std::env::var("HAKUREI_MAX_CONCURRENT")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(DEFAULT_MAX_CONCURRENT);
-        let rate_per_sec = std::env::var("HAKUREI_RATE_PER_SEC")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(DEFAULT_RATE_PER_SEC);
-        Self::new(max_concurrent, rate_per_sec)
-    }
-
     pub fn new(max_concurrent: u32, rate_per_sec: u32) -> Self {
         Self {
             max_concurrent,

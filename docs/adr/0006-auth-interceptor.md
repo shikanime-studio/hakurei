@@ -14,7 +14,7 @@ each RPC handler invites drift — one unguarded method leaks the whole sim.
 ## Decision
 
 Enforce authentication once, at the transport layer: a Tonic interceptor
-(`AuthInterceptor`, `hakurei-server/src/bootstrap.rs`) validates the OIDC bearer
+(`Gate`, `hakurei-gameserver/src/serve.rs`) validates the OIDC bearer
 token (JWKS via `auth.rs`) on every call before it reaches a handler. Handlers
 receive the verified subject as request metadata (`auth::require_subject`) and
 perform only _authorization_ (ownership checks). Dev mode (`SSO_ISSUER_URL`

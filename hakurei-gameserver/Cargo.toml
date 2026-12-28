@@ -1,0 +1,42 @@
+[package]
+name = "hakurei-gameserver"
+description = "SDK for authoritative multiplayer servers: saved rooms, one owner each, on any number of nodes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Nothing here may depend on another crate of this workspace: the SDK knows no
+# game (ADR-0015).
+[dependencies]
+base64.workspace = true
+futures.workspace = true
+# rust_crypto: pure-Rust provider, portable to windows-gnu where the default
+# aws-lc-rs build breaks (jsonwebtoken requires exactly one provider).
+jsonwebtoken = { version = "12", features = ["rust_crypto"] }
+kameo.workspace = true
+opentelemetry = "0.32.0"
+opentelemetry-otlp = { version = "0.32.0", features = ["metrics"] }
+opentelemetry_sdk = { version = "0.32.1", features = ["rt-tokio"] }
+prost.workspace = true
+rand = "0.10"
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx = { version = "0.8", features = ["runtime-tokio", "postgres", "json"] }
+tokio = { workspace = true, features = [
+  "macros",
+  "net",
+  "rt-multi-thread",
+  "sync",
+  "time",
+] }
+tokio-stream = { workspace = true, features = ["net", "sync"] }
+# #211: TLS transport (rustls + ring provider; ring is already in the tree and
+# builds cleanly on the windows-gnu cross target).
+tonic = { workspace = true, features = ["tls-ring"] }
+tracing = "0.1.44"
+tracing-opentelemetry = "0.33.0"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+
+[dev-dependencies]
+rsa = "0.10"
