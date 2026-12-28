@@ -82,6 +82,8 @@ async fn record(
 
 async fn play_the_story(server: ServerState, store: BattleStore) {
     let me = player("reader");
+    // Joining a battle creates the account, but `record` skips joining.
+    server.accounts.get_or_create(&me).await.unwrap();
     assert_eq!(finished(&server, &me).await, None);
     let mut last = None;
     for step in STEPS {

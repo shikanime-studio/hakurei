@@ -6,14 +6,14 @@
 
 use hakurei_core::world::scenario::{Scenario, Spawn};
 use hakurei_core::world::{
-    CIRNO, FACTION_FOREST, FACTION_HAKUREI, FACTION_MOUNTAIN, FACTION_SDM, MARISA, REIMU, REMILIA,
+    CIRNO, FACTION_FOREST, FACTION_HAKUREI, FACTION_SDM, FACTION_UNALIGNED, MARISA, REIMU, REMILIA,
 };
 
 /// The default 2v2 skirmish — parity with the historical hardcoded seed.
 pub fn skirmish() -> Scenario {
     Scenario {
         name: "skirmish",
-        description: "2v2: Hakurei + Forest of Magic vs two Youkai Mountain Cirnos",
+        description: "2v2: Hakurei + Forest of Magic vs two ice fairies",
         width: 10,
         height: 10,
         spawns: vec![
@@ -34,14 +34,14 @@ pub fn skirmish() -> Scenario {
             Spawn {
                 id: 2,
                 class: CIRNO,
-                faction: FACTION_MOUNTAIN,
+                faction: FACTION_UNALIGNED,
                 pos: (8, 8),
                 hp_override: None,
             },
             Spawn {
                 id: 3,
                 class: CIRNO,
-                faction: FACTION_MOUNTAIN,
+                faction: FACTION_UNALIGNED,
                 pos: (7, 9),
                 hp_override: None,
             },
@@ -75,14 +75,14 @@ pub fn misty_lake() -> Scenario {
             Spawn {
                 id: 2,
                 class: CIRNO,
-                faction: FACTION_MOUNTAIN,
+                faction: FACTION_UNALIGNED,
                 pos: (9, 2),
                 hp_override: None,
             },
             Spawn {
                 id: 3,
                 class: CIRNO,
-                faction: FACTION_MOUNTAIN,
+                faction: FACTION_UNALIGNED,
                 pos: (10, 5),
                 hp_override: None,
             },
@@ -191,6 +191,9 @@ pub fn all_scenarios() -> Vec<Scenario> {
         crate::meiling::sdm_front_garden(),
         crate::netherworld::netherworld_steps(),
         crate::netherworld::netherworld_boss(),
+        crate::residents::mountain_patrol(),
+        crate::residents::former_hell(),
+        crate::residents::muenzuka(),
     ]
 }
 
@@ -214,7 +217,7 @@ pub fn scenario_story(name: &str) -> Option<(&'static str, &'static str)> {
             "The forest exhales. The incident is recorded at the shrine.",
         ),
         "misty_lake" => (
-            "Mist rolls off the lake at dusk, and something in the mist is not a fairy. Youkai Mountain's scouts are here.",
+            "Mist rolls off the lake at dusk, and something in the mist is colder than the water. The fairies of the lake want it to themselves.",
             "The mist thins. The lake keeps its secret — for now.",
         ),
         "scarlet_devil_mansion" => (
@@ -236,6 +239,18 @@ pub fn scenario_story(name: &str) -> Option<(&'static str, &'static str)> {
         "netherworld_boss" => (
             "Lanterns sway under a cherry tree that never blooms. Its mistress has saved you a seat.",
             "The lanterns burn low. The mistress of the tree asks whether you will stay for supper.",
+        ),
+        "mountain_patrol" => (
+            "A wolf tengu and a kappa look up from a very long game of shogi. Visitors need a permit, and neither of them has seen yours.",
+            "The patrol lets you pass, on one condition: nobody is to touch the board.",
+        ),
+        "former_hell" => (
+            "The street goes quiet, then very loud. An oni sets down her bottle, keeps her cup, and asks who is first.",
+            "The oni laughs until the lanterns shake, and pours you a drink. She has still not spilled a drop.",
+        ),
+        "muenzuka" => (
+            "The ferrywoman opens one eye among the spider lilies. The river is as wide as she says it is, and so is the field.",
+            "She lies back down in the flowers. Your turn on the ferry, she says, is a long way off yet.",
         ),
         _ => return None,
     })

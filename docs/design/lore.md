@@ -105,9 +105,8 @@ Introduced-in column cites the game whose plot establishes the location
   canon; a TH06 stage boss). Star of _Fairy Wars_ (TH12.8), where she is the
   sole playable character with "the unique ability to **freeze bullets
   mid-air**" [W1]; also playable in TH09/TH12.3+. Famously the "strongest" (⑨)
-  despite being a minor fairy. Faction: the unaligned fairies of Misty Lake. The
-  code still puts her in Youkai Mountain. Spellcard flavor: freeze / area
-  control.
+  despite being a minor fairy. Faction: the unaligned fairies of Misty Lake.
+  Spellcard flavor: freeze / area control.
 
 ### Future class candidates (recurring figures, verified in [W1])
 

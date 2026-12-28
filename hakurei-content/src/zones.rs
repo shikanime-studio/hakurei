@@ -509,7 +509,7 @@ pub const ZONES: &[Zone] = &[
             "^.o......~~~,....^",
             "^....~~~~~.,,,,,,,",
             "^.~~~~.....,....^^",
-            "^^~~.......,..^^^^",
+            "^^~~....o..,..^^^^",
             "^^^^^^^^^^^,^^^^^^",
         ],
         places: &[
@@ -533,6 +533,15 @@ pub const ZONES: &[Zone] = &[
                 pos: (2, 9),
                 kind: PlaceKind::Person,
                 about: "A kappa engineer, waist-deep in a machine that is waist-deep in the river.",
+            },
+            Place {
+                id: "mountain_patrol",
+                name: "Momiji Inubashiri",
+                pos: (8, 12),
+                kind: PlaceKind::Encounter {
+                    scenario: "mountain_patrol",
+                },
+                about: "The wolf tengu smelled you two bends ago. She will let you up the mountain after a duel, or after three forms.",
             },
         ],
     },
@@ -591,7 +600,7 @@ pub const ZONES: &[Zone] = &[
     Zone {
         id: "netherworld",
         name: "Netherworld",
-        role: ZoneRole::Planned,
+        role: ZoneRole::Pve,
         source: "TH07",
         about: "The garden of the dead is quiet, polite, and always a little too cold.",
         origin: (42, 87),
@@ -635,7 +644,7 @@ pub const ZONES: &[Zone] = &[
     Zone {
         id: "former_hell",
         name: "Former Hell",
-        role: ZoneRole::Planned,
+        role: ZoneRole::Pve,
         source: "TH11",
         about: "Hell moved out to save money. The oni moved in and opened bars.",
         origin: (34, 56),
@@ -650,7 +659,7 @@ pub const ZONES: &[Zone] = &[
             "^..##.o..,..##...^",
             "^........,.......^",
             "^~~~~~~~~=~~~~~~~^",
-            "^........,.......^",
+            "^........,..o....^",
             "^.##.....,....##.^",
             "^.##..,,,,,,..##.^",
             "^.....,....,.....^",
@@ -664,8 +673,17 @@ pub const ZONES: &[Zone] = &[
                 id: "hell_yuugi",
                 name: "Yuugi Hoshiguma",
                 pos: (6, 3),
-                kind: PlaceKind::Person,
+                kind: PlaceKind::Encounter {
+                    scenario: "former_hell",
+                },
                 about: "The oni fights with a full cup in one hand. She has not spilled it yet.",
+            },
+            Place {
+                id: "hell_parsee",
+                name: "Parsee Mizuhashi",
+                pos: (12, 6),
+                kind: PlaceKind::Person,
+                about: "She keeps the bridge and envies everybody who gets to leave it. You had a nice walk, she supposes.",
             },
             Place {
                 id: "hell_satori",
@@ -679,7 +697,7 @@ pub const ZONES: &[Zone] = &[
     Zone {
         id: "muenzuka",
         name: "Muenzuka",
-        role: ZoneRole::Planned,
+        role: ZoneRole::Pve,
         source: "TH09",
         about: "Red spider lilies grow over the graves of those whom nobody remembers. The river begins here.",
         origin: (126, 107),
@@ -715,7 +733,9 @@ pub const ZONES: &[Zone] = &[
                 id: "muenzuka_ferry",
                 name: "Komachi Onozuka",
                 pos: (14, 9),
-                kind: PlaceKind::Person,
+                kind: PlaceKind::Encounter {
+                    scenario: "muenzuka",
+                },
                 about: "The ferrywoman of the Sanzu River is on a break. The break began in spring.",
             },
         ],

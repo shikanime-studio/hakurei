@@ -9,7 +9,7 @@ use gpui::{
     Animation, AnimationExt, Bounds, IntoElement, ParentElement, PathBuilder, Pixels, Point,
     Styled, Window, canvas, div, point, px, rgba,
 };
-use hakurei_content::{MEILING, YOUMU, YUYUKO};
+use hakurei_content::{KOMACHI, MEILING, MOMIJI, NITORI, PARSEE, YOUMU, YUUGI, YUYUKO};
 use hakurei_core::world::character::{CIRNO, ClassId, MARISA, REIMU, REMILIA};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +42,11 @@ pub fn style(class: ClassId) -> Style {
         MEILING => (Shape::Drop, 0xf08a2c),
         YOUMU => (Shape::Blade, 0x4fae86),
         YUYUKO => (Shape::Butterfly, 0xe98bb8),
+        MOMIJI => (Shape::Blade, 0x8c94a6),
+        NITORI => (Shape::Drop, 0x2f86c8),
+        YUUGI => (Shape::Orb, 0xe0662f),
+        PARSEE => (Shape::Petal, 0x3fa85a),
+        KOMACHI => (Shape::Orb, 0xd0a23a),
         _ => (Shape::Orb, 0x9a5fd0),
     };
     Style { shape, color }
