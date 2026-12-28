@@ -1,7 +1,7 @@
 //! Artwork compiled into the binary, so an installed client needs no asset
 //! directory next to it. Sources and licenses: docs/design/asset-sources.md.
 //!
-//! Figures and backdrops are SVGs, drawn here instead of through gpui's `img`:
+//! The pictures of people are in `people`. Backdrops are SVGs, drawn here instead of through gpui's `img`:
 //! gpui 0.2 swaps red and blue in an embedded SVG, and always draws it at its
 //! natural size.
 
@@ -14,17 +14,13 @@ use hakurei_content::{KOMACHI, MEILING, MOMIJI, NITORI, PARSEE, YOUMU, YUUGI, YU
 use hakurei_core::world::character::{CIRNO, ClassId, MARISA, REIMU, REMILIA};
 use resvg::{tiny_skia, usvg};
 
+use crate::people;
+
 macro_rules! svgs {
     ($dir:literal: $($name:literal),* $(,)?) => {
         &[$(($name, include_str!(concat!("../assets/", $dir, "/", $name, ".svg")))),*]
     };
 }
-
-const FIGURES: &[(&str, &str)] = svgs!("figures":
-    "akyuu", "alice", "aya", "cirno", "fairy", "keine", "komachi", "marisa",
-    "meiling", "mokou", "momiji", "nitori", "parsee", "patchouli", "reimu", "remilia", "sakuya",
-    "sanae", "satori", "youmu", "yuugi", "yuyuko",
-);
 
 const BACKDROPS: &[(&str, &str)] = svgs!("backdrops":
     "title", "hakurei_shrine", "human_village", "forest_of_magic",
@@ -97,12 +93,7 @@ fn load(
 /// A standing character by lower-case given name (3:4, feet at the bottom
 /// centre), to be shown `height` logical pixels tall.
 pub fn figure(name: &str, height: f32) -> Option<Arc<RenderImage>> {
-    load(FIGURES, name, pixels(height))
-}
-
-/// The drawing of a character, to be made into pixel art.
-pub fn figure_svg(name: &str) -> Option<(&'static str, &'static str)> {
-    FIGURES.iter().find(|(n, _)| *n == name).copied()
+    people::portrait(name, pixels(height))
 }
 
 /// How many pixels tall to draw what is shown `height` logical pixels tall.
@@ -162,7 +153,7 @@ mod tests {
 
     #[test]
     fn every_embedded_svg_can_be_drawn() {
-        for (name, svg) in FIGURES.iter().chain(BACKDROPS) {
+        for (name, svg) in BACKDROPS {
             assert!(draw(svg, 64).is_some(), "{name}");
         }
     }
@@ -178,7 +169,11 @@ mod tests {
     fn every_class_in_a_battle_has_a_figure() {
         for scenario in hakurei_content::all_scenarios() {
             for unit in &scenario.spawns {
-                assert!(class_name(unit.class).is_some(), "{}", unit.class);
+                assert!(
+                    class_name(unit.class).is_some_and(people::known),
+                    "{}",
+                    unit.class
+                );
             }
         }
     }

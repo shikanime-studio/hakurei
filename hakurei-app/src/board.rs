@@ -33,9 +33,14 @@ impl Board {
 
     /// Centre of a cell in board pixels.
     pub fn center(&self, x: i32, y: i32) -> (f32, f32) {
+        self.middle((x as f32, y as f32))
+    }
+
+    /// The same for somebody on the way between cells.
+    pub fn middle(&self, (x, y): (f32, f32)) -> (f32, f32) {
         (
-            (x - y + self.height) as f32 * self.tile_w / 2.0,
-            (x + y + 1) as f32 * self.tile_h() / 2.0,
+            (x - y + self.height as f32) * self.tile_w / 2.0,
+            (x + y + 1.0) * self.tile_h() / 2.0,
         )
     }
 

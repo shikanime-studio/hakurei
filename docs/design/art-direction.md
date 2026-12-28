@@ -1,7 +1,8 @@
 # Art Direction
 
 How Hakurei looks and feels. The code is in `hakurei-app/src/theme.rs` (colours,
-type, buttons, cards), `art.rs` (figures and backdrops) and `danmaku.rs`.
+type, buttons, cards), `people.rs`, `plants.rs`, `scenery.rs`, `art.rs`
+(backdrops) and `danmaku.rs`.
 
 ## Idea
 
@@ -20,9 +21,12 @@ look at.
   decorate, but never carries meaning that is not also in English.
 - **Every zone has its own view and ground**, tied to its incident: scarlet dusk
   at the mansion, pale cherry and snow in the Netherworld.
-- **Flat shapes, one ink outline, one shade.** Figures are chibi, 3:4, with the
-  feet at the bottom centre. Backdrops have no outline, so figures stand out.
-  Bands of mist, as on painted screens, tie the backdrops together.
+- **Grown, not cute.** People have natural proportions, about six heads tall, with
+  small faces. Colours are those of cloth and leaves outdoors, never pure.
+- **Nothing is even.** Trees, rocks and the ends of roads are irregular, and no
+  two next to each other look the same.
+- **Backdrops are flat shapes without an outline.** Bands of mist, as on painted
+  screens, tie them together.
 
 ## Pixel art in a lit scene
 
@@ -31,7 +35,10 @@ the middle and out of focus near and far. The idea is known from HD-2D games. No
 art, layout or effect is taken from one.
 
 - **One pixel of art is one map unit**, for people, plants and buildings alike.
-  `diorama.rs` makes pixel art of our own SVGs, so there is one source for each.
+  People and plants are renders of our own small models. `diorama.rs` makes pixel
+  art of our own SVGs for buildings and landmarks.
+- **People turn.** Each has eight sides and a walk. They look where they walk, at
+  the target of their card, and at a player who comes near.
 - **The light comes from the upper left.** Its side gets a bright rim, the other
   side a dark one, and shadows fall to the lower right.
 - **Every region has its own light, shade and motes** (`diorama::mood`): a low sun
@@ -62,8 +69,8 @@ no figure. The quest line on top of the world is night with the chapter in gold.
   can walk.
 - **Other players are travellers** in a straw hat and a robe of their own colour,
   so that nobody is taken for a character of the story.
-- `scenery.rs` draws plants, rocks, buildings and landmarks as pictures, once for
-  each region.
+- `plants.rs` gives the plants, rocks and grass the colours of each region.
+  `scenery.rs` draws buildings and landmarks as pictures, once for each region.
   A picture paints much faster than the shapes it is made of.
 
 ## Danmaku

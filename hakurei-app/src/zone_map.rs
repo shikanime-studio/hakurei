@@ -20,6 +20,7 @@ use hakurei_content::{Place, PlaceKind, SHRINE_CELL, ZONES, Zone, land};
 use hakurei_core::world::grid::{Coord, chebyshev};
 use tokio::sync::mpsc;
 
+use crate::people::{Facing, Pose};
 use crate::world_link::{WorldCommand, WorldUpdate};
 use crate::zone_art::{self, Figure, Look, View};
 use crate::{art, theme};
@@ -45,6 +46,8 @@ struct Walker {
     /// From where they were to where they are going.
     path: Vec<Coord>,
     since: Instant,
+    /// Where they looked before this path.
+    before: Facing,
 }
 
 impl Walker {
@@ -52,7 +55,17 @@ impl Walker {
         Self {
             path: vec![cell],
             since: now,
+            before: Facing::DownRight,
         }
+    }
+
+    /// Suddenly somewhere else, still looking the same way.
+    fn put(&mut self, cell: Coord, now: Instant) {
+        let before = self.pose(now).facing;
+        *self = Self {
+            before,
+            ..Self::at(cell, now)
+        };
     }
 
     /// The step they are on, and how much of it is done.
@@ -70,9 +83,20 @@ impl Walker {
         self.step(now).0 + 1 < self.path.len()
     }
 
-    /// How far the step they are on lifts them off the ground.
-    fn hop(&self, now: Instant) -> f32 {
-        (self.step(now).1 * std::f32::consts::PI).sin() * 4.0
+    /// They look where they walk, and after it where they came to a stop.
+    fn pose(&self, now: Instant) -> Pose {
+        let (i, done) = self.step(now);
+        let i = i.min(self.path.len().saturating_sub(2));
+        let facing = match self.path[i..] {
+            [from, to, ..] => Facing::towards((from.x, from.y), (to.x, to.y)),
+            _ => None,
+        };
+        let facing = facing.unwrap_or(self.before);
+        if self.walking(now) {
+            Pose::walking(facing, i as f32 + done)
+        } else {
+            Pose::standing(facing)
+        }
     }
 
     fn position(&self, now: Instant) -> (f32, f32) {
@@ -95,6 +119,7 @@ impl Walker {
 
     /// Continue along `route`, which starts after `next_cell`.
     fn walk(&mut self, route: Vec<Coord>, now: Instant) {
+        self.before = self.pose(now).facing;
         let (i, done) = self.step(now);
         let mut path = vec![self.path[i]];
         path.extend(self.path.get(i + 1));
@@ -272,7 +297,7 @@ impl ZoneMap {
                 if !self.offline && self.me.walking(now) {
                     // Nobody saves the steps they take now.
                     self.heading = Some(self.me.goal());
-                    self.me = Walker::at(self.me.next_cell(now), now);
+                    self.me.put(self.me.next_cell(now), now);
                     self.told = 0;
                 }
                 self.offline = true;
@@ -309,7 +334,7 @@ impl ZoneMap {
             self.notice = Some(("You wake up at the shrine.".into(), now));
         }
         self.arrived = true;
-        self.me = Walker::at(cell, now);
+        self.me.put(cell, now);
         self.told = 0;
         self.hover = None;
     }
@@ -324,7 +349,7 @@ impl ZoneMap {
                     if walker.goal() != cell {
                         match land().path(walker.next_cell(now), cell, STRIDE) {
                             Some(route) => walker.walk(route, now),
-                            None => walker = Walker::at(cell, now),
+                            None => walker.put(cell, now),
                         }
                     }
                     walker
@@ -605,14 +630,14 @@ impl Render for ZoneMap {
 
         let mut figures = vec![Figure {
             at: self.me.position(now),
-            hop: self.me.hop(now),
+            pose: self.me.pose(now),
             look: self.look,
             name: None,
             own: true,
         }];
         figures.extend(self.others.iter().map(|(name, walker)| Figure {
             at: walker.position(now),
-            hop: walker.hop(now),
+            pose: walker.pose(now),
             look: Look::of_player(name),
             name: Some(name.clone().into()),
             own: false,
