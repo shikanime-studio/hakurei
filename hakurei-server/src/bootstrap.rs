@@ -22,11 +22,14 @@ use crate::cluster::Cluster;
 use crate::lobby::LobbyServiceImpl;
 use crate::locations::LocationStore;
 use crate::overworld::OverworldServiceImpl;
+use crate::post::Post;
 use crate::sheet::SheetStore;
+use crate::social::{Patience, SocialServiceImpl};
 use crate::story::{StoryServiceImpl, StoryStore};
 use crate::world::battle_service_server::BattleServiceServer;
 use crate::world::lobby_service_server::LobbyServiceServer;
 use crate::world::overworld_service_server::OverworldServiceServer;
+use crate::world::social_service_server::SocialServiceServer;
 use crate::world::story_service_server::StoryServiceServer;
 
 /// Pause before the server plays a turn, unless `HAKUREI_AI_PACE_MS` is set.
@@ -41,6 +44,8 @@ pub struct ServerState {
     pub story: StoryStore,
     pub accounts: AccountStore,
     pub locations: LocationStore,
+    pub post: Post,
+    pub patience: Patience,
     pub practice_scenario: Option<String>,
 }
 
@@ -87,8 +92,10 @@ impl ServerState {
             cluster,
             sheets,
             story,
-            accounts: AccountStore::new(pool),
+            accounts: AccountStore::new(pool.clone()),
             locations,
+            post: Post::new(pool),
+            patience: Patience::default(),
             practice_scenario: None,
         }
     }
@@ -113,6 +120,7 @@ impl ServerState {
     pub fn overworld_service(&self) -> OverworldServiceImpl {
         OverworldServiceImpl {
             locations: self.locations.clone(),
+            accounts: self.accounts.clone(),
         }
     }
 
@@ -125,6 +133,16 @@ impl ServerState {
             story: self.story.clone(),
             locations: self.locations.clone(),
             practice_scenario: self.practice_scenario.clone(),
+        }
+    }
+
+    pub fn social_service(&self) -> SocialServiceImpl {
+        SocialServiceImpl {
+            accounts: self.accounts.clone(),
+            locations: self.locations.clone(),
+            post: self.post.clone(),
+            cluster: self.cluster.clone(),
+            patience: self.patience.clone(),
         }
     }
 
@@ -156,6 +174,7 @@ pub struct Services {
     pub battle: Guarded<BattleServiceServer<BattleServiceImpl>>,
     pub lobby: Guarded<LobbyServiceServer<LobbyServiceImpl>>,
     pub overworld: Guarded<OverworldServiceServer<OverworldServiceImpl>>,
+    pub social: Guarded<SocialServiceServer<SocialServiceImpl>>,
     pub story: Guarded<StoryServiceServer<StoryServiceImpl>>,
 }
 
@@ -196,6 +215,12 @@ pub async fn services(state: &ServerState) -> Result<Services, String> {
                 .max_encoding_message_size(encode),
             interceptor.clone(),
         ),
+        social: InterceptedService::new(
+            SocialServiceServer::new(state.social_service())
+                .max_decoding_message_size(decode)
+                .max_encoding_message_size(encode),
+            interceptor.clone(),
+        ),
         story: InterceptedService::new(
             StoryServiceServer::new(state.story_service())
                 .max_decoding_message_size(decode)
@@ -223,6 +248,7 @@ pub async fn serve(
         .add_service(services.battle)
         .add_service(services.lobby)
         .add_service(services.overworld)
+        .add_service(services.social)
         .add_service(services.story)
         .serve_with_incoming_shutdown(TcpListenerStream::new(listener), state.cluster.stopped());
     let mut serving = pin!(serving);

@@ -27,13 +27,13 @@ fn cell(location: &Location) -> (i32, i32) {
     (cell.x, cell.y)
 }
 
-async fn others(server: &ServerState, subject: &str) -> Vec<(String, (i32, i32))> {
+async fn others(server: &ServerState, subject: &str) -> Vec<(u64, (i32, i32))> {
     let request = req(subject, LookAroundRequest {});
     let roster = server.overworld_service().look_around(request).await;
     let others = roster.unwrap().into_inner().others;
     let seen = |o: hakurei_server::world::Occupant| {
         let cell = o.cell.unwrap();
-        (o.subject, (cell.x, cell.y))
+        (o.player.unwrap().number, (cell.x, cell.y))
     };
     others.into_iter().map(seen).collect()
 }
@@ -100,19 +100,33 @@ async fn company(server: ServerState) {
         walk(&server, &a, *target).await.unwrap();
         walk(&server, &b, *target).await.unwrap();
     }
-    others(&server, &a).await;
+    let number = async |subject: &str| {
+        let player = server.accounts.get_or_create(subject).await;
+        player.unwrap().number as u64
+    };
+    let (a_number, b_number) = (number(&a).await, number(&b).await);
     let there = walk(&server, &b, way[border]).await.unwrap();
     assert_ne!(there.zone_id, location(&server, &a).await.zone_id);
     let seen = others(&server, &a).await;
-    assert!(seen.contains(&(b.clone(), way[border])), "{seen:?}");
+    assert!(seen.contains(&(b_number, way[border])), "{seen:?}");
     assert!(
-        seen.iter().all(|(name, _)| *name != a),
+        seen.iter().all(|(player, _)| *player != a_number),
         "nobody sees double"
     );
 
     walk_to(&server, &b, "mansion_gate").await;
-    assert!(others(&server, &a).await.iter().all(|(name, _)| *name != b));
-    assert!(others(&server, &b).await.iter().all(|(name, _)| *name != a));
+    assert!(
+        others(&server, &a)
+            .await
+            .iter()
+            .all(|(player, _)| *player != b_number)
+    );
+    assert!(
+        others(&server, &b)
+            .await
+            .iter()
+            .all(|(player, _)| *player != a_number)
+    );
 }
 
 /// Walks of one player that arrive together each start where the last ended:

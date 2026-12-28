@@ -767,7 +767,7 @@ impl Render for BattleScreen {
         // The light and the air are never still.
         window.request_animation_frame();
         let view = window.viewport_size();
-        let figure_room = 60.0;
+        let figure_room = 84.0;
         let board = Board::fit(
             world.width,
             world.height,
