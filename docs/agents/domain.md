@@ -59,6 +59,8 @@ Architecture decisions are recorded as individual files under `docs/adr/`:
   and how it moves.
 - `docs/adr/0012-declared-spellcards.md` — ADR-0012: declared spellcards, graze
   and cooldowns
+- `docs/adr/0013-pure-battle-core.md` — ADR-0013: the battle simulation stays a
+  pure function, without Bevy or an ECS
 
 Kameo, Tonic and sqlx are all in use. The early rule that kept them out until
 the simulation was proven no longer applies.
