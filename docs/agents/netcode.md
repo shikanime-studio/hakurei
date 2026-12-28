@@ -9,7 +9,7 @@ are in ADR-0007.
 
 - gRPC over HTTP/2 with Tonic, plaintext or TLS
   ([transport-tls.md](../transport-tls.md)).
-- Three services share one address and one interceptor.
+- All services share one address and one interceptor.
 - Messages are limited to 4 MiB in each direction.
 - Clients receive full `World` snapshots. No event type is on the wire.
 
@@ -81,6 +81,28 @@ server without a database.
 The server itself brings players back to the shrine when they lose a battle.
 Clients see that in the next answer to `LookAround`.
 
+## `SocialService`
+
+| RPC          | Purpose                                                       |
+| ------------ | ------------------------------------------------------------- |
+| `GetProfile` | Return the caller's number and name                           |
+| `Rename`     | Choose a name; `ALREADY_EXISTS` if somebody has it            |
+| `Say`        | Speak to everyone in sight, or whisper to one player by name  |
+| `Listen`     | Stream what reaches the caller from now on, on any server     |
+
+Players know each other by number and name. The number never changes; a name is
+unique without regard to case. Until they choose one, players are called
+`Traveller` and their number.
+
+A message is one line of at most 200 characters. The sender receives it too, so
+everyone reads the same order. Whispering to somebody who is not in the game is
+`FAILED_PRECONDITION`. A player can send 5 messages at once and then one a
+second; more is `RESOURCE_EXHAUSTED`.
+
+Nothing is stored. A client that falls 64 events behind, or a fifth client of
+one player on the same server, loses its stream. When a stream ends, listen
+again (ADR-0014).
+
 ## `StoryService`
 
 | RPC          | Purpose                                               |
@@ -93,6 +115,8 @@ finishes their step ([story.md](../design/story.md)).
 
 ## Identity
 
+- The subject stays between a client and the server. Never send a player the
+  subject of another one; use `Player` instead.
 - With SSO on, clients send `authorization: Bearer <id token>`. The `sub` claim
   is the subject. A handler returns `UNAUTHENTICATED` when no subject is
   present.

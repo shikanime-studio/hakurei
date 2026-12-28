@@ -185,13 +185,10 @@ impl Look {
         Self::Known(art::class_name(class).unwrap_or("reimu"))
     }
 
-    /// Another player. The same name always looks the same.
-    pub fn of_player(subject: &str) -> Self {
+    /// Another player, who always looks the same.
+    pub fn of_player(number: u64) -> Self {
         const ROBES: [u32; 6] = [0x6f8fd6, 0x7bb274, 0xc98bd0, 0xd9a14e, 0x5fb3b3, 0xb0b4c4];
-        let hash = subject
-            .bytes()
-            .fold(7usize, |h, b| h.wrapping_mul(31).wrapping_add(b as usize));
-        Self::Traveller(ROBES[hash % ROBES.len()])
+        Self::Traveller(ROBES[number as usize % ROBES.len()])
     }
 
     fn of_place(place: &Place) -> Self {

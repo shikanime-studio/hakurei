@@ -132,7 +132,8 @@ erDiagram
     account ||--o{ market_order : "subject"
     account {
         text subject PK
-        text display_name
+        bigint number UK "what others see"
+        text name UK "in any case; null until chosen"
         timestamptz created
     }
     character_sheet {
@@ -202,5 +203,5 @@ erDiagram
 - `story.finished` is the id of the last story step the player finished
   ([story.md](story.md)).
 - A `character_sheet` row needs its `account` row first. `SelectCharacter`
-  creates it.
+  creates it, and so do `LookAround` and every `SocialService` call.
 - No RPC reads or writes `inventory`, `recipe` or `market_order`.
