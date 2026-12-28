@@ -7,7 +7,7 @@ use hakurei_client::world::social_service_client::SocialServiceClient;
 use hakurei_client::world::trade_service_client::TradeServiceClient;
 use hakurei_client::world::{
     AcceptFriendRequest, AgreeTradeRequest, AnswerGuildRequest, AnswerInvitationRequest,
-    AnswerTradeRequest, AskFriendRequest, AskTradeRequest, Bag, CancelTradeRequest,
+    AnswerTradeRequest, AskFriendRequest, AskTradeRequest, Bag, CancelTradeRequest, CraftRequest,
     FoundGuildRequest, Friends, GetBagRequest, GetFriendsRequest, GetGroupRequest, GetGuildRequest,
     GetProfileRequest, GetTradeRequest, Group, GuildRank, GuildView, InviteRequest,
     InviteToGuildRequest, LeaveGroupRequest, LeaveGuildRequest, ListenRequest, OfferTradeRequest,
@@ -55,6 +55,8 @@ pub enum SocialCommand {
     SetGuildRank(u64, GuildRank),
     /// Look again at what the player carries.
     ReadBag,
+    /// Make an item, by id.
+    Craft(String),
     /// By name.
     AskTrade(String),
     /// Whose question, by number, and whether to trade.
@@ -326,6 +328,10 @@ pub fn spawn(
                         }
                         SocialCommand::ReadBag => {
                             let bag = trader.get_bag(GetBagRequest {}).await;
+                            bag.map(|r| Some(SocialUpdate::Bag(r.into_inner())))
+                        }
+                        SocialCommand::Craft(item) => {
+                            let bag = trader.craft(CraftRequest { item }).await;
                             bag.map(|r| Some(SocialUpdate::Bag(r.into_inner())))
                         }
                         SocialCommand::AskTrade(name) => {

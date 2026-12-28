@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
-use hakurei_content::{MATERIALS_PER_WIN, fight_place, material_of};
+use hakurei_content::{Item, MATERIALS_PER_WIN, fight_place, material_of};
 use hakurei_core::progression::{BattleOutcome, Outcome};
 use hakurei_core::world::character::ClassId;
 use hakurei_core::world::types::{EntityId, KitSpec};
@@ -34,9 +34,9 @@ pub struct BattleRules {
 /// What a battle changes in the world around it.
 pub enum Effect {
     /// Its creator started it at an encounter, and cannot leave before it ends.
-    Started(Spot),
+    Started(Spot, Option<&'static Item>),
     /// This subject joins its creator, and is tied to it from now on.
-    Joined(String),
+    Joined(String, Option<&'static Item>),
     /// This subject gives up, and the others play on.
     Left(String),
     /// It is over, and this is how for each player.
@@ -57,6 +57,20 @@ fn spoils(battle: &Battle, outcome: &BattleOutcome) -> Option<&'static str> {
     let won = battle.state.encounter && outcome.outcome == Outcome::Win;
     let (zone, _) = fight_place(&battle.state.scenario).filter(|_| won)?;
     Some(material_of(zone.id)?.id)
+}
+
+/// Take the item a player brings out of their bag.
+async fn use_up(
+    db: &mut PgConnection,
+    subject: &str,
+    item: Option<&Item>,
+) -> Result<(), StoreError<BattleError>> {
+    match item {
+        Some(item) if !BagStore::take(db, subject, item.id, 1).await? => {
+            Err(StoreError::Refused(BattleError::NoItem))
+        }
+        _ => Ok(()),
+    }
 }
 
 impl BattleRules {
@@ -88,7 +102,10 @@ impl Game for BattleRules {
         db: Option<&mut PgConnection>,
     ) -> Result<(), StoreError<BattleError>> {
         let Some(db) = db else {
-            // Without a database, nobody is tied to a battle.
+            // Without a database, bags are empty and nobody is tied to a battle.
+            if let Effect::Started(_, Some(_)) | Effect::Joined(_, Some(_)) = effect {
+                return Err(StoreError::Refused(BattleError::NoItem));
+            }
             if let Effect::Ended(results) = effect {
                 self.credit_in_memory(battle, results);
             }
@@ -96,12 +113,14 @@ impl Game for BattleRules {
         };
         let creator = &battle.state.creator;
         match effect {
-            Effect::Started(at) => {
+            Effect::Started(at, item) => {
+                use_up(db, creator, *item).await?;
                 if !LocationStore::engage(db, creator, *at, id).await? {
                     return Err(StoreError::Refused(BattleError::Engaged));
                 }
             }
-            Effect::Joined(subject) => {
+            Effect::Joined(subject, item) => {
+                use_up(db, subject, *item).await?;
                 if !LocationStore::join(db, subject, creator, id).await? {
                     return Err(StoreError::Refused(BattleError::TooFar));
                 }
@@ -200,6 +219,8 @@ pub struct Claim {
     pub player: Player,
     pub class: ClassId,
     pub kit: KitSpec,
+    /// What they take out of their bag for this.
+    pub item: Option<&'static Item>,
 }
 
 impl Command<BattleRules> for Claim {
@@ -208,10 +229,16 @@ impl Command<BattleRules> for Claim {
     fn apply(self, _: &BattleRules, battle: &mut Battle) -> StepOf<EntityId> {
         let mut seats = battle.state.seats.values();
         let new = seats.all(|seat| seat.subject != self.subject);
+        let joins = new && battle.state.encounter;
+        if self.item.is_some() && !joins {
+            return Err(BattleError::ItemRefused);
+        }
         let entity = battle.claim(&self.subject, self.class, self.kit)?;
         battle.state.introduce(&self.subject, &self.player);
-        let joins = new && battle.state.encounter;
-        let effect = joins.then_some(Effect::Joined(self.subject));
+        if let Some(item) = self.item {
+            battle.bring(entity, item);
+        }
+        let effect = joins.then_some(Effect::Joined(self.subject, self.item));
         Ok(Step::Changed(entity, effect))
     }
 }

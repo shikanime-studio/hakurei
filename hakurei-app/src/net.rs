@@ -34,6 +34,8 @@ pub struct JoinRequest {
     pub spell_points: std::collections::HashMap<u32, u32>,
     /// The battle of a friend to join, instead of starting one.
     pub friend: Option<u64>,
+    /// The id of an item to use up for this duel, or empty.
+    pub item: String,
 }
 
 /// Which battle to play.
@@ -256,6 +258,7 @@ async fn net_main(
                 spell_points: join.spell_points.clone(),
                 battle_id: join.friend,
                 with_group: true,
+                item: join.item.clone(),
             };
             match lobby.select_character(request).await {
                 Ok(resp) => {
