@@ -32,6 +32,8 @@ pub struct BagWindow {
     unanswered: u32,
     /// When the other player last changed what they give.
     changed: Option<Instant>,
+    /// While it is off, a trade can only be cancelled.
+    pub trading_on: bool,
     commands: mpsc::UnboundedSender<SocialCommand>,
 }
 
@@ -88,6 +90,7 @@ impl BagWindow {
             offer: Items::new(),
             unanswered: 0,
             changed: None,
+            trading_on: true,
             commands,
         }
     }
@@ -135,6 +138,9 @@ impl BagWindow {
 
     /// Give one more of an item, or one less.
     fn change(&mut self, item: &'static str, more: bool, cx: &mut Context<Self>) {
+        if !self.trading_on {
+            return;
+        }
         let has = self.bag.as_ref().and_then(|bag| bag.get(item)).copied();
         let count = self.offer.entry(item.into()).or_insert(0);
         *count = match more {
@@ -174,7 +180,7 @@ impl BagWindow {
                     .flex_1()
                     .child(format!("{} wants to trade", player.name)),
             )
-            .children((!self.is_trading()).then(|| {
+            .children((self.trading_on && !self.is_trading()).then(|| {
                 theme::primary(("trade", id), "Trade")
                     .px_3()
                     .py_1()
@@ -242,7 +248,7 @@ impl BagWindow {
         let revision = self.trade.revision;
         let nothing = self.offer.is_empty() && self.trade.theirs.is_empty();
         let looking = self.changed.is_some_and(|at| at.elapsed() < LOOK);
-        let agree = if settled && !agreed && !nothing && !looking {
+        let agree = if self.trading_on && settled && !agreed && !nothing && !looking {
             theme::primary("agree", "Agree").on_click(cx.listener(move |window, _, _, _| {
                 let _ = window.commands.send(SocialCommand::AgreeTrade(revision));
             }))
@@ -260,8 +266,15 @@ impl BagWindow {
             .gap_3()
             .child(div().flex().gap_3().child(own).child(theirs))
             .child(div().text_sm().text_color(rgb(theme::MUTED)).child(
-                "Click an item in your bag to give one, and here to take it back. Any change \
-                 takes back both agreements.",
+                match self.trading_on {
+                    true => {
+                        "Click an item in your bag to give one, and here to take it back. Any \
+                         change takes back both agreements."
+                    }
+                    false => {
+                        "Trading is switched off for now. Nothing changes hands until it is back."
+                    }
+                },
             ))
             .child(div().flex().gap_2().child(agree).child(cancel))
             .into_any_element()

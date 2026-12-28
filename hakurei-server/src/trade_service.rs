@@ -12,8 +12,8 @@ use crate::world::social_event::Event;
 use crate::world::trade_service_server::TradeService;
 use crate::world::{
     AgreeTradeRequest, AnswerTradeRequest, AskTradeRequest, AskTradeResponse, Bag, BagChanged,
-    CancelTradeRequest, GetBagRequest, GetTradeRequest, OfferTradeRequest, Stack, TradeChanged,
-    TradeDeclined, TradeView,
+    CancelTradeRequest, Feature, GetBagRequest, GetTradeRequest, OfferTradeRequest, Stack,
+    TradeChanged, TradeDeclined, TradeView,
 };
 
 #[derive(Clone)]
@@ -118,7 +118,11 @@ impl TradeService for TradeServiceImpl {
         &self,
         request: Request<AskTradeRequest>,
     ) -> Result<Response<AskTradeResponse>, Status> {
-        let (_, player) = self.social.caller(&request).await?;
+        let (subject, player) = self.social.caller(&request).await?;
+        self.social
+            .features
+            .require(Feature::Trading, &subject)
+            .await?;
         self.social.patience.spend(player.number, Instant::now())?;
         let guest = self
             .social
@@ -137,10 +141,14 @@ impl TradeService for TradeServiceImpl {
         &self,
         request: Request<AnswerTradeRequest>,
     ) -> Result<Response<TradeView>, Status> {
-        let (_, player) = self.social.caller(&request).await?;
+        let (subject, player) = self.social.caller(&request).await?;
         let AnswerTradeRequest { from, accept } = request.into_inner();
         let (host, guest) = (from as i64, player.number);
         if accept {
+            self.social
+                .features
+                .require(Feature::Trading, &subject)
+                .await?;
             self.trades.accept(host, guest).await?;
             self.trade_changed([host, guest]).await;
         } else if self.trades.decline(host, guest).await? {
@@ -155,7 +163,11 @@ impl TradeService for TradeServiceImpl {
         &self,
         request: Request<OfferTradeRequest>,
     ) -> Result<Response<TradeView>, Status> {
-        let (_, player) = self.social.caller(&request).await?;
+        let (subject, player) = self.social.caller(&request).await?;
+        self.social
+            .features
+            .require(Feature::Trading, &subject)
+            .await?;
         let items = offered(request.into_inner().items)?;
         let other = self.trades.offer(player.number, items).await?;
         self.trade_changed([player.number, other]).await;
@@ -166,7 +178,11 @@ impl TradeService for TradeServiceImpl {
         &self,
         request: Request<AgreeTradeRequest>,
     ) -> Result<Response<TradeView>, Status> {
-        let (_, player) = self.social.caller(&request).await?;
+        let (subject, player) = self.social.caller(&request).await?;
+        self.social
+            .features
+            .require(Feature::Trading, &subject)
+            .await?;
         let revision = request.into_inner().revision as i64;
         let (other, over) = self.trades.agree(player.number, revision).await?;
         if over {

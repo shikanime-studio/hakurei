@@ -1,7 +1,7 @@
 //! Hakurei's battles as rooms of the game server SDK: what a player can ask of
 //! one, when the server acts, and what a battle changes outside itself.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use hakurei_content::{MATERIALS_PER_WIN, fight_place, material_of};
@@ -15,10 +15,13 @@ use sqlx::PgConnection;
 use crate::accounts::Player;
 use crate::bags::BagStore;
 use crate::battle::{Battle, BattleError};
+use crate::features::Features;
+use crate::lobby::NewDuel;
 use crate::locations::{LocationStore, Spot};
 use crate::obs;
 use crate::sheet::SheetStore;
 use crate::story::StoryStore;
+use crate::world::Feature;
 
 pub type Battles = Rooms<BattleRules>;
 
@@ -29,6 +32,7 @@ pub struct BattleRules {
     pub sheets: SheetStore,
     pub story: StoryStore,
     pub locations: LocationStore,
+    pub features: Features,
 }
 
 /// What a battle changes in the world around it.
@@ -60,9 +64,10 @@ fn spoils(battle: &Battle, outcome: &BattleOutcome) -> Option<&'static str> {
 }
 
 impl BattleRules {
-    fn credit_in_memory(&self, battle: &Battle, results: &BTreeMap<String, BattleOutcome>) {
+    async fn credit_in_memory(&self, battle: &Battle, results: &BTreeMap<String, BattleOutcome>) {
         for (subject, outcome) in results {
-            self.sheets.credit_in_memory(subject, outcome);
+            let earns = self.features.is_on(Feature::Experience, subject).await;
+            self.sheets.credit_in_memory(subject, outcome, earns);
             if let Some(step) = won_step(battle, outcome) {
                 self.story.credit_in_memory(subject, step);
             }
@@ -90,7 +95,7 @@ impl Game for BattleRules {
         let Some(db) = db else {
             // Without a database, nobody is tied to a battle.
             if let Effect::Ended(results) = effect {
-                self.credit_in_memory(battle, results);
+                self.credit_in_memory(battle, results).await;
             }
             return Ok(());
         };
@@ -113,11 +118,14 @@ impl Game for BattleRules {
                 // Ordered by subject, so two battles that end together lock the
                 // rows they share in the same order.
                 for (subject, outcome) in results {
-                    SheetStore::credit(db, subject, outcome).await?;
+                    let earns = self.features.is_on(Feature::Experience, subject).await;
+                    SheetStore::credit(db, subject, outcome, earns).await?;
                     if let Some(step) = won_step(battle, outcome) {
                         StoryStore::credit(db, subject, step).await?;
                     }
-                    if let Some(item) = spoils(battle, outcome) {
+                    if let Some(item) = spoils(battle, outcome)
+                        && self.features.is_on(Feature::Materials, subject).await
+                    {
                         BagStore::put(db, subject, item, MATERIALS_PER_WIN).await?;
                     }
                     let lost = outcome.outcome == Outcome::Loss;
@@ -255,12 +263,11 @@ impl Command<BattleRules> for Leave {
     }
 }
 
-/// Play a practice battle again from its start, against enemies eased by the
-/// creator's recent `losses`.
+/// Play a practice battle again from its start.
 #[derive(Clone)]
 pub struct Restart {
     pub subject: String,
-    pub losses: HashMap<String, u32>,
+    pub rules: NewDuel,
 }
 
 impl Command<BattleRules> for Restart {
@@ -273,7 +280,7 @@ impl Command<BattleRules> for Restart {
         if battle.state.encounter {
             return Err(BattleError::NoRestart);
         }
-        battle.restart(&self.losses);
+        battle.restart(&self.rules);
         Ok(Step::Changed((), None))
     }
 }
@@ -298,6 +305,7 @@ mod tests {
             sheets: SheetStore::default(),
             story: StoryStore::default(),
             locations: LocationStore::default(),
+            features: Features::default(),
         };
         let battles = Battles::new(rules, None, Cluster::alone());
         let id = battles.create(battle, None).await.unwrap();

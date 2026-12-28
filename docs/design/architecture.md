@@ -120,6 +120,7 @@ flowchart LR
         INT --> SS["StoryService<br/>story.rs"]
         INT --> SO["SocialService<br/>social.rs"]
         INT --> TR["TradeService<br/>trade_service.rs"]
+        INT --> FE["FeatureService<br/>features.rs"]
         SO --> PO["Post<br/>SDK"]
         BS --> B["Battles<br/>Rooms of the SDK"]
         LS -->|create, claim| B
@@ -343,6 +344,7 @@ row that cannot be read is an error for that battle only.
 | `SSO_CLIENT_ID`               | unset           | Expected token audience                       |
 | `SSO_FAIL_CLOSED`             | unset           | `1` refuses to start if the JWKS cannot load  |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | unset           | Export traces and metrics                     |
+| `FLAGD_OFFLINE_FLAG_SOURCE_PATH`, `FLAGD_RESOLVER` | unset | Feature flags; unset means all on. See [feature-flags.md](../feature-flags.md) |
 
 To run more than one server, give all of them the same `DATABASE_URL` and each
 one its own `HAKUREI_NODE_URL`, such as `http://10.0.0.7:50051`. A server with a
@@ -399,6 +401,7 @@ desktop client's own tests run only locally (see
 | [0012](../adr/0012-declared-spellcards.md) declared spellcards | Implemented.                                                                          |
 | [0014](../adr/0014-events-between-players.md) player events    | Holds for chat.                                                                       |
 | [0015](../adr/0015-game-server-sdk.md) game server SDK         | Holds. Names, groups and the shared world are not in the SDK.                         |
+| [0016](../adr/0016-feature-flags.md) feature flags | Holds. |
 
 ## 11. Known gaps
 

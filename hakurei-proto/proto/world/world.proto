@@ -679,3 +679,58 @@ message AgreeTradeRequest {
 }
 
 message CancelTradeRequest {}
+
+// ---------------------------------------------------------------------------
+// FeatureService: what whoever runs the game has switched off (ADR-0016). The
+// server refuses it with FAILED_PRECONDITION either way; clients ask now and then
+// to hide it.
+// ---------------------------------------------------------------------------
+
+service FeatureService {
+  rpc GetFeatures(GetFeaturesRequest) returns (GetFeaturesResponse);
+}
+
+// Each has a flag of the same name: FEATURE_SHARED_DUELS is `shared-duels`. The
+// numbers have no gaps. A new one also goes into manifests/base/flags.json.
+enum Feature {
+  FEATURE_UNSPECIFIED = 0;
+  // Saying something, to anybody.
+  FEATURE_CHAT = 1;
+  // Choosing another name.
+  FEATURE_RENAMING = 2;
+  // Inviting to a group, and joining one.
+  FEATURE_GROUPS = 3;
+  // Joining somebody's duel, and waiting for the group before one.
+  FEATURE_SHARED_DUELS = 4;
+  // Asking to be friends, and agreeing.
+  FEATURE_FRIENDS = 5;
+  // Founding, joining and running a guild. Leaving one always works.
+  FEATURE_GUILDS = 6;
+  // Beginning, changing and closing a trade. Cancelling one always works.
+  FEATURE_TRADING = 7;
+  // Finding materials when a duel is won.
+  FEATURE_MATERIALS = 8;
+  // Going on with the story. Its places have their usual duels meanwhile.
+  FEATURE_STORY = 9;
+  // Starting a duel or practice. Those that run go on to their end.
+  FEATURE_DUELS = 10;
+  // Walking. Everybody stays where they are.
+  FEATURE_WALKING = 11;
+  // Seeing the others who are near.
+  FEATURE_NEARBY_PLAYERS = 12;
+  // XP and levels from duels.
+  FEATURE_EXPERIENCE = 13;
+  // Points in spell cards, also those that are saved.
+  FEATURE_SPELL_POINTS = 14;
+  // Bosses who answer heavy damage with a card, in new duels.
+  FEATURE_BOSS_COUNTERS = 15;
+  // Weaker enemies after losses, in new duels.
+  FEATURE_ENEMY_EASING = 16;
+}
+
+message GetFeaturesRequest {}
+
+message GetFeaturesResponse {
+  // What the caller cannot use now. Clients skip a feature that they do not know.
+  repeated Feature off = 1;
+}

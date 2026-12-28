@@ -1,7 +1,7 @@
 //! A battle and its rules around the simulation: who commands whom, whose turn
 //! has a limit, who wins what. It is plain data, and `battles` runs it.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use hakurei_core::progression::{BattleOutcome, Outcome};
@@ -12,7 +12,7 @@ use hakurei_gameserver::Room;
 use serde::{Deserialize, Serialize};
 
 use crate::accounts::Player;
-use crate::lobby::seed_world;
+use crate::lobby::{NewDuel, seed_world};
 
 /// How long a battle waits for the group of its creator.
 const WAIT_LIMIT: Duration = Duration::from_secs(60);
@@ -176,11 +176,10 @@ impl Battle {
         Ok(entity)
     }
 
-    /// Go back to the start, against enemies eased by the creator's recent
-    /// `losses`. The party keeps its kits.
-    pub fn restart(&mut self, losses: &HashMap<String, u32>) {
+    /// Go back to the start, against fresh enemies. The party keeps its kits.
+    pub fn restart(&mut self, rules: &NewDuel) {
         if let Some(level) = self.state.level {
-            let (_, mut fresh) = seed_world(&self.state.scenario, level, losses);
+            let (_, mut fresh) = seed_world(&self.state.scenario, level, rules);
             for id in self.state.seats.keys() {
                 if let Some(member) = self.start.entities.get(id) {
                     fresh.entities.insert(*id, member.clone());
@@ -403,7 +402,10 @@ mod tests {
     #[test]
     fn restart_eases_the_enemies_and_keeps_the_party() {
         let hp = |b: &Battle, id: u32| b.state.world.entities[&id].max_hp;
-        let losses = |n| HashMap::from([("skirmish".to_string(), n)]);
+        let losses = |n| NewDuel {
+            losses: [("skirmish".to_string(), n)].into(),
+            counters: true,
+        };
         let mut battle = skirmish();
         battle.restart(&losses(3));
         assert_eq!(hp(&battle, 2), 100, "a battle of unknown level stays as is");

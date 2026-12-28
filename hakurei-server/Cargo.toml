@@ -41,4 +41,5 @@ tracing = "0.1.44"
 anyhow.workspace = true
 hakurei-agent.workspace = true
 hakurei-client.workspace = true
+open-feature.workspace = true
 rcgen = "0.14"

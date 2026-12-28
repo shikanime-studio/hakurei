@@ -5,7 +5,7 @@ use gpui::{
     AnyElement, Context, InteractiveElement, IntoElement, ParentElement, Pixels, Point,
     SharedString, StatefulInteractiveElement, Styled, anchored, deferred, div, px, rgb,
 };
-use hakurei_client::world::GuildRank;
+use hakurei_client::world::{Feature, GuildRank};
 use hakurei_core::world::grid::Coord;
 
 use crate::guild::Sure;
@@ -102,7 +102,7 @@ impl Shell {
     pub fn player_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let player = self.picked.clone()?;
         let name = player.name.clone();
-        let whisper = player.here.then(|| {
+        let whisper = (player.here && self.has(Feature::Chat)).then(|| {
             item("whisper", "Whisper").on_click(cx.listener(move |shell, _, window, cx| {
                 shell.picked = None;
                 shell.close_window(cx);
@@ -119,16 +119,19 @@ impl Shell {
             true => "Remove from friends",
             false => "Ask to be friends",
         };
-        let friend = item("friend", label).on_click(cx.listener(move |shell, _, _, cx| {
-            shell.picked = None;
-            let _ = shell.social_tx.send(match known {
-                true => SocialCommand::RemoveFriend(number),
-                false => SocialCommand::AskFriend(name.clone()),
-            });
-            cx.notify();
-        }));
+        let friend = (known || self.has(Feature::Friends)).then(|| {
+            item("friend", label).on_click(cx.listener(move |shell, _, _, cx| {
+                shell.picked = None;
+                let _ = shell.social_tx.send(match known {
+                    true => SocialCommand::RemoveFriend(number),
+                    false => SocialCommand::AskFriend(name.clone()),
+                });
+                cx.notify();
+            }))
+        });
         let name = player.name.to_string();
-        let can_invite = player.here && self.group_view.read(cx).has_room();
+        let can_invite =
+            player.here && self.has(Feature::Groups) && self.group_view.read(cx).has_room();
         let invite = can_invite.then(|| {
             item("invite", "Invite to a group").on_click(cx.listener(move |shell, _, _, cx| {
                 shell.picked = None;
@@ -150,14 +153,18 @@ impl Shell {
                 }))
             });
         let name = player.name.to_string();
-        let trade = (player.here && self.screen == Screen::World).then(|| {
+        let can_trade = player.here && self.has(Feature::Trading) && self.screen == Screen::World;
+        let trade = can_trade.then(|| {
             item("trade", "Trade").on_click(cx.listener(move |shell, _, _, cx| {
                 shell.picked = None;
                 let _ = shell.social_tx.send(SocialCommand::AskTrade(name.clone()));
                 cx.notify();
             }))
         });
-        let guild = self.guild_menu(&player, cx);
+        let guild = match self.has(Feature::Guilds) {
+            true => self.guild_menu(&player, cx),
+            false => Vec::new(),
+        };
         let menu = theme::night()
             .id("player-menu")
             .occlude()
@@ -178,7 +185,7 @@ impl Shell {
             .children(invite)
             .children(walk)
             .children(trade)
-            .child(friend)
+            .children(friend)
             .children(guild)
             .on_mouse_down_out(cx.listener(|shell, _, _, cx| {
                 shell.picked = None;

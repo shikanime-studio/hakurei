@@ -6,7 +6,7 @@
 //! - `battle` — a battle: seats, turn limits, results
 //! - `battles` — battles as rooms: commands, server turns, what they change
 //! - `battle_service`, `lobby`, `overworld`, `story`, `social`,
-//!   `trade_service` — the gRPC services
+//!   `trade_service`, `features` — the gRPC services
 //! - `sheet`, `accounts`, `locations`, `groups`, `friends`, `guilds`, `bags`,
 //!   `trades`, `economy` —
 //!   what is saved, over `db`
@@ -21,6 +21,7 @@ pub mod battles;
 pub mod bootstrap;
 pub mod db;
 pub mod economy;
+pub mod features;
 pub mod friends;
 pub mod groups;
 pub mod guilds;

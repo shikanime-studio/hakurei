@@ -385,6 +385,8 @@ pub struct DeckScreen {
     chosen: Vec<String>,
     /// Points by card name, once the server has said what is saved.
     points: Option<HashMap<String, u32>>,
+    /// While they are off, cards have none, and the saved ones wait.
+    pub points_on: bool,
     /// Whom the player is about to fight. `None` while they only plan.
     opponents: Option<Vec<ClassId>>,
     /// Decks chosen before, by class.
@@ -433,6 +435,7 @@ impl DeckScreen {
             level,
             chosen: fitted(class, level, decks.get(&class)),
             points: None,
+            points_on: true,
             opponents: None,
             decks,
             confirm_tx,
@@ -465,16 +468,21 @@ impl DeckScreen {
         &self.decks
     }
 
+    /// The points that count now.
+    fn points(&self) -> Option<&HashMap<String, u32>> {
+        self.points.as_ref().filter(|_| self.points_on)
+    }
+
     /// Points invested in the cards of the deck.
     fn spent(&self) -> u32 {
-        let of = |name| self.points.as_ref()?.get(name).copied();
+        let of = |name| self.points()?.get(name).copied();
         self.chosen.iter().filter_map(of).sum()
     }
 
     /// The deck with its points, if the rules allow it.
     fn choice(&self) -> Result<DeckChoice, String> {
         let mut deck = validate_declaration(self.class, self.level, &self.chosen)?;
-        if let Some(points) = &self.points {
+        if let Some(points) = self.points() {
             let mut build = index_build(&deck, self.level, points)?;
             // A card without points has to say so, or the server keeps the
             // points saved for it.
@@ -525,7 +533,7 @@ impl DeckScreen {
     /// Points in a card, with buttons to put one in or take one out.
     fn investment(&self, card: &Spellcard, cx: &mut Context<Self>) -> Option<AnyElement> {
         let allowance = spell_point_allowance(self.level);
-        let points = self.points.as_ref()?;
+        let points = self.points()?;
         if allowance == 0 {
             return None;
         }
@@ -683,7 +691,7 @@ impl DeckScreen {
         let table = spellcards_for_class(self.class);
         let cap = cap_for_level(self.class, self.level);
         let none = HashMap::new();
-        let points = self.points.as_ref().unwrap_or(&none);
+        let points = self.points().unwrap_or(&none);
         let effective = effective_kit(self.class, self.level, &self.chosen, points);
         let effective = effective.unwrap_or_default();
         let cards: Vec<_> = table
@@ -703,6 +711,7 @@ impl DeckScreen {
             _ => None,
         };
         let points = match (allowance, &self.points) {
+            _ if !self.points_on => "Spell points are switched off for now.".to_string(),
             (0, _) => "Spell points start at level 2.".to_string(),
             (_, None) => "Asking the shrine for your spell points…".to_string(),
             _ => format!("{left} of {allowance} spell points left."),
@@ -876,5 +885,7 @@ mod view_tests {
         assert_eq!(sent, HashMap::from([(0, 2), (1, 0)]));
         deck.set_points(HashMap::from([("Dream Seal".to_string(), 3)]));
         assert!(deck.choice().is_err(), "level 3 has two points");
+        deck.points_on = false;
+        assert!(deck.choice().unwrap().spell_points.is_empty());
     }
 }

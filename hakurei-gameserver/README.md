@@ -13,6 +13,7 @@ table), and the SDK keeps them.
 | OIDC sign-in, load limits and TLS                                     | `auth`, `transport` |
 | Serving gRPC, and stopping without losing a room                      | `serve`     |
 | Logs, traces and metrics over OTLP                                    | `telemetry` |
+| Feature flags through OpenFeature, changed while the server runs      | `flags`     |
 
 A game keeps its own gRPC services, tables and rules. Rooms need Postgres to be
 saved and shared; without it they live in memory, for tests and development.

@@ -3,3 +3,11 @@ kind: Kustomization
 resources:
   - deployment.yaml
   - service.yaml
+# The switches of the game (docs/feature-flags.md). The name stays the same, so
+# that a change reaches the running pods instead of replacing them.
+configMapGenerator:
+  - name: hakurei-flags
+    files:
+      - flags.json
+    options:
+      disableNameSuffixHash: true

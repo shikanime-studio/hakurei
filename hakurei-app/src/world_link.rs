@@ -3,13 +3,14 @@
 //! also keeps the sign-in fresh for the battle connection.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use hakurei_client::world::feature_service_client::FeatureServiceClient;
 use hakurei_client::world::lobby_service_client::LobbyServiceClient;
 use hakurei_client::world::overworld_service_client::OverworldServiceClient;
 use hakurei_client::world::{
-    self, GetProgressRequest, GetProgressResponse, GiveUpRequest, Location, LookAroundRequest,
-    Occupant, WalkRequest,
+    self, Feature, GetFeaturesRequest, GetProgressRequest, GetProgressResponse, GiveUpRequest,
+    Location, LookAroundRequest, Occupant, WalkRequest,
 };
 use hakurei_core::world::grid::Coord;
 use tokio::sync::mpsc;
@@ -20,6 +21,8 @@ use crate::session_store::{self, SessionStore};
 
 /// How often to ask who is around.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
+/// How often to ask what is switched off.
+const FEATURES_EVERY: Duration = Duration::from_secs(10);
 
 pub enum WorldCommand {
     Walk(Coord),
@@ -38,6 +41,8 @@ pub enum WorldUpdate {
     Others(Vec<Occupant>),
     /// The player's XP, level and builds, at the start and after each battle.
     Sheet(GetProgressResponse),
+    /// What is switched off for the player, now and then.
+    Off(Vec<Feature>),
     /// The server refused a walk. `Here` with the true position follows.
     Refused(String),
     /// The server could not be reached with a walk.
@@ -73,8 +78,13 @@ pub fn spawn(
                 channel.clone(),
                 auth_interceptor(token.clone()),
             );
-            let mut lobby =
-                LobbyServiceClient::with_interceptor(channel, auth_interceptor(token.clone()));
+            let mut lobby = LobbyServiceClient::with_interceptor(
+                channel.clone(),
+                auth_interceptor(token.clone()),
+            );
+            let mut features =
+                FeatureServiceClient::with_interceptor(channel, auth_interceptor(token.clone()));
+            let mut asked: Option<Instant> = None;
             let mut look = tokio::time::interval(LOOK_EVERY);
             look.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             let mut ask_level = true;
@@ -133,6 +143,14 @@ pub fn spawn(
                 if ask_level && let Ok(sheet) = lobby.get_progress(GetProgressRequest {}).await {
                     ask_level = false;
                     let _ = updates.send(WorldUpdate::Sheet(sheet.into_inner()));
+                }
+                if asked.is_none_or(|at| at.elapsed() >= FEATURES_EVERY) {
+                    asked = Some(Instant::now());
+                    // An older server does not know the question, and has all on.
+                    if let Ok(answer) = features.get_features(GetFeaturesRequest {}).await {
+                        let off = answer.into_inner().off().collect();
+                        let _ = updates.send(WorldUpdate::Off(off));
+                    }
                 }
             }
         });

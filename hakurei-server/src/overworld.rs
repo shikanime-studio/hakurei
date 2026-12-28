@@ -12,12 +12,13 @@ use crate::accounts::AccountStore;
 use crate::auth;
 use crate::battles::{Battles, Leave};
 use crate::cluster::{self, Cluster};
+use crate::features::Features;
 use crate::locations::{LocationStore, Spot, Standing};
 use crate::world::overworld_service_client::OverworldServiceClient;
 use crate::world::overworld_service_server::OverworldService;
 use crate::world::{
-    self, GetLocationRequest, GiveUpRequest, Location, LookAroundRequest, LookAroundResponse,
-    Occupant, WalkRequest,
+    self, Feature, GetLocationRequest, GiveUpRequest, Location, LookAroundRequest,
+    LookAroundResponse, Occupant, WalkRequest,
 };
 
 #[derive(Clone)]
@@ -27,6 +28,7 @@ pub struct OverworldServiceImpl {
     pub accounts: AccountStore,
     pub battles: Battles,
     pub cluster: Cluster,
+    pub features: Features,
 }
 
 fn storage_failed(e: sqlx::Error) -> Status {
@@ -102,6 +104,7 @@ impl OverworldService for OverworldServiceImpl {
 
     async fn walk(&self, request: Request<WalkRequest>) -> Result<Response<Location>, Status> {
         let subject = auth::require_subject(&request)?;
+        self.features.require(Feature::Walking, &subject).await?;
         let target = request
             .into_inner()
             .target
@@ -154,11 +157,11 @@ impl OverworldService for OverworldServiceImpl {
             .load(&subject)
             .await
             .map_err(storage_failed)?;
-        let others = self
-            .locations
-            .others(here.spot.cell, &subject)
-            .await
-            .map_err(storage_failed)?;
+        let others = match self.features.is_on(Feature::NearbyPlayers, &subject).await {
+            true => self.locations.others(here.spot.cell, &subject).await,
+            false => Ok(Vec::new()),
+        };
+        let others = others.map_err(storage_failed)?;
         let subjects: Vec<_> = others.iter().map(|(subject, _)| subject.clone()).collect();
         let mut players = self
             .accounts
