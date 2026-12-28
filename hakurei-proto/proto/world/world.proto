@@ -361,6 +361,15 @@ service SocialService {
   rpc AnswerInvitation(AnswerInvitationRequest) returns (Group);
   // The group ends when only one member is left.
   rpc LeaveGroup(LeaveGroupRequest) returns (Group);
+  // The caller's friends, and who waits for whose answer. Read it after starting
+  // to listen and after each FriendsChanged.
+  rpc GetFriends(GetFriendsRequest) returns (Friends);
+  // Ask any player, who does not have to be in the game. If they asked first,
+  // the two are friends.
+  rpc AskFriend(AskFriendRequest) returns (Friends);
+  rpc AcceptFriend(AcceptFriendRequest) returns (Friends);
+  // End a friendship, turn somebody down, or stop asking them.
+  rpc RemoveFriend(RemoveFriendRequest) returns (Friends);
   // Everything that reaches the caller from now on. Nothing is kept for those
   // who do not listen. When the stream ends, listen again.
   rpc Listen(ListenRequest) returns (stream SocialEvent);
@@ -402,6 +411,7 @@ message SocialEvent {
     ChatMessage message = 1;
     GroupChanged group_changed = 2;
     InvitationDeclined invitation_declined = 3;
+    FriendsChanged friends_changed = 4;
   }
 }
 
@@ -419,6 +429,39 @@ message GroupChanged {}
 
 message InvitationDeclined {
   Player by = 1;
+}
+
+// The caller's friends, or who asks to be one, are not what they were.
+message FriendsChanged {}
+
+message GetFriendsRequest {}
+
+message Friends {
+  repeated Friend friends = 1;
+  // Players who wait for the caller's answer.
+  repeated Player requests = 2;
+  // Players whose answer the caller waits for.
+  repeated Player asked = 3;
+}
+
+message Friend {
+  Player player = 1;
+  uint32 level = 2;
+  // The region they are in. Empty while they are not in the game.
+  string zone_id = 3;
+  bool in_battle = 4;
+}
+
+message AskFriendRequest {
+  string name = 1;
+}
+
+message AcceptFriendRequest {
+  uint64 number = 1;
+}
+
+message RemoveFriendRequest {
+  uint64 number = 1;
 }
 
 message GetGroupRequest {}

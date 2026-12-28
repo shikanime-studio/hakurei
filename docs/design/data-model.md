@@ -138,6 +138,7 @@ erDiagram
     }
     account ||--o| party_member : "number"
     account ||--o{ party_invite : "number"
+    account ||--o{ friendship : "number"
     party ||--|{ party_member : "id"
     party {
         bigint id PK
@@ -151,6 +152,12 @@ erDiagram
         bigint guest PK
         bigint host PK
         timestamptz sent
+    }
+    friendship {
+        bigint asker PK
+        bigint friend PK
+        timestamptz asked
+        timestamptz accepted "null until they agree"
     }
     character_sheet {
         text subject PK
@@ -220,6 +227,8 @@ erDiagram
   ([story.md](story.md)).
 - `party` is a group of players, which SQL has another use for. It has at least
   two members. A `party_invite` counts for a minute after `sent`.
+- `friendship` has one row for two players, whoever asked. Turning somebody down
+  deletes it.
 - A `character_sheet` row needs its `account` row first. `SelectCharacter`
   creates it, and so do `LookAround` and every `SocialService` call.
 - No RPC reads or writes `inventory`, `recipe` or `market_order`.
