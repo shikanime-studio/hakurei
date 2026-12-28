@@ -15,6 +15,10 @@ music, or other fan artists.
 - `hakurei-app/assets/plants/*.png`: original plants and rocks, made by
   `hakurei-app/art/plants.py`. Red is the material and green the tone, and the
   client gives them the colours of a region.
+- `hakurei-app/assets/buildings/*.png`: original halls, walls and landmarks,
+  modelled and rendered by `hakurei-app/art/buildings.py`. Red is the material and
+  green the tone. Beside each picture, `*_turn.png` says how it turns: red to the
+  right, green up and blue to the viewer.
 - `hakurei-app/assets/fonts/ShipporiMincho-SemiBold.ttf`: Shippori Mincho
   (<https://github.com/fontdasu/ShipporiMincho>), **SIL OFL 1.1**.
 - `hakurei-app/assets/fonts/ZenKakuGothicNew-*.ttf`: Zen Kaku Gothic New
@@ -55,13 +59,16 @@ Art is compiled into the client, so an installed client needs no asset directory
    name (it needs `numpy` and `pillow`), and add the name to `people.rs`. A class
    without a picture is drawn as a disc in its side's colour.
 4. For a plant, do the same with `plants.py` and `plants.rs`.
+5. For a building or a landmark, do the same with `buildings.py` and
+   `buildings.rs`. A new shape of a hall or a wall in the land needs a render too,
+   and a test says which one is missing.
 
 ## Packs that would fit
 
 The client draws flat pictures, seen from an isometric camera on cells twice as
 wide as high. So these kinds of packs can help:
 
-- 2D isometric scenery (2:1), painted or pixel art.
+- 2D isometric scenery (2:1), painted, not pixel art.
 - 3D models of nature, or of a Japanese village or shrine. We would render them
   once from our camera, as `art/` does with our own models.
 - 2D sprite sheets of effects, such as hits, smoke and magic circles.

@@ -408,6 +408,6 @@ mod tests {
             .terrain
             .iter()
             .fold(0u32, |sum, t| sum.wrapping_mul(31).wrapping_add(*t as u32));
-        assert_eq!(sum, 1529643513);
+        assert_eq!(sum, 2358521643);
     }
 }

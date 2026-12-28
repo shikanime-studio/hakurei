@@ -2,7 +2,7 @@
 a tone. The client gives them the colours of a region.
 
 Red is the material (0 leaves, 50 wood, 100 rock, 150 flowers, 200 grass) and
-green is the tone, from dark to light. One pixel is one map unit.
+green is the tone, from dark to light. Two pixels are one map unit.
 """
 
 import math
@@ -14,16 +14,22 @@ E = math.radians(28)
 CE, SE = math.cos(E), math.sin(E)
 L = np.array([-0.62, 0.64, 0.45])
 L /= np.linalg.norm(L)
+PIXELS = 2  # for each map unit along a side
+FINE = PIXELS * 2  # samples for each map unit along a side
 LEAF, WOOD, ROCK, FLOWER, GRASS = 0, 50, 100, 150, 200
 
 
 class Scene:
-    def __init__(self, wide, high, below, seed):
+    def __init__(self, wide, high, below, seed, grow=1.0):
+        """Branches and clumps of leaves become `grow` times as large, and the
+        leaves stay as small as they are."""
         self.w, self.h, self.below = wide, high, below
+        self.grow = grow
         self.r = np.random.default_rng(seed)
         self.p = []
 
-    def put(self, pos, nor, mat, bias=0.0, wide=1):
+    def put(self, pos, nor, mat, bias=0.0, wide=0.5):
+        """Points of a surface. Each covers `wide` map units around it."""
         n = len(pos)
         self.p.append(
             (
@@ -31,16 +37,17 @@ class Scene:
                 np.asarray(nor, float),
                 np.full(n, mat),
                 np.broadcast_to(bias, n).astype(float),
-                np.full(n, wide),
+                np.full(n, round(wide * FINE)),
             )
         )
 
     def limb(self, pts, r0, r1, mat=WOOD):
         """A branch through points, thinner to its end."""
-        pts = np.array(pts, float)
+        pts = np.array(pts, float) * self.grow
+        r0, r1 = r0 * self.grow, r1 * self.grow
         k = np.linspace(0, 1, len(pts))
         span = np.linalg.norm(np.diff(pts, axis=0), axis=1).sum()
-        n = int(span * 3) + 4
+        n = int(span * FINE) + 4
         t = np.linspace(0, 1, n)
         c = np.stack([np.interp(t, k, pts[:, i]) for i in range(3)], 1)
         c += np.stack(
@@ -51,7 +58,7 @@ class Scene:
         a = np.cross(d, [0.1, 0.2, 1.0])
         a /= np.linalg.norm(a, axis=1, keepdims=True) + 1e-9
         b = np.cross(d, a)
-        m = 26
+        m = max(40, int(r0 * 7))
         w = np.linspace(0, 2 * math.pi, m, endpoint=False)
         ring = (
             a[:, None] * np.cos(w)[None, :, None]
@@ -66,6 +73,8 @@ class Scene:
 
     def leaves(self, c, rad, n, whole, flat=0.75, mat=LEAF, spread=0.35):
         """A clump of leaves around `c`. `whole` is the middle of the crown."""
+        c, whole = np.array(c) * self.grow, np.array(whole) * self.grow
+        rad, n = rad * self.grow, int(n * self.grow**2)
         d = self.r.normal(0, 1, (n, 3))
         d /= np.linalg.norm(d, axis=1, keepdims=True)
         far = rad * (0.62 + 0.5 * self.r.random(n) ** 0.7)[:, None]
@@ -75,13 +84,37 @@ class Scene:
         nor = d * 0.62 + out * 0.38 + self.r.normal(0, spread, (n, 3))
         nor /= np.linalg.norm(nor, axis=1, keepdims=True)
         # The lower part of a clump lies in its own shade.
-        self.put(pos, nor, mat, d[:, 1] * 0.13 + self.r.normal(0, 0.06, n), wide=2)
+        self.foliage(pos, nor, mat, d[:, 1] * 0.15 + self.r.normal(0, 0.05, n))
+
+    def foliage(self, pos, nor, mat, bias, long=2.3, wide=1.05):
+        """One pointed leaf at each point, hanging outwards."""
+        n = len(pos)
+        long = long * self.r.uniform(0.7, 1.2, n)[:, None]
+        u, v = np.meshgrid(np.linspace(-1, 1, 17), np.linspace(-1, 1, 9))
+        u, v = u.ravel(), v.ravel()
+        turn = np.arctan2(-0.5 + 0.6 * nor[:, 1], nor[:, 0] + 1e-6)
+        turn = (turn + self.r.normal(0, 0.55, n))[:, None]
+        half = wide * (1 - u**2) ** 0.8 * v
+        dx = np.cos(turn) * u * long - np.sin(turn) * half
+        dy = np.sin(turn) * u * long + np.cos(turn) * half
+        each = np.repeat(pos[:, None], len(u), 1)
+        each[..., 0] += dx
+        each[..., 1] += dy
+        # Lighter towards its tip, and on one side of its rib.
+        tone = np.asarray(bias)[:, None] + 0.05 * u + 0.035 * np.sign(v)
+        self.put(
+            each.reshape(-1, 3),
+            np.repeat(nor, len(u), 0),
+            mat,
+            tone.ravel(),
+            wide=0,
+        )
 
     def blades(self, spots, high, lean=0.5, mat=GRASS, bias=0.0):
         for (x, z), hh in zip(spots, high):
             a = self.r.uniform(-1, 1) * lean
             b = self.r.uniform(-0.3, 0.3)
-            t = np.linspace(0, 1, int(hh * 2) + 2)
+            t = np.linspace(0, 1, int(hh * FINE) + 2)
             pos = np.stack(
                 [x + a * hh * t**1.8, hh * t * (1 - 0.12 * abs(a)), z + b * hh * t], 1
             )
@@ -90,6 +123,7 @@ class Scene:
                 np.tile([-0.3, 0.8, 0.4], (len(t), 1)),
                 mat,
                 (t - 0.72) * 0.75 + bias + self.r.normal(0, 0.06),
+                wide=0.3,
             )
 
     def ring(self, n, r0, r1):
@@ -101,17 +135,19 @@ class Scene:
         pos, nor, mat, bias, wide = (
             np.concatenate([q[i] for q in self.p]) for i in range(5)
         )
-        W, H = self.w, self.h
-        x = pos[:, 0] + W / 2
-        y = H - self.below - (pos[:, 1] * CE - pos[:, 2] * SE)
+        W, H = self.w * FINE, self.h * FINE
+        x = pos[:, 0] * FINE + W / 2
+        y = H - (self.below + pos[:, 1] * CE - pos[:, 2] * SE) * FINE
         z = pos[:, 1] * SE + pos[:, 2] * CE
         zz = np.full((H, W), -1e9)
         tone = np.zeros((H, W))
         mm = np.zeros((H, W), int)
         lam = 0.36 + 0.52 * np.clip(nor @ L, -0.25, 1) + bias
-        for dx in (1, 0):
-            ok = wide > dx
-            px, py = np.floor(x[ok] + dx).astype(int), np.floor(y[ok]).astype(int)
+        most = wide.max()
+        around = range(-most, most + 1)
+        for dx, dy in ((i, j) for i in around for j in around):
+            ok = wide**2 >= dx * dx + dy * dy
+            px, py = np.floor(x[ok] + dx).astype(int), np.floor(y[ok] + dy).astype(int)
             q = (px >= 0) & (py >= 0) & (px < W) & (py < H)
             idx = np.flatnonzero(ok)[q]
             px, py = px[q], py[q]
@@ -136,35 +172,40 @@ class Scene:
             (2, -4, 0.25),
             (-2, -9, 0.3),
         ):
-            n = np.roll(np.roll(np.where(there, zz, -1e9), -dy, 0), -dx, 1)
-            occ += v * ((n - zz > 3.5) & (n - zz < 60))
+            behind = np.where(there, zz, -1e9)
+            n = np.roll(np.roll(behind, -dy * FINE, 0), -dx * FINE, 1)
+            occ += v * np.clip((n - zz - 2.5) / 3, 0, 1) * (n - zz < 60)
         tone = tone - 0.20 * np.minimum(occ, 1.2)
         if line:
-            pad = np.pad(there, 1)
-            solid = pad[1:-1, 1:-1]
-            tone = np.where(solid & ~pad[1:-1, 2:], tone - 0.16, tone)
-            tone = np.where(solid & ~pad[2:, 1:-1], tone - 0.16, tone)
-        tone = np.round(np.clip(tone, 0.02, 1) * 9) / 9
-        im = np.zeros((H, W, 4), np.uint8)
-        im[..., 0] = mm
-        im[..., 1] = tone * 255
-        im[..., 3] = there * 255
-        im[~there] = 0
-        # Lone pixels only make noise.
-        t = np.pad(there, 1).astype(int)
-        near = (
-            sum(
-                t[1 + a : t.shape[0] - 1 + a, 1 + b : t.shape[1] - 1 + b]
-                for a in (-1, 0, 1)
-                for b in (-1, 0, 1)
-            )
-            - 1
-        )
-        im[(near < 2) & (mm != GRASS) & (mm != FLOWER)] = 0
+            # The side away from the light is darker.
+            for gone in (np.roll(there, -2, 1), np.roll(there, -2, 0)):
+                tone = np.where(there & ~gone, tone - 0.10, tone)
+        return self.shrink(there, zz, np.clip(tone, 0.02, 1), mm)
+
+    def shrink(self, there, zz, tone, mm):
+        """The samples of a pixel become one: the material of the nearest."""
+        by = FINE // PIXELS
+
+        def cells(a):
+            h, w = a.shape[0] // by, a.shape[1] // by
+            return a.reshape(h, by, w, by).swapaxes(1, 2).reshape(h, w, by * by)
+
+        there, zz, tone, mm = (cells(a) for a in (there, zz, tone, mm))
+        mat = np.take_along_axis(mm, zz.argmax(2)[..., None], 2)
+        same = there & (mm == mat)
+        mean = (tone * same).sum(2) / np.maximum(same.sum(2), 1)
+        im = np.zeros((*mean.shape, 4), np.uint8)
+        im[..., 0] = mat[..., 0]
+        im[..., 1] = mean * 255
+        im[..., 3] = there.mean(2) * 255
+        im[~there.any(2)] = 0
         return im
 
 
 W, H, BELOW = 96, 136, 26
+# Trees stand high over a person, who is 48 units tall.
+TREE = (152, 190, 32)
+GROW = 1.4
 
 
 def foot(s, n=16, r=(4, 13)):
@@ -172,7 +213,7 @@ def foot(s, n=16, r=(4, 13)):
 
 
 def broad(i):
-    s = Scene(W, H, BELOW, 100 + i)
+    s = Scene(*TREE, 100 + i, GROW)
     r = s.r
     tall = [58, 66, 50, 72, 62][i]
     lean = [3, -5, 6, 1, -3][i]
@@ -215,7 +256,7 @@ def broad(i):
 
 
 def pine(i):
-    s = Scene(W, H, BELOW, 200 + i)
+    s = Scene(*TREE, 200 + i, GROW)
     r = s.r
     tall = [88, 100, 74, 94][i]
     wide = [21, 19, 20, 23][i]
@@ -224,13 +265,13 @@ def pine(i):
     y = 15.0
     while y < tall:
         f = (y - 12) / (tall - 12)
-        reach = wide * (1 - f) ** 0.85 * r.uniform(0.78, 1.12) + 1.5
+        reach = 1.12 * wide * (1 - f) ** 1.05 * r.uniform(0.78, 1.12) + 1.5
         k = max(5, int(12 * (1 - f)) + 3)
         turn = r.random() * 6
         for j in range(k):
             a = turn + j * 2 * math.pi / k + r.uniform(-0.2, 0.2)
             rr = reach * r.uniform(0.72, 1.1)
-            n = int(rr * 11) + 14
+            n = int((rr * 11 + 14) * s.grow**2)
             t = r.random(n) ** 0.7
             side = r.normal(0, 1, n) * (1.0 + 2.0 * t * (1 - t * 0.5))
             drop = -rr * 0.42 * t**1.4 + r.normal(0, 0.7, n) - np.abs(side) * 0.3
@@ -245,11 +286,13 @@ def pine(i):
                 1,
             )
             nor /= np.linalg.norm(nor, axis=1, keepdims=True)
-            s.put(
-                np.stack([x, y + drop, z], 1),
+            s.foliage(
+                np.stack([x, y + drop, z], 1) * s.grow,
                 nor,
                 LEAF,
-                (t - 0.6) * 0.42 + r.normal(0, 0.05, n),
+                (t - 0.8) * 0.55 - 0.04 + r.normal(0, 0.05, n),
+                long=2.6,
+                wide=0.55,
             )
         y += r.uniform(5.0, 7.5) * (1 - f * 0.45)
     foot(s, 12, (3, 10))
@@ -257,7 +300,7 @@ def pine(i):
 
 
 def bare(i):
-    s = Scene(W, H, BELOW, 300 + i)
+    s = Scene(*TREE, 300 + i, GROW)
     r = s.r
 
     def grow(p, d, length, thick, depth):
@@ -284,30 +327,30 @@ def bare(i):
 
 
 def bamboo(i):
-    s = Scene(W, H, BELOW, 400 + i)
+    s = Scene(*TREE, 400 + i, GROW)
     r = s.r
     for x, z in s.ring(7 + i % 2 * 2, 2, 22) * [1, 0.8]:
         tall = r.uniform(78, 112)
         bend = r.uniform(-9, 9)
-        n = int(tall * 3)
+        n = int(tall * 6 * s.grow)
         t = np.linspace(0, 1, n)
         for dx in (-1.0, -0.2, 0.8):
             pos = np.stack([x + bend * t**2.2 + dx, tall * t, np.full(n, z)], 1)
             joint = (pos[:, 1] % 11) < 1.0
             s.put(
-                pos,
+                pos * s.grow,
                 np.tile([dx * 0.8 - 0.1, 0.1, 0.5], (n, 1)),
                 LEAF,
-                np.where(joint, 0.22, -0.02) - (dx > 0) * 0.10 - (1 - t) * 0.10,
+                np.where(joint, 0.14, -0.08) - (dx > 0) * 0.10 - (1 - t) * 0.10,
             )
-        for _ in range(9):
+        for _ in range(13):
             h = r.uniform(0.45, 1.0)
-            c = np.array([x + bend * h**2.2, tall * h, z])
+            c = np.array([x + bend * h**2.2, tall * h, z]) * s.grow
             a = r.uniform(0, 6.3)
             out = r.uniform(5, 10)
             for _ in range(7):
                 b = a + r.normal(0, 0.5)
-                m = 9
+                m = 40
                 u = np.linspace(0.2, 1, m)
                 q = out * r.uniform(0.7, 1.2)
                 s.put(
@@ -321,7 +364,7 @@ def bamboo(i):
                     ),
                     np.tile([-0.2, 0.8, 0.4], (m, 1)),
                     LEAF,
-                    r.normal(0.08, 0.12),
+                    r.normal(-0.06, 0.12),
                 )
     foot(s, 14, (4, 24))
     return s.draw()
@@ -329,7 +372,7 @@ def bamboo(i):
 
 def blob(s, c, size, seed, moss=0.55):
     """A rock with broken faces and moss on its top."""
-    n = 150
+    n = 260
     u, v = np.meshgrid(
         np.linspace(0.02, math.pi / 2 + 0.25, n),
         np.linspace(0, 2 * math.pi, n * 2),
@@ -411,13 +454,14 @@ def flowers(i):
                 [(-0.3, 0.7, 0.5)],
                 FLOWER,
                 0.06 + (dx < 0 or dy > 0) * 0.14 - (dx > 0 or dy < 0) * 0.12,
+                wide=0.75,
             )
     return s.draw(False)
 
 
 def great(i):
     """The old cherry tree of the netherworld."""
-    s = Scene(208, 216, 30, 900)
+    s = Scene(272, 282, 38, 900, 1.3)
     r = s.r
     top = np.array([4, 122, 0.0])
     s.limb([(0, -3, 0), (-4, 26, 0), (3, 56, 0)], 14, 8.5)

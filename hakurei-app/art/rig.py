@@ -1,8 +1,7 @@
-"""Small lit models, turned into pixel art sprites.
+"""Small lit models, turned into pictures.
 
 Every part is a surface sampled densely as points. The points are turned, seen
-from the height of the isometric camera, kept where nearest, lit, and reduced to
-a few tones. No picture or model of anybody else is used.
+from the height of the isometric camera, kept where nearest, and lit. No picture or model of anybody else is used.
 
 Units: 1.0 is a grown person from the feet to the top of the head. x is right,
 y is up and z is where the person looks.
@@ -13,10 +12,15 @@ import numpy as np
 
 ELEV = math.radians(27)
 DENSE = 1.0  # more points for a nearer picture
-FINE = 4  # samples for each pixel along a side
+FINE = 3  # samples for each pixel along a side
 LIGHT = np.array([-0.58, 0.62, 0.53])
 LIGHT = LIGHT / np.linalg.norm(LIGHT)
 SHADE, SUN = np.array([34, 26, 58.0]), np.array([255, 232, 196.0])
+
+
+SPOTS = [
+    (x, y) for x in (-2, -1, 0, 1, 2) for y in (-2, -1, 0, 1, 2) if x * x + y * y < 6
+]
 
 
 def rgb(c):
@@ -187,7 +191,7 @@ class Model:
         self.add(p, paint(u, v, rgb(col)) if paint else col, two=True, keep=k)
 
     # ---- picture
-    def render(self, yaw, wide=64, high=96, rows=64.0, foot=88, tones=5):
+    def render(self, yaw, wide=128, high=192, rows=128.0, foot=176):
         """A picture seen while looking `yaw` radians to the viewer's right."""
         pos, nor, col, flat, two = (
             np.concatenate([q[i] for q in self.parts]) for i in range(5)
@@ -232,7 +236,7 @@ class Model:
         nn = np.zeros((H, W, 3))
         ff = np.zeros((H, W))
         # Every point covers its neighbours too, so that no holes show.
-        for dx, dy in ((1, 0), (0, 1), (0, 0)):
+        for dx, dy in SPOTS:
             x, y = np.clip(sx[order] + dx, 0, W - 1), np.clip(sy[order] + dy, 0, H - 1)
             zz = np.full((H, W), -9.0)
             zz[y, x] = depth[order]
@@ -251,14 +255,19 @@ class Model:
         lam = np.clip(nn @ LIGHT, 0, 1)
         # Parts close behind others lie in their shade.
         occ = np.zeros((H, W))
-        for dx, dy, w in ((-5, -6, 0.5), (-2, -9, 0.5), (4, -7, 0.35), (-10, -10, 0.3)):
+        for dx, dy, w in (
+            (-7, -9, 0.5),
+            (-3, -13, 0.5),
+            (6, -10, 0.35),
+            (-15, -15, 0.3),
+        ):
             zz = np.roll(np.roll(np.where(cover, z, -9), -dy, 0), -dx, 1)
             occ += w * ((zz - z > 0.035) & (zz - z < 0.6))
         t = 0.30 + 0.78 * lam + 0.10 * nn[..., 1] - 0.34 * np.minimum(occ, 1)
         # Faces keep some light, or nobody could read them.
         lum = np.maximum(t, ff)
 
-        # Reduce to pixels first, and then to tones, so that the tones stay clean.
+        # Reduce to pixels.
         def shrink(a):
             return a.reshape(high, FINE, wide, FINE, -1).sum((1, 3))
 
@@ -270,8 +279,11 @@ class Model:
         alb = shrink(img * w) / safe
         lit = (shrink(lum[..., None] * w) / safe)[..., 0]
         zz = (shrink(np.where(cover, z, 0)[..., None]) / safe)[..., 0]
-        solid = cnt[..., 0] >= FINE * FINE * 0.42
-        q = np.round(np.clip(lit, 0.05, 1.05) * tones) / tones
+        part = cnt[..., 0] / FINE**2
+        solid = part > 0.5
+        q = np.clip(lit, 0.05, 1.05)
+        # Cloth and skin turn from light to shade in a short way, as in a drawing.
+        q = q + 0.07 * np.sin((q - 0.62) * 9.0)
         out = np.zeros((high, wide, 3))
         dark = np.clip(0.80 - q, 0, 1)[..., None]
         bright = np.clip(q - 0.80, 0, 1)[..., None]
@@ -288,8 +300,8 @@ class Model:
         out = out * (1 - line[..., None]) + np.array([26, 18, 40.0]) * line[..., None]
         rgba = np.zeros((high, wide, 4), np.uint8)
         rgba[..., :3] = np.clip(out, 0, 255)
-        rgba[..., 3] = solid * 255
-        rgba[~solid] = 0
+        rgba[..., 3] = part * 255
+        rgba[part == 0] = 0
         return rgba
 
 

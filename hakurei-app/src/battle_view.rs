@@ -23,9 +23,9 @@ use tokio::sync::mpsc;
 use crate::art;
 use crate::board::Board;
 use crate::danmaku::{self, VOLLEY};
+use crate::diorama::Extent;
 use crate::net::{Command, ProjectionWorld};
 use crate::people::{self, Facing, Pose};
-use crate::scenery::mix;
 use crate::stances::Stances;
 use crate::theme::{self, NIGHT, TEXT};
 use hakurei_client::world::{DeclaredCard, EntityState, SpellcardInfo};
@@ -614,7 +614,7 @@ fn figure(e: &EntityState, width: f32) -> AnyElement {
     }
 }
 
-/// Somebody on the board as pixel art, `unit` logical pixels for each of its own.
+/// Somebody on the board, `unit` logical pixels for each map unit.
 /// Their feet are at the middle of the lower edge of a box of this size.
 fn standing_figure(
     e: &EntityState,
@@ -627,13 +627,13 @@ fn standing_figure(
     let Some(image) = name.and_then(|name| people::sprite(zone, name, pose, 0)) else {
         return figure(e, wide);
     };
-    let pad = crate::diorama::PAD * 2;
-    let size = (
-        (people::WIDE + pad) as f32 * unit,
-        (people::HIGH + pad) as f32 * unit,
-    );
-    let below = (people::BELOW + pad / 2) as f32 * unit;
+    let extent = Extent::from((people::WIDE as f32, people::HIGH as f32)).scaled(people::SCALE);
+    let (all_wide, all_high) = extent.whole();
+    let size = (all_wide * unit, all_high * unit);
+    let foot = people::BELOW as f32 * people::SCALE;
+    let below = (foot + extent.pad) * unit;
     let shadow = crate::diorama::glow_of(crate::diorama::SHADOW);
+    let cast = crate::diorama::cast(&image, extent, foot);
     div()
         .relative()
         .w(px(wide))
@@ -641,10 +641,19 @@ fn standing_figure(
         .children(shadow.map(|image| {
             gpui::img(image)
                 .absolute()
-                .left(px(wide * 0.5 - 24.0 * unit))
-                .top(px(high - 14.0 * unit))
-                .w(px(58.0 * unit))
-                .h(px(26.0 * unit))
+                .left(px(wide * 0.5 - 14.0 * unit))
+                .top(px(high - 7.0 * unit))
+                .w(px(32.0 * unit))
+                .h(px(14.0 * unit))
+                .object_fit(gpui::ObjectFit::Fill)
+        }))
+        .children(cast.map(|(image, corner, size)| {
+            gpui::img(image)
+                .absolute()
+                .left(px(wide * 0.5 + corner.0 * unit))
+                .top(px(high + corner.1 * unit))
+                .w(px(size.0 * unit))
+                .h(px(size.1 * unit))
                 .object_fit(gpui::ObjectFit::Fill)
         }))
         .child(
@@ -680,104 +689,50 @@ fn diamond(
     path.build().ok()
 }
 
-/// The battlefield: a slab of flat tiles in the zone's colours.
+/// The battlefield: thin lines on even ground, and light that falls on it.
 fn paint_ground(
     window: &mut gpui::Window,
     board: &Board,
     origin: Point<Pixels>,
-    ground: theme::Ground,
     zone: &'static str,
 ) {
-    let (w, h) = (board.tile_w / 2.0, board.tile_h() / 2.0);
-    let corner = |x: i32, y: i32, dx: f32, dy: f32| {
-        let (cx, cy) = board.center(x, y);
-        origin + point(px(cx + dx), px(cy + dy))
-    };
-    let (last_x, last_y) = (board.width - 1, board.height - 1);
-    let depth = point(px(0.0), px(h * 0.9));
-    let left = corner(0, last_y, -w, 0.0);
-    let bottom = corner(last_x, last_y, 0.0, h);
-    let right = corner(last_x, 0, w, 0.0);
-    let mut side = PathBuilder::fill();
-    side.add_polygon(
-        &[
-            left,
-            bottom,
-            right,
-            right + depth,
-            bottom + depth,
-            left + depth,
-        ],
-        true,
-    );
     let mood = crate::diorama::mood(zone);
-    // The board is a terrace above the land around it, and throws a shadow.
     let (wide, high) = board.size();
-    crate::diorama::paint_at(
-        window,
-        crate::diorama::glow_of(crate::diorama::SHADOW | 0xd0),
-        (
-            f32::from(origin.x) + wide * 0.54,
-            f32::from(origin.y) + high * 0.6,
-        ),
-        (wide * 1.7, high * 1.75),
-    );
-    let earth = mix(ground.side, mood.shade, 30);
-    if let Ok(path) = side.build() {
-        window.paint_path(path, rgb(earth));
-    }
-    // The left side has the light, the right one has none. Both show layers.
-    let down = |p: Point<Pixels>, t: f32| p + point(px(0.0), px(h * 0.9 * t));
-    for (a, b, color) in [
-        (left, bottom, mix(earth, mood.sun, 26)),
-        (bottom, right, mix(earth, mood.shade, 45)),
-    ] {
-        for (from, to, part) in [
-            (0.0, 0.16, 0),
-            (0.24, 0.5, 14),
-            (0.56, 0.74, 30),
-            (0.8, 1.0, 48),
-        ] {
-            let mut layer = PathBuilder::fill();
-            layer.add_polygon(
-                &[down(a, from), down(b, from), down(b, to), down(a, to)],
-                true,
-            );
-            if let Ok(path) = layer.build() {
-                window.paint_path(path, rgb(mix(color, mood.shade, part)));
-            }
-        }
-    }
-    let tiles = ground.tiles.map(|c| {
-        let color = mix(crate::zone_art::muted(c), mood.shade, 36);
-        // Nearly even: the lines between the cells show where they are.
-        mix(color, crate::zone_art::grass(zone), 40)
-    });
-    for y in 0..board.height {
-        for x in 0..board.width {
-            let tile = tiles[((x + y) % 2) as usize];
-            if let Some(path) = diamond(board, origin, (x, y), 0.0) {
-                window.paint_path(path, rgb(mix(tile, mood.shade, 34)));
-            }
-            if let Some(path) = diamond(board, origin, (x, y), 1.0) {
-                window.paint_path(path, rgb(tile));
-            }
-            let (cx, cy) = board.center(x, y);
-            let middle = origin + point(px(cx), px(cy));
-            let variant = (danmaku::noise((y * board.width + x) as u32, 1) * 5.0) as u32;
-            crate::zone_art::paint_detail(window, zone, middle, board.tile_w, variant);
-        }
-    }
-    // The light that falls on the duel.
+    let (left, top) = (f32::from(origin.x), f32::from(origin.y));
     crate::diorama::paint_at(
         window,
         crate::diorama::glow_of(mood.sun << 8 | 0x70),
-        (
-            f32::from(origin.x) + wide * 0.4,
-            f32::from(origin.y) + high * 0.38,
-        ),
-        (wide * 1.1, high * 1.1),
+        (left + wide * 0.44, top + high * 0.42),
+        (wide * 1.2, high * 1.2),
     );
+    for y in 0..board.height {
+        for x in 0..board.width {
+            // Every other cell is a little lighter, so that they can be counted.
+            if (x + y) % 2 == 0
+                && let Some(path) = diamond(board, origin, (x, y), 0.0)
+            {
+                window.paint_path(path, rgba(mood.sun << 8 | 0x12));
+            }
+        }
+    }
+    // The corner of a cell, from the upper corner of the board.
+    let corner = |x: i32, y: i32| {
+        let (cx, cy) = board.center(x, y);
+        origin + point(px(cx), px(cy - board.tile_h() / 2.0))
+    };
+    let (last_x, last_y) = (board.width, board.height);
+    let across = (0..=last_x).map(|x| (corner(x, 0), corner(x, last_y), x % last_x == 0));
+    let down = (0..=last_y).map(|y| (corner(0, y), corner(last_x, y), y % last_y == 0));
+    for (from, to, outer) in across.chain(down) {
+        for (shift, color) in [(1.0, 0x0a0a_1a50), (0.0, 0xfff4_d838)] {
+            let mut line = PathBuilder::stroke(px(if outer { 2.0 } else { 1.0 }));
+            line.move_to(from + point(px(0.0), px(shift)));
+            line.line_to(to + point(px(0.0), px(shift)));
+            if let Ok(line) = line.build() {
+                window.paint_path(line, rgba(color + if outer { 0x30 } else { 0 }));
+            }
+        }
+    }
 }
 
 /// A cell an announced card will hit: tinted, hatched and outlined, so that it
@@ -919,9 +874,7 @@ impl BattleScreen {
         gpui::canvas(
             |_, _, _| (),
             move |bounds, _, window, cx| {
-                // The land lies lower than the board.
-                let corner = corner.get() + point(px(0.0), px(board.tile_h() * 0.45));
-                crate::zone_art::paint_stage(bounds, board, corner, middle, window, cx);
+                crate::zone_art::paint_stage(bounds, board, corner.get(), middle, window, cx);
             },
         )
         .absolute()
@@ -933,9 +886,8 @@ impl BattleScreen {
     fn board(&self, world: &ProjectionWorld, turn: &Turn, board: Board) -> AnyElement {
         let (tile_w, tile_h) = (board.tile_w, board.tile_h());
         let zone = self.zone();
-        let ground = theme::ground(zone);
         let tiles = danmaku::layer(move |bounds, window| {
-            paint_ground(window, &board, bounds.origin, ground, zone);
+            paint_ground(window, &board, bounds.origin, zone);
         });
 
         // Highlights, bottom to top.
@@ -1076,14 +1028,14 @@ impl BattleScreen {
         standing.sort_by(|(_, a, _), (_, b, _)| (a.0 + a.1).total_cmp(&(b.0 + b.1)));
         // As large as the pixels of the land around them.
         let unit = tile_w / 64.0;
-        let figure_w = 46.0 * unit;
-        let figure_h = people::TALL as f32 * unit;
+        let figure_w = 46.0 * people::SCALE * unit;
+        let figure_h = people::TALL as f32 * people::SCALE * unit;
         let figures = standing.into_iter().map(move |(e, at, pose)| {
             let (cx, cy) = board.middle(at);
             // The bar is close above whoever is small, too.
             let name = art::class_name(e.class);
             let head = name.map_or(0, |name| people::TALL.saturating_sub(people::tall(name)));
-            let head = head as f32 * unit;
+            let head = head as f32 * people::SCALE * unit;
             div()
                 .absolute()
                 .left(px(cx - tile_w / 2.0))

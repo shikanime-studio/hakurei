@@ -268,31 +268,3 @@ pub fn spell_card(
                 .child(title(effect_seal(effect))),
         )
 }
-
-/// Ground of a zone's battlefield: two tile tones and the side of the
-/// terrace. Tiles stay clear of saturated red and blue,
-/// which mark where a spell reaches and where a character can walk.
-#[derive(Debug, Clone, Copy)]
-pub struct Ground {
-    pub tiles: [u32; 2],
-    pub side: u32,
-}
-
-pub fn ground(zone: &str) -> Ground {
-    let (a, b, side) = match zone {
-        "hakurei_shrine" => (0x9a8a78, 0x8d7d6e, 0x4a3b4a),
-        "human_village" => (0xa8946a, 0x9c8860, 0x554634),
-        "misty_lake" => (0xc3d3d6, 0xb4c7cc, 0x54728a),
-        "scarlet_devil_mansion" => (0x91859a, 0x82768c, 0x3a1626),
-        "youkai_mountain" => (0x9a9270, 0x8c8464, 0x4b2c28),
-        "bamboo_forest" => (0x5d8560, 0x527957, 0x1f3d38),
-        "netherworld" => (0xc4c0dc, 0xb5b0d0, 0x5b5784),
-        "former_hell" => (0x5f5460, 0x534854, 0x1f0d13),
-        "muenzuka" => (0x7d6268, 0x70565e, 0x33222e),
-        _ => (0x55835a, 0x4a7751, 0x1f3a35),
-    };
-    Ground {
-        tiles: [a, b],
-        side,
-    }
-}
