@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
+use hakurei_content::{MATERIALS_PER_WIN, fight_place, material_of};
 use hakurei_core::progression::{BattleOutcome, Outcome};
 use hakurei_core::world::character::ClassId;
 use hakurei_core::world::types::{EntityId, KitSpec};
@@ -12,6 +13,7 @@ use hakurei_gameserver::{Command, Game, Rooms, Step, StoreError};
 use sqlx::PgConnection;
 
 use crate::accounts::Player;
+use crate::bags::BagStore;
 use crate::battle::{Battle, BattleError};
 use crate::locations::{LocationStore, Spot};
 use crate::obs;
@@ -48,6 +50,13 @@ type StepOf<R> = Result<Step<R, Effect>, BattleError>;
 fn won_step<'a>(battle: &'a Battle, outcome: &BattleOutcome) -> Option<&'a str> {
     let step = battle.state.story_step.as_deref()?;
     (outcome.outcome == Outcome::Win).then_some(step)
+}
+
+/// What a winner finds: the material of the region. Practice gives nothing.
+fn spoils(battle: &Battle, outcome: &BattleOutcome) -> Option<&'static str> {
+    let won = battle.state.encounter && outcome.outcome == Outcome::Win;
+    let (zone, _) = fight_place(&battle.state.scenario).filter(|_| won)?;
+    Some(material_of(zone.id)?.id)
 }
 
 impl BattleRules {
@@ -107,6 +116,9 @@ impl Game for BattleRules {
                     SheetStore::credit(db, subject, outcome).await?;
                     if let Some(step) = won_step(battle, outcome) {
                         StoryStore::credit(db, subject, step).await?;
+                    }
+                    if let Some(item) = spoils(battle, outcome) {
+                        BagStore::put(db, subject, item, MATERIALS_PER_WIN).await?;
                     }
                     let lost = outcome.outcome == Outcome::Loss;
                     LocationStore::release(db, subject, id, lost).await?;

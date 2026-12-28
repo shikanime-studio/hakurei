@@ -5,14 +5,16 @@
 //!
 //! - `battle` — a battle: seats, turn limits, results
 //! - `battles` — battles as rooms: commands, server turns, what they change
-//! - `battle_service`, `lobby`, `overworld`, `story`, `social` — the gRPC
-//!   services
-//! - `sheet`, `accounts`, `locations`, `groups`, `friends`, `guilds`, `economy` —
+//! - `battle_service`, `lobby`, `overworld`, `story`, `social`,
+//!   `trade_service` — the gRPC services
+//! - `sheet`, `accounts`, `locations`, `groups`, `friends`, `guilds`, `bags`,
+//!   `trades`, `economy` —
 //!   what is saved, over `db`
 //! - `bootstrap` — wires the services together
 //! - `obs` — the game's metrics
 
 pub mod accounts;
+pub mod bags;
 pub mod battle;
 pub mod battle_service;
 pub mod battles;
@@ -29,6 +31,8 @@ pub mod overworld;
 pub mod sheet;
 pub mod social;
 pub mod story;
+pub mod trade_service;
+pub mod trades;
 
 pub use bootstrap::{ServerState, serve, serve_ephemeral, services};
 /// Parts of the SDK that every service uses.

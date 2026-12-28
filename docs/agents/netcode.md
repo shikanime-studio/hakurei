@@ -144,6 +144,31 @@ Events are not stored. A client that falls 64 events behind, or a fifth client o
 one player on the same server, loses its stream. When a stream ends, listen
 again (ADR-0014).
 
+## `TradeService`
+
+| RPC           | Purpose                                                           |
+| ------------- | ----------------------------------------------------------------- |
+| `GetBag`      | Return what the caller carries                                    |
+| `GetTrade`    | Return the caller's trade, and who asks for one                   |
+| `AskTrade`    | Ask a player who is in the game, by name, to trade                |
+| `AnswerTrade` | Begin the trade that a player asked for, or decline               |
+| `OfferTrade`  | Replace what the caller would give                                |
+| `AgreeTrade`  | Agree to a revision; `ABORTED` if the offers have changed since   |
+| `CancelTrade` | End the trade; nobody gives anything                              |
+
+Whoever wins a duel at an encounter gets two of the region's material
+(`hakurei-content/src/items.rs`), saved together with the XP. Practice gives
+nothing.
+
+A player is in one trade at a time, and a question counts for a minute. Every
+offer raises the revision and takes back both agreements. When both agree, the
+items change bags in one transaction; if somebody no longer has what they offer,
+nothing moves. `TradeChanged`, `TradeDeclined` and `BagChanged` come through
+`SocialService.Listen`: read `GetTrade` or `GetBag` after them. Read `GetBag`
+after a duel as well, because no event tells of its materials.
+
+Without a database, bags are empty and trades are `UNIMPLEMENTED`.
+
 ## `StoryService`
 
 | RPC          | Purpose                                               |

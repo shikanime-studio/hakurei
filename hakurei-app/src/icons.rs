@@ -16,6 +16,7 @@ pub enum Icon {
     Book,
     Friends,
     Guild,
+    Bag,
     Help,
     Menu,
 }
@@ -40,6 +41,10 @@ impl Icon {
             // Two people side by side.
             Self::Friends => {
                 r#"<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-4.5 2.5-7 6.5-7s6.5 2.5 6.5 7zM15 4.8a3.5 3.5 0 0 1 0 6.4M17.5 13.5c2.5.8 4 3 4 6.5h-3"/>"#
+            }
+            // A pouch with a string.
+            Self::Bag => {
+                r#"<path d="M9 7.5C4 11 3.5 21 12 21s8-10 3-13.5zM8 7.5h8M9 7.5 7.5 3.5h9L15 7.5"/>"#
             }
             // A banner.
             Self::Guild => r#"<path d="M6 3h12v17l-6-4.5L6 20zM9.5 8h5M12 5.8v6"/>"#,

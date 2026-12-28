@@ -149,6 +149,14 @@ impl Shell {
                     cx.notify();
                 }))
             });
+        let name = player.name.to_string();
+        let trade = (player.here && self.screen == Screen::World).then(|| {
+            item("trade", "Trade").on_click(cx.listener(move |shell, _, _, cx| {
+                shell.picked = None;
+                let _ = shell.social_tx.send(SocialCommand::AskTrade(name.clone()));
+                cx.notify();
+            }))
+        });
         let guild = self.guild_menu(&player, cx);
         let menu = theme::night()
             .id("player-menu")
@@ -169,6 +177,7 @@ impl Shell {
             .children(whisper)
             .children(invite)
             .children(walk)
+            .children(trade)
             .child(friend)
             .children(guild)
             .on_mouse_down_out(cx.listener(|shell, _, _, cx| {

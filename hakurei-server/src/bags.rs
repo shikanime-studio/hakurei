@@ -1,0 +1,71 @@
+//! What players carry. Without a database, bags stay empty.
+
+use std::collections::BTreeMap;
+
+use sqlx::{PgConnection, PgPool};
+
+/// Item id to how many.
+pub type Items = BTreeMap<String, u32>;
+
+#[derive(Clone, Default)]
+pub struct BagStore {
+    pool: Option<PgPool>,
+}
+
+impl BagStore {
+    pub fn new(pool: Option<PgPool>) -> Self {
+        Self { pool }
+    }
+
+    pub async fn load(&self, subject: &str) -> Result<Items, sqlx::Error> {
+        let Some(pool) = &self.pool else {
+            return Ok(Items::new());
+        };
+        let rows: Vec<(String, i64)> =
+            sqlx::query_as("SELECT item_id, qty FROM inventory WHERE subject = $1 AND qty > 0")
+                .bind(subject)
+                .fetch_all(pool)
+                .await?;
+        let count = |(item, count)| (item, u32::try_from(count).unwrap_or(u32::MAX));
+        Ok(rows.into_iter().map(count).collect())
+    }
+
+    /// Put something into a bag, inside the caller's transaction.
+    pub(crate) async fn put(
+        tx: &mut PgConnection,
+        subject: &str,
+        item: &str,
+        count: u32,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT INTO inventory (subject, item_id, qty) VALUES ($1, $2, $3) \
+             ON CONFLICT (subject, item_id) DO UPDATE SET qty = inventory.qty + EXCLUDED.qty",
+        )
+        .bind(subject)
+        .bind(item)
+        .bind(i64::from(count))
+        .execute(tx)
+        .await?;
+        Ok(())
+    }
+
+    /// Take something out of a bag, inside the caller's transaction. False if
+    /// there is not enough of it.
+    pub(crate) async fn take(
+        tx: &mut PgConnection,
+        subject: &str,
+        item: &str,
+        count: u32,
+    ) -> Result<bool, sqlx::Error> {
+        let done = sqlx::query(
+            "UPDATE inventory SET qty = qty - $3 \
+             WHERE subject = $1 AND item_id = $2 AND qty >= $3",
+        )
+        .bind(subject)
+        .bind(item)
+        .bind(i64::from(count))
+        .execute(tx)
+        .await?;
+        Ok(done.rows_affected() == 1)
+    }
+}

@@ -25,6 +25,7 @@ use crate::{art, theme};
 pub enum Window {
     Character,
     Cards,
+    Bag,
     Map,
     Journal,
     Friends,
@@ -64,11 +65,12 @@ const fn entry(
 pub const BAR: &[Entry] = &[
     entry(Window::Character, "Character", "c", "C", Icon::Person),
     entry(Window::Cards, "Spell cards", "k", "K", Icon::Cards),
+    entry(Window::Bag, "Bag", "b", "B", Icon::Bag),
     entry(Window::Map, "Map", "m", "M", Icon::Map),
     entry(Window::Journal, "Journal", "j", "J", Icon::Book),
     entry(Window::Friends, "Friends", "o", "O", Icon::Friends),
     entry(Window::Guild, "Guild", "g", "G", Icon::Guild),
-    entry(Window::Help, "How to play", "h", "H", Icon::Help),
+    entry(Window::Help, "Help", "h", "H", Icon::Help),
     entry(Window::Menu, "Menu", "escape", "Esc", Icon::Menu),
 ];
 
@@ -145,7 +147,7 @@ const STEPS_TO_PLAY: &[(&str, &str)] = &[
     ),
     (
         "Win",
-        "Bring every opponent to 0 HP. If you lose or give up, you wake up at the shrine. If you \
+        "Bring every opponent to 0 HP, and find materials of the region to trade with others. If you lose or give up, you wake up at the shrine. If you \
          close the game, the battle waits for you.",
     ),
 ];
@@ -165,6 +167,12 @@ impl Shell {
                 deck.set_scenario(None);
             });
         }
+        if window == Window::Bag {
+            let _ = self
+                .social_tx
+                .send(crate::social_link::SocialCommand::ReadBag);
+        }
+        self.picked = None;
         self.window = Some(window);
         cx.notify();
     }
@@ -230,7 +238,7 @@ impl Shell {
             let open = self.window == Some(entry.window);
             div()
                 .id(entry.title)
-                .w(px(66.0))
+                .w(px(60.0))
                 .py_1()
                 .flex()
                 .flex_col()
@@ -242,7 +250,7 @@ impl Shell {
                 .child(
                     div()
                         .relative()
-                        .w(px(64.0))
+                        .w(px(58.0))
                         .flex()
                         .justify_center()
                         .children(entry.icon.image(26.0).map(|i| img(i).size(px(26.0))))
@@ -304,6 +312,7 @@ impl Shell {
             Window::Journal => self.journal(cx),
             Window::Friends => self.friends_view.clone().into_any_element(),
             Window::Guild => self.guild_view.clone().into_any_element(),
+            Window::Bag => self.bag_view.clone().into_any_element(),
             Window::Help => how_to_play(),
             Window::Menu => self.menu(cx),
         }

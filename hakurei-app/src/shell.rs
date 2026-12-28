@@ -5,6 +5,7 @@ use tokio::sync::mpsc;
 
 use crate::auth::Session;
 use crate::auth_screen::AuthScreen;
+use crate::bag::BagWindow;
 use crate::battle_view::BattleScreen;
 use crate::char_select::CharSelect;
 use crate::chat::Chat;
@@ -87,6 +88,7 @@ pub struct Shell {
     pub group_view: gpui::Entity<GroupPanel>,
     pub friends_view: gpui::Entity<FriendsWindow>,
     pub guild_view: gpui::Entity<GuildWindow>,
+    pub bag_view: gpui::Entity<BagWindow>,
     /// The player whose menu is open.
     pub picked: Option<Picked>,
     /// The battle of a friend that the player declares their deck for.
@@ -254,6 +256,9 @@ impl Shell {
         match &update {
             WorldUpdate::Sheet(sheet) => {
                 let gained = sheet.xp.saturating_sub(self.xp);
+                if gained > 0 {
+                    let _ = self.social_tx.send(SocialCommand::ReadBag);
+                }
                 if self.screen == Screen::Battle && gained > 0 {
                     let level = (sheet.level > self.level).then_some(sheet.level);
                     self.battle_view
@@ -344,6 +349,16 @@ impl Shell {
             cx.notify();
             guild.apply(&update)
         }));
+        let trading = self.bag_view.read(cx).is_trading();
+        news.extend(self.bag_view.update(cx, |bag, cx| {
+            cx.notify();
+            bag.apply(&update)
+        }));
+        // Both see at once that the trade begins.
+        let begins = !trading && self.bag_view.read(cx).is_trading();
+        if begins && self.screen == Screen::World && self.window.is_none() {
+            self.toggle_window(Window::Bag, cx);
+        }
         news.extend(self.group_view.update(cx, |group, cx| {
             cx.notify();
             group.apply(&update)

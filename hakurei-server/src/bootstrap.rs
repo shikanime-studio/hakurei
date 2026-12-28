@@ -16,6 +16,7 @@ use tonic::transport::Server;
 
 use crate::accounts::AccountStore;
 use crate::auth::Auth;
+use crate::bags::BagStore;
 use crate::battle_service::BattleServiceImpl;
 use crate::battles::{BattleRules, Battles};
 use crate::cluster::Cluster;
@@ -28,11 +29,14 @@ use crate::overworld::OverworldServiceImpl;
 use crate::sheet::SheetStore;
 use crate::social::{Patience, Post, SocialServiceImpl};
 use crate::story::{StoryServiceImpl, StoryStore};
+use crate::trade_service::TradeServiceImpl;
+use crate::trades::TradeStore;
 use crate::world::battle_service_server::BattleServiceServer;
 use crate::world::lobby_service_server::LobbyServiceServer;
 use crate::world::overworld_service_server::OverworldServiceServer;
 use crate::world::social_service_server::SocialServiceServer;
 use crate::world::story_service_server::StoryServiceServer;
+use crate::world::trade_service_server::TradeServiceServer;
 
 /// Pause before the server plays a turn, unless `HAKUREI_AI_PACE_MS` is set.
 const DEFAULT_AI_PACE: Duration = Duration::from_millis(600);
@@ -49,6 +53,8 @@ pub struct ServerState {
     pub groups: GroupStore,
     pub friends: FriendStore,
     pub guilds: GuildStore,
+    pub bags: BagStore,
+    pub trades: TradeStore,
     pub post: Post,
     pub patience: Patience,
     pub practice_scenario: Option<String>,
@@ -102,6 +108,8 @@ impl ServerState {
             groups: GroupStore::new(pool.clone()),
             friends: FriendStore::new(pool.clone()),
             guilds: GuildStore::new(pool.clone()),
+            bags: BagStore::new(pool.clone()),
+            trades: TradeStore::new(pool.clone()),
             post: Post::new(pool, "social"),
             patience: Patience::default(),
             practice_scenario: None,
@@ -163,6 +171,14 @@ impl ServerState {
         }
     }
 
+    pub fn trade_service(&self) -> TradeServiceImpl {
+        TradeServiceImpl {
+            social: self.social_service(),
+            bags: self.bags.clone(),
+            trades: self.trades.clone(),
+        }
+    }
+
     pub fn story_service(&self) -> StoryServiceImpl {
         StoryServiceImpl {
             story: self.story.clone(),
@@ -180,6 +196,7 @@ pub struct Services {
     pub overworld: Guarded<OverworldServiceServer<OverworldServiceImpl>>,
     pub social: Guarded<SocialServiceServer<SocialServiceImpl>>,
     pub story: Guarded<StoryServiceServer<StoryServiceImpl>>,
+    pub trade: Guarded<TradeServiceServer<TradeServiceImpl>>,
 }
 
 /// Build the services over `state`. They require a bearer token when
@@ -231,6 +248,12 @@ pub async fn services(state: &ServerState) -> Result<Services, String> {
             StoryServiceServer::new(state.story_service())
                 .max_decoding_message_size(decode)
                 .max_encoding_message_size(encode),
+            gate.clone(),
+        ),
+        trade: InterceptedService::new(
+            TradeServiceServer::new(state.trade_service())
+                .max_decoding_message_size(decode)
+                .max_encoding_message_size(encode),
             gate,
         ),
     })
@@ -249,7 +272,8 @@ pub async fn serve(
         .add_service(services.lobby)
         .add_service(services.overworld)
         .add_service(services.social)
-        .add_service(services.story);
+        .add_service(services.story)
+        .add_service(services.trade);
     hakurei_gameserver::serve::serve(&state.cluster, routes, server, listener, stop).await
 }
 

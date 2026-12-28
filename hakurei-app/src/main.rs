@@ -24,6 +24,7 @@ use tokio::sync::mpsc;
 mod art;
 mod auth;
 mod auth_screen;
+mod bag;
 mod battle_view;
 mod board;
 mod char_select;
@@ -58,6 +59,7 @@ use std::sync::{Arc, RwLock};
 
 use auth::{AuthConfig, Session};
 use auth_screen::AuthScreen;
+use bag::BagWindow;
 use battle_view::BattleScreen;
 use char_select::CharSelect;
 use chat::Chat;
@@ -173,6 +175,7 @@ fn main() {
         let friends_view =
             cx.new(|cx| FriendsWindow::new(social_tx.clone(), picked_tx.clone(), cx));
         let guild_view = cx.new(|cx| GuildWindow::new(social_tx.clone(), picked_tx.clone(), cx));
+        let bag_view = cx.new(|_| BagWindow::new(social_tx.clone()));
         let group_view = cx.new(|_| GroupPanel::new(social_tx.clone(), picked_tx, joining_tx));
         let shell = cx.new(|cx| Shell {
             screen: if dev_mode {
@@ -191,6 +194,7 @@ fn main() {
             group_view,
             friends_view,
             guild_view,
+            bag_view,
             picked: None,
             friend: None,
             social_tx,
