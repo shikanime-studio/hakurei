@@ -30,6 +30,8 @@ spec:
                   fieldPath: status.podIP
             - name: HAKUREI_NODE_URL
               value: http://$(POD_IP):50051
+            - name: FLAGD_OFFLINE_FLAG_SOURCE_PATH
+              value: /etc/hakurei/flags/flags.json
           ports:
             - containerPort: 50051
               name: grpc
@@ -39,3 +41,12 @@ spec:
             requests:
               cpu: 100m
               memory: 128Mi
+          volumeMounts:
+            # A whole directory: a file mounted by subPath never changes.
+            - mountPath: /etc/hakurei/flags
+              name: flags
+              readOnly: true
+      volumes:
+        - configMap:
+            name: hakurei-flags
+          name: flags

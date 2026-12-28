@@ -39,6 +39,9 @@ DATABASE_URL=postgres://user:pass@localhost:5432/hakurei \
   walk to an encounter.
 - `DATABASE_URL` — Postgres URL; omit for in-memory mode. The server waits
   a minute for it, and then exits.
+- `FLAGD_OFFLINE_FLAG_SOURCE_PATH` — a file of feature flags, such as
+  `manifests/base/flags.json`. The server follows changes to it
+  ([feature-flags.md](feature-flags.md)). Omit it to have every feature on.
 
 **Run several servers together (ADR-0011):**
 

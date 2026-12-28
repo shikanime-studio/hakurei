@@ -22,6 +22,7 @@ use crate::auth;
 use crate::battle::{Battle, BattleError};
 use crate::battles::{Battles, Claim, Effect};
 use crate::cluster::{self, Cluster};
+use crate::features::Features;
 use crate::groups::GroupStore;
 use crate::locations::LocationStore;
 use crate::sheet::{CharacterSheet, SheetStore};
@@ -31,9 +32,9 @@ use crate::world::lobby_service_client::LobbyServiceClient;
 use crate::world::lobby_service_server::LobbyService;
 use crate::world::social_event::Event;
 use crate::world::{
-    CharacterInfo, GetProgressRequest, GetProgressResponse, GetSessionRequest, GetSessionResponse,
-    GroupChanged, ListCharactersRequest, ListCharactersResponse, SelectCharacterRequest,
-    SelectCharacterResponse, SocialEvent,
+    CharacterInfo, Feature, GetProgressRequest, GetProgressResponse, GetSessionRequest,
+    GetSessionResponse, GroupChanged, ListCharactersRequest, ListCharactersResponse,
+    SelectCharacterRequest, SelectCharacterResponse, SocialEvent,
 };
 
 /// The playable roster the server advertises.
@@ -57,6 +58,7 @@ pub struct LobbyServiceImpl {
     pub practice_scenario: Option<String>,
     pub groups: GroupStore,
     pub post: Post,
+    pub features: Features,
 }
 
 impl LobbyServiceImpl {
@@ -150,6 +152,11 @@ impl LobbyService for LobbyServiceImpl {
         request: Request<SelectCharacterRequest>,
     ) -> Result<Response<SelectCharacterResponse>, Status> {
         let subject = auth::require_subject(&request)?;
+        let feature = match request.get_ref().battle_id {
+            Some(_) => Feature::SharedDuels,
+            None => Feature::Duels,
+        };
+        self.features.require(feature, &subject).await?;
         if let Some(id) = request.get_ref().battle_id
             && let Some(peer) = self.cluster.peer_for(id, &request)?
         {
@@ -166,7 +173,14 @@ impl LobbyService for LobbyServiceImpl {
             .get_or_create(&subject)
             .await
             .map_err(storage_failed)?;
-        let sheet = self.sheets.load(&subject).await.map_err(storage_failed)?;
+        let mut sheet = self.sheets.load(&subject).await.map_err(storage_failed)?;
+        if !req.spell_points.is_empty() {
+            self.features
+                .require(Feature::SpellPoints, &subject)
+                .await?;
+        } else if !self.features.is_on(Feature::SpellPoints, &subject).await {
+            sheet.spell_points.clear();
+        }
         let deck = resolve_deck(&sheet, req.class, &req.declared_cards)?;
         // Remember an authored build for the next battle.
         let authored = if req.spell_points.is_empty() {
@@ -177,6 +191,7 @@ impl LobbyService for LobbyServiceImpl {
         let item = match req.item.as_str() {
             "" => None,
             id => {
+                self.features.require(Feature::Crafting, &subject).await?;
                 let item = find_item(id).filter(|i| matches!(i.kind, ItemKind::Craft { .. }));
                 Some(item.ok_or_else(|| Status::invalid_argument("that does not help in a duel"))?)
             }
@@ -209,7 +224,10 @@ impl LobbyService for LobbyServiceImpl {
                     .await
                     .map_err(storage_failed)?;
                 let place = standing.spot.place();
-                let story_duel = place.and_then(|p| story_fight(finished.as_deref(), p.id));
+                let tells = self.features.is_on(Feature::Story, &subject).await;
+                let story_duel = place
+                    .filter(|_| tells)
+                    .and_then(|p| story_fight(finished.as_deref(), p.id));
                 let (scenario, at) = match (story_duel, place.map(|p| p.kind)) {
                     (Some(scenario), _) | (_, Some(PlaceKind::Encounter { scenario })) => {
                         (scenario, Some(standing.spot))
@@ -221,7 +239,9 @@ impl LobbyService for LobbyServiceImpl {
                         (practice, None)
                     }
                 };
-                let (scenario, mut world) = seed_world(scenario, sheet.level, &sheet.losses);
+                let losses = std::mem::take(&mut sheet.losses);
+                let rules = NewDuel::read(&self.features, &subject, losses).await;
+                let (scenario, mut world) = seed_world(scenario, sheet.level, &rules);
                 equip_party(&mut world, &sheet)?;
                 let (mut battle, entity) = Battle::new(scenario, world, &subject, req.class, kit)?;
                 battle.state.level = Some(sheet.level);
@@ -236,7 +256,8 @@ impl LobbyService for LobbyServiceImpl {
                     }
                     battle.bring(entity, item);
                 }
-                let called = if req.with_group && at.is_some() {
+                let shared = self.features.is_on(Feature::SharedDuels, &subject);
+                let called = if req.with_group && at.is_some() && shared.await {
                     self.free_company(player.number)
                         .await
                         .map_err(storage_failed)?
@@ -357,21 +378,41 @@ fn equip_party(world: &mut World, sheet: &CharacterSheet) -> Result<(), Status> 
     Ok(())
 }
 
+/// What a new duel depends on besides the player's level.
+#[derive(Debug, Clone)]
+pub struct NewDuel {
+    /// The player's recent losses by scenario. They make its enemies easier.
+    pub losses: HashMap<String, u32>,
+    /// Whether bosses answer heavy damage with a card.
+    pub counters: bool,
+}
+
+impl NewDuel {
+    /// The rules that are switched on for a player with these `losses`.
+    pub async fn read(features: &Features, subject: &str, losses: HashMap<String, u32>) -> Self {
+        let eased = features.is_on(Feature::EnemyEasing, subject).await;
+        Self {
+            losses: if eased { losses } else { HashMap::new() },
+            counters: features.is_on(Feature::BossCounters, subject).await,
+        }
+    }
+}
+
 /// A fresh world for a scenario, with enemies scaled to the player's level
-/// (#364) and eased by their recent `losses` in it. Unknown names fall back to the
-/// skirmish.
-pub(crate) fn seed_world(
-    name: &str,
-    level: u32,
-    losses: &HashMap<String, u32>,
-) -> (&'static str, World) {
+/// (#364). Unknown names fall back to the skirmish.
+pub(crate) fn seed_world(name: &str, level: u32, rules: &NewDuel) -> (&'static str, World) {
     let scenario = hakurei_content::find_scenario(name);
     let mut world = scenario
         .build()
         .unwrap_or_else(|e| panic!("shipped scenario is invalid: {e}"));
     hakurei_content::attach_boss_phases(&mut world, 3);
-    let losses = losses.get(scenario.name).copied().unwrap_or(0);
+    let losses = rules.losses.get(scenario.name).copied().unwrap_or(0);
     let steps = easing_steps(losses);
     hakurei_content::apply_enemy_scaling(&mut world, level, steps, scenario.name);
+    if !rules.counters {
+        for entity in world.entities.values_mut() {
+            entity.counter = None;
+        }
+    }
     (scenario.name, world)
 }

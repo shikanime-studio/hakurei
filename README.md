@@ -69,7 +69,8 @@ battle ends, **Fight again** starts another one.
 Start with [docs/design/architecture.md](docs/design/architecture.md), which
 describes the system as built. Other design docs live in `docs/design/` (data
 model, characters, roadmap, QA/KPIs), and decisions in `docs/adr/`. Agent
-workflow docs are in `docs/agents/`.
+workflow docs are in `docs/agents/`. To switch a feature off while the game runs,
+see [docs/feature-flags.md](docs/feature-flags.md).
 
 ## Tests
 

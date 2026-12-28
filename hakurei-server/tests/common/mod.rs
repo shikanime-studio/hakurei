@@ -6,16 +6,24 @@ pub mod games;
 pub mod process;
 pub mod proxy;
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use hakurei_content::{find_place, land};
+use hakurei_gameserver::flags::Flags;
 use hakurei_server::ServerState;
+use hakurei_server::features::Features;
 use hakurei_server::world::battle_service_server::BattleService;
 use hakurei_server::world::lobby_service_server::LobbyService;
 use hakurei_server::world::overworld_service_server::OverworldService;
 use hakurei_server::world::{
-    Coord, GetLocationRequest, GetStateRequest, Location, SelectCharacterRequest, WalkRequest,
-    World,
+    Coord, Feature, GetLocationRequest, GetStateRequest, Location, SelectCharacterRequest,
+    WalkRequest, World,
+};
+use open_feature::provider::{FeatureProvider, ProviderMetadata, ResolutionDetails};
+use open_feature::{
+    EvaluationContext, EvaluationError, EvaluationErrorCode, EvaluationResult, StructValue,
 };
 use tonic::{Request, Status};
 
@@ -94,4 +102,56 @@ pub async fn walk_to(server: &ServerState, subject: &str, place: &str) {
 /// A subject no other test or earlier run has used.
 pub fn player(name: &str) -> String {
     format!("{name}-{}", rand::random::<u32>())
+}
+
+/// An OpenFeature provider that a test can operate.
+#[derive(Clone, Default)]
+pub struct Switches(Arc<Mutex<HashMap<String, bool>>>);
+
+impl Switches {
+    pub fn set(&self, feature: Feature, on: bool) {
+        self.0.lock().unwrap().insert(feature.key(), on);
+    }
+
+    pub async fn features(&self) -> Features {
+        Features::new(Flags::new(self.clone()).await)
+    }
+}
+
+type Resolved<T> = EvaluationResult<ResolutionDetails<T>>;
+
+#[tonic::async_trait]
+impl FeatureProvider for Switches {
+    fn metadata(&self) -> &ProviderMetadata {
+        static NAMELESS: ProviderMetadata = ProviderMetadata {
+            name: String::new(),
+        };
+        &NAMELESS
+    }
+
+    async fn resolve_bool_value(&self, key: &str, _: &EvaluationContext) -> Resolved<bool> {
+        match self.0.lock().unwrap().get(key) {
+            Some(on) => Ok(ResolutionDetails::new(*on)),
+            None => Err(EvaluationError {
+                code: EvaluationErrorCode::FlagNotFound,
+                message: None,
+            }),
+        }
+    }
+
+    async fn resolve_int_value(&self, _: &str, _: &EvaluationContext) -> Resolved<i64> {
+        unreachable!("features are switches")
+    }
+
+    async fn resolve_float_value(&self, _: &str, _: &EvaluationContext) -> Resolved<f64> {
+        unreachable!("features are switches")
+    }
+
+    async fn resolve_string_value(&self, _: &str, _: &EvaluationContext) -> Resolved<String> {
+        unreachable!("features are switches")
+    }
+
+    async fn resolve_struct_value(&self, _: &str, _: &EvaluationContext) -> Resolved<StructValue> {
+        unreachable!("features are switches")
+    }
 }

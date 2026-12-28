@@ -13,6 +13,7 @@ use crate::accounts::{AccountStore, NameError, Player};
 use crate::auth;
 use crate::battles::Battles;
 use crate::cluster::{Cluster, PEER_TIMEOUT};
+use crate::features::Features;
 use crate::friends::{Asked, FriendStore, Tie};
 use crate::groups::{GroupError, GroupStore, Refusal};
 use crate::guilds::{self, GuildError, GuildStore, Rank};
@@ -23,12 +24,12 @@ use crate::world::social_event::Event;
 use crate::world::social_service_server::SocialService;
 use crate::world::{
     self, AcceptFriendRequest, AnswerGuildRequest, AnswerInvitationRequest, AskFriendRequest,
-    BattleCall, ChatMessage, FoundGuildRequest, Friend, Friends, FriendsChanged, GetFriendsRequest,
-    GetGroupRequest, GetGuildRequest, GetProfileRequest, Group, GroupChanged, GroupMember,
-    GuildChanged, GuildInvitation, GuildMember, GuildRank, GuildView, InvitationDeclined,
-    InviteRequest, InviteResponse, InviteToGuildRequest, LeaveGroupRequest, LeaveGuildRequest,
-    ListenRequest, Location, RemoveFriendRequest, RemoveFromGuildRequest, RenameRequest,
-    SayRequest, SayResponse, SetGuildRankRequest, SocialEvent,
+    BattleCall, ChatMessage, Feature, FoundGuildRequest, Friend, Friends, FriendsChanged,
+    GetFriendsRequest, GetGroupRequest, GetGuildRequest, GetProfileRequest, Group, GroupChanged,
+    GroupMember, GuildChanged, GuildInvitation, GuildMember, GuildRank, GuildView,
+    InvitationDeclined, InviteRequest, InviteResponse, InviteToGuildRequest, LeaveGroupRequest,
+    LeaveGuildRequest, ListenRequest, Location, RemoveFriendRequest, RemoveFromGuildRequest,
+    RenameRequest, SayRequest, SayResponse, SetGuildRankRequest, SocialEvent,
 };
 
 /// Longest message, in characters.
@@ -53,6 +54,7 @@ pub struct SocialServiceImpl {
     pub post: Post,
     pub cluster: Cluster,
     pub patience: Patience,
+    pub features: Features,
 }
 
 /// Slows down players who send too much.
@@ -347,6 +349,7 @@ impl SocialService for SocialServiceImpl {
         request: Request<RenameRequest>,
     ) -> Result<Response<world::Player>, Status> {
         let (subject, player) = self.caller(&request).await?;
+        self.features.require(Feature::Renaming, &subject).await?;
         self.patience.spend(player.number, Instant::now())?;
         let name = request.into_inner().name;
         match self.accounts.rename(&subject, &name).await {
@@ -363,6 +366,7 @@ impl SocialService for SocialServiceImpl {
 
     async fn say(&self, request: Request<SayRequest>) -> Result<Response<SayResponse>, Status> {
         let (subject, player) = self.caller(&request).await?;
+        self.features.require(Feature::Chat, &subject).await?;
         let SayRequest { text, to } = request.into_inner();
         let text = clean(&text)?;
         self.patience.spend(player.number, Instant::now())?;
@@ -426,7 +430,8 @@ impl SocialService for SocialServiceImpl {
         &self,
         request: Request<InviteRequest>,
     ) -> Result<Response<InviteResponse>, Status> {
-        let (_, player) = self.caller(&request).await?;
+        let (subject, player) = self.caller(&request).await?;
+        self.features.require(Feature::Groups, &subject).await?;
         self.patience.spend(player.number, Instant::now())?;
         let guest = self.present(request.into_inner().name.trim()).await?;
         if guest.number == player.number {
@@ -448,10 +453,11 @@ impl SocialService for SocialServiceImpl {
         &self,
         request: Request<AnswerInvitationRequest>,
     ) -> Result<Response<Group>, Status> {
-        let (_, player) = self.caller(&request).await?;
+        let (subject, player) = self.caller(&request).await?;
         let AnswerInvitationRequest { from, accept } = request.into_inner();
         let (host, guest) = (from as i64, player.number);
         if accept {
+            self.features.require(Feature::Groups, &subject).await?;
             let members = self.groups.accept(host, guest).await?;
             self.tell(members, Event::GroupChanged(GroupChanged {}))
                 .await;
@@ -493,7 +499,8 @@ impl SocialService for SocialServiceImpl {
         &self,
         request: Request<AskFriendRequest>,
     ) -> Result<Response<Friends>, Status> {
-        let (_, player) = self.caller(&request).await?;
+        let (subject, player) = self.caller(&request).await?;
+        self.features.require(Feature::Friends, &subject).await?;
         self.patience.spend(player.number, Instant::now())?;
         let other = self.named(&request.into_inner().name).await?;
         if other.number == player.number {
@@ -512,7 +519,8 @@ impl SocialService for SocialServiceImpl {
         &self,
         request: Request<AcceptFriendRequest>,
     ) -> Result<Response<Friends>, Status> {
-        let (_, player) = self.caller(&request).await?;
+        let (subject, player) = self.caller(&request).await?;
+        self.features.require(Feature::Friends, &subject).await?;
         let other = request.into_inner().number as i64;
         let accepted = self.friends.accept(player.number, other).await;
         if !accepted.map_err(storage_failed)? {
@@ -547,7 +555,8 @@ impl SocialService for SocialServiceImpl {
         &self,
         request: Request<FoundGuildRequest>,
     ) -> Result<Response<GuildView>, Status> {
-        let (_, player) = self.caller(&request).await?;
+        let (subject, player) = self.caller(&request).await?;
+        self.features.require(Feature::Guilds, &subject).await?;
         self.patience.spend(player.number, Instant::now())?;
         let name = request.into_inner().name;
         self.guilds.found(player.number, name.trim()).await?;
@@ -559,7 +568,8 @@ impl SocialService for SocialServiceImpl {
         &self,
         request: Request<InviteToGuildRequest>,
     ) -> Result<Response<InviteResponse>, Status> {
-        let (_, player) = self.caller(&request).await?;
+        let (subject, player) = self.caller(&request).await?;
+        self.features.require(Feature::Guilds, &subject).await?;
         self.patience.spend(player.number, Instant::now())?;
         let guest = self.named(&request.into_inner().name).await?;
         match self.guilds.invite(player.number, guest.number).await {
@@ -577,10 +587,11 @@ impl SocialService for SocialServiceImpl {
         &self,
         request: Request<AnswerGuildRequest>,
     ) -> Result<Response<GuildView>, Status> {
-        let (_, player) = self.caller(&request).await?;
+        let (subject, player) = self.caller(&request).await?;
         let AnswerGuildRequest { guild, accept } = request.into_inner();
         let guild = guild as i64;
         if accept {
+            self.features.require(Feature::Guilds, &subject).await?;
             let members = self.guilds.accept(player.number, guild).await?;
             self.guild_changed(members).await;
         } else {
@@ -607,7 +618,8 @@ impl SocialService for SocialServiceImpl {
         &self,
         request: Request<RemoveFromGuildRequest>,
     ) -> Result<Response<GuildView>, Status> {
-        let (_, player) = self.caller(&request).await?;
+        let (subject, player) = self.caller(&request).await?;
+        self.features.require(Feature::Guilds, &subject).await?;
         let who = request.into_inner().number as i64;
         let concerns = self.guilds.remove(player.number, who).await?;
         self.guild_changed(concerns).await;
@@ -618,7 +630,8 @@ impl SocialService for SocialServiceImpl {
         &self,
         request: Request<SetGuildRankRequest>,
     ) -> Result<Response<GuildView>, Status> {
-        let (_, player) = self.caller(&request).await?;
+        let (subject, player) = self.caller(&request).await?;
+        self.features.require(Feature::Guilds, &subject).await?;
         let request = request.into_inner();
         let rank = match request.rank() {
             GuildRank::Unspecified => return Err(Status::invalid_argument("which rank?")),

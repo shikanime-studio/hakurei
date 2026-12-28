@@ -60,6 +60,8 @@ impl Scene {
 struct Story {
     /// The last finished step, once the server has answered.
     finished: Option<Option<String>>,
+    /// Switched off by the server. The duels that run still end like before.
+    off: bool,
     /// The place the player can use.
     place: Option<&'static Place>,
     scene: Option<Scene>,
@@ -69,6 +71,9 @@ struct Story {
 
 impl Story {
     fn step(&self) -> Option<&'static Step> {
+        if self.off {
+            return None;
+        }
         current_step(self.finished.as_ref()?.as_deref())
     }
 
@@ -116,6 +121,10 @@ impl Story {
 
     /// Start that duel, with the dialogue before it.
     fn open_duel(&mut self) -> Option<&'static str> {
+        if self.off {
+            self.duel = None;
+            return None;
+        }
         let duel = self.resume_duel();
         if duel.is_some() {
             self.scene = self.step().map(|s| Scene::new(s.lines));
@@ -172,6 +181,11 @@ impl StoryView {
         cx.notify();
     }
 
+    pub fn set_on(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.story.off = !on;
+        cx.notify();
+    }
+
     /// The player now stands at `place`, or at none.
     pub fn moved_to(&mut self, place: Option<&'static Place>, cx: &mut Context<Self>) {
         self.story.place = place;
@@ -221,7 +235,8 @@ impl StoryView {
 
     /// The scenario of the current step, if its duel is fought at `place`.
     pub fn duel_at(&self, place: &Place) -> Option<&'static str> {
-        story_fight(self.story.finished.as_ref()?.as_deref(), place.id)
+        let finished = self.story.finished.as_ref().filter(|_| !self.story.off)?;
+        story_fight(finished.as_deref(), place.id)
     }
 
     /// A battle starts. Returns whether it is the duel of the current step.
@@ -339,6 +354,9 @@ impl Render for StoryView {
 
 /// What to do now in the story, under the map of the world screen.
 pub fn goal_panel(view: &StoryView) -> Option<AnyElement> {
+    if view.story.off {
+        return None;
+    }
     let (title, goal) = match current_step(view.finished()?) {
         Some(step) => (step.chapter().title, step.goal),
         None => (
@@ -479,6 +497,16 @@ mod tests {
         story.progress(Some("forest_double".into()));
         let after = find_step("forest_double").unwrap().after;
         assert_eq!(story.scene.unwrap().lines, after);
+    }
+
+    #[test]
+    fn a_story_that_is_off_wants_nothing() {
+        let mut story = at(Some("shrine_ledger"), "forest_marisa");
+        story.off = true;
+        assert_eq!((story.step(), story.open_duel()), (None, None));
+        assert_eq!(story.scene, None);
+        story.off = false;
+        assert_eq!(story.open_duel(), Some("skirmish"));
     }
 
     #[test]

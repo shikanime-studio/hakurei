@@ -8,6 +8,7 @@ use gpui::{
     AnyElement, Context, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, div, img, px, relative, rgb, rgba,
 };
+use hakurei_client::world::Feature;
 use hakurei_content::STEPS;
 use hakurei_content::campaign::CHAPTERS;
 use hakurei_core::progression::{
@@ -153,6 +154,16 @@ const STEPS_TO_PLAY: &[(&str, &str)] = &[
 ];
 
 impl Shell {
+    /// Whether the window has something to show while some features are off.
+    pub fn offers(&self, window: Window) -> bool {
+        match window {
+            Window::Journal => self.has(Feature::Story),
+            Window::Friends => self.has(Feature::Friends),
+            Window::Guild => self.has(Feature::Guilds),
+            _ => true,
+        }
+    }
+
     /// Open a window, or close it if it is open.
     pub fn toggle_window(&mut self, window: Window, cx: &mut Context<Self>) {
         if self.window == Some(window) {
@@ -234,7 +245,8 @@ impl Shell {
 
     /// The bar with a button for every window.
     pub fn menu_bar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let buttons = BAR.iter().map(|entry| {
+        let bar = BAR.iter().filter(|entry| self.offers(entry.window));
+        let buttons = bar.map(|entry| {
             let open = self.window == Some(entry.window);
             div()
                 .id(entry.title)

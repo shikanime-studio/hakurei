@@ -187,6 +187,19 @@ Without a database, bags are empty and trades are `UNIMPLEMENTED`.
 Story duels have no RPC. `SelectCharacter` starts them, and winning the battle
 finishes their step ([story.md](../design/story.md)).
 
+## `FeatureService`
+
+| RPC           | Purpose                                       |
+| ------------- | --------------------------------------------- |
+| `GetFeatures` | Return the features that the caller cannot use |
+
+Whoever runs the game can switch a feature off at any time, for everybody or for
+some players ([feature-flags.md](../feature-flags.md)). Requests that need it are
+then `FAILED_PRECONDITION` with `switched off for now: <feature>`, even if the
+client never asks this service. The desktop client asks every 10 seconds, and
+hides what is off. No event tells of a change. Against a server without this
+service, treat every feature as on.
+
 ## Identity
 
 - The subject stays between a client and the server. Never send a player the
@@ -203,7 +216,9 @@ finishes their step ([story.md](../design/story.md)).
 2. Add fields; do not renumber or reuse them.
 3. Keep rules in `step`. A handler authenticates, checks ownership, and maps
    types.
-4. Update this page.
+4. Give a new feature a flag: see "Add a feature" in
+   [feature-flags.md](../feature-flags.md).
+5. Update this page.
 
 ## Smoke test
 

@@ -13,9 +13,10 @@ use sqlx::{PgConnection, PgPool};
 use tonic::{Request, Response, Status};
 
 use crate::auth;
+use crate::features::Features;
 use crate::locations::LocationStore;
 use crate::world::story_service_server::StoryService;
-use crate::world::{FinishTalkRequest, GetStoryRequest, StoryProgress};
+use crate::world::{Feature, FinishTalkRequest, GetStoryRequest, StoryProgress};
 
 /// The last finished step by subject.
 #[derive(Clone, Default)]
@@ -110,6 +111,7 @@ impl StoryStore {
 pub struct StoryServiceImpl {
     pub story: StoryStore,
     pub locations: LocationStore,
+    pub features: Features,
 }
 
 fn storage_failed(e: sqlx::Error) -> Status {
@@ -139,6 +141,7 @@ impl StoryService for StoryServiceImpl {
         request: Request<FinishTalkRequest>,
     ) -> Result<Response<StoryProgress>, Status> {
         let subject = auth::require_subject(&request)?;
+        self.features.require(Feature::Story, &subject).await?;
         let id = request.into_inner().step;
         let step = find_step(&id)
             .ok_or_else(|| Status::invalid_argument(format!("unknown story step {id:?}")))?;

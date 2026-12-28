@@ -90,6 +90,7 @@ fn store(server: &ServerState, pool: Option<sqlx::PgPool>) -> Store<BattleRules>
         sheets: server.sheets.clone(),
         story: server.story.clone(),
         locations: server.locations.clone(),
+        features: server.features.clone(),
     };
     Store::new(rules, pool)
 }
