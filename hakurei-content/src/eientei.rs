@@ -6,6 +6,7 @@
 
 use crate::boss_attachments::{card, declared, once};
 use crate::netherworld::duel;
+use hakurei_core::world::FACTION_UNALIGNED;
 use hakurei_core::world::character::{ClassId, SpellEffect, Spellcard};
 use hakurei_core::world::grid::AoeShape;
 use hakurei_core::world::scenario::Scenario;
@@ -172,6 +173,7 @@ pub fn bamboo_fire() -> Scenario {
         "bamboo_fire",
         "Firelight duel: Hakurei + Forest of Magic vs Mokou",
         (12, 10),
+        FACTION_UNALIGNED,
         &[(MOKOU, (8, 4), Some(190))],
     )
 }
@@ -181,6 +183,7 @@ pub fn eientei_gate() -> Scenario {
         "eientei_gate",
         "Gate duel: Hakurei + Forest of Magic vs Reisen and Tewi",
         (12, 10),
+        FACTION_UNALIGNED,
         &[(REISEN, (10, 4), Some(95)), (TEWI, (8, 6), Some(80))],
     )
 }
@@ -190,6 +193,7 @@ pub fn eientei_moon() -> Scenario {
         "eientei_moon",
         "Chapter 3 finale: Hakurei + Forest of Magic vs Kaguya and Eirin",
         (13, 12),
+        FACTION_UNALIGNED,
         &[(KAGUYA, (11, 5), Some(140)), (EIRIN, (9, 7), Some(60))],
     )
 }

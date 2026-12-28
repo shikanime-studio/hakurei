@@ -382,5 +382,3 @@ are listed so nobody mistakes them for features.
    campaign progress, encounter templates, Meiling and the vision policy.
 6. **Only the player who starts a battle is tied to it.** Friends who join by its
    number can walk on, and do not find their way back after a restart.
-7. **Four zones have no fights yet.** These are Youkai Mountain, the Netherworld,
-   Former Hell and Muenzuka.

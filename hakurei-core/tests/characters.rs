@@ -90,8 +90,8 @@ fn factions_define_canon_set_with_relations() {
     let factions = factions();
     assert_eq!(
         factions.len(),
-        4,
-        "Hakurei + Forest + Mountain + SDM (#128)"
+        5,
+        "Hakurei + Forest + Mountain + SDM (#128) + Unaligned"
     );
     // Forest of Magic and Youkai Mountain are rivals.
     let forest = factions

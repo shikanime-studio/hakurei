@@ -7,6 +7,7 @@
 
 use crate::eientei::{KAGUYA, MOKOU, kaguya_phases, mokou_phases};
 use crate::netherworld::{YUYUKO, yuyuko_phases};
+use crate::residents::{KOMACHI, YUUGI, komachi_phases, yuugi_phases};
 use hakurei_core::world::REMILIA;
 use hakurei_core::world::character::{SpellEffect, Spellcard};
 use hakurei_core::world::grid::AoeShape;
@@ -238,14 +239,16 @@ pub fn attach_boss_phases(w: &mut World, phase_count: u32) {
         w.boss_phases
             .insert(2, remilia_sdm_phases(max_hp, phase_count));
     }
-    for (id, foe) in &w.entities {
-        let phases = match foe.class {
-            YUYUKO => yuyuko_phases(foe.max_hp),
-            MOKOU => mokou_phases(foe.max_hp),
-            KAGUYA => kaguya_phases(foe.max_hp),
+    for e in w.entities.values() {
+        let phases = match e.class {
+            YUYUKO => yuyuko_phases(e.max_hp),
+            MOKOU => mokou_phases(e.max_hp),
+            KAGUYA => kaguya_phases(e.max_hp),
+            YUUGI => yuugi_phases(e.max_hp),
+            KOMACHI => komachi_phases(e.max_hp),
             _ => continue,
         };
-        w.boss_phases.insert(*id, phases);
+        w.boss_phases.insert(e.id, phases);
     }
 }
 

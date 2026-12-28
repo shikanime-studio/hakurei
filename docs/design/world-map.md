@@ -46,9 +46,9 @@ This shows which zones a road joins, not where they lie. Lines are roads.
 - **Hubs** (safe, no combat): Hakurei Shrine (login/return), Human Village.
 - **Encounters**: Forest of Magic (`skirmish`), Misty Lake (`misty_lake`),
   Scarlet Devil Mansion (`scarlet_devil_mansion`), Bamboo Forest
-  (`bamboo_forest`).
-- **No fights yet**: Youkai Mountain (TH10), Netherworld (TH07), Former Hell
-  (TH11), Muenzuka (TH09).
+  (`bamboo_forest`), Netherworld (`netherworld_steps`), Youkai Mountain
+  (`mountain_patrol`), Former Hell (`former_hell`), Muenzuka (`muenzuka`). Those
+  of the last three belong to no chapter of the story.
 - Lunar Capital (TH15 raid) is not in the graph. It should attach to the Bamboo
   Forest when the raid is designed.
 

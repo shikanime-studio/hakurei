@@ -8,7 +8,9 @@ use hakurei_core::world::character::{ClassId, SpellEffect, Spellcard};
 use hakurei_core::world::grid::AoeShape;
 use hakurei_core::world::scenario::{Scenario, Spawn};
 use hakurei_core::world::types::{BossPhases, KitSpec};
-use hakurei_core::world::{FACTION_FOREST, FACTION_HAKUREI, FACTION_MOUNTAIN, MARISA, REIMU};
+use hakurei_core::world::{
+    FACTION_FOREST, FACTION_HAKUREI, FACTION_UNALIGNED, FactionId, MARISA, REIMU,
+};
 
 pub const YOUMU: ClassId = 5;
 pub const YUYUKO: ClassId = 6;
@@ -80,11 +82,12 @@ pub fn yuyuko_phases(max_hp: u32) -> BossPhases {
     }
 }
 
-/// Reimu and Marisa on the left, their opponents on the right.
+/// Reimu and Marisa on the left against `foes`, who all belong to `faction`.
 pub(crate) fn duel(
     name: &'static str,
     description: &'static str,
     size: (u32, u32),
+    faction: FactionId,
     foes: &[(ClassId, (i32, i32), Option<u32>)],
 ) -> Scenario {
     let row = size.1 as i32 / 2;
@@ -110,7 +113,7 @@ pub(crate) fn duel(
             .map(|(&(class, pos, hp_override), id)| Spawn {
                 id,
                 class,
-                faction: FACTION_MOUNTAIN,
+                faction,
                 pos,
                 hp_override,
             }),
@@ -130,6 +133,7 @@ pub fn netherworld_steps() -> Scenario {
         "netherworld_steps",
         "Stairs duel: Hakurei + Forest of Magic vs Youmu",
         (12, 8),
+        FACTION_UNALIGNED,
         &[(YOUMU, (9, 3), Some(170))],
     )
 }
@@ -139,6 +143,7 @@ pub fn netherworld_boss() -> Scenario {
         "netherworld_boss",
         "Chapter 2 finale: Hakurei + Forest of Magic vs Yuyuko and Youmu",
         (12, 12),
+        FACTION_UNALIGNED,
         &[(YUYUKO, (10, 5), Some(130)), (YOUMU, (8, 7), Some(55))],
     )
 }
