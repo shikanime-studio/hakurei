@@ -57,6 +57,16 @@ impl Palette {
         }
     }
 
+    /// The colours of what grows here.
+    fn tint(&self) -> Tint {
+        Tint {
+            leaves: self.leaves,
+            trunk: self.trunk,
+            rock: self.rock,
+            flowers: self.flowers,
+        }
+    }
+
     /// The land at dusk, so that the people and the exits stand out from it.
     fn at_dusk(self) -> Self {
         let dim = |color: u32| mix(color, 0x2c2458, 28);
@@ -245,7 +255,7 @@ impl View {
     /// The cells to paint for `bounds`, from the back to the front.
     fn cells(&self, bounds: Bounds<Pixels>) -> impl Iterator<Item = Coord> + use<> {
         // The cherry tree rises this far above its cell.
-        const TALLEST: f32 = 110.0;
+        const TALLEST: f32 = 160.0;
         let across = |x: Pixels| (f32::from(x) - self.origin.0) / self.scale / HALF_W;
         let down = |y: Pixels, more| ((f32::from(y) - self.origin.1) / self.scale + more) / HALF_H;
         let (left, right) = (across(bounds.left()), across(bounds.right()));
@@ -414,12 +424,7 @@ impl Tile {
             terrain,
             region,
             colors,
-            tint: Tint {
-                leaves: own.leaves,
-                trunk: own.trunk,
-                rock: own.rock,
-                flowers: own.flowers,
-            },
+            tint: own.tint(),
             grows,
             hall: (terrain == Terrain::Wall).then(|| hall(cell)).flatten(),
             rims,
@@ -448,7 +453,7 @@ fn hall(cell: Coord) -> Option<(Coord, Coord)> {
     let solid = (a.x..=b.x).all(|x| (a.y..=b.y).all(|y| wall(x, y)));
     let alone = (a.x..=b.x).all(|x| !wall(x, a.y - 1) && !wall(x, b.y + 1))
         && (a.y..=b.y).all(|y| !wall(a.x - 1, y) && !wall(b.x + 1, y));
-    (solid && alone && b.x > a.x && b.y > a.y).then_some((a, b))
+    (solid && alone && (b.x > a.x || b.y > a.y)).then_some((a, b))
 }
 
 /// The kind of tree that stands in a region.
@@ -512,16 +517,6 @@ impl Pen<'_> {
         }
     }
 
-    fn oval(&mut self, at: (f32, f32), (rx, ry): (f32, f32), color: impl Into<Hsla>) {
-        let points: Vec<_> = (0..20)
-            .map(|i| {
-                let angle = i as f32 / 20.0 * std::f32::consts::TAU;
-                (rx * angle.cos(), ry * angle.sin())
-            })
-            .collect();
-        self.shape(at, &points, color);
-    }
-
     fn diamond(&mut self, at: (f32, f32), size: f32, color: impl Into<Hsla>) {
         let (w, h) = (HALF_W * size, HALF_H * size);
         self.shape(at, &[(0.0, -h), (w, 0.0), (0.0, h), (-w, 0.0)], color);
@@ -556,16 +551,6 @@ impl Pen<'_> {
         let (middle, scale) = (self.spot(at), self.view.scale);
         let image = diorama::glow_of(color);
         diorama::paint_at(self.window, image, middle, (wide * scale, high * scale));
-    }
-
-    /// A box that fills a cell, `height` high: left side, right side, top.
-    fn block(&mut self, at: (f32, f32), height: f32, [left, right, top]: [u32; 3]) {
-        let (w, h, up) = (HALF_W, HALF_H, -height);
-        let west = [(-w, 0.0), (0.0, h), (0.0, h + up), (-w, up)];
-        let east = [(0.0, h), (w, 0.0), (w, up), (0.0, h + up)];
-        self.shape(at, &west, rgb(left));
-        self.shape(at, &east, rgb(right));
-        self.diamond((at.0, at.1 + up), 1.0, rgb(top));
     }
 
     fn label(&mut self, at: (f32, f32), text: SharedString, color: u32) {
@@ -606,40 +591,11 @@ impl Pen<'_> {
                 let image = pixel_figure(self.region, name, self.blur(at));
                 self.sprite(image, feet, (FIGURE_HEIGHT * 0.75, FIGURE_HEIGHT));
             }
-            Look::Traveller(robe) => self.traveller(feet, robe),
+            Look::Traveller(robe) => {
+                let image = scenery::traveller(self.region, robe, self.blur(at));
+                self.sprite(image, (feet.0, feet.1 + 1.0), scenery::TRAVELLER);
+            }
         }
-    }
-
-    /// A stranger in a wide straw hat, with the same ink outline as the figures.
-    fn traveller(&mut self, at: (f32, f32), robe: u32) {
-        let ink = rgb(theme::SUMI);
-        let body = |out: f32| {
-            [
-                (-6.0 - out, -30.0),
-                (6.0 + out, -30.0),
-                (13.0 + out, out - 1.0),
-                (-13.0 - out, out - 1.0),
-            ]
-        };
-        self.shape(at, &body(1.2), ink);
-        self.shape(at, &body(0.0), rgb(robe));
-        let shade = [(2.0, -30.0), (6.0, -30.0), (13.0, -1.0), (5.0, -1.0)];
-        self.shape(at, &shade, gpui::rgba(0x2a223038));
-        let face = (at.0, at.1 - 36.0);
-        self.oval(face, (11.2, 11.2), ink);
-        self.oval(face, (10.0, 10.0), rgb(0xf6ddc8));
-        for x in [-4.0, 4.0] {
-            self.oval((face.0 + x, face.1 + 2.0), (1.3, 2.0), ink);
-        }
-        let hat = |out: f32| {
-            [
-                (-19.0 - out * 2.0, -38.0 + out),
-                (0.0, -56.0 - out),
-                (19.0 + out * 2.0, -38.0 + out),
-            ]
-        };
-        self.shape(at, &hat(1.2), ink);
-        self.shape(at, &hat(0.0), rgb(0xd9b878));
     }
 
     fn ground(&mut self, cell: Coord, tile: &Tile) {
@@ -733,16 +689,10 @@ impl Pen<'_> {
             return;
         }
         if tile.terrain == Terrain::Wall {
-            let [light, dark] = tile.colors.wall;
-            self.block(at, 26.0, [light, dark, dark]);
-            let roof = tile.colors.roof;
-            let eaves = mix(roof, 0x140c20, 30);
-            self.block(
-                (at.0, at.1 - 26.0),
-                7.0,
-                [eaves, mix(eaves, 0x140c20, 25), roof],
-            );
-            self.diamond((at.0, at.1 - 33.0), 0.86, gpui::rgba(0xffffff10));
+            let Palette { wall, roof, .. } = tile.colors;
+            let window = tile.dice.is_multiple_of(3);
+            let image = scenery::wall(self.region, wall, roof, window, self.blur(at));
+            self.sprite(image, (at.0, at.1 + HALF_H), scenery::WALL_CELL);
             return;
         }
         let Some(kind) = tile.grows else { return };
@@ -839,60 +789,30 @@ impl Pen<'_> {
                     self.sprite(image, (at.0, at.1 + 10.0), scenery::TORII);
                 }
                 "netherworld_tree" => {
-                    let trunk = [(-9.0, 4.0), (9.0, 4.0), (4.0, -44.0), (-5.0, -44.0)];
-                    self.shape(at, &trunk, rgb(colors.trunk));
-                    let crown = [
-                        (-30.0, -52.0, 28.0),
-                        (28.0, -54.0, 28.0),
-                        (0.0, -66.0, 34.0),
-                        (-14.0, -84.0, 24.0),
-                        (18.0, -82.0, 22.0),
-                    ];
-                    for (i, (x, y, r)) in crown.into_iter().enumerate() {
-                        let color = rgb(colors.leaves[i % 2]);
-                        self.oval((at.0 + x, at.1 + y), (r, r * 0.7), color);
-                    }
+                    let image = scenery::great_tree(self.region, colors.tint(), self.blur(at));
+                    self.sprite(image, (at.0, at.1 + 12.0), scenery::GREAT_TREE);
                 }
                 "shrine_donation_box" => {
                     let image = scenery::donation_box(self.region, self.blur(at));
                     self.sprite(image, (at.0, at.1 + 13.0), scenery::BOX);
                 }
                 "forest_mushrooms" => {
-                    for (x, y, r) in [(-10.0, 2.0, 11.0), (10.0, 4.0, 8.0), (2.0, -6.0, 14.0)] {
-                        let stem = [(-3.0, 0.0), (3.0, 0.0), (3.0, -r), (-3.0, -r)];
-                        self.shape((at.0 + x, at.1 + y), &stem, rgb(0xe8e0d0));
-                        self.oval((at.0 + x, at.1 + y - r), (r, r * 0.55), rgb(0xb06ad0));
-                    }
-                }
-                "village_statue" | "muenzuka_graves" => {
-                    self.oval(at, (14.0, 6.0), gpui::rgba(0x00000040));
-                    let stone = [
-                        (-10.0, 2.0),
-                        (10.0, 2.0),
-                        (8.0, -26.0),
-                        (0.0, -31.0),
-                        (-8.0, -26.0),
-                    ];
-                    self.shape(at, &stone, rgb(0xa9a7ad));
-                    self.shape(
-                        at,
-                        &[(0.0, 2.0), (10.0, 2.0), (8.0, -26.0), (0.0, -31.0)],
-                        rgb(0x87858c),
+                    let blur = self.blur(at);
+                    let image = scenery::picture(
+                        self.region,
+                        Kind::Mushroom,
+                        2,
+                        colors.tint(),
+                        false,
+                        blur,
                     );
+                    let foot = (at.0, at.1 + scenery::FOOT);
+                    self.sprite(image, foot, (scenery::WIDE, scenery::HIGH));
                 }
-                // A signpost.
-                _ => {
-                    self.oval(at, (8.0, 4.0), gpui::rgba(0x00000040));
-                    let post = [(-2.0, 0.0), (2.0, 0.0), (2.0, -30.0), (-2.0, -30.0)];
-                    self.shape(at, &post, rgb(0x6d4526));
-                    let board = [
-                        (-14.0, -18.0),
-                        (12.0, -18.0),
-                        (18.0, -24.0),
-                        (12.0, -30.0),
-                        (-14.0, -30.0),
-                    ];
-                    self.shape(at, &board, rgb(0xa97545));
+                id => {
+                    let stone = matches!(id, "village_statue" | "muenzuka_graves");
+                    let image = scenery::marker(self.region, stone, self.blur(at));
+                    self.sprite(image, (at.0, at.1 + 6.0), scenery::MARKER);
                 }
             },
         }
@@ -981,7 +901,7 @@ pub fn paint(
         let (above, color) = match place.kind {
             PlaceKind::Person => (-64.0, theme::TEXT),
             PlaceKind::Encounter { .. } => (-64.0, 0xff9a8a),
-            PlaceKind::Landmark if place.id == "netherworld_tree" => (-108.0, 0xc9ced8),
+            PlaceKind::Landmark if place.id == "netherworld_tree" => (-150.0, 0xc9ced8),
             PlaceKind::Landmark if place.id == "shrine_torii" => (-94.0, 0xc9ced8),
             PlaceKind::Landmark => (-36.0, 0xc9ced8),
         };

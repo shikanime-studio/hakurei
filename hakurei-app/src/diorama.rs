@@ -117,7 +117,7 @@ pub fn sprite(
             false => light(&pixels, mood(region), finish.leafy),
         };
         if finish.faint {
-            pixels.pixels_mut().for_each(|p| p.0[3] = p.0[3] / 3);
+            pixels.pixels_mut().for_each(|p| p.0[3] /= 3);
         }
         Some(match finish.blur {
             0 => enlarge(&pixels),

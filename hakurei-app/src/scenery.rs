@@ -773,6 +773,200 @@ pub fn donation_box(region: &'static str, blur: u8) -> Option<Arc<RenderImage>> 
     })
 }
 
+/// One picture of a landmark or a person, standing on the middle of its lower
+/// edge.
+fn stand(
+    region: &'static str,
+    name: &'static str,
+    variant: u32,
+    size: (f32, f32),
+    finish: Finish,
+    body: impl FnOnce() -> String,
+) -> Option<Arc<RenderImage>> {
+    let (wide, high) = size;
+    diorama::sprite(region, name, variant, high as u32, finish, || {
+        let body = body();
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {wide} {high}">{body}</svg>"#
+        )
+    })
+}
+
+/// The cherry tree of the Netherworld, which is larger than any other.
+pub const GREAT_TREE: (f32, f32) = (150.0, 156.0);
+
+pub fn great_tree(region: &'static str, tint: Tint, blur: u8) -> Option<Arc<RenderImage>> {
+    let finish = Finish {
+        leafy: true,
+        blur,
+        ..Finish::default()
+    };
+    stand(region, "great tree", 0, GREAT_TREE, finish, || {
+        let [dark, light] = tint.leaves;
+        let trunk = mix(tint.trunk, 0x2a1c30, 30);
+        let mut body = path(
+            "M56 154 Q66 146 66 112 Q60 92 42 78 L48 74 Q64 84 71 96 Q72 80 70 62 L80 62 Q79 82 83 98 Q92 86 106 78 L111 83 Q94 95 88 114 Q87 146 98 154 L84 151 L76 155 L68 151 Z",
+            trunk,
+        );
+        for (x, y, r) in [
+            (32.0, 76.0, 27.0),
+            (118.0, 78.0, 27.0),
+            (52.0, 54.0, 32.0),
+            (100.0, 54.0, 32.0),
+            (75.0, 36.0, 34.0),
+        ] {
+            body += &oval(x, y, r, r * 0.74, dark);
+        }
+        for (x, y, r) in [
+            (26.0, 71.0, 19.0),
+            (112.0, 72.0, 19.0),
+            (46.0, 48.0, 23.0),
+            (94.0, 47.0, 22.0),
+            (69.0, 29.0, 25.0),
+        ] {
+            body += &oval(x, y, r, r * 0.66, light);
+        }
+        body
+    })
+}
+
+/// A signpost, or a standing stone.
+pub const MARKER: (f32, f32) = (46.0, 48.0);
+
+pub fn marker(region: &'static str, stone: bool, blur: u8) -> Option<Arc<RenderImage>> {
+    let finish = Finish {
+        blur,
+        ..Finish::default()
+    };
+    stand(region, "marker", stone.into(), MARKER, finish, || {
+        if stone {
+            [
+                path("M7 46 L39 46 L36 40 L10 40 Z", 0x77747e),
+                path("M12 41 L34 41 L33 12 Q23 3 13 12 Z", 0xaaa8b2),
+                path("M26 41 L34 41 L33 12 Q30 9 26 8 Z", 0x85828e),
+                path(
+                    "M18 16 L20 16 L20 34 L18 34 Z M23 18 L24.5 18 L24.5 31 L23 31 Z",
+                    0x5f5c6a,
+                ),
+            ]
+            .concat()
+        } else {
+            [
+                path("M20 46 L26 46 L25 6 L21 6 Z", 0x7a4d2c),
+                path("M5 12 L36 12 L43 19 L36 26 L5 26 Z", 0xb58350),
+                path("M5 23 L38 23 L36 26 L5 26 Z", 0x7a4d2c),
+                path(
+                    "M10 16 L31 16 L31 17.5 L10 17.5 Z M10 20 L26 20 L26 21.5 L10 21.5 Z",
+                    0x6d4526,
+                ),
+            ]
+            .concat()
+        }
+    })
+}
+
+/// Another player: a stranger in a wide straw hat.
+pub const TRAVELLER: (f32, f32) = (46.0, 60.0);
+
+pub fn traveller(region: &'static str, robe: u32, blur: u8) -> Option<Arc<RenderImage>> {
+    let finish = Finish {
+        blur,
+        ..Finish::default()
+    };
+    stand(region, "traveller", robe, TRAVELLER, finish, || {
+        let ink = 0x2a2230;
+        [
+            path("M16 28 L30 28 L38 60 L8 60 Z", ink),
+            path("M17 29 L29 29 L36 58 L10 58 Z", robe),
+            path("M24 29 L29 29 L36 58 L28 58 Z", mix(robe, ink, 25)),
+            path("M15 41 L31 41 L32 45 L14 45 Z", mix(robe, ink, 55)),
+            oval(23.0, 22.0, 11.5, 11.0, ink),
+            oval(23.0, 22.0, 10.3, 9.8, 0xf6ddc8),
+            oval(19.0, 25.0, 1.4, 2.2, ink),
+            oval(27.0, 25.0, 1.4, 2.2, ink),
+            path("M1 21 L23 0 L45 21 Q23 27 1 21 Z", ink),
+            path("M3.5 20 L23 1.8 L42.5 20 Q23 25 3.5 20 Z", 0xd9b878),
+            path("M23 1.8 L42.5 20 Q33 23 26 23 Z", 0xb08c50),
+        ]
+        .concat()
+    })
+}
+
+/// One cell of a wall that no roof covers.
+pub const WALL_CELL: (f32, f32) = (64.0, 74.0);
+
+pub fn wall(
+    region: &'static str,
+    walls: [u32; 2],
+    roof: u32,
+    window: bool,
+    blur: u8,
+) -> Option<Arc<RenderImage>> {
+    let finish = Finish {
+        // The next cell goes on where this one ends, so it has no rim.
+        flat: true,
+        blur,
+        ..Finish::default()
+    };
+    // Colours blend near a border, and each blend has its own picture.
+    let variant = walls[0] << 1 | u32::from(window);
+    stand(region, "wall", variant, WALL_CELL, finish, || {
+        let mood = diorama::mood(region);
+        let mut body = String::new();
+        for lit in [true, false] {
+            // Along the side from its left end, and up.
+            let at = |t: f32, z: f32| match lit {
+                true => (32.0 * t, 58.0 + 16.0 * t - z),
+                false => (32.0 + 32.0 * t, 74.0 - 16.0 * t - z),
+            };
+            let area = |a: f32, b: f32, low: f32, high: f32, color: u32| {
+                let d: Vec<_> = [at(a, low), at(b, low), at(b, high), at(a, high)]
+                    .iter()
+                    .map(|(x, y)| format!("{x} {y}"))
+                    .collect();
+                path(&format!("M{} Z", d.join(" L")), color)
+            };
+            let plain = match lit {
+                true => mix(walls[0], mood.sun, 14),
+                false => mix(walls[1], mood.shade, 36),
+            };
+            let joint = mix(plain, mood.shade, 34);
+            body += &area(0.0, 1.0, 0.0, 34.0, plain);
+            // Courses of stone.
+            for row in 0..5 {
+                let z = row as f32 * 6.4;
+                body += &area(0.0, 1.0, z, z + 1.1, joint);
+                for i in 0..3 {
+                    let t = (i as f32 + (row % 2) as f32 * 0.5) / 3.0;
+                    body += &area(t, t + 0.03, z, z + 6.4, joint);
+                }
+            }
+            if window {
+                body += &area(0.32, 0.68, 8.0, 26.0, mix(plain, mood.shade, 70));
+                body += &area(0.37, 0.63, 10.0, 24.0, 0xffc46a);
+                body += &area(0.485, 0.515, 10.0, 24.0, mix(plain, mood.shade, 70));
+            }
+            let eaves = mix(roof, if lit { mood.sun } else { mood.shade }, 26);
+            body += &area(0.0, 1.0, 32.0, 42.0, eaves);
+            body += &area(0.0, 1.0, 32.0, 34.0, mix(eaves, mood.shade, 50));
+            body += &area(0.0, 1.0, 41.0, 42.0, mix(eaves, mood.sun, 40));
+        }
+        body += &path("M0 16 L32 0 L64 16 L32 32 Z", mix(roof, mood.shade, 12));
+        for i in 1..6 {
+            let t = i as f32 / 6.0;
+            body += &format!(
+                r#"<path d="M{} {} L{} {}" stroke="{}" stroke-width="1"/>"#,
+                32.0 * t,
+                16.0 + 16.0 * t,
+                32.0 + 32.0 * t,
+                16.0 * t,
+                hex(mix(roof, mood.shade, 38))
+            );
+        }
+        body
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
