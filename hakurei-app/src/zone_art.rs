@@ -195,12 +195,9 @@ impl Look {
         Self(art::class_name(class).unwrap_or("reimu"))
     }
 
-    /// Another player. The same name always looks the same.
-    pub fn of_player(subject: &str) -> Self {
-        let hash = subject
-            .bytes()
-            .fold(7usize, |h, b| h.wrapping_mul(31).wrapping_add(b as usize));
-        Self(TRAVELLERS[hash % TRAVELLERS.len()])
+    /// Another player, who always looks the same.
+    pub fn of_player(number: u64) -> Self {
+        Self(TRAVELLERS[number as usize % TRAVELLERS.len()])
     }
 
     fn of_place(place: &Place) -> Self {

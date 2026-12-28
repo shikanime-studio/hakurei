@@ -8,6 +8,7 @@ use hakurei_content::land;
 use hakurei_core::world::grid::Coord;
 use tonic::{Request, Response, Status};
 
+use crate::accounts::AccountStore;
 use crate::auth;
 use crate::locations::{LocationStore, Spot, Standing};
 use crate::world::overworld_service_server::OverworldService;
@@ -19,6 +20,8 @@ use crate::world::{
 #[derive(Clone, Default)]
 pub struct OverworldServiceImpl {
     pub locations: LocationStore,
+    /// Who the others are. Their sign-in subjects stay on the server.
+    pub accounts: AccountStore,
 }
 
 fn storage_failed(e: sqlx::Error) -> Status {
@@ -117,10 +120,12 @@ impl OverworldService for OverworldServiceImpl {
         request: Request<LookAroundRequest>,
     ) -> Result<Response<LookAroundResponse>, Status> {
         let subject = auth::require_subject(&request)?;
-        self.locations
-            .touch(&subject)
-            .await
-            .map_err(storage_failed)?;
+        let touched = self.locations.touch(&subject).await;
+        if touched.map_err(storage_failed)? {
+            // Others see only players who have a number.
+            let account = self.accounts.get_or_create(&subject).await;
+            account.map_err(storage_failed)?;
+        }
         let here = self
             .locations
             .load(&subject)
@@ -131,13 +136,21 @@ impl OverworldService for OverworldServiceImpl {
             .others(here.spot.cell, &subject)
             .await
             .map_err(storage_failed)?;
+        let subjects: Vec<_> = others.iter().map(|(subject, _)| subject.clone()).collect();
+        let mut players = self
+            .accounts
+            .players(&subjects)
+            .await
+            .map_err(storage_failed)?;
         Ok(Response::new(LookAroundResponse {
             here: Some(here.into()),
             others: others
                 .into_iter()
-                .map(|(subject, cell)| Occupant {
-                    subject,
-                    cell: wire(cell),
+                .filter_map(|(subject, cell)| {
+                    Some(Occupant {
+                        cell: wire(cell),
+                        player: Some(players.remove(&subject)?.into()),
+                    })
                 })
                 .collect(),
         }))

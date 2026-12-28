@@ -61,6 +61,8 @@ Architecture decisions are recorded as individual files under `docs/adr/`:
   and cooldowns
 - `docs/adr/0013-pure-battle-core.md` — ADR-0013: the battle simulation stays a
   pure function, without Bevy or an ECS
+- `docs/adr/0014-events-between-players.md` — ADR-0014: how chat reaches players
+  on other servers
 
 Kameo, Tonic and sqlx are all in use. The early rule that kept them out until
 the simulation was proven no longer applies.
