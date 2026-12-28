@@ -5,6 +5,7 @@
 //! to the built world right after `Scenario::build` — the sim already
 //! consumes them via `ai::decide` + the #94 threshold machinery.
 
+use crate::eientei::{KAGUYA, MOKOU, kaguya_phases, mokou_phases};
 use crate::netherworld::{YUYUKO, yuyuko_phases};
 use crate::residents::{KOMACHI, YUUGI, komachi_phases, yuugi_phases};
 use hakurei_core::world::REMILIA;
@@ -241,6 +242,8 @@ pub fn attach_boss_phases(w: &mut World, phase_count: u32) {
     for e in w.entities.values() {
         let phases = match e.class {
             YUYUKO => yuyuko_phases(e.max_hp),
+            MOKOU => mokou_phases(e.max_hp),
+            KAGUYA => kaguya_phases(e.max_hp),
             YUUGI => yuugi_phases(e.max_hp),
             KOMACHI => komachi_phases(e.max_hp),
             _ => continue,
