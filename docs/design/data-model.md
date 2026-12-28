@@ -143,6 +143,9 @@ erDiagram
     account ||--o{ guild_invite : "number"
     guild ||--|{ guild_member : "id"
     guild ||--o{ guild_invite : "id"
+    account ||--o| trade_side : "number"
+    account ||--o{ trade_invite : "number"
+    trade ||--|{ trade_side : "id"
     party ||--|{ party_member : "id"
     party {
         bigint id PK
@@ -178,6 +181,21 @@ erDiagram
         bigint guest PK
         bigint guild PK
         bigint host FK
+        timestamptz sent
+    }
+    trade {
+        bigint id PK
+        bigint revision "counts the changes to the offers"
+    }
+    trade_side {
+        bigint player PK
+        bigint trade FK
+        boolean agreed
+        jsonb items
+    }
+    trade_invite {
+        bigint guest PK
+        bigint host PK
         timestamptz sent
     }
     character_sheet {
@@ -254,4 +272,9 @@ erDiagram
   members locks its row first.
 - A `character_sheet` row needs its `account` row first. `SelectCharacter`
   creates it, and so do `LookAround` and every `SocialService` call.
-- No RPC reads or writes `inventory`, `recipe` or `market_order`.
+- A `trade` has two sides. Whoever changes one locks the `trade` row first.
+  Offered items stay in `inventory` until both agree, and the trade is deleted
+  when it ends.
+- `inventory` rows are changed in the order of subject and item, so that two
+  transactions never wait for each other. A row can reach 0 and stays.
+- No RPC reads or writes `recipe` or `market_order`.

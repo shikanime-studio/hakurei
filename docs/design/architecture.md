@@ -119,6 +119,7 @@ flowchart LR
         INT --> OS["OverworldService<br/>overworld.rs"]
         INT --> SS["StoryService<br/>story.rs"]
         INT --> SO["SocialService<br/>social.rs"]
+        INT --> TR["TradeService<br/>trade_service.rs"]
         SO --> PO["Post<br/>SDK"]
         BS --> B["Battles<br/>Rooms of the SDK"]
         LS -->|create, claim| B
@@ -314,7 +315,9 @@ set and the database cannot be reached, the server does not start.
 | Friends                 | `FriendStore`    | Yes              | `friendship`            |
 | Guilds                  | `GuildStore`     | Yes              | `guild`, `guild_member` |
 | Chat                    | `Post`           | Never stored     |                         |
-| Inventory, recipes      | `InventoryStore` | Not wired        | `inventory`, `recipe`   |
+| Bags | `BagStore` | Needs Postgres | `inventory` |
+| Trades | `TradeStore` | Needs Postgres | `trade`, `trade_side` |
+| Recipes | `InventoryStore` | Not wired | `recipe` |
 | Market orders           | `MarketStore`    | No               | `market_order`, unused  |
 
 A `battle` row holds the complete state and the world the battle started from. A

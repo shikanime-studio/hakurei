@@ -1,16 +1,18 @@
 //! The client's link to the other players: its own name, what is said, the group,
-//! the friends and the guild. It runs from sign-in until the app closes.
+//! the friends, the guild and trades. It runs from sign-in until the app closes.
 
 use std::time::Duration;
 
 use hakurei_client::world::social_service_client::SocialServiceClient;
+use hakurei_client::world::trade_service_client::TradeServiceClient;
 use hakurei_client::world::{
-    AcceptFriendRequest, AnswerGuildRequest, AnswerInvitationRequest, AskFriendRequest,
-    FoundGuildRequest, Friends, GetFriendsRequest, GetGroupRequest, GetGuildRequest,
-    GetProfileRequest, Group, GuildRank, GuildView, InviteRequest, InviteToGuildRequest,
-    LeaveGroupRequest, LeaveGuildRequest, ListenRequest, Player, RemoveFriendRequest,
-    RemoveFromGuildRequest, RenameRequest, SayRequest, SetGuildRankRequest, SocialEvent,
-    say_request, social_event::Event,
+    AcceptFriendRequest, AgreeTradeRequest, AnswerGuildRequest, AnswerInvitationRequest,
+    AnswerTradeRequest, AskFriendRequest, AskTradeRequest, Bag, CancelTradeRequest,
+    FoundGuildRequest, Friends, GetBagRequest, GetFriendsRequest, GetGroupRequest, GetGuildRequest,
+    GetProfileRequest, GetTradeRequest, Group, GuildRank, GuildView, InviteRequest,
+    InviteToGuildRequest, LeaveGroupRequest, LeaveGuildRequest, ListenRequest, OfferTradeRequest,
+    Player, RemoveFriendRequest, RemoveFromGuildRequest, RenameRequest, SayRequest,
+    SetGuildRankRequest, SocialEvent, Stack, TradeView, say_request, social_event::Event,
 };
 use tokio::sync::mpsc;
 use tokio::time::MissedTickBehavior;
@@ -51,6 +53,16 @@ pub enum SocialCommand {
     /// By number.
     RemoveFromGuild(u64),
     SetGuildRank(u64, GuildRank),
+    /// Look again at what the player carries.
+    ReadBag,
+    /// By name.
+    AskTrade(String),
+    /// Whose question, by number, and whether to trade.
+    AnswerTrade(u64, bool),
+    OfferTrade(Vec<Stack>),
+    /// To this revision.
+    AgreeTrade(u64),
+    CancelTrade,
 }
 
 pub enum SocialUpdate {
@@ -68,6 +80,15 @@ pub enum SocialUpdate {
     Guild(GuildView),
     /// The server has passed on an invitation to the guild.
     InvitedToGuild(String),
+    /// What the player carries, whenever it may have changed.
+    Bag(Bag),
+    /// The player's trade and who asks for one, whenever they may have changed.
+    Trade(TradeView),
+    /// The answer to one `OfferTrade`: the trade with it, or why not.
+    Offered(TradeView),
+    OfferRefused(String),
+    /// The server has passed on a question to trade.
+    AskedTrade(String),
     /// The server has passed on an invitation to this player.
     Invited(String),
     /// The server did not do what the player asked for.
@@ -96,6 +117,10 @@ pub fn spawn(
                     return;
                 }
             };
+            let trader = || {
+                let interceptor = auth_interceptor(token.clone());
+                TradeServiceClient::with_interceptor(channel.clone(), interceptor)
+            };
             let client = || {
                 let interceptor = auth_interceptor(token.clone());
                 SocialServiceClient::with_interceptor(channel.clone(), interceptor)
@@ -104,6 +129,7 @@ pub fn spawn(
                 let mut heard = false;
                 loop {
                     let mut client = client();
+                    let mut trader = trader();
                     let mut listen = async || {
                         // Listen first, so that nothing falls between the two.
                         let events = client.listen(ListenRequest {}).await?.into_inner();
@@ -112,10 +138,12 @@ pub fn spawn(
                         let friends = client.get_friends(GetFriendsRequest {}).await?;
                         let friends = friends.into_inner();
                         let guild = client.get_guild(GetGuildRequest {}).await?.into_inner();
-                        Ok::<_, tonic::Status>((events, me, group, friends, guild))
+                        let bag = trader.get_bag(GetBagRequest {}).await?.into_inner();
+                        let trade = trader.get_trade(GetTradeRequest {}).await?.into_inner();
+                        Ok::<_, tonic::Status>((events, me, group, friends, guild, bag, trade))
                     };
                     match listen().await {
-                        Ok((mut events, me, group, friends, guild)) => {
+                        Ok((mut events, me, group, friends, guild, bag, trade)) => {
                             heard = true;
                             let _ = updates.send(SocialUpdate::Me(me));
                             let mut watched = is_anybody(&group);
@@ -124,6 +152,9 @@ pub fn spawn(
                             let _ = updates.send(SocialUpdate::Friends(friends));
                             let mut enlisted = !guild.members.is_empty();
                             let _ = updates.send(SocialUpdate::Guild(guild));
+                            let _ = updates.send(SocialUpdate::Bag(bag));
+                            let mut dealing = is_dealing(&trade);
+                            let _ = updates.send(SocialUpdate::Trade(trade));
                             let mut greet = tokio::time::interval(FRIENDS_EVERY);
                             greet.set_missed_tick_behavior(MissedTickBehavior::Delay);
                             let mut look = tokio::time::interval(GROUP_EVERY);
@@ -132,19 +163,24 @@ pub fn spawn(
                                 // What to read again.
                                 let (mut of_group, mut of_friends, mut of_guild) =
                                     (false, false, false);
+                                let (mut of_bag, mut of_trade) = (false, false);
                                 tokio::select! {
                                     event = events.message() => match event {
                                         Ok(Some(event)) => match event.event {
                                             Some(Event::GroupChanged(_)) => of_group = true,
                                             Some(Event::FriendsChanged(_)) => of_friends = true,
                                             Some(Event::GuildChanged(_)) => of_guild = true,
+                                            Some(Event::BagChanged(_)) => of_bag = true,
+                                            Some(Event::TradeChanged(_)) => of_trade = true,
                                             _ => {
                                                 let _ = updates.send(SocialUpdate::Event(event));
                                             }
                                         },
                                         _ => break,
                                     },
-                                    _ = look.tick(), if watched => of_group = true,
+                                    _ = look.tick(), if watched || dealing => {
+                                        (of_group, of_trade) = (watched, dealing);
+                                    }
                                     _ = greet.tick(), if befriended || enlisted => {
                                         (of_friends, of_guild) = (befriended, enlisted);
                                     }
@@ -178,6 +214,28 @@ pub fn spawn(
                                             Err(e) => failed(e),
                                         };
                                 }
+                                if of_bag {
+                                    match trader.get_bag(GetBagRequest {}).await {
+                                        Ok(bag) => {
+                                            let _ =
+                                                updates.send(SocialUpdate::Bag(bag.into_inner()));
+                                        }
+                                        Err(e) => {
+                                            failed(e);
+                                        }
+                                    }
+                                }
+                                if of_trade {
+                                    dealing = match trader.get_trade(GetTradeRequest {}).await {
+                                        Ok(trade) => {
+                                            let trade = trade.into_inner();
+                                            let dealing = is_dealing(&trade);
+                                            let _ = updates.send(SocialUpdate::Trade(trade));
+                                            dealing
+                                        }
+                                        Err(e) => failed(e),
+                                    };
+                                }
                                 if of_guild {
                                     enlisted = match client.get_guild(GetGuildRequest {}).await {
                                         Ok(guild) => {
@@ -201,6 +259,7 @@ pub fn spawn(
             };
             let speaking = async {
                 let mut client = client();
+                let mut trader = trader();
                 while let Some(command) = commands.recv().await {
                     let answer = match command {
                         SocialCommand::Say { text, to } => {
@@ -265,6 +324,35 @@ pub fn spawn(
                             let guild = client.set_guild_rank(request).await;
                             guild.map(|r| Some(SocialUpdate::Guild(r.into_inner())))
                         }
+                        SocialCommand::ReadBag => {
+                            let bag = trader.get_bag(GetBagRequest {}).await;
+                            bag.map(|r| Some(SocialUpdate::Bag(r.into_inner())))
+                        }
+                        SocialCommand::AskTrade(name) => {
+                            let request = AskTradeRequest { name: name.clone() };
+                            let asked = trader.ask_trade(request).await;
+                            asked.map(|_| Some(SocialUpdate::AskedTrade(name)))
+                        }
+                        SocialCommand::AnswerTrade(from, accept) => {
+                            let answer = AnswerTradeRequest { from, accept };
+                            let trade = trader.answer_trade(answer).await;
+                            trade.map(|r| Some(SocialUpdate::Trade(r.into_inner())))
+                        }
+                        SocialCommand::OfferTrade(items) => {
+                            let trade = trader.offer_trade(OfferTradeRequest { items }).await;
+                            Ok(Some(match trade {
+                                Ok(trade) => SocialUpdate::Offered(trade.into_inner()),
+                                Err(e) => SocialUpdate::OfferRefused(reason(&e)),
+                            }))
+                        }
+                        SocialCommand::AgreeTrade(revision) => {
+                            let trade = trader.agree_trade(AgreeTradeRequest { revision }).await;
+                            trade.map(|r| Some(SocialUpdate::Trade(r.into_inner())))
+                        }
+                        SocialCommand::CancelTrade => {
+                            let trade = trader.cancel_trade(CancelTradeRequest {}).await;
+                            trade.map(|r| Some(SocialUpdate::Trade(r.into_inner())))
+                        }
                         SocialCommand::LeaveGroup => {
                             let group = client.leave_group(LeaveGroupRequest {}).await;
                             group.map(|group| Some(SocialUpdate::Group(group.into_inner())))
@@ -272,12 +360,7 @@ pub fn spawn(
                     };
                     let update = match answer {
                         Ok(update) => update,
-                        Err(e) if e.code() == tonic::Code::Unavailable => {
-                            Some(SocialUpdate::Refused(
-                                "The server does not answer. Try again in a moment.".into(),
-                            ))
-                        }
-                        Err(e) => Some(SocialUpdate::Refused(sentence(e.message()))),
+                        Err(e) => Some(SocialUpdate::Refused(reason(&e))),
                     };
                     if let Some(update) = update {
                         let _ = updates.send(update);
@@ -295,6 +378,18 @@ pub fn spawn(
 /// Whether there is something to keep an eye on.
 fn is_anybody(group: &Group) -> bool {
     !group.members.is_empty() || !group.invitations.is_empty()
+}
+
+fn is_dealing(trade: &TradeView) -> bool {
+    trade.with.is_some() || !trade.asking.is_empty()
+}
+
+/// Why something did not happen, for the player.
+fn reason(e: &tonic::Status) -> String {
+    match e.code() {
+        tonic::Code::Unavailable => "The server does not answer. Try again in a moment.".into(),
+        _ => sentence(e.message()),
+    }
 }
 
 /// The server's reason, as a sentence.

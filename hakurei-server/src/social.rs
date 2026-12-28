@@ -63,7 +63,7 @@ pub struct Patience {
 }
 
 impl Patience {
-    fn spend(&self, player: i64, now: Instant) -> Result<(), Status> {
+    pub(crate) fn spend(&self, player: i64, now: Instant) -> Result<(), Status> {
         let mut spent = self.spent.lock().unwrap();
         if spent.len() > 1000 {
             spent.retain(|_, until| *until > now);
@@ -78,7 +78,7 @@ impl Patience {
     }
 }
 
-fn storage_failed(e: sqlx::Error) -> Status {
+pub(crate) fn storage_failed(e: sqlx::Error) -> Status {
     tracing::error!(error = %e, "social storage failed");
     Status::unavailable("storage failed, try again")
 }
@@ -142,7 +142,7 @@ fn clean(text: &str) -> Result<String, Status> {
 }
 
 impl SocialServiceImpl {
-    async fn caller<T>(&self, request: &Request<T>) -> Result<(String, Player), Status> {
+    pub(crate) async fn caller<T>(&self, request: &Request<T>) -> Result<(String, Player), Status> {
         let subject = auth::require_subject(request)?;
         let player = self.accounts.get_or_create(&subject).await;
         Ok((subject, player.map_err(storage_failed)?))
@@ -158,7 +158,7 @@ impl SocialServiceImpl {
     }
 
     /// The player called `name`, if they are in the game right now.
-    async fn present(&self, name: &str) -> Result<Player, Status> {
+    pub(crate) async fn present(&self, name: &str) -> Result<Player, Status> {
         let found = self.accounts.find(name).await.map_err(storage_failed)?;
         let (subject, player) =
             found.ok_or_else(|| Status::not_found(format!("nobody is called {name}")))?;
@@ -180,7 +180,7 @@ impl SocialServiceImpl {
 
     /// Tell players about something. Those who miss it lose nothing that they
     /// cannot ask for, so a failure does not undo what has happened.
-    async fn tell(&self, to: Vec<i64>, event: Event) {
+    pub(crate) async fn tell(&self, to: Vec<i64>, event: Event) {
         let event = SocialEvent { event: Some(event) };
         if let Err(e) = self.post.send(to, &event).await {
             tracing::warn!(error = %e, "players were not told");

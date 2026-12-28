@@ -435,6 +435,9 @@ message SocialEvent {
     InvitationDeclined invitation_declined = 3;
     FriendsChanged friends_changed = 4;
     GuildChanged guild_changed = 5;
+    TradeChanged trade_changed = 6;
+    TradeDeclined trade_declined = 7;
+    BagChanged bag_changed = 8;
   }
 }
 
@@ -595,3 +598,84 @@ message GetProgressResponse {
   // The saved builds of all characters: card name to points invested.
   map<string, uint32> spell_points = 3;
 }
+
+// ---------------------------------------------------------------------------
+// TradeService: what players carry, and what two of them give each other. Its
+// events come through SocialService.Listen. Without a database, bags are empty
+// and there are no trades.
+// ---------------------------------------------------------------------------
+
+service TradeService {
+  // What the caller carries. Read it after a duel and after each BagChanged.
+  rpc GetBag(GetBagRequest) returns (Bag);
+  // The caller's trade, and who wants to begin one. Read it after starting to
+  // listen and after each TradeChanged.
+  rpc GetTrade(GetTradeRequest) returns (TradeView);
+  // Ask a player who is in the game to trade, for one minute.
+  rpc AskTrade(AskTradeRequest) returns (AskTradeResponse);
+  rpc AnswerTrade(AnswerTradeRequest) returns (TradeView);
+  // Replace what the caller would give. Neither player agrees any more.
+  rpc OfferTrade(OfferTradeRequest) returns (TradeView);
+  // Agree to the trade as the caller saw it. When both have, the items change
+  // bags and the trade is over. ABORTED when the offers are different by now.
+  rpc AgreeTrade(AgreeTradeRequest) returns (TradeView);
+  rpc CancelTrade(CancelTradeRequest) returns (TradeView);
+}
+
+// The caller's trade, or who asks for one, is not what it was.
+message TradeChanged {}
+
+message TradeDeclined {
+  Player by = 1;
+}
+
+// A trade has changed what the caller carries.
+message BagChanged {}
+
+// Several of one item. Clients skip an item that they do not know.
+message Stack {
+  string item = 1;
+  uint32 count = 2;
+}
+
+message GetBagRequest {}
+
+message Bag {
+  repeated Stack items = 1;
+}
+
+message GetTradeRequest {}
+
+message TradeView {
+  // Absent without a trade.
+  Player with = 1;
+  // Counts the changes to both offers.
+  uint64 revision = 2;
+  repeated Stack own = 3;
+  repeated Stack theirs = 4;
+  bool agreed = 5;
+  bool they_agreed = 6;
+  // Players who wait for the caller's answer, the longest wait first.
+  repeated Player asking = 7;
+}
+
+message AskTradeRequest {
+  string name = 1;
+}
+
+message AskTradeResponse {}
+
+message AnswerTradeRequest {
+  uint64 from = 1; // the number of the player who asked
+  bool accept = 2;
+}
+
+message OfferTradeRequest {
+  repeated Stack items = 1; // each item once
+}
+
+message AgreeTradeRequest {
+  uint64 revision = 1;
+}
+
+message CancelTradeRequest {}

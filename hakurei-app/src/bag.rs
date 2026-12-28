@@ -1,0 +1,441 @@
+//! The window with what the player carries, and the trade they are in.
+
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+use gpui::{
+    AnyElement, Context, InteractiveElement, IntoElement, ParentElement, Render,
+    StatefulInteractiveElement, Styled, Window, div, px, rgb,
+};
+use hakurei_client::world::{Player, Stack, TradeView};
+use hakurei_content::{Item, find_item, find_zone};
+use tokio::sync::mpsc;
+
+use crate::social_link::{SocialCommand, SocialUpdate};
+use crate::theme;
+
+/// How long the player looks at a new offer before they can agree, so that a
+/// change does not slip under a click.
+const LOOK: Duration = Duration::from_secs(2);
+
+/// Item id to how many.
+type Items = BTreeMap<String, u32>;
+
+pub struct BagWindow {
+    /// Not known until the server has told it.
+    bag: Option<Items>,
+    trade: TradeView,
+    /// What the player gives in the trade, also before the server knows.
+    offer: Items,
+    /// Offers that the server has not answered. Until then its view is older
+    /// than the player's.
+    unanswered: u32,
+    /// When the other player last changed what they give.
+    changed: Option<Instant>,
+    commands: mpsc::UnboundedSender<SocialCommand>,
+}
+
+fn items(stacks: &[Stack]) -> Items {
+    let item = |stack: &Stack| (stack.item.clone(), stack.count);
+    stacks.iter().map(item).collect()
+}
+
+/// The items this client knows, in the order of the regions.
+fn known(items: &Items) -> Vec<(&'static Item, u32)> {
+    let count = |item: &'static Item| Some((item, *items.get(item.id)?));
+    let all = hakurei_content::ITEMS.iter().filter_map(count);
+    all.filter(|(_, count)| *count > 0).collect()
+}
+
+/// What the player has more of than before.
+fn gained(before: &Items, after: &Items) -> Vec<String> {
+    let more = |(id, count): (&String, &u32)| {
+        let more = count.saturating_sub(before.get(id).copied().unwrap_or(0));
+        let item = find_item(id).filter(|_| more > 0)?;
+        Some(format!("You got {more} × {}.", item.name))
+    };
+    after.iter().filter_map(more).collect()
+}
+
+/// What the chat tells the player about their trade.
+fn news(before: &TradeView, after: &TradeView) -> Vec<String> {
+    let mut news = Vec::new();
+    for player in &after.asking {
+        if !before.asking.contains(player) {
+            let name = &player.name;
+            news.push(format!(
+                "{name} wants to trade with you. Press B to answer."
+            ));
+        }
+    }
+    let number = |trade: &TradeView| trade.with.as_ref().map(|with| with.number);
+    if number(before) != number(after) {
+        if let Some(with) = &before.with {
+            news.push(format!("The trade with {} is over.", with.name));
+        }
+        if let Some(with) = &after.with {
+            news.push(format!("You are trading with {}.", with.name));
+        }
+    }
+    news
+}
+
+impl BagWindow {
+    pub fn new(commands: mpsc::UnboundedSender<SocialCommand>) -> Self {
+        Self {
+            bag: None,
+            trade: TradeView::default(),
+            offer: Items::new(),
+            unanswered: 0,
+            changed: None,
+            commands,
+        }
+    }
+
+    pub fn is_trading(&self) -> bool {
+        self.trade.with.is_some()
+    }
+
+    /// Take in what the server tells. Returns what the player should hear about.
+    pub fn apply(&mut self, update: &SocialUpdate) -> Vec<String> {
+        match update {
+            SocialUpdate::Bag(bag) => {
+                let bag = items(&bag.items);
+                let news = self.bag.as_ref().map(|before| gained(before, &bag));
+                self.bag = Some(bag);
+                news.unwrap_or_default()
+            }
+            SocialUpdate::Trade(trade) => self.traded(trade),
+            SocialUpdate::Offered(trade) => {
+                self.unanswered = self.unanswered.saturating_sub(1);
+                self.traded(trade)
+            }
+            SocialUpdate::OfferRefused(_) => {
+                self.unanswered = self.unanswered.saturating_sub(1);
+                if self.unanswered == 0 {
+                    self.offer = items(&self.trade.own);
+                }
+                Vec::new()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn traded(&mut self, trade: &TradeView) -> Vec<String> {
+        let news = news(&self.trade, trade);
+        if self.trade.theirs != trade.theirs {
+            self.changed = Some(Instant::now());
+        }
+        self.trade = trade.clone();
+        if self.unanswered == 0 {
+            self.offer = items(&trade.own);
+        }
+        news
+    }
+
+    /// Give one more of an item, or one less.
+    fn change(&mut self, item: &'static str, more: bool, cx: &mut Context<Self>) {
+        let has = self.bag.as_ref().and_then(|bag| bag.get(item)).copied();
+        let count = self.offer.entry(item.into()).or_insert(0);
+        *count = match more {
+            true => (*count + 1).min(has.unwrap_or(0)),
+            false => count.saturating_sub(1),
+        };
+        self.offer.retain(|_, count| *count > 0);
+        let stack = |(item, count): (&String, &u32)| Stack {
+            item: item.clone(),
+            count: *count,
+        };
+        let offer = self.offer.iter().map(stack).collect();
+        self.unanswered += 1;
+        let _ = self.commands.send(SocialCommand::OfferTrade(offer));
+        cx.notify();
+    }
+
+    fn answer(&self, number: u64, accept: bool) {
+        let answer = SocialCommand::AnswerTrade(number, accept);
+        let _ = self.commands.send(answer);
+    }
+
+    /// Somebody who wants to trade.
+    fn asking(&self, player: &Player, cx: &mut Context<Self>) -> AnyElement {
+        let number = player.number;
+        let accept = cx.listener(move |window, _, _, _| window.answer(number, true));
+        let decline = cx.listener(move |window, _, _, _| window.answer(number, false));
+        let id = number as usize;
+        div()
+            .px_2()
+            .flex()
+            .items_center()
+            .gap_2()
+            .text_sm()
+            .child(
+                div()
+                    .flex_1()
+                    .child(format!("{} wants to trade", player.name)),
+            )
+            .children((!self.is_trading()).then(|| {
+                theme::primary(("trade", id), "Trade")
+                    .px_3()
+                    .py_1()
+                    .on_click(accept)
+            }))
+            .child(
+                theme::secondary(("no-trade", id), "Decline")
+                    .px_3()
+                    .py_1()
+                    .on_click(decline),
+            )
+            .into_any_element()
+    }
+
+    fn trade(&self, with: &Player, cx: &mut Context<Self>) -> AnyElement {
+        let settled = self.unanswered == 0;
+        let agreed = settled && self.trade.agreed;
+        let they_agreed = settled && self.trade.they_agreed;
+        let side =
+            |title: String, agreed: bool, stacks: Vec<AnyElement>| {
+                let empty = stacks.is_empty().then(|| {
+                    div()
+                        .text_sm()
+                        .text_color(rgb(theme::MUTED))
+                        .child("Nothing")
+                });
+                div()
+                    .flex_1()
+                    .min_h(px(110.0))
+                    .p_2()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .rounded_sm()
+                    .border_1()
+                    .border_color(rgb(if agreed { theme::GOLD } else { theme::LINE }))
+                    .child(
+                        div()
+                            .flex()
+                            .justify_between()
+                            .child(theme::title(title))
+                            .children(agreed.then(|| {
+                                div().text_sm().text_color(rgb(theme::GOLD)).child("agreed")
+                            })),
+                    )
+                    .children(empty)
+                    .children(stacks)
+            };
+        let own = known(&self.offer).into_iter().map(|(item, count)| {
+            line(item, count)
+                .id(item.id)
+                .cursor_pointer()
+                .hover(|s| s.bg(rgb(theme::PANEL)))
+                .on_click(cx.listener(move |window, _, _, cx| window.change(item.id, false, cx)))
+                .into_any_element()
+        });
+        let own = side("You give".into(), agreed, own.collect());
+        let theirs = known(&items(&self.trade.theirs)).into_iter();
+        let theirs = theirs.map(|(item, count)| line(item, count).into_any_element());
+        let theirs = side(
+            format!("{} gives", with.name),
+            they_agreed,
+            theirs.collect(),
+        );
+        let revision = self.trade.revision;
+        let nothing = self.offer.is_empty() && self.trade.theirs.is_empty();
+        let looking = self.changed.is_some_and(|at| at.elapsed() < LOOK);
+        let agree = if settled && !agreed && !nothing && !looking {
+            theme::primary("agree", "Agree").on_click(cx.listener(move |window, _, _, _| {
+                let _ = window.commands.send(SocialCommand::AgreeTrade(revision));
+            }))
+        } else {
+            theme::primary_disabled("agree", if agreed { "Waiting" } else { "Agree" })
+        };
+        let cancel = theme::secondary("cancel-trade", "Cancel the trade").on_click(cx.listener(
+            |window, _, _, _| {
+                let _ = window.commands.send(SocialCommand::CancelTrade);
+            },
+        ));
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(div().flex().gap_3().child(own).child(theirs))
+            .child(div().text_sm().text_color(rgb(theme::MUTED)).child(
+                "Click an item in your bag to give one, and here to take it back. Any change \
+                 takes back both agreements.",
+            ))
+            .child(div().flex().gap_2().child(agree).child(cancel))
+            .into_any_element()
+    }
+
+    /// An item in the bag. During a trade, a click gives one.
+    fn stack(&self, item: &'static Item, count: u32, cx: &mut Context<Self>) -> AnyElement {
+        let place = find_zone(item.zone).map_or("", |zone| zone.name);
+        let given = self.offer.get(item.id).copied().unwrap_or(0);
+        let left = count.saturating_sub(given);
+        let row = div()
+            .id(item.id)
+            .px_2()
+            .py_1()
+            .flex()
+            .items_center()
+            .gap_3()
+            .rounded_xs()
+            .child(seal(item))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(theme::title(item.name))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(theme::MUTED))
+                            .child(item.about),
+                    ),
+            )
+            .child(div().text_sm().text_color(rgb(theme::MUTED)).child(place))
+            .child(
+                theme::title(left.to_string())
+                    .w(px(40.0))
+                    .text_right()
+                    .text_color(rgb(theme::GOLD)),
+            );
+        if !self.is_trading() || left == 0 {
+            return row.into_any_element();
+        }
+        row.cursor_pointer()
+            .hover(|s| s.bg(rgb(theme::PANEL)))
+            .on_click(cx.listener(move |window, _, _, cx| window.change(item.id, true, cx)))
+            .into_any_element()
+    }
+}
+
+/// The one character that stands for an item, as a stamp.
+fn seal(item: &Item) -> gpui::Div {
+    div()
+        .size(px(28.0))
+        .flex_none()
+        .rounded_xs()
+        .bg(rgb(theme::PAPER))
+        .text_color(rgb(theme::SUMI))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(theme::title(item.sign))
+}
+
+fn line(item: &Item, count: u32) -> gpui::Div {
+    div()
+        .px_1()
+        .flex()
+        .items_center()
+        .gap_2()
+        .rounded_xs()
+        .text_sm()
+        .child(seal(item).size(px(22.0)))
+        .child(format!("{count} × {}", item.name))
+}
+
+impl Render for BagWindow {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.changed.is_some_and(|at| at.elapsed() < LOOK) {
+            window.request_animation_frame();
+        }
+        let mut asking = Vec::new();
+        for player in &self.trade.asking {
+            asking.push(self.asking(player, cx));
+        }
+        let with = self.trade.with.clone();
+        let trade = with.map(|with| self.trade(&with, cx));
+        let mut rows = Vec::new();
+        for (item, count) in self.bag.as_ref().map(known).unwrap_or_default() {
+            rows.push(self.stack(item, count, cx));
+        }
+        let empty = rows.is_empty().then(|| {
+            let text = match self.bag {
+                Some(_) => "Your bag is empty. Win duels to find the materials of each region.",
+                None => "The server has not answered yet.",
+            };
+            div().px_2().text_color(rgb(theme::MUTED)).child(text)
+        });
+        div()
+            .w(px(560.0))
+            .flex()
+            .flex_col()
+            .gap_4()
+            .children(asking)
+            .children(trade)
+            .child(
+                div()
+                    .id("bag")
+                    .max_h(px(if self.is_trading() { 230.0 } else { 300.0 }))
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .children(rows)
+                    .children(empty),
+            )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bag(stacks: &[(&str, u32)]) -> Items {
+        let stack = |(item, count): &(&str, u32)| (item.to_string(), *count);
+        stacks.iter().map(stack).collect()
+    }
+
+    #[test]
+    fn the_player_hears_what_they_got() {
+        let before = bag(&[("lake_ice", 3), ("green_bamboo", 2)]);
+        let after = bag(&[("lake_ice", 1), ("green_bamboo", 4), ("newer_item", 1)]);
+        assert_eq!(gained(&before, &after), ["You got 2 × Green bamboo."]);
+        assert_eq!(known(&after).len(), 2, "skips what this client lacks");
+    }
+
+    #[test]
+    fn the_player_hears_about_their_trade() {
+        let ann = Player {
+            number: 2,
+            name: "Ann".into(),
+        };
+        let none = TradeView::default();
+        let asked = TradeView {
+            asking: vec![ann.clone()],
+            ..Default::default()
+        };
+        let trading = TradeView {
+            with: Some(ann),
+            ..Default::default()
+        };
+        let wants = ["Ann wants to trade with you. Press B to answer."];
+        assert_eq!(news(&none, &asked), wants);
+        assert_eq!(news(&asked, &trading), ["You are trading with Ann."]);
+        assert!(news(&trading, &trading).is_empty());
+        assert_eq!(news(&trading, &none), ["The trade with Ann is over."]);
+    }
+
+    #[test]
+    fn a_late_answer_does_not_undo_a_click() {
+        let (commands, _sent) = mpsc::unbounded_channel();
+        let mut window = BagWindow::new(commands);
+        window.offer = bag(&[("lake_ice", 2)]);
+        window.unanswered = 2;
+        let seen = |count| TradeView {
+            own: vec![Stack {
+                item: "lake_ice".into(),
+                count,
+            }],
+            ..Default::default()
+        };
+        window.apply(&SocialUpdate::Offered(seen(1)));
+        assert_eq!(window.offer, bag(&[("lake_ice", 2)]));
+        window.apply(&SocialUpdate::Offered(seen(2)));
+        assert_eq!(window.offer, bag(&[("lake_ice", 2)]));
+        window.apply(&SocialUpdate::Trade(TradeView::default()));
+        assert!(window.offer.is_empty());
+    }
+}

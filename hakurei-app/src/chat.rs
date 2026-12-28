@@ -185,10 +185,18 @@ impl Chat {
                     let by = declined.by.unwrap_or_default().name;
                     self.add(Entry::note(format!("{by} would rather not join you.")));
                 }
+                Some(Event::TradeDeclined(declined)) => {
+                    let by = declined.by.unwrap_or_default().name;
+                    self.add(Entry::note(format!("{by} does not want to trade.")));
+                }
                 // The link asks for what has changed instead, and `None` is from a
                 // newer server.
                 Some(
-                    Event::GroupChanged(_) | Event::FriendsChanged(_) | Event::GuildChanged(_),
+                    Event::GroupChanged(_)
+                    | Event::FriendsChanged(_)
+                    | Event::GuildChanged(_)
+                    | Event::BagChanged(_)
+                    | Event::TradeChanged(_),
                 )
                 | None => {}
             },
@@ -198,12 +206,18 @@ impl Chat {
             SocialUpdate::InvitedToGuild(name) => {
                 self.add(Entry::note(format!("You invited {name} to your guild.")));
             }
+            SocialUpdate::AskedTrade(name) => {
+                self.add(Entry::note(format!("You asked {name} to trade.")));
+            }
             // For their panels.
             SocialUpdate::Group(_)
             | SocialUpdate::Guild(_)
             | SocialUpdate::Friends(_)
             | SocialUpdate::AskedFriend(..) => {}
-            SocialUpdate::Refused(why) => self.add(Entry::note(why)),
+            SocialUpdate::Bag(_) | SocialUpdate::Trade(_) | SocialUpdate::Offered(_) => {}
+            SocialUpdate::Refused(why) | SocialUpdate::OfferRefused(why) => {
+                self.add(Entry::note(why))
+            }
             SocialUpdate::Silent => self.add(Entry::note("You cannot hear the others any more.")),
         }
         cx.notify();
