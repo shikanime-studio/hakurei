@@ -19,8 +19,20 @@ use crate::scenery::{Tint, mix};
 pub const WIDE: u32 = 96;
 pub const HIGH: u32 = 136;
 pub const BELOW: u32 = 26;
+/// The same for trees, which stand high over a person.
+pub const TREE: (u32, u32, u32) = (152, 190, 32);
 /// The same for the old cherry tree.
-pub const GREAT: (u32, u32, u32) = (208, 216, 30);
+pub const GREAT: (u32, u32, u32) = (272, 282, 38);
+
+/// Width and height of one picture of a sheet, and how much of it lies below the
+/// point where the plant stands.
+pub fn size(sheet: &str) -> (u32, u32, u32) {
+    match sheet {
+        "great" => GREAT,
+        "broad" | "pine" | "bare" | "bamboo" => TREE,
+        _ => (WIDE, HIGH, BELOW),
+    }
+}
 
 const SHEETS: &[(&str, &[u8])] = &[
     ("broad", include_bytes!("../assets/plants/broad.png")),
@@ -115,10 +127,7 @@ pub fn picture(
         ..Finish::default()
     };
     diorama::made(region, sheet, variant, finish, || {
-        let (wide, high) = match sheet {
-            "great" => (GREAT.0, GREAT.1),
-            _ => (WIDE, HIGH),
-        };
+        let (wide, high, _) = size(sheet);
         let ramps = Ramps::new(tint, diorama::mood(region));
         OPEN.with_borrow_mut(|open| {
             let (_, png) = SHEETS.iter().find(|(name, _)| *name == sheet)?;
@@ -147,13 +156,10 @@ mod tests {
     #[test]
     fn every_sheet_holds_its_drawings() {
         for (name, png) in SHEETS {
-            let (wide, high) = match *name {
-                "great" => (GREAT.0, GREAT.1),
-                _ => (WIDE, HIGH),
-            };
-            let size = people::pixels(png).expect(name).dimensions();
+            let (wide, high, _) = size(name);
+            let drawn = people::pixels(png).expect(name).dimensions();
             let wanted = (wide * variants(name) * FINE, high * FINE);
-            assert_eq!(size, wanted, "{name}");
+            assert_eq!(drawn, wanted, "{name}");
         }
     }
 

@@ -29,22 +29,23 @@ macro_rules! models {
 type Models = &'static [(&'static str, &'static [u8], &'static [u8])];
 
 const MODELS: Models = models!(
-    "hall22", "hall31", "hall32", "hall41", "wings", "torii", "box", "lantern", "stone", "sign",
+    "hall22", "hall31", "hall32", "hall41", "shrine", "wings", "torii", "box", "lantern", "stone",
+    "sign",
 );
 
 /// Width and height of a landmark's picture in map units, and how much of it lies
 /// below the middle of its foot.
 pub type Size = ((f32, f32), f32);
 
-pub const TORII: Size = ((128.0, 116.0), 24.0);
-pub const BOX: Size = ((60.0, 56.0), 16.0);
+pub const TORII: Size = ((180.0, 158.0), 32.0);
+pub const BOX: Size = ((48.0, 44.0), 13.0);
 pub const LANTERN: Size = ((56.0, 84.0), 16.0);
 pub const STONE: Size = ((52.0, 64.0), 14.0);
 pub const SIGN: Size = ((56.0, 60.0), 12.0);
 
 /// One cell of a building with wings, which no single roof can cover. The middle
 /// of the cell lies 16 units above the lower edge.
-pub const WING: (f32, f32) = (64.0, 94.0);
+pub const WING: (f32, f32) = (64.0, 118.0);
 /// The shapes of such a cell, in the order of the picture. `near` tells which
 /// cells around it belong to the building as well: bit `(y + 1) * 3 + x + 1` for
 /// the one at `x`, `y` from here.
@@ -57,10 +58,12 @@ const WINGS: [u16; 39] = [
 pub const EAVES: f32 = 32.0;
 
 /// Size of the picture of a hall of `x` by `y` cells: its width, its height and
-/// how far the middle of its first cell lies under its upper edge.
-pub fn hall_size((x, y): (i32, i32)) -> (f32, f32, f32) {
+/// how far the middle of its first cell lies under its upper edge. The roof of a
+/// `shrine` is steeper and has crossed boards on its ridge.
+pub fn hall_size((x, y): (i32, i32), shrine: bool) -> (f32, f32, f32) {
     let (x, y) = (x as f32, y as f32);
-    let rise = 48.0 + x.min(y) * 15.0;
+    let (steep, over) = if shrine { (26.0, 28.0) } else { (19.0, 8.0) };
+    let rise = 66.0 + x.min(y) * steep + over;
     let wide = (x + y) * 32.0 + EAVES * 2.0;
     (wide, (x + y) * 16.0 + rise + 4.0, rise + 16.0)
 }
@@ -132,12 +135,8 @@ fn draw(
     variant: u32,
     part: Option<(u32, u32, u32, u32)>,
     paint: Paint,
-    blur: u8,
+    finish: Finish,
 ) -> Option<Arc<RenderImage>> {
-    let finish = Finish {
-        blur,
-        ..Finish::default()
-    };
     let mut turned = None;
     let image = diorama::made(region, name, variant, finish, || {
         OPEN.with_borrow_mut(|open| {
@@ -154,6 +153,7 @@ fn draw(
                 // Read blue first, so the material is third.
                 let [_, tone, material, a] = p.0;
                 let [_, r, g, b] = color(&ramps, material, tone).to_be_bytes();
+                let a = if finish.faint { a / 3 } else { a };
                 out.put_pixel(x + MARGIN, y + MARGIN, Rgba([b, g, r, a]));
             }
             turned = Some(imageops::crop_imm(turn, x, y, wide, high).to_image());
@@ -166,21 +166,28 @@ fn draw(
     Some(image)
 }
 
+/// Whether a hall of `size` cells in `region` is the shrine.
+pub fn is_shrine(region: &str, size: (i32, i32)) -> bool {
+    region == "hakurei_shrine" && size == (3, 2)
+}
+
 /// A hall with a tiled roof over `size` cells.
 pub fn hall(
     region: &'static str,
     size: (i32, i32),
+    shrine: bool,
     paint: Paint,
-    blur: u8,
+    finish: Finish,
 ) -> Option<Arc<RenderImage>> {
     let name = match size {
+        _ if shrine => "shrine",
         (2, 2) => "hall22",
         (3, 1) => "hall31",
         (3, 2) => "hall32",
         (4, 1) => "hall41",
         _ => return None,
     };
-    draw(region, name, 0, None, paint, blur)
+    draw(region, name, 0, None, paint, finish)
 }
 
 /// One cell of a building with wings.
@@ -189,7 +196,7 @@ pub fn wing(
     near: u16,
     window: bool,
     paint: Paint,
-    blur: u8,
+    finish: Finish,
 ) -> Option<Arc<RenderImage>> {
     let column = WINGS.iter().position(|n| *n == near)? as u32;
     let (wide, high) = (WING.0 as u32 * FINE, WING.1 as u32 * FINE);
@@ -198,16 +205,20 @@ pub fn wing(
     let [_, r, g, b] = paint.walls.to_be_bytes().map(|v| u32::from(v) >> 3);
     let variant = (r << 10 | g << 5 | b) << 8 | column << 1 | row;
     let part = (column * wide, row * high, wide, high);
-    draw(region, "wings", variant, Some(part), paint, blur)
+    draw(region, "wings", variant, Some(part), paint, finish)
 }
 
 /// A landmark in its own colours.
-pub fn landmark(region: &'static str, name: &'static str, blur: u8) -> Option<Arc<RenderImage>> {
+pub fn landmark(
+    region: &'static str,
+    name: &'static str,
+    finish: Finish,
+) -> Option<Arc<RenderImage>> {
     let paint = Paint {
         walls: 0xffffff,
         roof: 0x404048,
     };
-    draw(region, name, 0, None, paint, blur)
+    draw(region, name, 0, None, paint, finish)
 }
 
 #[cfg(test)]
@@ -240,9 +251,11 @@ mod tests {
             assert_eq!(size(name), wanted, "{name}");
         }
         for (x, y) in [(2, 2), (3, 1), (3, 2), (4, 1)] {
-            let (wide, high, _) = hall_size((x, y));
+            let (wide, high, _) = hall_size((x, y), false);
             assert_eq!(size(&format!("hall{x}{y}")), (wide, high));
         }
+        let (wide, high, _) = hall_size((3, 2), true);
+        assert_eq!(size("shrine"), (wide, high));
         assert_eq!(size("wings"), (WING.0 * WINGS.len() as f32, WING.1 * 2.0));
     }
 
@@ -257,13 +270,13 @@ mod tests {
             let found = match crate::zone_art::hall(Coord::new(x, y)) {
                 Some((a, b)) => {
                     let size = (b.x - a.x + 1, b.y - a.y + 1);
-                    hall("misty_lake", size, PLAIN, 0)
+                    hall("misty_lake", size, false, PLAIN, Finish::default())
                 }
                 None => {
                     let near = (0..9)
                         .filter(|i| wall(x + i % 3 - 1, y + i / 3 - 1))
                         .fold(0, |all, i| all | 1 << i);
-                    wing("misty_lake", near, false, PLAIN, 0)
+                    wing("misty_lake", near, false, PLAIN, Finish::default())
                 }
             };
             let image = found.unwrap_or_else(|| panic!("add the wall at {x} {y} to buildings.py"));

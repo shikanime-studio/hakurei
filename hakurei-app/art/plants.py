@@ -20,8 +20,11 @@ LEAF, WOOD, ROCK, FLOWER, GRASS = 0, 50, 100, 150, 200
 
 
 class Scene:
-    def __init__(self, wide, high, below, seed):
+    def __init__(self, wide, high, below, seed, grow=1.0):
+        """Branches and clumps of leaves become `grow` times as large, and the
+        leaves stay as small as they are."""
         self.w, self.h, self.below = wide, high, below
+        self.grow = grow
         self.r = np.random.default_rng(seed)
         self.p = []
 
@@ -40,7 +43,8 @@ class Scene:
 
     def limb(self, pts, r0, r1, mat=WOOD):
         """A branch through points, thinner to its end."""
-        pts = np.array(pts, float)
+        pts = np.array(pts, float) * self.grow
+        r0, r1 = r0 * self.grow, r1 * self.grow
         k = np.linspace(0, 1, len(pts))
         span = np.linalg.norm(np.diff(pts, axis=0), axis=1).sum()
         n = int(span * FINE) + 4
@@ -54,7 +58,7 @@ class Scene:
         a = np.cross(d, [0.1, 0.2, 1.0])
         a /= np.linalg.norm(a, axis=1, keepdims=True) + 1e-9
         b = np.cross(d, a)
-        m = 40
+        m = max(40, int(r0 * 7))
         w = np.linspace(0, 2 * math.pi, m, endpoint=False)
         ring = (
             a[:, None] * np.cos(w)[None, :, None]
@@ -69,6 +73,8 @@ class Scene:
 
     def leaves(self, c, rad, n, whole, flat=0.75, mat=LEAF, spread=0.35):
         """A clump of leaves around `c`. `whole` is the middle of the crown."""
+        c, whole = np.array(c) * self.grow, np.array(whole) * self.grow
+        rad, n = rad * self.grow, int(n * self.grow**2)
         d = self.r.normal(0, 1, (n, 3))
         d /= np.linalg.norm(d, axis=1, keepdims=True)
         far = rad * (0.62 + 0.5 * self.r.random(n) ** 0.7)[:, None]
@@ -197,6 +203,9 @@ class Scene:
 
 
 W, H, BELOW = 96, 136, 26
+# Trees stand high over a person, who is 48 units tall.
+TREE = (152, 190, 32)
+GROW = 1.4
 
 
 def foot(s, n=16, r=(4, 13)):
@@ -204,7 +213,7 @@ def foot(s, n=16, r=(4, 13)):
 
 
 def broad(i):
-    s = Scene(W, H, BELOW, 100 + i)
+    s = Scene(*TREE, 100 + i, GROW)
     r = s.r
     tall = [58, 66, 50, 72, 62][i]
     lean = [3, -5, 6, 1, -3][i]
@@ -247,7 +256,7 @@ def broad(i):
 
 
 def pine(i):
-    s = Scene(W, H, BELOW, 200 + i)
+    s = Scene(*TREE, 200 + i, GROW)
     r = s.r
     tall = [88, 100, 74, 94][i]
     wide = [21, 19, 20, 23][i]
@@ -262,7 +271,7 @@ def pine(i):
         for j in range(k):
             a = turn + j * 2 * math.pi / k + r.uniform(-0.2, 0.2)
             rr = reach * r.uniform(0.72, 1.1)
-            n = int(rr * 11) + 14
+            n = int((rr * 11 + 14) * s.grow**2)
             t = r.random(n) ** 0.7
             side = r.normal(0, 1, n) * (1.0 + 2.0 * t * (1 - t * 0.5))
             drop = -rr * 0.42 * t**1.4 + r.normal(0, 0.7, n) - np.abs(side) * 0.3
@@ -278,7 +287,7 @@ def pine(i):
             )
             nor /= np.linalg.norm(nor, axis=1, keepdims=True)
             s.foliage(
-                np.stack([x, y + drop, z], 1),
+                np.stack([x, y + drop, z], 1) * s.grow,
                 nor,
                 LEAF,
                 (t - 0.8) * 0.55 - 0.04 + r.normal(0, 0.05, n),
@@ -291,7 +300,7 @@ def pine(i):
 
 
 def bare(i):
-    s = Scene(W, H, BELOW, 300 + i)
+    s = Scene(*TREE, 300 + i, GROW)
     r = s.r
 
     def grow(p, d, length, thick, depth):
@@ -318,25 +327,25 @@ def bare(i):
 
 
 def bamboo(i):
-    s = Scene(W, H, BELOW, 400 + i)
+    s = Scene(*TREE, 400 + i, GROW)
     r = s.r
     for x, z in s.ring(7 + i % 2 * 2, 2, 22) * [1, 0.8]:
         tall = r.uniform(78, 112)
         bend = r.uniform(-9, 9)
-        n = int(tall * 6)
+        n = int(tall * 6 * s.grow)
         t = np.linspace(0, 1, n)
         for dx in (-1.0, -0.2, 0.8):
             pos = np.stack([x + bend * t**2.2 + dx, tall * t, np.full(n, z)], 1)
             joint = (pos[:, 1] % 11) < 1.0
             s.put(
-                pos,
+                pos * s.grow,
                 np.tile([dx * 0.8 - 0.1, 0.1, 0.5], (n, 1)),
                 LEAF,
                 np.where(joint, 0.14, -0.08) - (dx > 0) * 0.10 - (1 - t) * 0.10,
             )
-        for _ in range(9):
+        for _ in range(13):
             h = r.uniform(0.45, 1.0)
-            c = np.array([x + bend * h**2.2, tall * h, z])
+            c = np.array([x + bend * h**2.2, tall * h, z]) * s.grow
             a = r.uniform(0, 6.3)
             out = r.uniform(5, 10)
             for _ in range(7):
@@ -452,7 +461,7 @@ def flowers(i):
 
 def great(i):
     """The old cherry tree of the netherworld."""
-    s = Scene(208, 216, 30, 900)
+    s = Scene(272, 282, 38, 900, 1.3)
     r = s.r
     top = np.array([4, 122, 0.0])
     s.limb([(0, -3, 0), (-4, 26, 0), (3, 56, 0)], 14, 8.5)

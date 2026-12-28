@@ -28,6 +28,25 @@ look at.
 - **The land is behind every screen**, slowly swaying (`zone_art::vista`). A shade
   over it keeps the text readable.
 
+## One scale
+
+A person is about 48 map units tall, or 50 with their hair. Everything has the size
+that it needs beside them:
+
+| What | Height in map units |
+|---|---|
+| Door of a hall | 52 |
+| Wall of a hall, of the mansion | 66, 56 |
+| Hall, the shrine | 90 to 112, 145 |
+| Torii | 125 |
+| Broad tree, pine, bamboo | 95 to 115, 105 to 140, 110 to 155 |
+| Cherry tree of the netherworld | 190 |
+| Stone lantern, sign, memorial stone | 60, 42, 47 |
+| Donation box | 18 |
+
+What stands in front of the player, or of a place near them, is see-through. No tall
+tree grows right in front of a place.
+
 ## A painted, lit scene
 
 The land and the duels look like a small painted stage in soft light, sharp in

@@ -15,7 +15,7 @@ use hakurei_core::world::grid::Coord;
 
 use crate::board::Board;
 use crate::buildings;
-use crate::diorama;
+use crate::diorama::{self, Extent, Finish};
 use crate::ground::{self, Clearing, Cover, Soil};
 use crate::people::{self, Facing, Pose, TRAVELLERS};
 use crate::plants;
@@ -27,7 +27,16 @@ use crate::{art, theme};
 const HALF_W: f32 = 32.0;
 const HALF_H: f32 = 16.0;
 /// How tall somebody stands on it.
-const FIGURE_HEIGHT: f32 = 62.0;
+const FIGURE_HEIGHT: f32 = 50.0;
+/// Where the flame of a lantern hangs over the ground.
+const FLAME: f32 = 37.0;
+
+/// The size of a person's picture, and how much of it lies below their feet.
+fn person() -> (Extent, f32) {
+    let size = Extent::from((people::WIDE as f32, people::HIGH as f32));
+    let below = people::BELOW as f32 * people::SCALE + 2.0;
+    (size.scaled(people::SCALE), below)
+}
 
 /// The colours of a zone.
 #[derive(Clone, Copy)]
@@ -249,7 +258,7 @@ pub struct View {
 impl View {
     /// Look at `camera`, a position in the land, from the middle of `bounds`.
     pub fn around(camera: (f32, f32), bounds: Bounds<Pixels>) -> Self {
-        Self::near(camera, bounds, 1.35, (0.5, 0.5))
+        Self::near(camera, bounds, 1.5, (0.5, 0.5))
     }
 
     /// Look at `camera` from `zoom` times as near. It lies at `spot`, a part of
@@ -289,7 +298,7 @@ impl View {
     /// The cells to paint for `bounds`, from the back to the front.
     fn cells(&self, bounds: Bounds<Pixels>) -> impl Iterator<Item = Coord> + use<> {
         // The cherry tree rises this far above its cell.
-        const TALLEST: f32 = 200.0;
+        const TALLEST: f32 = 250.0;
         let across = |x: Pixels| (f32::from(x) - self.origin.0) / self.scale / HALF_W;
         let down = |y: Pixels, more| ((f32::from(y) - self.origin.1) / self.scale + more) / HALF_H;
         let (left, right) = (across(bounds.left()), across(bounds.right()));
@@ -325,7 +334,7 @@ impl View {
         let x = (f32::from(at.x) - self.origin.0) / self.scale;
         let y = (f32::from(at.y) - self.origin.1) / self.scale;
         let (cx, cy) = self.stand(figure);
-        (x - cx).abs() < 16.0 && (-FIGURE_HEIGHT..6.0).contains(&(y - cy))
+        (x - cx).abs() < 14.0 && (-FIGURE_HEIGHT..6.0).contains(&(y - cy))
     }
 
     /// The cell under a point of the window.
@@ -440,6 +449,16 @@ fn rolling(cell: Coord, wide: f32, salt: u32) -> f32 {
     row(0) * (1.0 - v) + row(1) * v
 }
 
+/// Whether a place of the land is close behind a cell on the screen.
+fn before_place(cell: Coord) -> bool {
+    (0..7)
+        .flat_map(|x| (0..7).map(move |y| (x, y)))
+        .any(|(x, y): (i32, i32)| {
+            let near = (x - y).abs() <= 2 && x + y < 10;
+            near && land().terrain(Coord::new(cell.x - x, cell.y - y)) == Terrain::Place
+        })
+}
+
 /// How far a plant stands from the middle of its cell, so that no rows show.
 fn strayed(kind: Kind, dice: u32) -> (f32, f32) {
     let most = match kind {
@@ -501,6 +520,11 @@ impl Tile {
             {
                 Some(Kind::Lantern)
             }
+            // A tree would hide whoever stands right behind it.
+            Terrain::Tree | Terrain::Bamboo if before_place(cell) => Some(match dice % 3 {
+                0 => Kind::Tuft,
+                _ => Kind::Bush,
+            }),
             Terrain::Tree => Some(tree(region, dice)),
             Terrain::Bamboo => Some(Kind::Bamboo),
             Terrain::Rock => Some(match region {
@@ -625,6 +649,13 @@ fn center((x, y): (f32, f32)) -> (f32, f32) {
     ((x - y) * HALF_W, (x + y) * HALF_H)
 }
 
+/// Whether something that stands at `at`, and reaches `wide` to both sides and
+/// `high` up, hides one of the points `seen` behind it.
+fn hides(at: (f32, f32), seen: &[(f32, f32)], wide: f32, high: f32) -> bool {
+    seen.iter()
+        .any(|(x, y)| (at.0 - x).abs() < wide && (1.0..high).contains(&(at.1 - y)))
+}
+
 impl Pen<'_> {
     /// Where a point of the map lies in the window.
     fn spot(&self, at: (f32, f32)) -> (f32, f32) {
@@ -641,13 +672,13 @@ impl Pen<'_> {
         &mut self,
         image: Option<Arc<RenderImage>>,
         foot: (f32, f32),
-        (wide, high): (f32, f32),
+        size: impl Into<Extent>,
     ) {
-        const PAD: f32 = diorama::PAD as f32;
-        let middle = self.spot((foot.0, foot.1 - high / 2.0));
+        let size = size.into();
+        let middle = self.spot((foot.0, foot.1 - size.high / 2.0));
         let scale = self.view.scale;
-        let size = ((wide + PAD * 2.0) * scale, (high + PAD * 2.0) * scale);
-        diorama::paint_at(self.window, image, middle, size);
+        let (wide, high) = size.whole();
+        diorama::paint_at(self.window, image, middle, (wide * scale, high * scale));
     }
 
     /// What the water in front shows of a picture that stands at `at`.
@@ -655,16 +686,16 @@ impl Pen<'_> {
         &mut self,
         image: Option<&Arc<RenderImage>>,
         at: (f32, f32),
-        size: (f32, f32),
+        size: impl Into<Extent>,
         below: f32,
     ) {
-        const PAD: f32 = diorama::PAD as f32;
+        let size = size.into();
         // The water lies lower than its bank.
         const BANK: f32 = 5.0;
-        let Some(image) = image.and_then(|i| diorama::mirrored(i, size.0, below)) else {
+        let Some(image) = image.and_then(|i| diorama::mirrored(i, size, below)) else {
             return;
         };
-        let (wide, high) = (size.0 + PAD * 2.0, size.1 + PAD * 2.0);
+        let (wide, high) = size.whole();
         let sway = (diorama::clock() * 1.3 + at.0 * 0.05).sin() * 0.9;
         let middle = self.spot((at.0 + sway, at.1 + BANK + high / 2.0));
         let scale = self.view.scale;
@@ -683,14 +714,15 @@ impl Pen<'_> {
         image: Option<&Arc<RenderImage>>,
         cell: (f32, f32),
         foot: (f32, f32),
-        size: (f32, f32),
+        size: impl Into<Extent>,
     ) {
+        let size = size.into();
         let near = Coord::new(cell.0.round() as i32, cell.1.round() as i32);
         let Some((image, lamp)) = image.zip(lantern(near)) else {
             return;
         };
         if let Some(turn) = buildings::turn(image) {
-            let light = self.shape_light(image, &turn, lamp, foot, size);
+            let light = self.shape_light(image, &turn, lamp, foot, (size.wide, size.high));
             self.sprite(light, foot, size);
             return;
         }
@@ -718,8 +750,6 @@ impl Pen<'_> {
         foot: (f32, f32),
         size: (f32, f32),
     ) -> Option<Arc<RenderImage>> {
-        // Where the flame hangs over the ground.
-        const FLAME: f32 = 37.0;
         let at = self.view.middle(lamp);
         let from = (at.0 - foot.0, at.1 - FLAME - foot.1);
         // What stands lower on the screen stands nearer.
@@ -869,9 +899,10 @@ impl Pen<'_> {
         &mut self,
         image: Option<&Arc<RenderImage>>,
         at: (f32, f32),
-        size: (f32, f32),
+        size: impl Into<Extent>,
         below: f32,
     ) {
+        let size = size.into();
         self.shade(at, image.and_then(|i| diorama::cast(i, size, below)));
     }
 
@@ -895,9 +926,10 @@ impl Pen<'_> {
         &mut self,
         image: Option<Arc<RenderImage>>,
         at: (f32, f32),
-        size: (f32, f32),
+        size: impl Into<Extent>,
         below: f32,
     ) {
+        let size = size.into();
         self.cast(image.as_ref(), at, size, below);
         self.sprite(image, (at.0, at.1 + below), size);
     }
@@ -941,10 +973,9 @@ impl Pen<'_> {
     /// Somebody with their feet at `at`.
     fn figure(&mut self, cell: (f32, f32), look: Look, pose: Pose) {
         let at = self.view.stand(cell);
-        self.glow((at.0 + 2.0, at.1 + 1.0), (40.0, 18.0), diorama::SHADOW);
+        self.glow((at.0 + 2.0, at.1 + 1.0), (32.0, 14.0), diorama::SHADOW);
         let image = people::sprite(self.region, look.0, pose, self.blur(at));
-        let size = (people::WIDE as f32, people::HIGH as f32);
-        let below = people::BELOW as f32 + 2.0;
+        let (size, below) = person();
         self.upright(image.clone(), at, size, below);
         self.lamplight(image.as_ref(), cell, (at.0, at.1 + below), size);
     }
@@ -954,8 +985,8 @@ impl Pen<'_> {
         if by_water(Coord::new(cell.0.round() as i32, cell.1.round() as i32)) {
             let at = self.view.stand(cell);
             let image = people::sprite(self.region, look.0, pose, self.blur(at));
-            let size = (people::WIDE as f32, people::HIGH as f32);
-            self.reflect(image.as_ref(), at, size, people::BELOW as f32 + 2.0);
+            let (size, below) = person();
+            self.reflect(image.as_ref(), at, size, below);
         }
     }
 
@@ -1023,14 +1054,14 @@ impl Pen<'_> {
         if let Some((first, last)) = tile.hall {
             if last == cell {
                 let size = (last.x - first.x + 1, last.y - first.y + 1);
-                self.shade(self.view.middle(first), diorama::cast_block(size, 130));
+                self.shade(self.view.middle(first), diorama::cast_block(size, 150));
             }
             return;
         }
         if tile.terrain == Terrain::Wall {
             // Walls behind each other share one shadow.
             if land().terrain(Coord::new(cell.x + 1, cell.y)) != Terrain::Wall {
-                self.shade(at, diorama::cast_block((1, 1), 56));
+                self.shade(at, diorama::cast_block((1, 1), 80));
             }
             return;
         }
@@ -1068,7 +1099,14 @@ impl Pen<'_> {
         let Some(sheet) = kind.sheet() else {
             let image = match kind {
                 Kind::Lantern => {
-                    let image = buildings::landmark(tile.region, "lantern", blur);
+                    let image = buildings::landmark(
+                        tile.region,
+                        "lantern",
+                        Finish {
+                            blur,
+                            ..Finish::default()
+                        },
+                    );
                     let (size, below) = buildings::LANTERN;
                     return Some((image, at, size, below));
                 }
@@ -1081,20 +1119,22 @@ impl Pen<'_> {
         let at = self.view.lay((flat.0 + x, flat.1 + y));
         let variant = (tile.dice >> 10) % plants::variants(sheet);
         let image = plants::picture(tile.region, sheet, variant, tile.tint, faint, blur);
-        let size = (plants::WIDE as f32, plants::HIGH as f32);
-        Some((image, at, size, plants::BELOW as f32))
+        let (wide, high, below) = plants::size(sheet);
+        Some((image, at, (wide as f32, high as f32), below as f32))
     }
 
     /// What rises from a cell.
     ///
-    /// `own` is where the player stands. What would hide them is faint.
-    fn scenery(&mut self, cell: Coord, tile: &Tile, own: Option<(f32, f32)>) {
+    /// `seen` is where the player and the places near them stand. What would hide
+    /// one of them is faint.
+    fn scenery(&mut self, cell: Coord, tile: &Tile, seen: &[(f32, f32)]) {
         let at = self.view.middle(cell);
         if let Some((first, last)) = tile.hall {
-            self.hall(cell, first, last, &tile.colors);
+            self.hall(cell, first, last, &tile.colors, seen);
             return;
         }
         if tile.terrain == Terrain::Wall {
+            let faint = hides(at, seen, 36.0, 92.0);
             let Palette { wall, roof, .. } = tile.colors;
             let window = tile.dice.is_multiple_of(3);
             let image = {
@@ -1106,17 +1146,22 @@ impl Pen<'_> {
                     walls: wall[0],
                     roof,
                 };
-                buildings::wing(self.region, near, window, paint, self.blur(at))
+                let finish = Finish {
+                    faint,
+                    blur: self.blur(at),
+                    ..Finish::default()
+                };
+                buildings::wing(self.region, near, window, paint, finish)
             };
             let foot = (at.0, at.1 + HALF_H);
             self.sprite(image.clone(), foot, buildings::WING);
             let here = (cell.x as f32, cell.y as f32);
-            self.lamplight(image.as_ref(), here, foot, buildings::WING);
+            if !faint {
+                self.lamplight(image.as_ref(), here, foot, buildings::WING);
+            }
             return;
         }
-        let faint = own.is_some_and(|own| {
-            (at.0 - own.0).abs() < 40.0 && (1.0..FIGURE_HEIGHT + 30.0).contains(&(at.1 - own.1))
-        });
+        let faint = hides(at, seen, 56.0, 140.0);
         let Some((image, at, size, below)) = self.growth(cell, tile, faint) else {
             return;
         };
@@ -1138,37 +1183,64 @@ impl Pen<'_> {
         first: Coord,
         last: Coord,
         colors: &Palette,
+        faint: bool,
     ) -> (Option<Arc<RenderImage>>, (f32, f32), (f32, f32)) {
         let size = (last.x - first.x + 1, last.y - first.y + 1);
         let start = self.view.middle(first);
-        let (wide, high, under) = buildings::hall_size(size);
+        let shrine = buildings::is_shrine(land().zone(first).id, size);
+        let (wide, high, under) = buildings::hall_size(size, shrine);
         let left = start.0 - size.1 as f32 * HALF_W - buildings::EAVES;
         let foot = (left + wide / 2.0, start.1 - under + high);
-        let blur = self.blur(foot);
+        let finish = Finish {
+            faint,
+            blur: self.blur(foot),
+            ..Finish::default()
+        };
         let paint = buildings::Paint {
             walls: colors.wall[0],
             roof: colors.roof,
         };
-        let image = buildings::hall(self.region, size, paint, blur);
+        let image = buildings::hall(self.region, size, shrine, paint, finish);
         (image, foot, (wide, high))
     }
 
     /// The part of a hall that stands in front at this cell. Everybody is drawn
     /// from the back to the front, so a hall is painted in upright strips, each
     /// at the time of the nearest cell in it.
-    fn hall(&mut self, cell: Coord, first: Coord, last: Coord, colors: &Palette) {
-        let (image, foot, (wide, high)) = self.building(first, last, colors);
+    fn hall(
+        &mut self,
+        cell: Coord,
+        first: Coord,
+        last: Coord,
+        colors: &Palette,
+        seen: &[(f32, f32)],
+    ) {
+        let (image, foot, (wide, high)) = self.building(first, last, colors, false);
+        // Whoever walks behind it is seen through it.
+        let front = self.view.middle(last);
+        let faint = seen.iter().any(|&(x, y)| {
+            let beside = (x - foot.0).abs();
+            beside < wide / 2.0 && (foot.1 - high..front.1 - beside / 2.0).contains(&y)
+        });
+        let image = match faint {
+            true => self.building(first, last, colors, true).0,
+            false => image,
+        };
         // The lantern nearest to one of its corners lights it.
         let corners = [
             Coord::new(first.x, last.y),
             last,
             Coord::new(last.x, first.y),
         ];
-        let light = corners.into_iter().find_map(lantern).and_then(|lamp| {
-            let image = image.as_ref()?;
-            let turn = buildings::turn(image)?;
-            self.shape_light(image, &turn, lamp, foot, (wide, high))
-        });
+        let light = corners
+            .into_iter()
+            .find_map(lantern)
+            .filter(|_| !faint)
+            .and_then(|lamp| {
+                let image = image.as_ref()?;
+                let turn = buildings::turn(image)?;
+                self.shape_light(image, &turn, lamp, foot, (wide, high))
+            });
         let far = buildings::EAVES + diorama::PAD as f32;
         let mut strips = Vec::new();
         // Two cells ahead of its turn, because a tree in front reaches over the
@@ -1222,7 +1294,7 @@ impl Pen<'_> {
                         || by_water(Coord::new(first.x, last.y + i))
                 });
                 if last == *cell && around {
-                    let (image, foot, size) = self.building(first, last, &tile.colors);
+                    let (image, foot, size) = self.building(first, last, &tile.colors, false);
                     // Its walls meet the water at the corner nearest to it.
                     self.reflect(image.as_ref(), foot, size, 0.0);
                 }
@@ -1280,11 +1352,11 @@ impl Pen<'_> {
             if tile.grows == Some(Kind::Lantern) {
                 let flicker = (diorama::clock() * 2.3 + tile.dice as f32 % 7.0).sin() * 6.0;
                 self.glow(
-                    (at.0, at.1 - 37.0),
+                    (at.0, at.1 - FLAME),
                     (118.0 + flicker, 118.0 + flicker),
                     0xffb0_4ad8,
                 );
-                self.glow((at.0, at.1 - 37.0), (34.0, 34.0), 0xfff0_c0ff);
+                self.glow((at.0, at.1 - FLAME), (34.0, 34.0), 0xfff0_c0ff);
             }
         }
     }
@@ -1302,7 +1374,14 @@ impl Pen<'_> {
         self.lamplight(image.as_ref(), here, (at.0, at.1 + below), size);
     }
 
-    fn place(&mut self, cell: Coord, place: &Place, colors: &Palette, player: Option<(f32, f32)>) {
+    fn place(
+        &mut self,
+        cell: Coord,
+        place: &Place,
+        colors: &Palette,
+        player: Option<(f32, f32)>,
+        seen: &[(f32, f32)],
+    ) {
         let at = self.view.middle(cell);
         match place.kind {
             PlaceKind::Person => self.resident(cell, Look::of_place(place), player),
@@ -1313,7 +1392,19 @@ impl Pen<'_> {
             }
             PlaceKind::Landmark => match place.id {
                 "shrine_torii" => {
-                    let image = buildings::landmark(self.region, "torii", self.blur(at));
+                    // People are seen under its beams and over them.
+                    let crossed = seen.iter().any(|(x, y)| {
+                        (at.0 - x).abs() < 84.0 && (30.0..108.0).contains(&(at.1 - y))
+                    });
+                    let image = buildings::landmark(
+                        self.region,
+                        "torii",
+                        Finish {
+                            faint: crossed,
+                            blur: self.blur(at),
+                            ..Finish::default()
+                        },
+                    );
                     self.landmark(image, cell, buildings::TORII);
                 }
                 "netherworld_tree" => {
@@ -1324,7 +1415,14 @@ impl Pen<'_> {
                     self.upright(image, at, (wide as f32, high as f32), below as f32);
                 }
                 "shrine_donation_box" => {
-                    let image = buildings::landmark(self.region, "box", self.blur(at));
+                    let image = buildings::landmark(
+                        self.region,
+                        "box",
+                        Finish {
+                            blur: self.blur(at),
+                            ..Finish::default()
+                        },
+                    );
                     self.landmark(image, cell, buildings::BOX);
                 }
                 "forest_mushrooms" => {
@@ -1336,7 +1434,14 @@ impl Pen<'_> {
                         "village_statue" | "muenzuka_graves" => ("stone", buildings::STONE),
                         _ => ("sign", buildings::SIGN),
                     };
-                    let image = buildings::landmark(self.region, name, self.blur(at));
+                    let image = buildings::landmark(
+                        self.region,
+                        name,
+                        Finish {
+                            blur: self.blur(at),
+                            ..Finish::default()
+                        },
+                    );
                     self.landmark(image, cell, size);
                 }
             },
@@ -1418,7 +1523,19 @@ fn paint_land(
     }
     let depth = |f: &Figure| f.at.0 + f.at.1;
     let player = figures.iter().find(|f| f.own).map(|f| f.at);
-    let own = player.map(|at| view.stand(at));
+    // Whoever is near enough to talk to, or to walk to, must be seen as well.
+    let near = |cell: &Coord| {
+        player.is_some_and(|(x, y)| (cell.x as f32 - x).hypot(cell.y as f32 - y) < 7.0)
+    };
+    let seen: Vec<_> = player
+        .into_iter()
+        .chain(
+            places()
+                .filter(|(cell, _)| near(cell))
+                .map(|(cell, _)| (cell.x as f32, cell.y as f32)),
+        )
+        .map(|at| view.stand(at))
+        .collect();
     let mut figures = figures;
     figures.sort_by(|a, b| depth(a).total_cmp(&depth(b)));
     let mut names = Vec::new();
@@ -1426,11 +1543,11 @@ fn paint_land(
     let mut draw = |pen: &mut Pen, f: Figure| {
         let at = view.stand(f.at);
         if f.own {
-            pen.ring(at, 50.0, theme::GOLD << 8 | 0xe0);
+            pen.ring(at, 44.0, theme::GOLD << 8 | 0xe0);
         }
         pen.figure(f.at, f.look, f.pose);
         if let Some(name) = f.name {
-            names.push(((at.0, at.1 - 64.0), name));
+            names.push(((at.0, at.1 - 54.0), name));
         }
     };
     // From the back to the front, so that a tree hides who stands behind it.
@@ -1449,9 +1566,9 @@ fn paint_land(
         while let Some(f) = waiting.next_if(|f| depth(f) < (cell.x + cell.y) as f32 - 0.5) {
             draw(&mut pen, f);
         }
-        pen.scenery(*cell, tile, own);
+        pen.scenery(*cell, tile, &seen);
         if let Some(place) = place_on(*cell) {
-            pen.place(*cell, place, &tile.colors, player);
+            pen.place(*cell, place, &tile.colors, player, &seen);
         }
     }
     for f in waiting {
@@ -1478,10 +1595,10 @@ fn paint_land(
     for (cell, place) in cells.iter().filter_map(|(c, _)| Some((c, place_on(*c)?))) {
         let at = view.middle(*cell);
         let (above, color) = match place.kind {
-            PlaceKind::Person => (-70.0, theme::TEXT),
-            PlaceKind::Encounter { .. } => (-70.0, 0xff9a8a),
-            PlaceKind::Landmark if place.id == "netherworld_tree" => (-186.0, 0xc9ced8),
-            PlaceKind::Landmark if place.id == "shrine_torii" => (-100.0, 0xc9ced8),
+            PlaceKind::Person => (-60.0, theme::TEXT),
+            PlaceKind::Encounter { .. } => (-60.0, 0xff9a8a),
+            PlaceKind::Landmark if place.id == "netherworld_tree" => (-246.0, 0xc9ced8),
+            PlaceKind::Landmark if place.id == "shrine_torii" => (30.0, 0xc9ced8),
             PlaceKind::Landmark => (-54.0, 0xc9ced8),
         };
         pen.label((at.0, at.1 + above), place.name.into(), color);
@@ -1546,10 +1663,10 @@ pub fn paint_stage(
         let (x, y) = (cell.x - first.x, cell.y - first.y);
         let within = |v: i32, last: i32, more: i32| (-1..last + more).contains(&v);
         // Nothing stands on the board, or so near in front that it hides it.
-        if within(x, board.width, 4) && within(y, board.height, 4) {
+        if within(x, board.width, 5) && within(y, board.height, 5) {
             continue;
         }
-        pen.scenery(*cell, tile, None);
+        pen.scenery(*cell, tile, &[]);
     }
     pen.clouds();
     pen.lamps(&cells);

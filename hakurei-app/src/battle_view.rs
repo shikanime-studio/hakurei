@@ -23,6 +23,7 @@ use tokio::sync::mpsc;
 use crate::art;
 use crate::board::Board;
 use crate::danmaku::{self, VOLLEY};
+use crate::diorama::Extent;
 use crate::net::{Command, ProjectionWorld};
 use crate::people::{self, Facing, Pose};
 use crate::stances::Stances;
@@ -626,15 +627,13 @@ fn standing_figure(
     let Some(image) = name.and_then(|name| people::sprite(zone, name, pose, 0)) else {
         return figure(e, wide);
     };
-    let pad = crate::diorama::PAD * 2;
-    let size = (
-        (people::WIDE + pad) as f32 * unit,
-        (people::HIGH + pad) as f32 * unit,
-    );
-    let below = (people::BELOW + pad / 2) as f32 * unit;
+    let extent = Extent::from((people::WIDE as f32, people::HIGH as f32)).scaled(people::SCALE);
+    let (all_wide, all_high) = extent.whole();
+    let size = (all_wide * unit, all_high * unit);
+    let foot = people::BELOW as f32 * people::SCALE;
+    let below = (foot + extent.pad) * unit;
     let shadow = crate::diorama::glow_of(crate::diorama::SHADOW);
-    let whole = (people::WIDE as f32, people::HIGH as f32);
-    let cast = crate::diorama::cast(&image, whole, people::BELOW as f32);
+    let cast = crate::diorama::cast(&image, extent, foot);
     div()
         .relative()
         .w(px(wide))
@@ -642,10 +641,10 @@ fn standing_figure(
         .children(shadow.map(|image| {
             gpui::img(image)
                 .absolute()
-                .left(px(wide * 0.5 - 18.0 * unit))
-                .top(px(high - 9.0 * unit))
-                .w(px(40.0 * unit))
-                .h(px(18.0 * unit))
+                .left(px(wide * 0.5 - 14.0 * unit))
+                .top(px(high - 7.0 * unit))
+                .w(px(32.0 * unit))
+                .h(px(14.0 * unit))
                 .object_fit(gpui::ObjectFit::Fill)
         }))
         .children(cast.map(|(image, corner, size)| {
@@ -1029,14 +1028,14 @@ impl BattleScreen {
         standing.sort_by(|(_, a, _), (_, b, _)| (a.0 + a.1).total_cmp(&(b.0 + b.1)));
         // As large as the pixels of the land around them.
         let unit = tile_w / 64.0;
-        let figure_w = 46.0 * unit;
-        let figure_h = people::TALL as f32 * unit;
+        let figure_w = 46.0 * people::SCALE * unit;
+        let figure_h = people::TALL as f32 * people::SCALE * unit;
         let figures = standing.into_iter().map(move |(e, at, pose)| {
             let (cx, cy) = board.middle(at);
             // The bar is close above whoever is small, too.
             let name = art::class_name(e.class);
             let head = name.map_or(0, |name| people::TALL.saturating_sub(people::tall(name)));
-            let head = head as f32 * unit;
+            let head = head as f32 * people::SCALE * unit;
             div()
                 .absolute()
                 .left(px(cx - tile_w / 2.0))

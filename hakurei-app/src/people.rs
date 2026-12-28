@@ -54,6 +54,9 @@ pub const HIGH: u32 = 96;
 pub const BELOW: u32 = 8;
 /// How tall a grown person stands.
 pub const TALL: u32 = 64;
+/// How large somebody is in the land, for the size of their picture. Everything
+/// else has its size beside them: see "One scale" in docs/design/art-direction.md.
+pub const SCALE: f32 = 0.8;
 
 /// The side somebody turns to, as seen on the screen. The order is that of the
 /// rows of a sheet.

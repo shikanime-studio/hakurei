@@ -24,6 +24,38 @@ pub const PAD: u32 = 7;
 /// The same in pixels.
 pub const MARGIN: u32 = PAD * FINE;
 
+/// How large a picture is in the land, in map units, and how much is empty
+/// around that.
+#[derive(Clone, Copy)]
+pub struct Extent {
+    pub wide: f32,
+    pub high: f32,
+    pub pad: f32,
+}
+
+impl From<(f32, f32)> for Extent {
+    fn from((wide, high): (f32, f32)) -> Self {
+        let pad = PAD as f32;
+        Self { wide, high, pad }
+    }
+}
+
+impl Extent {
+    /// The same picture, but `by` times as large.
+    pub fn scaled(self, by: f32) -> Self {
+        Self {
+            wide: self.wide * by,
+            high: self.high * by,
+            pad: self.pad * by,
+        }
+    }
+
+    /// Its size with what is empty around it.
+    pub fn whole(self) -> (f32, f32) {
+        (self.wide + self.pad * 2.0, self.high + self.pad * 2.0)
+    }
+}
+
 /// The light and the air of a region.
 #[derive(Clone, Copy)]
 pub struct Mood {
@@ -271,7 +303,8 @@ fn shadow(wide: u32, high: u32, blur: f32, dark: impl Fn(f32, f32) -> f32) -> Ar
 
 /// The shadow of a picture of `wide` by `high` map units, with `below` of them
 /// under the point where it touches the ground. It has the picture's own shape.
-pub fn cast(image: &Arc<RenderImage>, (wide, high): (f32, f32), below: f32) -> Option<Cast> {
+pub fn cast(image: &Arc<RenderImage>, extent: Extent, below: f32) -> Option<Cast> {
+    let Extent { wide, high, pad } = extent;
     thread_local! {
         static CAST: RefCell<HashMap<gpui::ImageId, Arc<RenderImage>>> = RefCell::default();
     }
@@ -289,15 +322,15 @@ pub fn cast(image: &Arc<RenderImage>, (wide, high): (f32, f32), below: f32) -> O
         let pixels = image.as_bytes(0)?;
         let across = image.size(0).width.0 as usize;
         let down = image.size(0).height.0 as usize;
-        let fine = across as f32 / (wide + PAD as f32 * 2.0);
+        let fine = across as f32 / (wide + pad * 2.0);
         let made = shadow(size.0 as u32, size.1 as u32, 1.6, |x, y| {
             let up = (y + corner.1) / THROWN.1;
             if up < -4.0 {
                 return 0.0;
             }
             let up = up.max(0.0);
-            let from = x + corner.0 - up * THROWN.0 + wide / 2.0 + PAD as f32;
-            let row = tall - up + PAD as f32;
+            let from = x + corner.0 - up * THROWN.0 + wide / 2.0 + pad;
+            let row = tall - up + pad;
             let (px, py) = (from * fine, row * fine);
             if px < 0.0 || py < 0.0 || px as usize >= across || py as usize >= down {
                 return 0.0;
@@ -337,15 +370,15 @@ fn derive(
     })
 }
 
-/// What the water shows of a picture of `wide` by `high` map units: upside down,
+/// What the water shows of a picture of the size `extent`: upside down,
 /// bent by the waves, and fainter with the height. `foot` units of it lie under
 /// the point where it touches the ground.
-pub fn mirrored(image: &Arc<RenderImage>, wide: f32, foot: f32) -> Option<Arc<RenderImage>> {
+pub fn mirrored(image: &Arc<RenderImage>, extent: Extent, foot: f32) -> Option<Arc<RenderImage>> {
     derive(image, 0, |pixels| {
-        let fine = pixels.width() as f32 / (wide + PAD as f32 * 2.0);
+        let fine = pixels.width() as f32 / extent.whole().0;
         let (across, down) = pixels.dimensions();
         // Rows under the ground have no reflection.
-        let ground = down as f32 - (foot + PAD as f32) * fine;
+        let ground = down as f32 - (foot + extent.pad) * fine;
         let out = RgbaImage::from_fn(across, down, |x, y| {
             let up = ground - y as f32;
             let far = y as f32 / fine;

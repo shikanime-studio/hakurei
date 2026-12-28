@@ -7,6 +7,8 @@ green up and blue to the viewer. Lanterns light it by that.
 
 A cell is 1 along x (to the lower right) and y (to the lower left). Heights are
 in map units, as they show on the screen. Two pixels are one map unit.
+
+Everything has the size it needs beside a person, who is `PERSON` units tall.
 """
 
 import math
@@ -17,6 +19,7 @@ from PIL import Image
 
 PIXELS = 2  # for each map unit along a side
 FINE = PIXELS * 2  # samples for each map unit along a side
+PERSON = 48.0
 UP = 1 / (32 * math.sqrt(2) * math.cos(math.radians(30)))  # cells in a unit
 # From the upper left, over the front left wall.
 SUN = np.array([-0.52, 0.42, 0.74])
@@ -46,15 +49,17 @@ def noise(x, y, salt=0):
 
 
 class Model:
-    def __init__(self, wide, high, origin):
+    def __init__(self, wide, high, origin, grow=1.0):
         """`origin` is where the middle of the ground is in the picture, from its
-        upper left corner."""
+        upper left corner. All parts become `grow` times as large around it."""
         self.w, self.h, self.origin = wide, high, origin
+        self.grow = grow
+        self.dense = FINE * max(grow, 1.0)
         self.parts = []
 
     def grid(self, pos, mat, bias=0.0, keep=None, flip=False, bump=None):
         """A surface: points with a height, one beside the other in rows."""
-        pos = np.asarray(pos, float)
+        pos = np.asarray(pos, float) * self.grow
         real = pos * [1, 1, UP]
         n = np.cross(np.gradient(real, axis=0), np.gradient(real, axis=1))
         n /= np.linalg.norm(n, axis=2, keepdims=True) + 1e-12
@@ -81,7 +86,7 @@ class Model:
         def span(p, q, per):
             return np.linspace(p, q, max(2, int(abs(q - p) * per) + 2))
 
-        cells, units = 45 * FINE, FINE * 1.3
+        cells, units = 45 * self.dense, self.dense * 1.3
         X, Y, Z = span(x0, x1, cells), span(y0, y1, cells), span(z0, z1, units)
         for kind in ("left", "right", "top"):
             if kind == "left":
@@ -103,7 +108,7 @@ class Model:
         """An upright round post."""
         w, z = np.meshgrid(
             np.linspace(0, 2 * math.pi, 220),
-            np.linspace(z0, z1, int((z1 - z0) * FINE * 1.3) + 3),
+            np.linspace(z0, z1, int((z1 - z0) * self.dense * 1.3) + 3),
             indexing="ij",
         )
         r = r0 + (r1 - r0) * (z - z0) / max(z1 - z0, 1e-6)
@@ -115,7 +120,10 @@ class Model:
         width."""
         pts = np.array(pts, float) * [1, 1, UP]
         k = np.linspace(0, 1, len(pts))
-        n = int(np.linalg.norm(np.diff(pts, axis=0), axis=1).sum() * 45 * FINE) + 4
+        n = (
+            int(np.linalg.norm(np.diff(pts, axis=0), axis=1).sum() * 45 * self.dense)
+            + 4
+        )
         t = np.linspace(0, 1, n)
         c = np.stack([np.interp(t, k, pts[:, i]) for i in range(3)], 1)
         d = np.gradient(c, axis=0)
@@ -226,18 +234,24 @@ class Model:
 
 # ---- halls
 
-WALL = 40.0
+WALL = 66.0
+DOOR = PERSON + 4
 EAVES = 32
 
 
-def hall_size(nx, ny):
-    """The same as `scenery::building_size`: width, height, and how far the
-    middle of the first cell lies under the upper edge."""
-    rise = WALL + min(nx, ny) * 15 + 8
+def steep(shrine):
+    """How much a roof rises for each cell that it is deep."""
+    return 26.0 if shrine else 19.0
+
+
+def hall_size(nx, ny, shrine=False):
+    """The same as `buildings::hall_size`: width, height, and how far the middle
+    of the first cell lies under the upper edge."""
+    rise = WALL + min(nx, ny) * steep(shrine) + (28 if shrine else 8)
     return (nx + ny) * 32 + EAVES * 2, int((nx + ny) * 16 + rise + 4), rise + 16
 
 
-def roof(m, nx, ny):
+def roof(m, nx, ny, shrine=False):
     """Four slopes that hang through, with corners that rise, under round tiles."""
     over = 0.40
     per = 45 * FINE
@@ -252,7 +266,7 @@ def roof(m, nx, ny):
     two = np.sort(sides, 0)
     d, second = two[0], two[1]
     u = np.clip(d / most, 0, 1)
-    rise = min(nx, ny) * 15.0 + 7
+    rise = min(nx, ny) * steep(shrine) + 7
     low = WALL - 5
     corner = np.clip(1 - (second - d) / (0.55 * most), 0, 1)
     z = low + rise * (0.52 * u + 0.48 * u**2.1) + 9 * corner**2.2 * (1 - u) ** 2
@@ -327,9 +341,32 @@ def roof(m, nx, ny):
     m.beam([(*a, top + 5), (*b, top + 5)], 0.04, RIDGE, 0.08)
     for e in (a, b):
         m.pole(e, top - 3, top + 8, 0.10, 0.045, RIDGE, 0.05)
+    if shrine:
+        ornaments(m, a, b, top + 6)
 
 
-def hall_walls(m, nx, ny):
+def ornaments(m, a, b, z):
+    """What only the roof of a shrine has: crossed boards at both ends of its
+    ridge, and short logs across it."""
+    a, b = np.array(a, float), np.array(b, float)
+    along = (b - a) / np.linalg.norm(b - a)
+    side = np.array([-along[1], along[0]])
+    for end, out in ((a + along * 0.12, -along), (b - along * 0.12, along)):
+        for s in (-1, 1):
+            low = end - side * s * 0.17
+            high = end + side * s * 0.25 + out * 0.05
+            m.beam([(*low, z - 9), (*high, z + 21)], 0.032, LACQUER, tall=1.7)
+            tip = end + side * s * 0.228 + out * 0.047
+            m.beam([(*tip, z + 18.5), (*high, z + 21)], 0.036, GOLD, tall=1.7)
+    for t in (0.28, 0.5, 0.72):
+        c = a + (b - a) * t
+        m.beam([(*(c - side * 0.17), z + 3), (*(c + side * 0.17), z + 3)], 0.05, TIMBER)
+        for s in (-1, 1):
+            p, q = c + side * s * 0.17, c + side * s * 0.19
+            m.beam([(*p, z + 3), (*q, z + 3)], 0.054, GOLD)
+
+
+def hall_walls(m, nx, ny, shrine=False):
     base = 0.10
     m.box(
         (-base, -base, 0),
@@ -342,6 +379,7 @@ def hall_walls(m, nx, ny):
             + (noise(t * 3, 0) - 0.5) * 0.14
         ),
     )
+    beams = LACQUER if shrine else TIMBER
     per, units = 45 * FINE, FINE * 1.3
     for left in (True, False):
         cells = nx if left else ny
@@ -353,15 +391,15 @@ def hall_walls(m, nx, ny):
         bay = t * 2 - np.floor(t * 2)
         number = np.floor(t * 2)
         screen = (number >= 1) & (number < cells * 2 - 1)
-        screen &= (bay > 0.12) & (bay < 0.88) & (z > 8.5) & (z < 29.5)
+        screen &= (bay > 0.12) & (bay < 0.88) & (z > 8.5) & (z < DOOR)
         # Paper between thin bars.
         gx = (bay - 0.12) / 0.76 * 4
-        gz = (z - 8.5) / 21 * 5
+        gz = (z - 8.5) / (DOOR - 8.5) * 8
         bars = (np.abs(gx - np.round(gx)) < 0.075) | (np.abs(gz - np.round(gz)) < 0.08)
         paper = screen & ~bars
         mat = np.where(paper, PAPER, np.where(screen, TIMBER, PLASTER))
         # The lamp hangs in the middle of the room.
-        warm = 0.22 - 0.34 * np.abs(bay - 0.5) - 0.012 * np.abs(z - 21)
+        warm = 0.22 - 0.34 * np.abs(bay - 0.5) - 0.006 * np.abs(z - 34)
         grain = (noise(t * 30, z / 6, 3) - 0.5) * 0.05
         bias = np.where(paper, warm, np.where(screen, -0.05, grain))
         out = np.where(paper, -0.045, np.where(screen, -0.03, 0.0))
@@ -372,28 +410,38 @@ def hall_walls(m, nx, ny):
         def bar(t0, t1, z0, z1, thick):
             wall = ny if left else nx
             if left:
-                m.box((t0, wall - 0.02, z0), (t1, wall + thick, z1), TIMBER)
+                m.box((t0, wall - 0.02, z0), (t1, wall + thick, z1), beams)
             else:
-                m.box((wall - 0.02, t0, z0), (wall + thick, t1, z1), TIMBER)
+                m.box((wall - 0.02, t0, z0), (wall + thick, t1, z1), beams)
 
         for i in range(cells * 2 + 1):
             bar(i / 2 - 0.045, i / 2 + 0.045, 5, WALL - 3, 0.05)
-        bar(0, cells, 30, 32.5, 0.065)
+        bar(0, cells, DOOR, DOOR + 3.5, 0.065)
         bar(0, cells, 5, 7.6, 0.075)
 
 
-def hall(nx, ny):
-    wide, high, first = hall_size(nx, ny)
+def steps(m, nx, ny):
+    """Stone steps up to the front of a shrine, on both sides that show."""
+    for i in range(2):
+        z, out = 4.2 - i * 2.1, 0.10 + 0.13 * (i + 1)
+        m.box((nx / 2 - 0.5, ny, 0), (nx / 2 + 0.5, ny + out, z), STONE, 0.05)
+        m.box((nx, ny / 2 - 0.5, 0), (nx + out, ny / 2 + 0.5, z), STONE, 0.05)
+
+
+def hall(nx, ny, shrine=False):
+    wide, high, first = hall_size(nx, ny, shrine)
     m = Model(wide, high, (ny * 32 + EAVES, first - 16))
-    hall_walls(m, nx, ny)
-    roof(m, nx, ny)
+    hall_walls(m, nx, ny, shrine)
+    if shrine:
+        steps(m, nx, ny)
+    roof(m, nx, ny, shrine)
     return m.render()
 
 
 # ---- buildings with wings, one cell at a time
 
-LOW, TOP = 36.0, 56.0
-CELL = (64, 94)
+LOW, TOP = 56.0, 80.0
+CELL = (64, 118)
 LAP = 0.02
 
 
@@ -404,7 +452,7 @@ def wing(near, window):
     def has(x, y):
         return bool(near >> ((y + 1) * 3 + x + 1) & 1)
 
-    m = Model(*CELL, (32, 78))
+    m = Model(*CELL, (32, 102))
     per, units = 45 * FINE, FINE * 1.3
     for left in (True, False):
         if has(0, 1) if left else has(1, 0):
@@ -431,24 +479,24 @@ def wing(near, window):
         bias = np.where(band, -0.10 * (np.abs(t * 3 - np.round(t * 3)) < 0.02), bias)
         out = np.where(band, 0.03, out)
         if window:
-            half = 0.17
+            half, sill = 0.18, 13
 
             def arch(grow):
                 high = (
-                    21
+                    38
                     + np.sqrt(np.clip(1 - (t / (half + grow)) ** 2, 0, 1))
                     * (half + grow)
                     / UP
                     * 0.55
                 )
-                return (np.abs(t) < half + grow) & (z > 9 - grow * 30) & (z < high)
+                return (np.abs(t) < half + grow) & (z > sill - grow * 30) & (z < high)
 
             frame, glass = arch(0.05), arch(0.0)
-            bars = (np.abs(t) < 0.014) | (np.abs((z - 9) / 5.2 % 1) < 0.13)
+            bars = (np.abs(t) < 0.014) | (np.abs((z - sill) / 6.4 % 1) < 0.11)
             mat = np.where(frame, STONE, mat)
             mat = np.where(glass, np.where(bars, BLACK, PAPER), mat)
             bias = np.where(frame, 0.06, bias)
-            bias = np.where(glass, 0.10 - 0.012 * np.abs(z - 16), bias)
+            bias = np.where(glass, 0.10 - 0.007 * np.abs(z - 28), bias)
             out = np.where(frame, 0.035, out)
             out = np.where(glass, np.where(bars, -0.02, -0.05), out)
         far = 0.5 + out
@@ -524,13 +572,13 @@ def wing(near, window):
 # ---- landmarks, with the middle of their foot at `below` units over the edge
 
 
-def stage(size, below):
-    return Model(*size, (size[0] / 2, size[1] - below))
+def stage(size, below, grow=1.0):
+    return Model(*size, (size[0] / 2, size[1] - below), grow)
 
 
 def torii():
     """Across the way that leads to the lower right and the upper left."""
-    m = stage((128, 116), 24)
+    m = stage((180, 158), 32, 1.4)
     span = 0.92
     for s in (-1, 1):
         # Along the line that shows as level: x falls while y grows.
@@ -597,7 +645,7 @@ def torii():
 
 
 def donation_box():
-    m = stage((60, 56), 16)
+    m = stage((48, 44), 13, 0.76)
     half = 0.38
     m.box((-half - 0.04, -half - 0.04, 0), (half + 0.04, half + 0.04, 3), WOOD, -0.12)
 
@@ -738,6 +786,7 @@ def sign():
 
 
 HALLS = [(2, 2), (3, 1), (3, 2), (4, 1)]
+SHRINE = (3, 2)
 LANDMARKS = dict(torii=torii, box=donation_box, lantern=lantern, stone=stone, sign=sign)
 # Each shape of a wing's cell that the land has. A test of the client says which
 # ones are missing.
@@ -758,6 +807,7 @@ def main():
 
     for nx, ny in HALLS:
         save(f"hall{nx}{ny}", hall(nx, ny))
+    save("shrine", hall(*SHRINE, shrine=True))
     for name, draw in LANDMARKS.items():
         save(name, draw())
     cells = [wing(near, window) for window in (False, True) for near in WINGS]
