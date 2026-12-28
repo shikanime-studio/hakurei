@@ -9,7 +9,10 @@ use gpui::{
     Animation, AnimationExt, Bounds, IntoElement, ParentElement, PathBuilder, Pixels, Point,
     Styled, Window, canvas, div, point, px, rgba,
 };
-use hakurei_content::{KOMACHI, MEILING, MOMIJI, NITORI, PARSEE, YOUMU, YUUGI, YUYUKO};
+use hakurei_content::{
+    EIRIN, KAGUYA, KOMACHI, MEILING, MOKOU, MOMIJI, NITORI, PARSEE, REISEN, TEWI, YOUMU, YUUGI,
+    YUYUKO,
+};
 use hakurei_core::world::character::{CIRNO, ClassId, MARISA, REIMU, REMILIA};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,6 +27,15 @@ pub enum Shape {
     Butterfly,
     Orb,
     Petal,
+    /// A tongue of fire.
+    Flame,
+    /// Round in front and flat behind, as from a gun.
+    Round,
+    /// Four leaves, for luck.
+    Clover,
+    /// A cut stone.
+    Jewel,
+    Arrow,
 }
 
 /// Bullets of one caster.
@@ -47,6 +59,11 @@ pub fn style(class: ClassId) -> Style {
         YUUGI => (Shape::Orb, 0xe0662f),
         PARSEE => (Shape::Petal, 0x3fa85a),
         KOMACHI => (Shape::Orb, 0xd0a23a),
+        MOKOU => (Shape::Flame, 0xf0562a),
+        REISEN => (Shape::Round, 0xd23a5c),
+        TEWI => (Shape::Clover, 0x6fb84a),
+        KAGUYA => (Shape::Jewel, 0xc98ae0),
+        EIRIN => (Shape::Arrow, 0x5a7fd8),
         _ => (Shape::Orb, 0x9a5fd0),
     };
     Style { shape, color }
@@ -124,6 +141,54 @@ fn outline(shape: Shape) -> Vec<(f32, f32)> {
             (-0.9, -0.18),
             (-0.3, -0.5),
             (0.5, -0.42),
+        ],
+        Shape::Flame => vec![
+            (0.95, 0.0),
+            (0.6, 0.6),
+            (-0.1, 0.72),
+            (-1.1, 0.95),
+            (-0.6, 0.35),
+            (-1.6, 0.0),
+            (-0.6, -0.35),
+            (-1.1, -0.95),
+            (-0.1, -0.72),
+            (0.6, -0.6),
+        ],
+        Shape::Round => vec![
+            (1.35, 0.0),
+            (1.15, 0.32),
+            (0.7, 0.48),
+            (-1.0, 0.48),
+            (-1.0, -0.48),
+            (0.7, -0.48),
+            (1.15, -0.32),
+        ],
+        Shape::Clover => (0..32)
+            .map(|i| {
+                let a = i as f32 * TAU / 32.0;
+                let r = 0.42 + 0.72 * (a * 2.0).sin().abs().sqrt();
+                (r * a.cos(), r * a.sin())
+            })
+            .collect(),
+        Shape::Jewel => vec![
+            (1.1, 0.0),
+            (0.5, 0.85),
+            (-0.5, 0.85),
+            (-1.1, 0.0),
+            (-0.5, -0.85),
+            (0.5, -0.85),
+        ],
+        Shape::Arrow => vec![
+            (1.6, 0.0),
+            (0.45, 0.7),
+            (0.45, 0.2),
+            (-1.0, 0.2),
+            (-1.5, 0.6),
+            (-1.2, 0.0),
+            (-1.5, -0.6),
+            (-1.0, -0.2),
+            (0.45, -0.2),
+            (0.45, -0.7),
         ],
     }
 }
@@ -287,7 +352,10 @@ mod tests {
 
     #[test]
     fn casters_differ_in_shape_and_not_only_in_colour() {
-        let shapes = [REIMU, MARISA, CIRNO, REMILIA].map(|c| style(c).shape);
+        let shapes = [
+            REIMU, MARISA, CIRNO, REMILIA, MOKOU, REISEN, TEWI, KAGUYA, EIRIN,
+        ]
+        .map(|c| style(c).shape);
         for (i, a) in shapes.iter().enumerate() {
             assert!(shapes[i + 1..].iter().all(|b| a != b), "{a:?} used twice");
         }

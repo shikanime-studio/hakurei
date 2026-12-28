@@ -24,9 +24,17 @@ the characters on the board.
    Netherworld. Yuyuko lent the names to the dead who were buried without one,
    so that they could be called to the table for one evening. The player gives
    them new names, and one to the ice double as well.
+3. **The Night Without an End** (`ch3_th08`): village, Scarlet Devil Mansion,
+   Bamboo Forest, Eientei. One card stayed blank after chapter 2. It is
+   "Everybody Home", which Reimu calls to end every feast, and without it nothing
+   finishes. Marisa blames Sakuya, wrongly. Kaguya took the card to keep one game
+   with Tane going, an old woman of the village who came for the last time. Tane
+   is the one who asks for the game to end.
 
-One card stays blank at the end. Nobody borrowed that one, which is where a
-third chapter can begin.
+A newspaper dated tomorrow arrives at the end of chapter 3, which is where the
+fourth one can begin.
+
+Tane and Rime, the ice double, are characters of our own.
 
 The chapters keep the order, regions and bosses of the campaign plan (#80). They
 do not retell the games: each one is an incident of our own, some time later.
@@ -73,6 +81,9 @@ at the end.
 | `sdm_front_garden`  | Meiling and a fairy          | 56 of 72                 |
 | `netherworld_steps` | Youmu                        | 64 of 72                 |
 | `netherworld_boss`  | Yuyuko (three hands), Youmu  | 62 of 72                 |
+| `bamboo_fire`       | Mokou (two hands)            | 66 of 72                 |
+| `eientei_gate`      | Reisen and Tewi              | 62 of 72                 |
+| `eientei_moon`      | Kaguya (three hands), Eirin  | 48 of 72                 |
 
 These are the four play styles at three levels, with six seeds each, of
 `hakurei-core/tests/leveled_balance.rs`.

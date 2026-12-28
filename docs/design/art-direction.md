@@ -87,6 +87,16 @@ colour is never the only cue.
 | Meiling | Drop   | Orange     |
 | Youmu   | Blade  | Green      |
 | Yuyuko  | Butterfly | Pink    |
+| Momiji  | Blade  | Grey       |
+| Nitori  | Drop   | Blue       |
+| Yuugi   | Orb    | Orange     |
+| Parsee  | Petal  | Green      |
+| Komachi | Orb    | Gold       |
+| Mokou   | Flame  | Fire red   |
+| Reisen  | Round  | Rose       |
+| Tewi    | Clover | Leaf green |
+| Kaguya  | Jewel  | Lilac      |
+| Eirin   | Arrow  | Blue       |
 | Others  | Orb    | Violet     |
 
 Bullets are lights: each has a halo, and a hit lights up its cell.

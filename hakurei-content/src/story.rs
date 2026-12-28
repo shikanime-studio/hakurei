@@ -48,6 +48,7 @@ const fn line(who: &'static str, text: &'static str) -> Line {
 
 const CH1: &str = "ch1_th06";
 const CH2: &str = "ch2_th07";
+const CH3: &str = "ch3_th08";
 
 /// The whole story, in order.
 pub const STEPS: &[Step] = &[
@@ -527,6 +528,354 @@ pub const STEPS: &[Step] = &[
                 "Reimu",
                 "Leave it for tomorrow. Tonight you're a guest. Sit down, record keeper.",
             ),
+        ],
+        after: &[],
+    },
+    // --- Chapter 3: The Night Without an End ------------------------------
+    Step {
+        id: "night_feast",
+        chapter: CH3,
+        place: "shrine_reimu",
+        objective: Objective::Talk,
+        goal: "Ask Reimu why the feast at the shrine is not over.",
+        lines: &[
+            line(
+                "",
+                "The feast is still going. The soup is hot, the sake is cold, and the moon is exactly where you left it.",
+            ),
+            line(
+                "Marisa",
+                "I've said goodnight four times. Every time I get to the stairs, I remember one more story.",
+            ),
+            line(
+                "Reimu",
+                "I've washed the same bowl nine times. It keeps being somebody's turn to eat.",
+            ),
+            line(
+                "",
+                "The white card is still on the veranda. Reimu turns it over, and the back is white too.",
+            ),
+            line(
+                "Reimu",
+                "I know which one this is now. I call it last, after every feast, and everyone finds their shoes and goes home.",
+            ),
+            line(
+                "Marisa",
+                "And without it, nothing finishes. It was fun for a while.",
+            ),
+            line(
+                "Reimu",
+                "Tomorrow can't come until tonight leaves. Start in the village. I can hear the school bell from here.",
+            ),
+        ],
+        after: &[],
+    },
+    Step {
+        id: "night_lesson",
+        chapter: CH3,
+        place: "village_school",
+        objective: Objective::Talk,
+        goal: "Ask Keine why the school bell keeps ringing.",
+        lines: &[
+            line(
+                "Keine",
+                "Class is dismissed. ...Class is dismissed. You see? They stand up, they bow, and they sit down again.",
+            ),
+            line(
+                "",
+                "A boy in the front row has had his hand up since sunset. He has forgotten the question.",
+            ),
+            line(
+                "Keine",
+                "It's the whole village. The tofu seller can't sell his last block, and two old men have been one move from the end of their game since supper.",
+            ),
+            line(
+                "Marisa",
+                "So time's stopped. I know exactly one maid who does that.",
+            ),
+            line(
+                "Keine",
+                "Be careful. I teach history, and a great deal of it is somebody being certain too early.",
+            ),
+            line(
+                "Keine",
+                "And look out for old Tane, please. She went for her walk at moonrise, and her granddaughter is still keeping the rice warm.",
+            ),
+        ],
+        after: &[],
+    },
+    Step {
+        id: "night_clock",
+        chapter: CH3,
+        place: "mansion_clock",
+        objective: Objective::Talk,
+        goal: "Question Sakuya at the stopped clock in the Scarlet Devil Mansion.",
+        lines: &[
+            line(
+                "Sakuya",
+                "If this is about the night, you are the third to ask. Meiling was the first two.",
+            ),
+            line(
+                "Marisa",
+                "You stop time. The clock's stopped. I'm not great at sums, but.",
+            ),
+            line(
+                "Sakuya",
+                "I stop it for as long as it takes to lay a table. Then I start it again, or the tea would never brew.",
+            ),
+            line(
+                "",
+                "She winds the clock to show you. The hand climbs to the top of the hour, looks over the edge, and stays there.",
+            ),
+            line(
+                "Sakuya",
+                "Time is running. Things come as far as their end, and then they don't go in.",
+            ),
+            line(
+                "Sakuya",
+                "My mistress adores it. If I were you, I would ask somebody who has had enough of long nights.",
+            ),
+            line("Reimu", "...Mokou."),
+        ],
+        after: &[],
+    },
+    Step {
+        id: "night_fire",
+        chapter: CH3,
+        place: "bamboo_guide",
+        objective: Objective::Win("bamboo_fire"),
+        goal: "Follow the firelight to Mokou in the Bamboo Forest of the Lost.",
+        lines: &[
+            line(
+                "",
+                "The bamboo is lit from the inside. Something flies up, burns out, comes down, and starts again.",
+            ),
+            line(
+                "Mokou",
+                "Oh good, new people. I've been in the same fight since moonrise, and she went in to have tea.",
+            ),
+            line("Reimu", "Who did?"),
+            line(
+                "Mokou",
+                "The princess at Eientei. We fight, one of us loses, we go home sore. Tonight nobody loses. It only goes round.",
+            ),
+            line("Marisa", "I'd have thought you would like that."),
+            line("Mokou", "Losing is the good part. You get to stop."),
+            line(
+                "Mokou",
+                "I'm too warm to sit down now. Knock the fire out of me, and I'll show you her gate.",
+            ),
+        ],
+        after: &[
+            line(
+                "Mokou",
+                "Ha! Flat on my back. I'd forgotten how nice the moss is.",
+            ),
+            line(
+                "",
+                "You write down who won, and the line stays put. It may be the first thing to finish all night.",
+            ),
+            line(
+                "Mokou",
+                "Huh. So it holds if you write it. Then keep that brush wet, because the rest of it is in that house.",
+            ),
+            line(
+                "Mokou",
+                "There was an old woman on the path earlier, with a box under her arm. She knew the way better than I do.",
+            ),
+        ],
+    },
+    Step {
+        id: "eientei_gate",
+        chapter: CH3,
+        place: "eientei_gate",
+        objective: Objective::Win("eientei_gate"),
+        goal: "Get past Reisen and Tewi at the gate of Eientei.",
+        lines: &[
+            line(
+                "Reisen",
+                "Eientei is closed for the night! I mean, it's been open all night. I mean, please go home.",
+            ),
+            line(
+                "Tewi",
+                "She's been saying that for hours. I've been selling tickets.",
+            ),
+            line("Reimu", "Somebody in there has a card of mine."),
+            line(
+                "Reisen",
+                "I don't know about a card. I was told that nobody disturbs the princess and her guest.",
+            ),
+            line(
+                "Tewi",
+                "Watch your feet, by the way. I dug some holes. I'd say where, but then it wouldn't be fair on the others.",
+            ),
+            line("Marisa", "How many holes?"),
+            line("Tewi", "It's been a very long night."),
+        ],
+        after: &[
+            line(
+                "Reisen",
+                "I looked you straight in the eyes, and you still walked in a straight line. How?",
+            ),
+            line(
+                "Tewi",
+                "There's a dry path on the left. That's my good deed, so write it down. I don't do many.",
+            ),
+            line(
+                "Reisen",
+                "Please talk to my teacher first. She isn't angry. She has stopped correcting me, and it's frightening.",
+            ),
+        ],
+    },
+    Step {
+        id: "eientei_clinic",
+        chapter: CH3,
+        place: "eientei_clinic",
+        objective: Objective::Talk,
+        goal: "Speak to Eirin at the clinic of Eientei.",
+        lines: &[
+            line(
+                "Eirin",
+                "An old woman from the village comes here at every full moon, for her knees. Afterwards she plays the shell game with the princess.",
+            ),
+            line(
+                "Eirin",
+                "They have done so for sixty years. Tonight she said that this visit is the last. The walk has grown longer than she is.",
+            ),
+            line(
+                "Eirin",
+                "The princess has never run out of anything before. She asked me how to keep a game from ending.",
+            ),
+            line(
+                "Eirin",
+                "I had no answer. But the names were coming loose all over Gensokyo just then, and she found one on your veranda.",
+            ),
+            line("Reimu", "And you let her."),
+            line(
+                "Eirin",
+                "I can cure most things. I looked at the two of them, and I did not have the heart to cure that.",
+            ),
+            line(
+                "Eirin",
+                "Go round by the veranda. And knock, please. They are still playing.",
+            ),
+        ],
+        after: &[],
+    },
+    Step {
+        id: "eientei_moon",
+        chapter: CH3,
+        place: "eientei_moon",
+        objective: Objective::Win("eientei_moon"),
+        goal: "Ask Kaguya for the last card on the veranda of Eientei.",
+        lines: &[
+            line(
+                "",
+                "Painted shells lie between a princess and a very old woman. All but two have been turned over.",
+            ),
+            line(
+                "Kaguya",
+                "You're just in time. Tane is about to win. She has been about to win for quite a while.",
+            ),
+            line(
+                "Tane",
+                "I keep reaching for it, and it keeps being her turn.",
+            ),
+            line(
+                "Reimu",
+                "Everybody down there is stuck at the end of something, because of you.",
+            ),
+            line(
+                "Kaguya",
+                "I know. I can hear the bell. But they will all have another evening, and I only wanted to keep the one.",
+            ),
+            line("Tane", "Princess. I would like to know who won."),
+            line(
+                "Kaguya",
+                "...So would I. Then it shall be a proper ending, with everything I have. Eirin, would you?",
+            ),
+        ],
+        after: &[
+            line(
+                "",
+                "Kaguya holds out the card herself. You write its name, and this time the ink lies down and stays.",
+            ),
+            line(
+                "Marisa",
+                "\"Everybody Home.\" That's all it says? It isn't much of an attack.",
+            ),
+            line("Kaguya", "It was the strongest one in the pile."),
+            line("", "Tane turns over the last two shells. They match."),
+            line(
+                "Tane",
+                "There. I never could keep count, so write this one down. I won the last one.",
+            ),
+            line(
+                "Kaguya",
+                "I will remember it for as long as I remember anything. For once, that is a promise I can keep.",
+            ),
+            line(
+                "",
+                "Above the bamboo, the moon remembers where it was going.",
+            ),
+        ],
+    },
+    Step {
+        id: "night_road",
+        chapter: CH3,
+        place: "bamboo_guide",
+        objective: Objective::Talk,
+        goal: "Walk Tane home with Mokou.",
+        lines: &[
+            line(
+                "",
+                "Mokou carries Tane on her back. Between the stalks, the sky is turning grey.",
+            ),
+            line(
+                "Tane",
+                "You carried me out of here when I was six. You haven't changed at all. Not even the trousers.",
+            ),
+            line("Mokou", "They're good trousers."),
+            line("Tane", "Will she be all right, the princess?"),
+            line(
+                "Mokou",
+                "She'll be in a foul mood at the next full moon. So I'll go round and lose to her at shells. Somebody will have to teach me the rules.",
+            ),
+            line(
+                "",
+                "Tane teaches her, all the way to the village. A girl is waiting there with a bowl of rice, and it has finally gone cold.",
+            ),
+        ],
+        after: &[],
+    },
+    Step {
+        id: "shrine_morning",
+        chapter: CH3,
+        place: "shrine_reimu",
+        objective: Objective::Talk,
+        goal: "Return to Reimu at the Hakurei Shrine for breakfast.",
+        lines: &[
+            line(
+                "",
+                "It is morning. The bowls are washed, and they stay washed.",
+            ),
+            line(
+                "Reimu",
+                "I called the card, and everybody went home. They left me one hat, two fairies and no money.",
+            ),
+            line(
+                "Marisa",
+                "I'm going, I'm going. I only came back for the hat.",
+            ),
+            line(
+                "",
+                "A newspaper lands on the veranda, still warm from the press. The front page shows a duel right here, with half the roof gone.",
+            ),
+            line(
+                "Marisa",
+                "Is that me, upside down in the donation box? That never happened.",
+            ),
+            line("Reimu", "No. It's dated tomorrow."),
         ],
         after: &[],
     },
