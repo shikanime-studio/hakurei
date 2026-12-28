@@ -27,7 +27,7 @@ use crate::net::{Command, ProjectionWorld};
 use crate::scenery::mix;
 use crate::theme::{self, NIGHT, TEXT};
 use hakurei_client::world::{DeclaredCard, EntityState, SpellcardInfo};
-use hakurei_content::{Place, PlaceKind, ZONES};
+use hakurei_content::{Place, Zone};
 use hakurei_core::world::Coord;
 use hakurei_core::world::character::{
     SpellEffect, Spellcard, is_player_faction, spellcards_for_class,
@@ -828,22 +828,21 @@ impl Render for BattleScreen {
 }
 
 impl BattleScreen {
+    /// Where on the map this battle is fought.
+    fn place(&self) -> Option<(&'static Zone, &'static Place)> {
+        hakurei_content::fight_place(self.scenario.as_deref()?)
+    }
+
     /// The zone this battle is fought in.
     fn zone(&self) -> &'static str {
-        let fought_here = |place: &Place| matches!(place.kind, PlaceKind::Encounter { scenario } if Some(scenario) == self.scenario.as_deref());
-        ZONES
-            .iter()
-            .find(|zone| zone.places.iter().any(fought_here))
-            .map_or("forest_of_magic", |zone| zone.id)
+        self.place().map_or("forest_of_magic", |(zone, _)| zone.id)
     }
 
     /// The land around the board.
     fn stage(&self, board: Board) -> impl IntoElement + use<> {
-        let place = hakurei_content::ZONES
-            .iter()
-            .flat_map(|zone| zone.places.iter().map(move |place| (zone, place)))
-            .find(|(_, place)| matches!(place.kind, PlaceKind::Encounter { scenario } if Some(scenario) == self.scenario.as_deref()));
-        let middle = place.map_or(hakurei_content::SHRINE_CELL, |(zone, p)| zone.cell(p.pos));
+        let middle = self
+            .place()
+            .map_or(hakurei_content::SHRINE_CELL, |(zone, p)| zone.cell(p.pos));
         let corner = self.board_origin.clone();
         gpui::canvas(
             |_, _, _| (),

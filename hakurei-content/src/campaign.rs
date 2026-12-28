@@ -59,6 +59,20 @@ pub const CHAPTERS: &[Chapter] = &[
         boss_phases: None,
         unlocks: Some("ch3_th08"),
     },
+    Chapter {
+        id: "ch3_th08",
+        title: "The Night Without an End",
+        game: "TH08",
+        zone_path: &[
+            "hakurei_shrine",
+            "human_village",
+            "scarlet_devil_mansion",
+            "bamboo_forest",
+        ],
+        boss_encounter: "eientei_moon",
+        boss_phases: None,
+        unlocks: None,
+    },
 ];
 
 /// Lookup by stable id.
