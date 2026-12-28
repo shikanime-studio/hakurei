@@ -315,7 +315,7 @@ message StoryProgress {
 }
 
 // ---------------------------------------------------------------------------
-// SocialService: names and chat (ADR-0014). Sign-in subjects stay on the server;
+// SocialService: names, chat and groups (ADR-0014). Sign-in subjects stay on the server;
 // players know each other by number and name.
 // ---------------------------------------------------------------------------
 
@@ -326,6 +326,14 @@ service SocialService {
   // letter. ALREADY_EXISTS when somebody has it, in any case.
   rpc Rename(RenameRequest) returns (Player);
   rpc Say(SayRequest) returns (SayResponse);
+  // The caller's group, and who invites them to one. Read it after starting to
+  // listen and after each GroupChanged.
+  rpc GetGroup(GetGroupRequest) returns (Group);
+  // Ask a player who is in the game to form a group, for one minute.
+  rpc Invite(InviteRequest) returns (InviteResponse);
+  rpc AnswerInvitation(AnswerInvitationRequest) returns (Group);
+  // The group ends when only one member is left.
+  rpc LeaveGroup(LeaveGroupRequest) returns (Group);
   // Everything that reaches the caller from now on. Nothing is kept for those
   // who do not listen. When the stream ends, listen again.
   rpc Listen(ListenRequest) returns (stream SocialEvent);
@@ -348,11 +356,14 @@ message SayRequest {
     Nearby nearby = 2;
     // The name of a player who is in the game.
     string whisper = 3;
+    ToGroup group = 4;
   }
 }
 
 // Everyone the caller can see in the overworld.
 message Nearby {}
+
+message ToGroup {}
 
 message SayResponse {}
 
@@ -362,6 +373,8 @@ message SocialEvent {
   // Clients skip a kind that they do not know.
   oneof event {
     ChatMessage message = 1;
+    GroupChanged group_changed = 2;
+    InvitationDeclined invitation_declined = 3;
   }
 }
 
@@ -371,7 +384,45 @@ message ChatMessage {
   string text = 2;
   // Set for a whisper, which only the two of them receive.
   Player whisper_to = 3;
+  bool to_group = 4; // only the sender's group received it
 }
+
+// The caller's group or invitations are not what they were.
+message GroupChanged {}
+
+message InvitationDeclined {
+  Player by = 1;
+}
+
+message GetGroupRequest {}
+
+message Group {
+  // In the order they joined, with the caller. Empty without a group.
+  repeated GroupMember members = 1;
+  // Players who wait for the caller's answer, the longest wait first.
+  repeated Player invitations = 2;
+}
+
+message GroupMember {
+  Player player = 1;
+  uint32 level = 2;
+  // Where they are, and the battle they started. Absent while they are not in
+  // the game.
+  Location location = 3;
+}
+
+message InviteRequest {
+  string name = 1;
+}
+
+message InviteResponse {}
+
+message AnswerInvitationRequest {
+  uint64 from = 1; // the number of the player who invited the caller
+  bool accept = 2;
+}
+
+message LeaveGroupRequest {}
 
 // #79 progression loop: the caller's account-level sheet.
 message GetProgressRequest {}

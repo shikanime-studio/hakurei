@@ -83,12 +83,16 @@ Clients see that in the next answer to `LookAround`.
 
 ## `SocialService`
 
-| RPC          | Purpose                                                       |
-| ------------ | ------------------------------------------------------------- |
-| `GetProfile` | Return the caller's number and name                           |
-| `Rename`     | Choose a name; `ALREADY_EXISTS` if somebody has it            |
-| `Say`        | Speak to everyone in sight, or whisper to one player by name  |
-| `Listen`     | Stream what reaches the caller from now on, on any server     |
+| RPC                | Purpose                                                                      |
+| ------------------ | ---------------------------------------------------------------------------- |
+| `GetProfile`       | Return the caller's number and name                                          |
+| `Rename`           | Choose a name; `ALREADY_EXISTS` if somebody has it                           |
+| `Say`              | Speak to everyone in sight or to the group, or whisper to one player by name |
+| `GetGroup`         | Return the caller's group and who invites them to one                        |
+| `Invite`           | Ask a player who is in the game, by name, to form a group                    |
+| `AnswerInvitation` | Join the group of a player who invited the caller, or decline                |
+| `LeaveGroup`       | Leave the group                                                              |
+| `Listen`           | Stream what reaches the caller from now on, on any server                    |
 
 Players know each other by number and name. The number never changes; a name is
 unique without regard to case. Until they choose one, players are called
@@ -99,7 +103,12 @@ everyone reads the same order. Whispering to somebody who is not in the game is
 `FAILED_PRECONDITION`. A player can send 5 messages at once and then one a
 second; more is `RESOURCE_EXHAUSTED`.
 
-Nothing is stored. A client that falls 64 events behind, or a fifth client of
+A group has two members at most, because a battle has two player characters. It
+is saved, and survives a member who goes offline; it ends when only one is left.
+An invitation counts for a minute. `GroupChanged` says only that something is
+different: read `GetGroup` after it, and after each start of `Listen`.
+
+Events are not stored. A client that falls 64 events behind, or a fifth client of
 one player on the same server, loses its stream. When a stream ends, listen
 again (ADR-0014).
 

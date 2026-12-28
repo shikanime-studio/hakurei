@@ -178,6 +178,33 @@ impl AccountStore {
         let player = |(subject, number, name)| (subject, Player::saved((number, name)));
         Ok(rows.into_iter().map(player).collect())
     }
+
+    /// The players with these numbers and their subjects, in the same order.
+    pub async fn by_number(&self, numbers: &[i64]) -> Result<Vec<(String, Player)>, sqlx::Error> {
+        if numbers.is_empty() {
+            return Ok(Vec::new());
+        }
+        let rows: Vec<(String, i64, Option<String>)> = match &self.pool {
+            Some(pool) => {
+                sqlx::query_as("SELECT subject, number, name FROM account WHERE number = ANY($1)")
+                    .bind(numbers)
+                    .fetch_all(pool)
+                    .await?
+            }
+            None => {
+                let mem = self.mem.lock().unwrap();
+                let row = |(subject, (number, name)): (&String, &Row)| {
+                    (subject.clone(), *number, name.clone())
+                };
+                mem.iter().map(row).collect()
+            }
+        };
+        let mut found: HashMap<_, _> = rows
+            .into_iter()
+            .map(|(subject, number, name)| (number, (subject, Player::saved((number, name)))))
+            .collect();
+        Ok(numbers.iter().filter_map(|n| found.remove(n)).collect())
+    }
 }
 
 #[cfg(test)]

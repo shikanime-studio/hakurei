@@ -135,6 +135,22 @@ erDiagram
         text name UK "in any case; null until chosen"
         timestamptz created
     }
+    account ||--o| party_member : "number"
+    account ||--o{ party_invite : "number"
+    party ||--|{ party_member : "id"
+    party {
+        bigint id PK
+    }
+    party_member {
+        bigint player PK
+        bigint party FK
+        timestamptz joined
+    }
+    party_invite {
+        bigint guest PK
+        bigint host PK
+        timestamptz sent
+    }
     character_sheet {
         text subject PK
         bigint level
@@ -201,6 +217,8 @@ erDiagram
   left the shrine.
 - `story.finished` is the id of the last story step the player finished
   ([story.md](story.md)).
+- `party` is a group of players, which SQL has another use for. It has at least
+  two members. A `party_invite` counts for a minute after `sent`.
 - A `character_sheet` row needs its `account` row first. `SelectCharacter`
   creates it, and so do `LookAround` and every `SocialService` call.
 - No RPC reads or writes `inventory`, `recipe` or `market_order`.

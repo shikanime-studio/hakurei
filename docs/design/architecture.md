@@ -280,18 +280,19 @@ the subject.
 `DATABASE_URL` turns Postgres on. Without it, everything is in memory. If it is
 set and the database cannot be reached, the server does not start.
 
-| State                   | Lives in         | Survives restart | Table                  |
-| ----------------------- | ---------------- | ---------------- | ---------------------- |
-| Battle: world and seats | `BattleActor`    | Yes              | `battle`               |
-| Player positions        | `LocationStore`  | Yes              | `location`             |
-| Live servers            | `Cluster`        | Rebuilt          | `node`                 |
-| Story progress          | `StoryStore`     | Yes              | `story`                |
-| XP, level, plays        | `SheetStore`     | Yes              | `character_sheet`      |
-| Spell-point build       | `SheetStore`     | Yes              | `character_sheet`      |
-| Accounts                | `AccountStore`   | Yes              | `account`              |
-| Chat                    | `Post`           | Never stored     |                        |
-| Inventory, recipes      | `InventoryStore` | Not wired        | `inventory`, `recipe`  |
-| Market orders           | `MarketStore`    | No               | `market_order`, unused |
+| State                   | Lives in         | Survives restart | Table                   |
+| ----------------------- | ---------------- | ---------------- | ----------------------- |
+| Battle: world and seats | `BattleActor`    | Yes              | `battle`                |
+| Player positions        | `LocationStore`  | Yes              | `location`              |
+| Live servers            | `Cluster`        | Rebuilt          | `node`                  |
+| Story progress          | `StoryStore`     | Yes              | `story`                 |
+| XP, level, plays        | `SheetStore`     | Yes              | `character_sheet`       |
+| Spell-point build       | `SheetStore`     | Yes              | `character_sheet`       |
+| Accounts                | `AccountStore`   | Yes              | `account`               |
+| Groups                  | `GroupStore`     | Yes              | `party`, `party_member` |
+| Chat                    | `Post`           | Never stored     |                         |
+| Inventory, recipes      | `InventoryStore` | Not wired        | `inventory`, `recipe`   |
+| Market orders           | `MarketStore`    | No               | `market_order`, unused  |
 
 A `battle` row holds the complete state and the world the battle started from. A
 row that cannot be read is an error for that battle only.
