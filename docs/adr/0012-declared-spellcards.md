@@ -18,7 +18,7 @@ their AP won every fight at every level.
 
 ## Decision
 
-Four rules are added to `hakurei-core`:
+Five rules are added to `hakurei-core`:
 
 1. **Cooldowns.** A card can rest for a number of the caster's own turns. This
    is issue #175 without the leveled variants.
@@ -30,8 +30,13 @@ Four rules are added to `hakurei-core`:
    caster can hold one at a time.
 4. **Graze.** Damage that lands next to an enemy of the caster without hitting
    it gives that enemy 1 AP on its next turn, up to 3.
+5. **Counters** (added 2026-12-28). A boss who loses a set amount of HP to cards
+   between two of her turns declares a card of her own at once, for free, aimed
+   at whoever dealt the last hit. Neither damage nor a new phase breaks it, only
+   a freeze or her defeat. Most bosses have one from level 3, at half damage
+   until level 5.
 
-The first two exist in Dofus. The last two do not, so this extends ADR-002: the
+The first two exist in Dofus. The others do not, so this extends ADR-002: the
 loop, the grid and the AP/MP economy stay as they are.
 
 Enemies change with them. A boss and its guards share a faction. The server
@@ -51,12 +56,22 @@ up, and guards have 70% of the HP of other mobs.
   harder. Over all legal decks at levels 5 to 9, a simulated strong player wins
   90% of boss fights when they leave the marked cells and 68% when they don't.
   The default deck still won every one, with or without dodging, and the player
-  never uses Push, so part of that loss comes from decks it plays badly. A player
-  who takes one action per turn almost never beats a boss.
+  never uses Push, so part of that loss comes from decks it plays badly. A
+  player who takes one action per turn almost never beats a boss.
 - Enemies therefore ease in a scenario the player keeps losing. From the second
   loss or draw, each one lowers them a tier and takes 20% off their HP and
   damage, up to three times. A win takes one step back. After four losses the
-  one-action player wins at least 88% of every shipped fight.
-  Fights without a boss stay easy for that player.
+  one-action player wins at least 88% of every shipped fight. Fights without a
+  boss stay easy for that player.
+- Before counters, the default deck won every boss fight on attacks alone: a
+  strong player broke each declared card with their normal damage, so dodging
+  was never needed. Over the five boss fights of the first two chapters at
+  levels 5, 7 and 9, a simulated strong player with the default deck and no
+  dodging now wins 75% instead of 92%. One who dodges still wins 94%, with 43%
+  of the party's HP left instead of 63%.
+- The HP that sets off a counter is more than two single actions deal, so the
+  one-action player's results are the same as before in every fight at levels 1
+  to 9. A player who takes two actions and never dodges does lose more: 65% won
+  instead of 72% at those levels. The first easing step removes counters.
 - A client has to draw the marked cells, or the player cannot see what to dodge.
 - Battles saved before this change still load.

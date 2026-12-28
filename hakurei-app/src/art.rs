@@ -32,6 +32,12 @@ pub fn set_scale(scale: f32) {
     SCALE.set(scale);
 }
 
+/// Draw an SVG `height` pixels tall.
+pub fn draw(svg: &str, height: u32) -> Option<RenderImage> {
+    let image = raster(svg, height)?;
+    Some(RenderImage::new(vec![image::Frame::new(image)]))
+}
+
 /// The pixels of an SVG drawn `height` pixels tall, blue first as gpui wants.
 pub fn raster(svg: &str, height: u32) -> Option<image::RgbaImage> {
     let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).ok()?;

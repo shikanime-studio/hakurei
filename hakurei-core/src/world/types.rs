@@ -51,8 +51,18 @@ pub struct DeclaredCard {
     pub caster: EntityId,
     pub card: crate::world::character::Spellcard,
     pub cells: Vec<Coord>,
-    /// Damage the caster can still take before the card breaks.
-    pub guard: u32,
+    /// Damage the caster can still take before the card breaks. `None` for a
+    /// [`Counter`], which neither damage nor a new boss phase breaks.
+    pub guard: Option<u32>,
+}
+
+/// A card a unit declares by itself, for free, as soon as it has lost `hp` HP
+/// to enemy cards since its last turn. It is aimed at whoever dealt the last of
+/// that damage, and replaces a card the unit had already declared.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Counter {
+    pub card: crate::world::character::Spellcard,
+    pub hp: u32,
 }
 
 /// Authoritative state of one battle.
@@ -77,7 +87,7 @@ pub struct World {
     pub glyphs: Vec<Glyph>,
     /// Declared spellcards waiting to go off, at most one per caster. One
     /// breaks when its caster takes `guard` damage, is frozen, enters a new
-    /// boss phase or dies.
+    /// boss phase or dies. A [`Counter`] only breaks on a freeze or death.
     #[serde(default)]
     pub declared: Vec<DeclaredCard>,
     /// Consecutive turns with no damage dealt. Drives the sudden-death
@@ -150,6 +160,12 @@ pub struct Entity {
     /// budgets across turns. `None` = legacy behavior (derive from class),
     /// kept for snapshot-compat with pre-#91 checkpoints.
     pub budget: Option<(u32, u32)>,
+    /// What this entity does when it is hurt too much in one round.
+    #[serde(default)]
+    pub counter: Option<Counter>,
+    /// HP lost to enemy cards since this entity's last turn started.
+    #[serde(default)]
+    pub round_damage: u32,
     /// #282 postmortem: damage this entity dealt over the battle. Decision
     /// support for the defeat postmortem — part of snapshots so the HUD can
     /// read it at battle end.
@@ -170,6 +186,16 @@ impl Entity {
     /// Whether this entity can still act (not dead).
     pub fn is_alive(&self) -> bool {
         self.alive
+    }
+
+    /// HP this entity can still lose this round before it declares its counter,
+    /// or `None` if it has none left to declare.
+    pub fn counter_in(&self) -> Option<u32> {
+        let counter = self.counter.as_ref()?;
+        counter
+            .hp
+            .checked_sub(self.round_damage)
+            .filter(|hp| *hp > 0)
     }
 
     /// Whether the entity is currently frozen (cannot act this turn).
@@ -267,6 +293,8 @@ pub enum Event {
     },
     /// `caster` announced a spellcard that goes off when its next turn starts.
     CardDeclared { caster: EntityId, card: SpellcardId },
+    /// `caster` was hurt enough to declare its [`Counter`].
+    CounterDeclared { caster: EntityId },
     /// A declared spellcard went off.
     CardUnleashed { caster: EntityId },
     /// A declared spellcard was broken before it went off.

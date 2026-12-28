@@ -8,7 +8,7 @@ use hakurei_server::ServerState;
 use hakurei_server::sheet::CharacterSheet;
 use hakurei_server::world::lobby_service_server::LobbyService;
 use hakurei_server::world::{
-    ListCharactersRequest, SelectCharacterRequest, SelectCharacterResponse,
+    GetProgressRequest, ListCharactersRequest, SelectCharacterRequest, SelectCharacterResponse,
 };
 use tonic::{Code, Status};
 
@@ -234,6 +234,17 @@ async fn spell_points_are_validated_and_remembered() {
         .await
         .unwrap();
     let again = start(&server, "a", REIMU).await;
+    let sheet = server
+        .lobby_service()
+        .get_progress(req("a", GetProgressRequest {}))
+        .await
+        .unwrap();
+    let card = |class, i: usize| spellcards_for_class(class)[i].name.to_string();
+    assert_eq!(
+        sheet.into_inner().spell_points,
+        [(card(REIMU, 0), 3), (card(MARISA, 1), 3)].into(),
+        "a client can show the saved builds"
+    );
 
     let mut powers = Vec::new();
     for id in [plain, built, again] {

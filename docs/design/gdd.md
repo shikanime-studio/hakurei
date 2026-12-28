@@ -163,17 +163,18 @@ break it?
 
 ### Touhou mechanics on a grid
 
-[ADR-0012](../adr/0012-declared-spellcards.md) covers the first three rows. The
+[ADR-0012](../adr/0012-declared-spellcards.md) covers the first four rows. The
 rest are **Proposed**.
 
-| In the shooters                     | On the grid                                                                              | The choice it creates                 |
-| ----------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------- |
-| A boss declares a named card        | The card marks its cells and goes off when the caster's next turn starts                 | Leave, stay and take it, or stop it   |
-| Break the card before time runs out | It breaks if the caster loses 20% of its maximum health, is frozen or enters a new phase | Spend the turn on attack or on safety |
-| Graze bullets for a bonus           | An attack that lands next to you without hitting gives 1 AP next turn, up to 3           | Stand close to danger for tempo       |
-| Focus: slow, precise movement       | Give up remaining MP to add range to the next card                                       | Position now or power now             |
-| A bomb clears the screen            | One emergency card per duel cancels a pattern around you                                 | When to use the only one              |
-| Last Spell                          | A boss's final card must be survived for a set number of turns                           | Endurance instead of damage           |
+| In the shooters                      | On the grid                                                                                               | The choice it creates                     |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| A boss declares a named card         | The card marks its cells and goes off when the caster's next turn starts                                  | Leave, stay and take it, or stop it       |
+| A cornered boss reveals another card | A boss who loses too much health in one round answers with a counter card that cannot be broken by damage | Attack with everything, or keep a way out |
+| Break the card before time runs out  | It breaks if the caster loses 20% of its maximum health, is frozen or enters a new phase                  | Spend the turn on attack or on safety     |
+| Graze bullets for a bonus            | An attack that lands next to you without hitting gives 1 AP next turn, up to 3                            | Stand close to danger for tempo           |
+| Focus: slow, precise movement        | Give up remaining MP to add range to the next card                                                        | Position now or power now                 |
+| A bomb clears the screen             | One emergency card per duel cancels a pattern around you                                                  | When to use the only one                  |
+| Last Spell                           | A boss's final card must be survived for a set number of turns                                            | Endurance instead of damage               |
 
 ### Balance rules
 
@@ -205,6 +206,11 @@ settings add marked cells and new cards before they add health.
 A fight already gets easier for a player who keeps losing it. From the second
 loss or draw, its enemies weaken a step each time, up to three steps, and a win
 takes one step back.
+
+Bosses also answer strong play inside the fight. From level 3, one that loses
+enough HP in a single round declares a counter card that damage cannot break. A
+player who takes one action per turn never sets it off, and the first easing
+step removes it.
 
 ## Characters
 
@@ -276,17 +282,17 @@ endings, which ZUN's rules forbid.
 The thread through every chapter is names. Without its name, a card is only
 something that hurts people.
 
-| Chapter                                    | Region, and the history behind it                                                                                                                     | Hakurei's incident                                                                                                           | New duel rule (**Proposed**)                                      |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| 1. The Nameless Cards                      | Misty Lake and the Scarlet Devil Mansion, once the source of [a red mist that hid the sun](https://en.wikipedia.org/wiki/Embodiment_of_Scarlet_Devil) | Card names are vanishing, and Remilia buys the blank cards to name them herself                                              | Mist lingers on cells and spreads                                 |
-| 2. The Borrowed Names                      | The village and the Netherworld, whose mistress once [stole the spring](https://en.wikipedia.org/wiki/Perfect_Cherry_Blossom)                         | Yuyuko lent the names to the nameless dead, so they could be called to one feast                                             | Both sides race for falling petals                                |
-| 3. The Night Without an End                | The bamboo and Eientei, whose exiles once [swapped the Moon](https://en.wikipedia.org/wiki/Imperishable_Night)                                        | The one card still missing is a card that ends things. Without it, meals, quarrels and nights in the bamboo refuse to finish | A clock runs toward dawn, and slow play costs time                |
-| 4. Tomorrow's News (**Proposed**)          | Youkai Mountain, where a new shrine once [fought for faith](https://en.wikipedia.org/wiki/Mountain_of_Faith)                                          | The tengu paper prints duels before they happen, and people act them out because they believe it                             | Wind pushes everyone each round                                   |
-| 5. Cold Springs (**Proposed**)             | Former Hell, where [a borrowed sun](https://en.wikipedia.org/wiki/Subterranean_Animism) once overheated                                               | The hot springs run cold, and grudges long put away come back up                                                             | Heat builds on cells, and Satori plays your own cards back at you |
-| Raid. The Moon's Claim (**Proposed**)      | The Lunar Capital, [once under siege](https://en.wikipedia.org/wiki/Legacy_of_Lunatic_Kingdom)                                                        | The Moon claims every nameless thing in Gensokyo                                                                             | Four players, with patterns too wide for two                      |
+| Chapter                               | Region, and the history behind it                                                                                                                     | Hakurei's incident                                                                                                           | New duel rule (**Proposed**)                                      |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| 1. The Nameless Cards                 | Misty Lake and the Scarlet Devil Mansion, once the source of [a red mist that hid the sun](https://en.wikipedia.org/wiki/Embodiment_of_Scarlet_Devil) | Card names are vanishing, and Remilia buys the blank cards to name them herself                                              | Mist lingers on cells and spreads                                 |
+| 2. The Borrowed Names                 | The village and the Netherworld, whose mistress once [stole the spring](https://en.wikipedia.org/wiki/Perfect_Cherry_Blossom)                         | Yuyuko lent the names to the nameless dead, so they could be called to one feast                                             | Both sides race for falling petals                                |
+| 3. The Night Without an End           | The bamboo and Eientei, whose exiles once [swapped the Moon](https://en.wikipedia.org/wiki/Imperishable_Night)                                        | The one card still missing is a card that ends things. Without it, meals, quarrels and nights in the bamboo refuse to finish | A clock runs toward dawn, and slow play costs time                |
+| 4. Tomorrow's News (**Proposed**)     | Youkai Mountain, where a new shrine once [fought for faith](https://en.wikipedia.org/wiki/Mountain_of_Faith)                                          | The tengu paper prints duels before they happen, and people act them out because they believe it                             | Wind pushes everyone each round                                   |
+| 5. Cold Springs (**Proposed**)        | Former Hell, where [a borrowed sun](https://en.wikipedia.org/wiki/Subterranean_Animism) once overheated                                               | The hot springs run cold, and grudges long put away come back up                                                             | Heat builds on cells, and Satori plays your own cards back at you |
+| Raid. The Moon's Claim (**Proposed**) | The Lunar Capital, [once under siege](https://en.wikipedia.org/wiki/Legacy_of_Lunatic_Kingdom)                                                        | The Moon claims every nameless thing in Gensokyo                                                                             | Four players, with patterns too wide for two                      |
 
-Chapters 1 to 3 are written ([story.md](story.md)). Chapters 4 and 5 and the raid
-are seeds, not scripts.
+Chapters 1 to 3 are written ([story.md](story.md)). Chapters 4 and 5 and the
+raid are seeds, not scripts.
 
 - **Beats.** Something is odd, someone blames the wrong person, a duel at the
   door, a duel with the lieutenant, the culprit, then a drink together.
