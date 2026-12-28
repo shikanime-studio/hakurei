@@ -1,6 +1,7 @@
 //! The client's link to the other players: its own name, what is said, the group,
 //! the friends, the guild and trades. It runs from sign-in until the app closes.
 
+use std::cell::RefCell;
 use std::time::Duration;
 
 use hakurei_client::world::social_service_client::SocialServiceClient;
@@ -112,20 +113,22 @@ pub fn spawn(
             .expect("social runtime");
         runtime.block_on(async move {
             // Connects with the first request, and again after losing the server.
-            let channel = match hakurei_client::endpoint(&addr) {
-                Ok(endpoint) => endpoint.connect_lazy(),
+            let endpoint = match hakurei_client::endpoint(&addr) {
+                Ok(endpoint) => endpoint,
                 Err(e) => {
                     eprintln!("social: bad address: {e}");
                     return;
                 }
             };
+            // Replaced after a failure: this server may be cut off while others work.
+            let channel = RefCell::new(endpoint.connect_lazy());
             let trader = || {
                 let interceptor = auth_interceptor(token.clone());
-                TradeServiceClient::with_interceptor(channel.clone(), interceptor)
+                TradeServiceClient::with_interceptor(channel.borrow().clone(), interceptor)
             };
             let client = || {
                 let interceptor = auth_interceptor(token.clone());
-                SocialServiceClient::with_interceptor(channel.clone(), interceptor)
+                SocialServiceClient::with_interceptor(channel.borrow().clone(), interceptor)
             };
             let listening = async {
                 let mut heard = false;
@@ -257,12 +260,13 @@ pub fn spawn(
                         let _ = updates.send(SocialUpdate::Silent);
                     }
                     tokio::time::sleep(RETRY_AFTER).await;
+                    channel.replace(endpoint.connect_lazy());
                 }
             };
             let speaking = async {
-                let mut client = client();
-                let mut trader = trader();
                 while let Some(command) = commands.recv().await {
+                    let mut client = client();
+                    let mut trader = trader();
                     let answer = match command {
                         SocialCommand::Say { text, to } => {
                             let request = SayRequest { text, to: Some(to) };

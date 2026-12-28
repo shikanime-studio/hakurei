@@ -4,97 +4,17 @@
 
 mod common;
 
-use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use common::games::{assert_paid_once, battles, database, play};
+use common::player;
 use common::process::{Process, free_addr};
-use common::{REIMU, player};
-use hakurei_agent::policy::DecidePolicy as _;
-use hakurei_agent::view::WorldView;
-use hakurei_agent::{BattleClient, ScriptedPolicy};
+use hakurei_agent::BattleClient;
 use hakurei_client::world::overworld_service_client::OverworldServiceClient;
 use hakurei_client::world::{Coord, GetLocationRequest, WalkRequest, World};
 use hakurei_server::cluster::{BEAT, owner_of};
-use sqlx::PgPool;
-use tokio::task::JoinSet;
 use tokio_stream::StreamExt;
 use tonic::Status;
-
-/// Tables of its own for one test, because all servers that share a database
-/// form one cluster. Returns the URL that leads to them.
-async fn database() -> (PgPool, String) {
-    let url = std::env::var("DATABASE_URL").expect("set DATABASE_URL to run this test");
-    let schema = format!("cluster_{}", rand::random::<u32>());
-    let admin = PgPool::connect(&url).await.expect("database");
-    sqlx::query(&format!("CREATE SCHEMA {schema}"))
-        .execute(&admin)
-        .await
-        .unwrap();
-    let separator = if url.contains('?') { '&' } else { '?' };
-    let url = format!("{url}{separator}options=-csearch_path%3D{schema}");
-    (PgPool::connect(&url).await.unwrap(), url)
-}
-
-/// Start `n` battles, each with a player of its own.
-async fn battles(server: &Process, n: usize) -> Vec<BattleClient> {
-    let mut clients = Vec::new();
-    for _ in 0..n {
-        let mut client = BattleClient::connect(&server.addr, &player("p"))
-            .await
-            .unwrap();
-        client.start_battle(REIMU).await.unwrap();
-        clients.push(client);
-    }
-    clients
-}
-
-struct Finished {
-    subject: String,
-    /// Requests that failed and had to be repeated.
-    errors: usize,
-}
-
-/// Play one battle to its end. Unlike `run_agent`, count every failure.
-async fn play_one(mut client: BattleClient) -> Finished {
-    let give_up = Instant::now() + Duration::from_secs(60);
-    let mut errors = 0;
-    loop {
-        tokio::time::sleep(Duration::from_millis(30)).await;
-        let result: anyhow::Result<bool> = async {
-            let world = client.get_state().await?;
-            if world.winner.is_none() && world.active_entity <= 1 {
-                let view = WorldView::from_proto(&world);
-                let command = ScriptedPolicy.decide(&view, world.active_entity);
-                if !client.apply(command).await? {
-                    client.end_turn().await?;
-                }
-            }
-            Ok(world.winner.is_some())
-        }
-        .await;
-        match result {
-            Ok(true) => break,
-            Ok(false) => {}
-            Err(e) => {
-                eprintln!("battle {}: {e:#}", client.battle_id);
-                errors += 1;
-            }
-        }
-        assert!(
-            Instant::now() < give_up,
-            "battle {} never ended",
-            client.battle_id
-        );
-    }
-    Finished {
-        subject: client.subject,
-        errors,
-    }
-}
-
-fn play(clients: &[BattleClient]) -> JoinSet<Finished> {
-    clients.iter().cloned().map(play_one).collect()
-}
 
 async fn next_tick(worlds: &mut (impl StreamExt<Item = Result<World, Status>> + Unpin)) -> u64 {
     tokio::time::timeout(Duration::from_secs(5), worlds.next())
@@ -114,21 +34,6 @@ fn shares(clients: &[BattleClient], servers: &[&Process]) -> Vec<usize> {
         clients.iter().filter(owned).count()
     };
     servers.iter().map(owned).collect()
-}
-
-/// Every battle was paid exactly once.
-async fn assert_paid_once(db: &PgPool, finished: &[Finished]) {
-    let sheets: BTreeMap<String, i64> =
-        sqlx::query_as("SELECT subject, (plays->>'skirmish')::bigint FROM character_sheet")
-            .fetch_all(db)
-            .await
-            .unwrap()
-            .into_iter()
-            .collect();
-    assert_eq!(sheets.len(), finished.len());
-    for game in finished {
-        assert_eq!(sheets[&game.subject], 1, "{}", game.subject);
-    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

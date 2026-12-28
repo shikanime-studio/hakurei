@@ -6,6 +6,7 @@
 
 use hakurei_content::land;
 use hakurei_core::world::grid::Coord;
+use hakurei_gameserver::RoomError;
 use tonic::{Request, Response, Status};
 
 use crate::accounts::AccountStore;
@@ -128,7 +129,12 @@ impl OverworldService for OverworldServiceImpl {
                 let leave = Leave {
                     subject: subject.clone(),
                 };
-                if self.battles.ask(battle, leave).await? {
+                let left = match self.battles.ask(battle, leave).await {
+                    // Nobody can play on there, so it ends as if they were alone.
+                    Err(RoomError::Broken) => false,
+                    left => left?,
+                };
+                if left {
                     let there = self.locations.load(&subject).await;
                     return Ok(Response::new(there.map_err(storage_failed)?.into()));
                 }

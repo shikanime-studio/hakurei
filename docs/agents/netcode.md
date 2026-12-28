@@ -35,6 +35,8 @@ are in ADR-0007.
 - `UNAVAILABLE` means the server cannot tell you that the command was saved.
   Read the state again before retrying. It can last a few seconds after a server
   crashed.
+- `INTERNAL` means that the server failed at this command and changed nothing.
+  Sending it again will most likely fail as well.
 - Any server answers for any battle. A `Subscribe` stream survives a battle
   moving between servers, and ends only if its own server stops.
 - `World.progress` is set by `GetState` only. `Subscribe` leaves it empty.

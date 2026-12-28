@@ -67,14 +67,16 @@ pub fn spawn(
                     return;
                 }
             };
-            // Connects with the first request, and again after a failure.
-            let channel = endpoint.connect_lazy();
-            let mut overworld = OverworldServiceClient::with_interceptor(
-                channel.clone(),
-                auth_interceptor(token.clone()),
-            );
-            let mut lobby =
-                LobbyServiceClient::with_interceptor(channel, auth_interceptor(token.clone()));
+            // Connects with the first request.
+            let connect = || {
+                let channel = endpoint.connect_lazy();
+                let interceptor = || auth_interceptor(token.clone());
+                (
+                    OverworldServiceClient::with_interceptor(channel.clone(), interceptor()),
+                    LobbyServiceClient::with_interceptor(channel, interceptor()),
+                )
+            };
+            let (mut overworld, mut lobby) = connect();
             let mut look = tokio::time::interval(LOOK_EVERY);
             look.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             let mut ask_level = true;
@@ -127,6 +129,8 @@ pub fn spawn(
                     }
                     Err(e) => {
                         let _ = updates.send(WorldUpdate::Offline(e.message().to_string()));
+                        // This server may be cut off while others still work.
+                        (overworld, lobby) = connect();
                         continue;
                     }
                 }

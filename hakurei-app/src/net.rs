@@ -385,7 +385,7 @@ async fn net_main(
             _ = keepalive.tick() => {
                 if let Err(e) = state_client.get_state(GetStateRequest { battle_id }).await {
                     eprintln!("net: liveness get_state failed: {e}");
-                    return true; // reconnect
+                    return resume(*joined_battle_id, update_tx).await;
                 }
             }
         }
@@ -400,7 +400,9 @@ async fn resume(
 ) -> bool {
     if joined_battle_id.is_some() {
         let _ = update_tx.send(ProjectionUpdate::Offline);
-        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        // Not all at the same moment, when a server with many players dies.
+        let pause = rand::Rng::gen_range(&mut rand::thread_rng(), 1000..3000);
+        tokio::time::sleep(std::time::Duration::from_millis(pause)).await;
     }
     joined_battle_id.is_some()
 }

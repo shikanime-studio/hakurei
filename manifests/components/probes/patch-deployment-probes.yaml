@@ -8,10 +8,20 @@ spec:
       containers:
         - name: server
           livenessProbe:
-            tcpSocket:
-              port: grpc
+            grpc:
+              port: 50051
             periodSeconds: 10
+            timeoutSeconds: 3
+          # Not ready while it cannot reach the database, or is about to stop.
           readinessProbe:
-            tcpSocket:
-              port: grpc
-            periodSeconds: 5
+            grpc:
+              port: 50051
+              service: ready
+            failureThreshold: 2
+            periodSeconds: 3
+          # It waits up to a minute for its database.
+          startupProbe:
+            failureThreshold: 30
+            grpc:
+              port: 50051
+            periodSeconds: 3

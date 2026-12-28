@@ -2,7 +2,9 @@
 //! that carry a subject the way the auth interceptor would add it.
 #![allow(dead_code)]
 
+pub mod games;
 pub mod process;
+pub mod proxy;
 
 use std::time::Duration;
 

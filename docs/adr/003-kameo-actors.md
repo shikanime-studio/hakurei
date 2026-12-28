@@ -32,6 +32,7 @@ distribution. Trials with Kameo 0.22.2 showed two gaps:
 
 - Kameo is a dependency of `hakurei-gameserver` only (ADR-0015). `hakurei-core` has no actors
   and no async runtime.
+- Inside a node, Kameo's supervisors restart an actor that failed (ADR-0017).
 - Moving state between nodes and recovering from a lost node are Hakurei's own
   code, not Kameo's.
 - A node can forward the public gRPC requests, including `Subscribe` streams, to

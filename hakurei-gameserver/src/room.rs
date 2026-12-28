@@ -61,6 +61,9 @@ pub trait Game: Send + Sync + 'static {
     }
 
     /// The timer ran out: let the room act.
+    ///
+    /// A panic here or in [`Command::apply`] crashes this room alone. It starts
+    /// again from its last saved state.
     fn on_timer(&self, _room: &mut Self::Room) -> Option<Self::Effect> {
         None
     }
@@ -91,6 +94,11 @@ pub enum RoomError<E> {
     NotFound(u64),
     /// Another server owns the room now.
     Moved,
+    /// The room panicked over this command, and went on from its last saved
+    /// state. The same command would do that again.
+    Crashed,
+    /// The room crashed again and again, and rests before it tries once more.
+    Broken,
     /// The caller may try again.
     Unavailable(String),
 }
@@ -101,6 +109,8 @@ impl<E: Display> Display for RoomError<E> {
             Self::Refused(e) => e.fmt(f),
             Self::NotFound(id) => write!(f, "room {id} not found"),
             Self::Moved => write!(f, "the room moved to another server, try again"),
+            Self::Crashed => write!(f, "the room failed at that, and changed nothing"),
+            Self::Broken => write!(f, "the room keeps failing, try again later"),
             Self::Unavailable(why) => write!(f, "room unavailable, try again: {why}"),
         }
     }
@@ -114,7 +124,10 @@ impl<E: Display + Into<Status>> From<RoomError<E>> for Status {
         match e {
             RoomError::Refused(e) => e.into(),
             RoomError::NotFound(_) => Self::not_found(message),
-            RoomError::Moved | RoomError::Unavailable(_) => Self::unavailable(message),
+            RoomError::Crashed => Self::internal(message),
+            RoomError::Moved | RoomError::Broken | RoomError::Unavailable(_) => {
+                Self::unavailable(message)
+            }
         }
     }
 }

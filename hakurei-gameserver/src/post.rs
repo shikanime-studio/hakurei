@@ -6,6 +6,7 @@
 //! that clients read when they start to listen.
 
 use std::collections::HashMap;
+use std::io::ErrorKind;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
@@ -16,10 +17,13 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use futures::Stream;
 use prost::Message;
 use serde::{Deserialize, Serialize};
+use sqlx::Executor as _;
 use sqlx::PgPool;
-use sqlx::postgres::{PgListener, PgPoolOptions};
+use sqlx::postgres::{PgConnectOptions, PgListener};
 use tokio::sync::{mpsc, watch};
-use tokio::task::AbortHandle;
+
+use crate::duty::Duty;
+use crate::pg::{pool_options, within};
 
 /// Events that wait for a slow client. One that falls further behind is cut
 /// off, and has to listen again.
@@ -27,6 +31,9 @@ const WAITING: usize = 64;
 /// A player's clients on one server. The newest ones win.
 const CLIENTS_PER_PLAYER: usize = 4;
 const RETRY: Duration = Duration::from_secs(1);
+/// After this long without an event, ask the database whether it is still there.
+const QUIET_FOR: Duration = Duration::from_secs(3);
+const ANSWER_FOR: Duration = Duration::from_secs(2);
 
 struct Listeners<E> {
     next_id: u64,
@@ -80,13 +87,7 @@ struct Line {
     topic: &'static str,
     /// The notification channel, once this server hears it.
     channel: watch::Receiver<Option<String>>,
-    task: AbortHandle,
-}
-
-impl Drop for Line {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
+    _receiving: Duty,
 }
 
 /// What travels between servers. A notification holds less than 8000 bytes.
@@ -105,16 +106,16 @@ impl<E: Event> Post<E> {
         let listeners = Shared::<E>::default();
         let line = pool.map(|pool| {
             let (heard, channel) = watch::channel(None);
-            // Listening holds a connection for good, so it has its own.
-            let own = PgPoolOptions::new()
-                .max_connections(1)
-                .connect_lazy_with((*pool.connect_options()).clone());
-            let task = tokio::spawn(receive(own, topic, listeners.clone(), heard)).abort_handle();
+            let database = pool.connect_options();
+            let (heard, listeners) = (Arc::new(heard), listeners.clone());
+            let receiving = Duty::new("hear the other servers", move || {
+                receive(database.clone(), topic, listeners.clone(), heard.clone())
+            });
             Arc::new(Line {
                 pool,
                 topic,
                 channel,
-                task,
+                _receiving: receiving,
             })
         });
         Self { listeners, line }
@@ -162,13 +163,17 @@ impl<E: Event> Post<E> {
 
 /// Deliver what any server sends, until the task is stopped.
 async fn receive<E: Event>(
-    pool: PgPool,
+    database: Arc<PgConnectOptions>,
     topic: &'static str,
     listeners: Shared<E>,
-    heard: watch::Sender<Option<String>>,
+    heard: Arc<watch::Sender<Option<String>>>,
 ) {
     loop {
-        let e = match receive_until_failure(&pool, topic, &listeners, &heard).await {
+        // Nobody knows what was missed. Clients who listen again read everything
+        // that matters.
+        heard.send_replace(None);
+        listeners.lock().unwrap().by_player.clear();
+        let e = match receive_until_failure(&database, topic, &listeners, &heard).await {
             Ok(never) => match never {},
             Err(e) => e,
         };
@@ -178,23 +183,37 @@ async fn receive<E: Event>(
 }
 
 async fn receive_until_failure<E: Event>(
-    pool: &PgPool,
+    database: &PgConnectOptions,
     topic: &str,
     listeners: &Shared<E>,
     heard: &watch::Sender<Option<String>>,
 ) -> Result<std::convert::Infallible, sqlx::Error> {
+    // Listening holds a connection for good, so it has its own. Each attempt has a
+    // new pool, because the last one still waits for a connection that is dead.
+    let pool = pool_options()
+        .max_connections(1)
+        .connect_lazy_with(database.clone());
     // Notifications reach the whole database, so servers with tables in
     // different schemas need different channels.
     let channel: String = sqlx::query_scalar("SELECT $1 || '_' || current_schema()")
         .bind(topic)
-        .fetch_one(pool)
+        .fetch_one(&pool)
         .await?;
-    let mut line = PgListener::connect_with(pool).await?;
+    let mut line = PgListener::connect_with(&pool).await?;
     line.listen(&channel).await?;
     heard.send_replace(Some(channel));
     loop {
-        // Connects again by itself after a failure.
-        let notification = line.recv().await?;
+        let notification = match tokio::time::timeout(QUIET_FOR, line.try_recv()).await {
+            Ok(Ok(Some(notification))) => notification,
+            Ok(Ok(None)) => return Err(sqlx::Error::Io(ErrorKind::ConnectionReset.into())),
+            Ok(Err(e)) => return Err(e),
+            // A connection that only listens never notices that the other end is
+            // gone.
+            Err(_) => {
+                within(ANSWER_FOR, line.execute("SELECT 1")).await?;
+                continue;
+            }
+        };
         let letter = serde_json::from_str::<Letter>(notification.payload()).ok();
         let opened = letter.and_then(|Letter { to, event }| {
             let event = BASE64.decode(event).ok()?;

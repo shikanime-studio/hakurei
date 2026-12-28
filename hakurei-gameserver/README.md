@@ -8,6 +8,8 @@ table), and the SDK keeps them.
 | --------------------------------------------------------------------- | ----------- |
 | Rooms that change one command at a time, saved before anyone is told  | `Rooms`     |
 | One owner for each room among any number of servers, and its handover | `cluster`   |
+| Rooms that crash alone and start again from their last saved state     | `Rooms`     |
+| Postgres connections that fail soon instead of waiting forever        | `pg`        |
 | Streams that go on when their room moves to another server            | `follow`    |
 | Events to a player on whichever server they are connected to          | `post`      |
 | OIDC sign-in, load limits and TLS                                     | `auth`, `transport` |
@@ -86,7 +88,10 @@ async fn main() {
   so both happen or neither does.
 - **Timers** let a room act by itself: `Game::timer` says when and
   `Game::on_timer` does it, on whichever server owns the room by then.
+- **Bugs** in a room crash that room alone. It starts again from its last saved
+  state, and who asked for the impossible gets `RoomError::Crashed`.
 - **Tables** are in [schema.sql](schema.sql). Copy them into your migrations.
+- **Pools** should come from `pg::pool_options`, which limits every wait.
 - **Several servers** need `Cluster::new` instead of `Cluster::alone`, and a
   service that passes a request on when `Cluster::peer_for` names another owner.
 
