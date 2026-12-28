@@ -337,8 +337,8 @@ game's incident is exactly that: a rival shrine after everyone's faith.
 
 Trade should give players reasons to visit places and need each other. It never
 sells power. All of this section is **Proposed** and comes after the first two
-chapters. Materials from duels, a bag and trades between two players are in the
-game already.
+chapters. Materials from duels, trades between two players and one item of each
+craft are in the game already.
 
 - **Offerings** are the everyday currency, earned from duels and errands. The
   shrine's donation box is a running joke and the main way to spend them.

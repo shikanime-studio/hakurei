@@ -9,6 +9,7 @@
 
 use std::collections::HashMap;
 
+use hakurei_content::Item;
 use hakurei_core::progression::{
     apply_spell_points, kit_tier_for_level, resolve_declared_kit, spell_point_allowance,
     tier_card_cap,
@@ -25,6 +26,8 @@ pub struct DeckChoice {
     pub declared_cards: Vec<String>,
     /// Points by place in the deck. Empty: whatever the server has saved.
     pub spell_points: HashMap<u32, u32>,
+    /// The item to use up for this duel, if any.
+    pub item: Option<&'static Item>,
 }
 
 /// The card cap the player's level gates (mirrors the server's sheet spawn).
@@ -97,6 +100,7 @@ pub fn validate_declaration(
         class,
         declared_cards: declared,
         spell_points: HashMap::new(),
+        item: None,
     })
 }
 
@@ -389,6 +393,10 @@ pub struct DeckScreen {
     pub points_on: bool,
     /// Whom the player is about to fight. `None` while they only plan.
     opponents: Option<Vec<ClassId>>,
+    /// What the player made, and how many of each.
+    helps: Vec<(&'static Item, u32)>,
+    /// The item they take along.
+    item: Option<&'static Item>,
     /// Decks chosen before, by class.
     decks: HashMap<u32, Vec<String>>,
     confirm_tx: mpsc::UnboundedSender<DeckChoice>,
@@ -437,6 +445,8 @@ impl DeckScreen {
             points: None,
             points_on: true,
             opponents: None,
+            helps: Vec::new(),
+            item: None,
             decks,
             confirm_tx,
         }
@@ -456,11 +466,19 @@ impl DeckScreen {
 
     /// Before a duel in this scenario, or with none to look at the cards.
     pub fn set_scenario(&mut self, scenario: Option<&str>) {
+        self.item = None;
         self.opponents = scenario.map(|name| {
             let spawns = hakurei_content::find_scenario(name).spawns;
             let foes = spawns.iter().filter(|s| !is_player_faction(s.faction));
             foes.map(|s| s.class).collect()
         });
+    }
+
+    pub fn set_helps(&mut self, helps: Vec<(&'static Item, u32)>) {
+        self.item = self
+            .item
+            .filter(|item| helps.iter().any(|(i, _)| i == item));
+        self.helps = helps;
     }
 
     /// The decks chosen so far, by class.
@@ -491,6 +509,7 @@ impl DeckScreen {
             }
             deck.spell_points = build;
         }
+        deck.item = self.item;
         Ok(deck)
     }
 
@@ -745,6 +764,45 @@ impl DeckScreen {
             .into_any_element()
     }
 
+    /// What the player can take along, if they have made anything.
+    fn helps(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.helps.is_empty() {
+            return None;
+        }
+        let nothing = std::iter::once((None, "Nothing".to_string()));
+        let items = self.helps.iter();
+        let items = items.map(|(item, n)| (Some(*item), format!("{} ({n})", item.name)));
+        let choices = nothing.chain(items).enumerate().map(|(i, (item, label))| {
+            let chosen = self.item == item;
+            let edge = if chosen { theme::GOLD } else { theme::LINE };
+            div()
+                .id(("help", i))
+                .px_3()
+                .py_1()
+                .rounded_sm()
+                .border_1()
+                .border_color(rgb(edge))
+                .text_sm()
+                .cursor_pointer()
+                .hover(|s| s.border_color(rgb(theme::GOLD)))
+                .child(label)
+                .on_click(cx.listener(move |deck, _, _, cx| {
+                    deck.item = item;
+                    cx.notify();
+                }))
+        });
+        let choices: Vec<_> = choices.collect();
+        let about = self.item.map_or("", |item| item.about);
+        let row = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(theme::title("Bring one item"))
+            .children(choices)
+            .child(div().text_sm().text_color(rgb(theme::MUTED)).child(about));
+        Some(row.into_any_element())
+    }
+
     /// Whom the player will fight, with the names of their cards: the rule of a
     /// duel is that both sides know them.
     fn foes(&self, foes: &[ClassId]) -> impl IntoElement + use<> {
@@ -799,6 +857,7 @@ impl Render for DeckScreen {
         let Some(foes) = &self.opponents else {
             return table;
         };
+        let helps = self.helps(cx);
         let label = "Enter battle";
         let confirm = match self.choice() {
             Ok(_) => theme::primary("deck-confirm", label)
@@ -825,6 +884,7 @@ impl Render for DeckScreen {
                     .child(theme::title("Declare your spell cards").text_3xl())
                     .child(self.foes(foes))
                     .child(table)
+                    .children(helps)
                     .child(
                         div()
                             .flex()

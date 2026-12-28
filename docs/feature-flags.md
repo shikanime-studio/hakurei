@@ -74,6 +74,7 @@ possible, and so do the ways out: declining, leaving, cancelling, removing.
 | `guilds`         | No founding, joining, ranks or removals. Members can leave         |
 | `trading`        | No new trades. An open one freezes, and can only be cancelled      |
 | `materials`      | Won duels bring no materials                                       |
+| `crafting`       | Nobody makes things or brings one to a new duel. Bags keep them    |
 | `story`          | The story waits. Its places have their usual duels                 |
 | `duels`          | No new duels, no practice. Running ones go on to their end         |
 | `walking`        | Everybody stays where they are                                     |

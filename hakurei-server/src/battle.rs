@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use hakurei_content::{Item, ItemKind};
 use hakurei_core::progression::{BattleOutcome, Outcome};
 use hakurei_core::world::World;
 use hakurei_core::world::character::{ClassId, is_player_faction};
@@ -42,6 +43,9 @@ pub struct Seat {
     /// Whether the last turn passed without a command.
     #[serde(default)]
     pub absent: bool,
+    /// The item that helps this character.
+    #[serde(default)]
+    pub item: Option<String>,
 }
 
 /// Everything about a battle that changes while it is played. Entities without
@@ -119,6 +123,7 @@ impl Battle {
                     picked: false,
                     player: None,
                     absent: false,
+                    item: None,
                 };
                 (e.id, seat)
             })
@@ -160,11 +165,16 @@ impl Battle {
         if seat.picked && seat.subject != subject {
             return Err(BattleError::CharacterTaken(class));
         }
+        if seat.item.is_some() {
+            // Another kit would come on top of what the item did.
+            return Err(BattleError::ItemUsed);
+        }
         *seat = Seat {
             subject: subject.to_string(),
             picked: true,
             player: None,
             absent: false,
+            item: None,
         };
         state.world.equip(entity, kit);
         self.start = state.world.clone();
@@ -174,6 +184,16 @@ impl Battle {
             state.time_turn();
         }
         Ok(entity)
+    }
+
+    /// Let the item that a player brought help their character, once.
+    pub fn bring(&mut self, entity: EntityId, item: &Item) {
+        let seat = self.state.seats.get_mut(&entity);
+        if let (Some(seat), ItemKind::Craft { help, .. }) = (seat, item.kind) {
+            seat.item = Some(item.id.to_string());
+            help.apply(&mut self.state.world, entity);
+            self.start = self.state.world.clone();
+        }
     }
 
     /// Go back to the start, against fresh enemies. The party keeps its kits.
@@ -244,6 +264,7 @@ impl BattleState {
         for seat in self.seats.values_mut().filter(|s| s.subject == subject) {
             *seat = Seat {
                 picked: false,
+                item: seat.item.take(),
                 ..heir.clone()
             };
         }
@@ -301,6 +322,12 @@ pub enum BattleError {
     /// The player left, or started another battle, at the same moment.
     Engaged,
     NoRestart,
+    /// The player has none of the item they want to bring.
+    NoItem,
+    /// Items are only used when a duel at an encounter starts.
+    ItemRefused,
+    /// The character has an item already, and keeps their kit.
+    ItemUsed,
 }
 
 impl std::fmt::Display for BattleError {
@@ -317,6 +344,9 @@ impl std::fmt::Display for BattleError {
             Self::TooFar => write!(f, "you are too far away, or in another battle"),
             Self::Engaged => write!(f, "you are not at the encounter any more"),
             Self::NoRestart => write!(f, "challenge the encounter again instead"),
+            Self::NoItem => write!(f, "you have none of that item left"),
+            Self::ItemRefused => write!(f, "items only help in duels at an encounter"),
+            Self::ItemUsed => write!(f, "this character is ready for the duel"),
         }
     }
 }
@@ -333,6 +363,9 @@ impl From<BattleError> for tonic::Status {
             }
             BattleError::CharacterTaken(_) => Self::already_exists(message),
             BattleError::AlreadyStarted
+            | BattleError::NoItem
+            | BattleError::ItemRefused
+            | BattleError::ItemUsed
             | BattleError::Waiting
             | BattleError::TooFar
             | BattleError::Engaged

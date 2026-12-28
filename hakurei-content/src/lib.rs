@@ -26,7 +26,7 @@ pub mod zones;
 pub use boss_attachments::{attach_boss_phases, remilia_sdm_phases};
 pub use campaign::{CHAPTERS, Chapter, Progress, available_chapters, complete, find_chapter};
 pub use eientei::{EIRIN, KAGUYA, MOKOU, REISEN, TEWI};
-pub use items::{ITEMS, Item, MATERIALS_PER_WIN, find_item, material_of};
+pub use items::{Help, ITEMS, Item, ItemKind, MATERIALS_PER_WIN, crafts, find_item, material_of};
 pub use land::{Land, land};
 pub use meiling::{MEILING, meiling_kit, meiling_spellcards, sdm_front_garden};
 pub use netherworld::{YOUMU, YUYUKO};

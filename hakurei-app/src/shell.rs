@@ -272,7 +272,13 @@ impl Shell {
         let points = self.has(Feature::SpellPoints);
         self.deck_view.update(cx, |d, _| d.points_on = points);
         let trading = self.has(Feature::Trading);
-        self.bag_view.update(cx, |bag, _| bag.trading_on = trading);
+        let crafting = self.has(Feature::Crafting);
+        let helps = self.bag_view.update(cx, |bag, _| {
+            bag.trading_on = trading;
+            bag.crafting_on = crafting;
+            bag.helps()
+        });
+        self.deck_view.update(cx, |d, _| d.set_helps(helps));
         if self.window.is_some_and(|window| !self.offers(window)) {
             self.close_window(cx);
         }
@@ -341,6 +347,8 @@ impl Shell {
         if let WorldUpdate::Arrived(at) | WorldUpdate::Here(at) = &update {
             let place = hakurei_content::find_place(&at.place_id).map(|(_, place)| place);
             self.story_view.update(cx, |s, cx| s.moved_to(place, cx));
+            let zone = hakurei_content::find_zone(&at.zone_id).map(|zone| zone.id);
+            self.bag_view.update(cx, |bag, cx| bag.set_zone(zone, cx));
         }
         self.zone_view.update(cx, |z, cx| {
             z.apply(update);
@@ -406,6 +414,10 @@ impl Shell {
             cx.notify();
             bag.apply(&update)
         }));
+        if matches!(update, SocialUpdate::Bag(_)) {
+            let helps = self.bag_view.read(cx).helps();
+            self.deck_view.update(cx, |deck, _| deck.set_helps(helps));
+        }
         // Both see at once that the trade begins.
         let begins = !trading && self.bag_view.read(cx).is_trading();
         if begins && self.screen == Screen::World && self.window.is_none() {
@@ -505,6 +517,7 @@ impl Shell {
             declared_cards: choice.declared_cards,
             spell_points: choice.spell_points,
             friend: self.friend,
+            item: choice.item.map_or(String::new(), |item| item.id.into()),
         };
         self.enter_battle(self.scenario, Join::New(join), cx);
         // A friend's duel is not the player's own story.
@@ -531,7 +544,10 @@ impl Shell {
                     self.close_window(cx);
                 }
             }
-            ProjectionUpdate::Joined(_) => {}
+            // An item that came along is gone from the bag.
+            ProjectionUpdate::Joined(_) => {
+                let _ = self.social_tx.send(SocialCommand::ReadBag);
+            }
             ProjectionUpdate::Offline => self.battle_view.update(cx, |b, cx| {
                 b.set_notice(Some("Connection lost. Trying again…".into()));
                 cx.notify();

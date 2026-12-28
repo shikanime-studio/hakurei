@@ -6,8 +6,8 @@
 
 use std::collections::HashMap;
 
-use hakurei_content::PlaceKind;
 use hakurei_content::story::{current_step, story_fight};
+use hakurei_content::{ItemKind, PlaceKind, find_item};
 use hakurei_core::progression::{
     apply_spell_points, easing_steps, milestone_budget_bonus, resolve_declared_kit,
     spell_point_allowance,
@@ -19,7 +19,7 @@ use tonic::{Request, Response, Status};
 
 use crate::accounts::AccountStore;
 use crate::auth;
-use crate::battle::Battle;
+use crate::battle::{Battle, BattleError};
 use crate::battles::{Battles, Claim, Effect};
 use crate::cluster::{self, Cluster};
 use crate::features::Features;
@@ -188,6 +188,14 @@ impl LobbyService for LobbyServiceImpl {
         } else {
             Some(named_build(&deck, sheet.level, &req.spell_points)?)
         };
+        let item = match req.item.as_str() {
+            "" => None,
+            id => {
+                self.features.require(Feature::Crafting, &subject).await?;
+                let item = find_item(id).filter(|i| matches!(i.kind, ItemKind::Craft { .. }));
+                Some(item.ok_or_else(|| Status::invalid_argument("that does not help in a duel"))?)
+            }
+        };
         let kit = with_build(deck, authored.as_ref().unwrap_or(&sheet.spell_points));
 
         let (entity, battle_id) = match req.battle_id {
@@ -197,6 +205,7 @@ impl LobbyService for LobbyServiceImpl {
                     player,
                     class: req.class,
                     kit,
+                    item,
                 };
                 (self.battles.ask(id, claim).await?, id)
             }
@@ -241,6 +250,12 @@ impl LobbyService for LobbyServiceImpl {
                     .map(|s| s.id.to_string());
                 battle.state.introduce(&subject, &player);
                 battle.state.encounter = at.is_some();
+                if let Some(item) = item {
+                    if at.is_none() {
+                        return Err(BattleError::ItemRefused.into());
+                    }
+                    battle.bring(entity, item);
+                }
                 let shared = self.features.is_on(Feature::SharedDuels, &subject);
                 let called = if req.with_group && at.is_some() && shared.await {
                     self.free_company(player.number)
@@ -252,7 +267,10 @@ impl LobbyService for LobbyServiceImpl {
                 if !called.is_empty() {
                     battle.state.wait_for_group();
                 }
-                let id = self.battles.create(battle, at.map(Effect::Started)).await?;
+                let id = self
+                    .battles
+                    .create(battle, at.map(|at| Effect::Started(at, item)))
+                    .await?;
                 self.call(called).await;
                 (entity, id)
             }

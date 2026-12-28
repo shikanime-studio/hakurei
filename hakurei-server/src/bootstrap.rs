@@ -197,6 +197,7 @@ impl ServerState {
             social: self.social_service(),
             bags: self.bags.clone(),
             trades: self.trades.clone(),
+            locations: self.locations.clone(),
         }
     }
 
