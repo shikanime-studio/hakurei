@@ -14,19 +14,54 @@
 //! still starts, it just will not remember anything.
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 pub(crate) const DEFAULT_SERVER_ADDRESS: &str = "http://127.0.0.1:50051";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub(crate) struct AppConfig {
     pub(crate) server_address: String,
+    pub(crate) text_size: TextSize,
+    pub(crate) full_screen: bool,
+    /// The cards the player last chose for each character.
+    pub(crate) decks: HashMap<u32, Vec<String>>,
+}
+
+/// How large the interface writes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum TextSize {
+    Small,
+    #[default]
+    Normal,
+    Large,
+}
+
+impl TextSize {
+    pub(crate) const ALL: [(Self, &str); 3] = [
+        (Self::Small, "Small"),
+        (Self::Normal, "Normal"),
+        (Self::Large, "Large"),
+    ];
+
+    /// Pixels of the unit that every text size is a multiple of.
+    pub(crate) fn rem(self) -> f32 {
+        match self {
+            Self::Small => 14.5,
+            Self::Normal => 16.0,
+            Self::Large => 18.0,
+        }
+    }
 }
 
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
             server_address: DEFAULT_SERVER_ADDRESS.to_string(),
+            text_size: TextSize::default(),
+            full_screen: false,
+            decks: HashMap::new(),
         }
     }
 }
@@ -64,25 +99,22 @@ fn resolve_address(env: Option<String>, file: Option<String>) -> String {
         .unwrap_or_else(|| DEFAULT_SERVER_ADDRESS.to_string())
 }
 
-/// Startup helper: resolve the server address per the precedence order and
-/// persist the result for the next launch.
-pub(crate) fn startup_server_address() -> String {
+/// Startup helper: the saved settings, with the server address resolved per the
+/// precedence order and kept for the next launch.
+pub(crate) fn startup() -> AppConfig {
     let env = std::env::var("HAKUREI_SERVER").ok();
-    let path = config_path();
-    let file = path
-        .as_ref()
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .map(|raw| AppConfig::from_json(&raw).server_address);
-    let addr = resolve_address(env, file);
-    if let Some(dir) = path.as_ref().and_then(|p| p.parent()) {
-        let _ = save_dir(
-            dir,
-            &AppConfig {
-                server_address: addr.clone(),
-            },
-        );
+    let dir = config_path().and_then(|p| p.parent().map(PathBuf::from));
+    let mut config = dir.as_deref().map(load_dir).unwrap_or_default();
+    config.server_address = resolve_address(env, Some(config.server_address));
+    save(&config);
+    config
+}
+
+/// Keep the settings for the next launch, if that is possible.
+pub(crate) fn save(config: &AppConfig) {
+    if let Some(dir) = config_path().as_ref().and_then(|p| p.parent()) {
+        let _ = save_dir(dir, config);
     }
-    addr
 }
 
 #[cfg(test)]
@@ -114,10 +146,20 @@ mod tests {
         ));
         let cfg = AppConfig {
             server_address: "http://10.0.1.7:50051".to_string(),
+            text_size: TextSize::Large,
+            decks: HashMap::from([(1, vec!["Stars".to_string()])]),
+            ..AppConfig::default()
         };
         save_dir(&dir, &cfg).expect("save");
         assert_eq!(load_dir(&dir), cfg);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_file_from_an_older_version_keeps_its_address() {
+        let cfg = AppConfig::from_json(r#"{"server_address": "http://old:1"}"#);
+        assert_eq!(cfg.server_address, "http://old:1");
+        assert_eq!(cfg.text_size, TextSize::Normal);
     }
 
     #[test]

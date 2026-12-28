@@ -5,6 +5,8 @@
 //! one canvas between them. Mouse input goes through `Board::cell_at`, because
 //! the bounding boxes of neighbouring diamonds overlap.
 
+mod hud;
+
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -20,12 +22,10 @@ use tokio::sync::mpsc;
 
 use crate::art;
 use crate::board::Board;
-use crate::char_select::character_name;
 use crate::danmaku::{self, VOLLEY};
-use crate::deck::{aoe_label, effect_label};
 use crate::net::{Command, ProjectionWorld};
 use crate::scenery::mix;
-use crate::theme::{self, ALLY, FOE, GOLD, LINE, MUTED, NIGHT, PANEL, TEXT};
+use crate::theme::{self, NIGHT, TEXT};
 use hakurei_client::world::{DeclaredCard, EntityState, SpellcardInfo};
 use hakurei_content::{Place, Zone};
 use hakurei_core::world::Coord;
@@ -33,15 +33,12 @@ use hakurei_core::world::character::{
     SpellEffect, Spellcard, is_player_faction, spellcards_for_class,
 };
 use hakurei_core::world::grid::{AoeShape, chebyshev, pathfind, reachable_cells};
+use hud::{HAND_H, LogLine, TOP_H, log_between, side_color};
 
 /// Cells an announced card will hit, and cells of lingering glyphs.
 const DANGER: u32 = 0xff2d95;
 const GLYPH_FOE: u32 = 0x9b3fd6a0;
 const GLYPH_ALLY: u32 = 0x3fc9b8a0;
-
-/// Height kept for the turn strip and prompt, and for the hand.
-const TOP_H: f32 = 96.0;
-const HAND_H: f32 = 164.0;
 
 /// How long End turn stays disabled when no snapshot answers it.
 const END_TURN_WAIT: Duration = Duration::from_secs(3);
@@ -67,6 +64,13 @@ pub struct BattleScreen {
     leave_tx: mpsc::UnboundedSender<()>,
     /// Currently hovered cell.
     hover: Option<(i32, i32)>,
+    /// The unit the mouse is on in the turn order.
+    hover_unit: Option<u32>,
+    /// The hand card the mouse is on. The board shows how far it reaches.
+    hover_card: Option<usize>,
+    log: Vec<LogLine>,
+    /// XP the battle brought, and the level reached with it.
+    reward: Option<(u64, Option<u32>)>,
     /// When End turn was sent, and whether a snapshot has answered it. A second click before the next snapshot would
     /// end the next character's turn too: the request names no character.
     ending_turn: Option<(Instant, bool)>,
@@ -100,9 +104,6 @@ struct Spell {
     /// Damage by the cell it was taken on.
     hits: Vec<((i32, i32), u32)>,
 }
-
-/// How long the declaration stays up; the volley inside it is shorter.
-const DECLARATION: Duration = Duration::from_millis(1700);
 
 /// What happened between two snapshots, as a spell of whoever was acting. The
 /// server sends states and not events, so this is read from the differences.
@@ -253,6 +254,10 @@ impl BattleScreen {
             again_tx,
             leave_tx,
             hover: None,
+            hover_unit: None,
+            hover_card: None,
+            log: Vec::new(),
+            reward: None,
             ending_turn: None,
             notice: None,
             board_origin: Rc::default(),
@@ -267,6 +272,10 @@ impl BattleScreen {
         self.world = None;
         self.selected = None;
         self.hover = None;
+        self.hover_unit = None;
+        self.hover_card = None;
+        self.log.clear();
+        self.reward = None;
         self.ending_turn = None;
         self.notice = None;
         self.intro = hakurei_content::scenario_story(scenario).map(|(intro, _)| intro.into());
@@ -282,16 +291,17 @@ impl BattleScreen {
             .is_none_or(|w| w.active_entity != world.active_entity);
         if turn_changed {
             self.selected = None;
+            self.hover_card = None;
         }
         if let Some((_, answered)) = &mut self.ending_turn {
             *answered = true;
         }
         self.notice = None;
         let casting = self.casting.take();
-        if let Some(old) = &self.world
-            && let Some(spell) = spell_between(old, &world, casting)
-        {
-            self.spell = Some(spell);
+        if let Some(old) = &self.world {
+            let spell = spell_between(old, &world, casting);
+            hud::log(&mut self.log, log_between(old, &world, spell.as_ref()));
+            self.spell = spell.or(self.spell.take());
         }
         self.world = Some(world);
     }
@@ -301,6 +311,11 @@ impl BattleScreen {
         self.world
             .as_ref()
             .is_none_or(|w| outcome(w.winner, &w.entities).is_none())
+    }
+
+    /// The battle brought this much XP, and a new level.
+    pub fn set_reward(&mut self, xp: u64, level: Option<u32>) {
+        self.reward = Some((xp, level));
     }
 
     /// Tell the player about a problem until the next snapshot arrives.
@@ -338,6 +353,55 @@ impl BattleScreen {
             }
         })
         .detach();
+    }
+
+    /// Pick a card up, or put it back.
+    fn pick(&mut self, i: usize, cx: &mut Context<Self>) {
+        let Some(world) = &self.world else { return };
+        let turn = Turn::new(world, None);
+        let ap = turn.active.map_or(0, |e| e.ap);
+        let playable = turn.hand.get(i).is_some_and(|card| card.playable(ap));
+        self.selected = (playable && self.selected != Some(i)).then_some(i);
+        cx.notify();
+    }
+
+    /// A key the player pressed. Returns whether it meant something here.
+    pub fn key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        if self.world.is_none() {
+            return false;
+        }
+        if self.intro.is_some() && !self.seen_intro {
+            if matches!(key, "space" | "enter" | "escape") {
+                self.seen_intro = true;
+                cx.notify();
+                return true;
+            }
+            return false;
+        }
+        if !self.running() {
+            let leave = matches!(key, "space" | "enter");
+            if leave {
+                let _ = self.leave_tx.send(());
+            }
+            return leave;
+        }
+        match key {
+            "escape" if self.selected.is_some() => {
+                self.selected = None;
+                cx.notify();
+            }
+            "space" => {
+                let mine = self.world.as_ref().is_some_and(|w| Turn::new(w, None).mine);
+                if mine {
+                    self.end_turn(cx);
+                }
+            }
+            _ => match key.parse::<usize>() {
+                Ok(n @ 1..=9) => self.pick(n - 1, cx),
+                _ => return false,
+            },
+        }
+        true
     }
 
     fn cell_under(&self, board: &Board, position: Point<Pixels>) -> Option<(i32, i32)> {
@@ -458,50 +522,6 @@ impl<'a> Turn<'a> {
                 path: path.iter().map(wire).collect(),
             }),
         }
-    }
-}
-
-/// Whether a unit of the player's side has this id.
-fn ours(world: &ProjectionWorld, id: u32) -> bool {
-    world
-        .entities
-        .iter()
-        .any(|e| e.id == id && is_player_faction(e.faction))
-}
-
-/// The announced card a player should react to, if there is one. A
-/// foe's comes before the player's own.
-fn warning(world: &ProjectionWorld) -> Option<(String, u32)> {
-    if outcome(world.winner, &world.entities).is_some() {
-        return None;
-    }
-    let d = world
-        .declared
-        .iter()
-        .max_by_key(|d| !ours(world, d.caster))?;
-    let caster = world.entities.iter().find(|e| e.id == d.caster)?;
-    let (name, card) = (character_name(caster.class), &d.card.as_ref()?.name);
-    Some(if is_player_faction(caster.faction) {
-        (
-            format!("{card} goes off when {name}'s next turn starts"),
-            0x8a6a1f,
-        )
-    } else {
-        (
-            format!(
-                "{name} declares {card}! Leave the marked cells, or deal {} damage to {name} to break it",
-                d.guard
-            ),
-            0xa3216a,
-        )
-    })
-}
-
-fn side_color(e: &EntityState) -> u32 {
-    if is_player_faction(e.faction) {
-        ALLY
-    } else {
-        FOE
     }
 }
 
@@ -722,7 +742,7 @@ fn paint_danger(board: &Board, origin: Point<Pixels>, cell: (i32, i32), window: 
 }
 
 impl Render for BattleScreen {
-    fn render(&mut self, window: &mut gpui::Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(world) = &self.world else {
             return div()
                 .size_full()
@@ -741,12 +761,13 @@ impl Render for BattleScreen {
                 )
                 .into_any_element();
         };
-        let turn = Turn::new(world, self.selected);
+        // A card shows its reach before it is picked up.
+        let turn = Turn::new(world, self.selected.or(self.hover_card));
         let ended = outcome(world.winner, &world.entities);
         // The light and the air are never still.
         window.request_animation_frame();
         let view = window.viewport_size();
-        let figure_room = 44.0;
+        let figure_room = 84.0;
         let board = Board::fit(
             world.width,
             world.height,
@@ -764,7 +785,7 @@ impl Render for BattleScreen {
             .text_color(rgb(TEXT))
             .child(self.stage(board))
             .child(theme::shade(0.0, 0x58, 0x18))
-            .child(self.top_bar(world, &turn))
+            .child(self.top_bar(world, &turn, cx))
             .child(
                 div()
                     .flex_1()
@@ -774,7 +795,9 @@ impl Render for BattleScreen {
                     .pb_2()
                     .child(self.board(world, &turn, board)),
             )
-            .child(self.bottom_bar(&turn))
+            .children(self.log_panel())
+            .children(self.unit_info(world))
+            .child(self.bottom_bar(&turn, cx))
             .children(self.notice.clone().map(|text| {
                 div()
                     .absolute()
@@ -835,109 +858,6 @@ impl BattleScreen {
         .size_full()
     }
 
-    /// The strip that names a spell card as it is cast.
-    fn declaration(&self) -> Option<AnyElement> {
-        let spell = self.spell.as_ref()?;
-        let name = spell.name.as_ref()?;
-        let age = spell.started.elapsed();
-        if age >= DECLARATION {
-            return None;
-        }
-        let t = age.as_secs_f32();
-        let left = DECLARATION.as_secs_f32() - t;
-        let slide = (1.0 - t / 0.22).max(0.0).powi(2);
-        let style = danmaku::style(spell.caster);
-        Some(
-            div()
-                .absolute()
-                .top(px(TOP_H + 14.0))
-                .right(px(24.0 - slide * 140.0))
-                .opacity(((1.0 - slide) * (left / 0.25)).clamp(0.0, 1.0))
-                .flex()
-                .items_end()
-                .children(
-                    art::class_figure(spell.caster, 120.0)
-                        .map(|f| gpui::img(f).w(px(90.0)).h(px(120.0))),
-                )
-                .child(
-                    theme::paper()
-                        .border_color(rgb(style.color))
-                        .px_5()
-                        .py_2()
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(rgb(theme::SUMI_SOFT))
-                                .child(format!("{} declares", character_name(spell.caster))),
-                        )
-                        .child(theme::title(name.clone()).text_2xl()),
-                )
-                .into_any_element(),
-        )
-    }
-
-    /// Turn order and one line that says what to do now.
-    fn top_bar(&self, world: &ProjectionWorld, turn: &Turn) -> AnyElement {
-        let strip = world.entities.iter().map(|e| {
-            let active = e.alive && e.id == world.active_entity;
-            div()
-                .w(px(132.0))
-                .p_1()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .rounded_md()
-                .border_1()
-                .border_color(rgb(if active { GOLD } else { LINE }))
-                .bg(rgb(if active { 0x453653 } else { PANEL }))
-                .opacity(if e.alive { 1.0 } else { 0.35 })
-                .child(figure(e, 30.0))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(theme::title(character_name(e.class)).text_sm())
-                        .child(hp_bar(e, 78.0, 7.0)),
-                )
-        });
-        let prompt = match (turn.active, turn.mine, &turn.armed) {
-            (Some(e), true, _) if e.frozen => {
-                format!("{} is frozen. End the turn.", character_name(e.class))
-            }
-            (Some(_), true, Some((_, card))) => {
-                format!("{}: click a red cell to cast", card.name)
-            }
-            (Some(e), true, None) => format!(
-                "{}'s turn: click a blue cell to move, or pick a card",
-                character_name(e.class)
-            ),
-            _ if outcome(world.winner, &world.entities).is_some() => String::new(),
-            (Some(e), false, _) => format!("{} is acting…", character_name(e.class)),
-            (None, ..) => String::new(),
-        };
-        div()
-            .h(px(TOP_H))
-            .pt_2()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap_2()
-            .child(div().flex().flex_row().gap_2().children(strip))
-            .child({
-                let line = div().px_4().py_1().rounded_full().text_sm();
-                match warning(world).filter(|_| turn.armed.is_none()) {
-                    Some((text, color)) => line.bg(rgb(color)).child(text),
-                    None => line
-                        .bg(rgba(NIGHT << 8 | 0xb0))
-                        .opacity(if prompt.is_empty() { 0.0 } else { 1.0 })
-                        .child(prompt),
-                }
-            })
-            .into_any_element()
-    }
-
     fn board(&self, world: &ProjectionWorld, turn: &Turn, board: Board) -> AnyElement {
         let (tile_w, tile_h) = (board.tile_w, board.tile_h());
         let zone = self.zone();
@@ -947,6 +867,7 @@ impl BattleScreen {
         });
 
         // Highlights, bottom to top.
+        let mut forecast = Vec::new();
         let mut marks: Vec<((i32, i32), u32)> = Vec::new();
         marks.extend(turn.paths.keys().map(|c| (*c, 0x4a94ff70)));
         marks.extend(turn.range.iter().map(|c| (*c, 0xe0484870)));
@@ -965,6 +886,9 @@ impl BattleScreen {
                         },
                         (board.width, board.height),
                     );
+                    if let Some(caster) = turn.active {
+                        forecast = hud::forecast(world, caster, card, &cells);
+                    }
                     marks.extend(cells.into_iter().map(|c| ((c.x, c.y), 0xffa033c0)));
                 }
                 _ => {
@@ -974,6 +898,14 @@ impl BattleScreen {
                     marks.push((hover, 0xffffff40));
                 }
             }
+        }
+        // Whoever the player points at in the turn order.
+        let pointed = world
+            .entities
+            .iter()
+            .find(|e| Some(e.id) == self.hover_unit);
+        if let Some(p) = pointed.filter(|e| e.alive).and_then(|e| e.pos) {
+            marks.push(((p.x, p.y), 0xffffffff));
         }
         for g in &world.glyphs {
             let color = if is_player_faction(g.owner) {
@@ -1078,7 +1010,40 @@ impl BattleScreen {
                 )
         });
 
-        let (this_move, this_click) = (self.this.clone(), self.this.clone());
+        // What the card would do, above everybody it would hit.
+        let forecast = forecast.into_iter().map(move |f| {
+            let (cx, cy) = board.center(f.cell.0, f.cell.1);
+            const WIDE: f32 = 120.0;
+            div()
+                .absolute()
+                .left(px(cx - WIDE / 2.0))
+                .top(px(cy + tile_h * 0.22 - figure_h - 38.0))
+                .w(px(WIDE))
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .px_2()
+                        .rounded_sm()
+                        .bg(rgb(theme::PAPER))
+                        .border_2()
+                        .border_color(rgb(if f.friendly {
+                            theme::ALLY
+                        } else {
+                            theme::VERMILION
+                        }))
+                        .text_color(rgb(theme::SUMI))
+                        .text_sm()
+                        .font_weight(FontWeight::BOLD)
+                        .child(match f.friendly {
+                            true => format!("Ally: {}", f.text),
+                            false => f.text,
+                        }),
+                )
+        });
+
+        let (this_move, this_click, this_left) =
+            (self.this.clone(), self.this.clone(), self.this.clone());
         let (w, h) = board.size();
         div()
             .id("board")
@@ -1090,6 +1055,7 @@ impl BattleScreen {
             .child(overlay)
             .children(labels)
             .children(figures)
+            .children(forecast)
             .children(self.effects(board))
             .child(danmaku::layer(move |_, window| {
                 // Not over the cards.
@@ -1098,6 +1064,14 @@ impl BattleScreen {
                 let whole = gpui::Bounds::new(Point::default(), whole);
                 crate::diorama::motes(zone, whole, window);
             }))
+            .on_hover(move |over, _, cx| {
+                if let Some(this) = this_left.as_ref().filter(|_| !over) {
+                    let _ = this.update(cx, |b, cx| {
+                        b.hover = None;
+                        cx.notify();
+                    });
+                }
+            })
             .on_mouse_move(move |event, _, cx| {
                 let position = event.position;
                 if let Some(this) = &this_move {
@@ -1208,240 +1182,11 @@ impl BattleScreen {
             cx.notify();
         }
     }
-
-    /// The acting character, their hand and the End turn button.
-    fn bottom_bar(&self, turn: &Turn) -> AnyElement {
-        let bar = div()
-            .h(px(HAND_H))
-            .px_4()
-            .py_2()
-            .flex()
-            .flex_row()
-            .justify_between()
-            .gap_4()
-            .bg(rgba(NIGHT << 8 | 0xe0))
-            .border_t_1()
-            .border_color(rgb(LINE));
-        let Some(e) = turn.active else {
-            return bar.into_any_element();
-        };
-        let stat = |label: &str, value: String, color: u32| {
-            div()
-                .flex()
-                .flex_row()
-                .gap_2()
-                .text_sm()
-                .child(
-                    div()
-                        .min_w(px(24.0))
-                        .text_color(rgb(MUTED))
-                        .child(label.to_string()),
-                )
-                .child(div().text_color(rgb(color)).child(value))
-        };
-        let hand = turn
-            .hand
-            .iter()
-            .enumerate()
-            .map(|(i, card)| self.card(i, card, e));
-        let graze =
-            (e.graze > 0).then(|| stat("Graze", format!("+{} AP next turn", e.graze), GOLD));
-        let can_end = turn.mine && !self.is_ending_turn();
-        let this = self.this.clone();
-        bar.child(
-            div()
-                .w(px(240.0))
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_3()
-                .child(figure(e, 72.0))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .child(theme::title(character_name(e.class)).text_xl())
-                        .child(stat("HP", format!("{} / {}", e.hp, e.max_hp), TEXT))
-                        .child(stat("AP", e.ap.to_string(), GOLD))
-                        .child(stat("MP", e.mp.to_string(), ALLY))
-                        .children(graze),
-                ),
-        )
-        .child(
-            div()
-                .flex_1()
-                .flex()
-                .flex_row()
-                .justify_center()
-                .gap_2()
-                .children(hand),
-        )
-        .child(
-            div()
-                .w(px(240.0))
-                .flex()
-                .items_center()
-                .justify_end()
-                .child(
-                    if can_end {
-                        theme::primary("end-turn", "End turn")
-                    } else {
-                        theme::primary_disabled("end-turn", "End turn")
-                    }
-                    .on_click(move |_, _, cx| {
-                        if let Some(this) = this.as_ref().filter(|_| can_end) {
-                            let _ = this.update(cx, |b, cx| b.end_turn(cx));
-                        }
-                    }),
-                ),
-        )
-        .into_any_element()
-    }
-
-    fn card(&self, i: usize, held: &HandCard, caster: &EntityState) -> AnyElement {
-        let card = &held.card;
-        let this = self.this.clone();
-        let playable = held.playable(caster.ap);
-        let timing = held.timing();
-        let selected = self.selected == Some(i);
-        let color = danmaku::style(caster.class).color;
-        theme::spell_card(i, &card.name, card.ap_cost, &card.effect, color, selected)
-            .w(px(184.0))
-            .opacity(if playable { 1.0 } else { 0.5 })
-            .child(
-                div()
-                    .text_sm()
-                    .font_weight(FontWeight::BOLD)
-                    .child(effect_label(&card.effect)),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(theme::SUMI_SOFT))
-                    .child(format!("range {}, {}", card.range, aoe_label(&card.aoe))),
-            )
-            .child(div().text_xs().font_weight(FontWeight::BOLD).child(timing))
-            .on_click(move |_, _, cx| {
-                if let Some(this) = &this {
-                    let _ = this.update(cx, |b, cx| {
-                        b.selected = (playable && b.selected != Some(i)).then_some(i);
-                        cx.notify();
-                    });
-                }
-            })
-            .into_any_element()
-    }
-
-    /// Result of a finished battle with each character's totals.
-    fn result(&self, world: &ProjectionWorld, outcome: Outcome) -> AnyElement {
-        let (title, color, fallback) = match outcome {
-            Outcome::Victory => ("Incident resolved", theme::VERMILION, "The battle is over."),
-            Outcome::Defeat => ("Defeated", theme::SUMI_SOFT, "You retreat to the shrine."),
-            Outcome::Draw => ("Draw", theme::SUMI, "Nobody is left standing."),
-        };
-        // The epilogue tells of a resolved incident, so only a win shows it.
-        let story = self
-            .scenario
-            .as_deref()
-            .filter(|_| outcome == Outcome::Victory)
-            .and_then(hakurei_content::scenarios::scenario_story)
-            .map_or(fallback, |(_, epilogue)| epilogue);
-        let rows = world.entities.iter().map(|e| {
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_3()
-                .opacity(if e.alive { 1.0 } else { 0.5 })
-                .child(figure(e, 30.0))
-                .child(div().w(px(90.0)).child(character_name(e.class)))
-                .child(
-                    div()
-                        .w(px(140.0))
-                        .text_sm()
-                        .child(format!("dealt {}", e.damage_dealt)),
-                )
-                .child(div().text_sm().child(format!("took {}", e.damage_taken)))
-        });
-        let leave_tx = self.leave_tx.clone();
-        let again_tx = self.again_tx.clone();
-        // The main action is the next duel, or going home when there is none.
-        let label = "Return to the world";
-        let leave = match outcome {
-            Outcome::Defeat => theme::primary("return", label),
-            _ => theme::secondary("return", label),
-        };
-        dialog(color)
-            .child(theme::title(title).text_3xl().text_color(rgb(color)))
-            .child(div().child(story))
-            .children(rows)
-            .child(leave.on_click(move |_, _, _| {
-                let _ = leave_tx.send(());
-            }))
-            // A defeated player is back at the shrine, away from the encounter.
-            .children((outcome != Outcome::Defeat).then(|| {
-                theme::primary("fight-again", "Fight again").on_click(move |_, _, _| {
-                    let _ = again_tx.send(());
-                })
-            }))
-            .into_backdrop()
-    }
-
-    fn intro_dialog(&self, intro: &str) -> AnyElement {
-        let this = self.this.clone();
-        dialog(FOE)
-            .child(
-                div()
-                    .text_lg()
-                    .line_height(px(30.0))
-                    .child(intro.to_string()),
-            )
-            .child(
-                theme::primary("intro-fight", "Begin the duel").on_click(move |_, _, cx| {
-                    if let Some(this) = &this {
-                        let _ = this.update(cx, |b, cx| {
-                            b.seen_intro = true;
-                            cx.notify();
-                        });
-                    }
-                }),
-            )
-            .into_backdrop()
-    }
-}
-
-fn dialog(border: u32) -> gpui::Div {
-    theme::paper()
-        .border_color(rgb(border))
-        .w(px(540.0))
-        .p_8()
-        .flex()
-        .flex_col()
-        .gap_3()
-}
-
-trait Backdrop {
-    /// Centre over a dimmed screen that takes the clicks.
-    fn into_backdrop(self) -> AnyElement;
-}
-
-impl Backdrop for gpui::Div {
-    fn into_backdrop(self) -> AnyElement {
-        div()
-            .absolute()
-            .inset_0()
-            .occlude()
-            .bg(rgba(NIGHT << 8 | 0xb8))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(self)
-            .into_any_element()
-    }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::hud::{Forecast, forecast, warning};
     use super::*;
     use hakurei_core::world::character::{CIRNO, MARISA, REIMU, REMILIA};
 
@@ -1671,5 +1416,47 @@ mod tests {
         assert_eq!(outcome(None, &units), Some(Outcome::Draw));
         assert_eq!(outcome(Some(0), &units), Some(Outcome::Victory));
         assert_eq!(outcome(Some(2), &units), Some(Outcome::Defeat));
+    }
+
+    #[test]
+    fn a_wide_card_warns_about_friends_it_would_hit() {
+        let mut cirno = unit(2, CIRNO, 2, 5, 5);
+        cirno.hp = 6;
+        let w = world(vec![
+            unit(0, REIMU, 0, 4, 4),
+            unit(1, MARISA, 1, 4, 5),
+            cirno,
+        ]);
+        let orb = &spellcards_for_class(REIMU)[1];
+        let bounds = (10, 10);
+        let cells = orb.aoe.cells(Coord::new(4, 4), Coord::new(5, 5), bounds);
+        let seen = forecast(&w, &w.entities[0], orb, &cells);
+        let said = |cell, text: &str, friendly| Forecast {
+            cell,
+            text: text.into(),
+            friendly,
+        };
+        assert_eq!(
+            seen,
+            [said((4, 5), "−8 HP", true), said((5, 5), "Defeated", false)],
+            "the caster is spared"
+        );
+        let push = &spellcards_for_class(REIMU)[3];
+        assert_eq!(forecast(&w, &w.entities[0], push, &[Coord::new(4, 5)]), []);
+    }
+
+    #[test]
+    fn the_log_tells_what_happened_and_forgets_the_oldest() {
+        let old = world(vec![unit(0, CIRNO, 2, 5, 5), unit(1, REIMU, 0, 4, 5)]);
+        let mut new = world(vec![unit(0, CIRNO, 2, 5, 5), unit(1, REIMU, 0, 4, 5)]);
+        new.entities[1].hp = 0;
+        new.entities[1].alive = false;
+        let lines = log_between(&old, &new, None);
+        let mut log = Vec::new();
+        for _ in 0..20 {
+            hud::log(&mut log, lines.clone());
+        }
+        assert_eq!(lines.len(), 1);
+        assert!(log.len() < 20 && log.last() == lines.last());
     }
 }

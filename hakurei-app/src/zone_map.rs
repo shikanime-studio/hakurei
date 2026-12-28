@@ -12,15 +12,16 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, Bounds, Context, InteractiveElement, IntoElement, MouseButton, ParentElement,
-    Pixels, Point, Render, RenderImage, SharedString, StatefulInteractiveElement, Styled, div, px,
-    rgb, rgba,
+    AnyElement, App, Bounds, Context, Entity, InteractiveElement, IntoElement, MouseButton,
+    ParentElement, Pixels, Point, Render, RenderImage, SharedString, StatefulInteractiveElement,
+    Styled, div, px, rgb, rgba,
 };
 use hakurei_client::world::{Location, Occupant};
 use hakurei_content::{Place, PlaceKind, SHRINE_CELL, ZONES, Zone, land};
 use hakurei_core::world::grid::{Coord, chebyshev};
 use tokio::sync::mpsc;
 
+use crate::story_view::{StoryAction, StoryView};
 use crate::world_link::{WorldCommand, WorldUpdate};
 use crate::zone_art::{self, Figure, Look, View};
 use crate::{art, theme};
@@ -38,6 +39,8 @@ const FARTHEST: u32 = 600;
 const STRIDE: u32 = 40;
 /// How long the name of a region shows when the player enters it.
 const BANNER_FOR: Duration = Duration::from_millis(2600);
+/// Room under the place panel for the menu bar.
+const PLACE_ABOVE: f32 = 88.0;
 /// How long a notice stays.
 const NOTICE_FOR: Duration = Duration::from_secs(5);
 
@@ -134,9 +137,9 @@ fn open_ground_near(cell: Coord) -> Option<Coord> {
 mod atlas {
     use super::*;
 
-    /// Width in the panel, and while the mouse is over it. It is half as high.
+    /// Width in the corner and in the window. It is half as high.
     pub const SMALL: f32 = 280.0;
-    pub const LARGE: f32 = 700.0;
+    pub const LARGE: f32 = 820.0;
     /// Pixels for each cell along a side.
     const FINE: u32 = 2;
 
@@ -204,9 +207,8 @@ pub struct ZoneMap {
     /// Where the land was last painted.
     view: Rc<Cell<Option<View>>>,
     atlas: Arc<RenderImage>,
-    /// The mouse is over the map of Gensokyo.
-    atlas_large: bool,
-    atlas_at: Rc<Cell<Bounds<Pixels>>>,
+    /// Tells what the player can do in the story at the place where they stand.
+    pub story: Option<Entity<StoryView>>,
     commands: mpsc::UnboundedSender<WorldCommand>,
     challenge: mpsc::UnboundedSender<&'static Place>,
 }
@@ -231,8 +233,7 @@ impl ZoneMap {
             heading: None,
             view: Rc::default(),
             atlas: atlas::draw(),
-            atlas_large: false,
-            atlas_at: Rc::default(),
+            story: None,
             commands,
             challenge,
         }
@@ -264,7 +265,7 @@ impl ZoneMap {
             }
             WorldUpdate::Here(here) => self.hear(here, now),
             WorldUpdate::Others(others) => self.meet(others, now),
-            WorldUpdate::Level(_) => {}
+            WorldUpdate::Sheet(_) => {}
             WorldUpdate::Refused(why) => {
                 self.unanswered = self.unanswered.saturating_sub(1);
                 self.notice = Some((why, now));
@@ -376,36 +377,17 @@ impl ZoneMap {
         Some(self.view.get()?.pick(position))
     }
 
-    fn zone_panel(&self, zone: &'static Zone) -> AnyElement {
-        let company = match self.others.len() {
-            0 => "Nobody else is near.".to_string(),
-            1 => "1 other player is near.".to_string(),
-            n => format!("{n} other players are near."),
-        };
-        panel()
-            .left_4()
-            .top_4()
-            .w(px(290.0))
-            .child(theme::title(zone.name).text_2xl())
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(rgb(theme::MUTED))
-                    .child(zone.about),
-            )
-            .child(div().text_sm().text_color(rgb(theme::ALLY)).child(company))
-            .into_any_element()
-    }
-
     /// Mark where the story continues on the map of Gensokyo.
     pub fn set_goal(&mut self, goal: Option<Coord>) {
         self.goal = goal;
     }
 
-    /// The map of Gensokyo. A click walks there.
-    fn world_panel(&self, here: &'static Zone, now: Instant, cx: &mut Context<Self>) -> AnyElement {
-        let large = self.atlas_large;
-        let wide = if large { atlas::LARGE } else { atlas::SMALL };
+    /// The map of Gensokyo, `wide` pixels wide. A click walks there.
+    fn map(&self, wide: f32, cx: &mut Context<Self>) -> AnyElement {
+        let now = Instant::now();
+        let position = self.me.position(now);
+        let here = land().zone(self.me.next_cell(now));
+        let large = wide > atlas::SMALL;
         let dot = |at: (f32, f32), size: f32, color: u32| {
             let (x, y) = atlas::spot(at, wide);
             div()
@@ -429,68 +411,125 @@ impl ZoneMap {
             let (w, h) = zone.size();
             let middle = zone.cell((w / 2, h / 2));
             let (x, y) = atlas::spot((middle.x as f32, middle.y as f32), wide);
-            const LABEL: f32 = 76.0;
+            const LABEL: f32 = 130.0;
             div()
-                .id(zone.id)
                 .absolute()
                 .left(px(x - LABEL / 2.0))
-                .top(px(y - 6.0))
+                .top(px(y - 26.0))
                 .w(px(LABEL))
-                .text_center()
-                .text_size(px(12.0))
-                .line_height(px(13.0))
-                .text_color(rgb(if zone.id == here.id {
-                    theme::GOLD
-                } else {
-                    theme::TEXT
-                }))
-                .child(zone.name)
+                .flex()
+                .justify_center()
+                .child(
+                    theme::title(zone.name)
+                        .px_1()
+                        .rounded_sm()
+                        .bg(rgba(theme::NIGHT << 8 | 0xa8))
+                        .text_size(px(12.0))
+                        .line_height(px(16.0))
+                        .text_center()
+                        .text_color(rgb(if zone.id == here.id {
+                            theme::GOLD
+                        } else {
+                            theme::TEXT
+                        })),
+                )
         });
-        let painted = self.atlas_at.clone();
+        let at: Rc<Cell<Bounds<Pixels>>> = Rc::default();
+        let painted = at.clone();
         let picture = self.atlas.clone();
-        panel()
-            .right_16()
-            .top_4()
+        div()
+            .id(if large { "atlas" } else { "small-atlas" })
+            .relative()
+            .w(px(wide))
+            .h(px(wide / 2.0))
+            .cursor_pointer()
+            .child(
+                gpui::canvas(
+                    move |bounds, _, _| painted.set(bounds),
+                    move |bounds, _, window, _| {
+                        let corners = gpui::Corners::default();
+                        let _ = window.paint_image(bounds, corners, picture, 0, false);
+                    },
+                )
+                .absolute()
+                .size_full(),
+            )
+            .children(names)
+            .children(others)
+            .children(goal)
+            .child(dot(position, 9.0, theme::GOLD))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
+                    let from = event.position - at.get().origin;
+                    let cell = atlas::cell((f32::from(from.x), f32::from(from.y)), wide);
+                    if let Some(cell) = open_ground_near(cell) {
+                        this.walk_to(cell);
+                        cx.notify();
+                    }
+                }),
+            )
+            .into_any_element()
+    }
+
+    /// The map in the corner, with the region and who is near.
+    pub fn small_map(&self, cx: &mut Context<Self>) -> AnyElement {
+        let zone = land().zone(self.me.next_cell(Instant::now()));
+        let company = match self.others.len() {
+            0 => "nobody near".to_string(),
+            1 => "1 player near".to_string(),
+            n => format!("{n} players near"),
+        };
+        theme::night()
+            .occlude()
+            .p_3()
+            .flex()
+            .flex_col()
+            .gap_1()
             .child(
                 div()
-                    .id("atlas")
-                    .relative()
-                    .w(px(wide))
-                    .h(px(wide / 2.0))
-                    .cursor_pointer()
-                    .on_hover(cx.listener(|this, over: &bool, _, cx| {
-                        this.atlas_large = *over;
-                        cx.notify();
-                    }))
-                    .child(
-                        gpui::canvas(
-                            move |bounds, _, _| painted.set(bounds),
-                            move |bounds, _, window, _| {
-                                let corners = gpui::Corners::default();
-                                let _ = window.paint_image(bounds, corners, picture, 0, false);
-                            },
-                        )
-                        .absolute()
-                        .size_full(),
-                    )
-                    .children(names)
-                    .children(others)
-                    .children(goal)
-                    .child(dot(self.me.position(now), 9.0, theme::GOLD))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
-                            let at = event.position - this.atlas_at.get().origin;
-                            let cell = atlas::cell(
-                                (f32::from(at.x), f32::from(at.y)),
-                                this.atlas_at.get().size.width.into(),
-                            );
-                            if let Some(cell) = open_ground_near(cell) {
-                                this.walk_to(cell);
-                                cx.notify();
-                            }
-                        }),
-                    ),
+                    .flex()
+                    .items_baseline()
+                    .justify_between()
+                    .child(theme::title(zone.name))
+                    .child(div().text_xs().text_color(rgb(theme::ALLY)).child(company)),
+            )
+            .child(self.map(atlas::SMALL, cx))
+            .into_any_element()
+    }
+
+    /// The map in its window.
+    pub fn large_map(&self, cx: &mut Context<Self>) -> AnyElement {
+        let zone = land().zone(self.me.next_cell(Instant::now()));
+        let key = |color: u32, text: &'static str| {
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(div().size(px(10.0)).rounded_full().bg(rgb(color)))
+                .child(text)
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(self.map(atlas::LARGE, cx))
+            .child(
+                div()
+                    .text_sm()
+                    .child(theme::title(zone.name).text_color(rgb(theme::GOLD)))
+                    .child(zone.about),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap_6()
+                    .text_sm()
+                    .text_color(rgb(theme::MUTED))
+                    .child(key(theme::GOLD, "You"))
+                    .child(key(theme::VERMILION, "The story goes on here"))
+                    .child(key(theme::ALLY, "Other players"))
+                    .child("Click anywhere to walk there."),
             )
             .into_any_element()
     }
@@ -524,54 +563,87 @@ impl ZoneMap {
         )
     }
 
+    /// The place the player can use now.
+    fn place(&self) -> Option<&'static Place> {
+        // Not before the server agrees that the player is there.
+        let settled = self.arrived && !self.me.walking(Instant::now()) && self.unanswered == 0;
+        land().place_at(self.me.goal()).filter(|_| settled)
+    }
+
+    /// What the story wants the player to do at the place where they stand.
+    fn story_action(&self, cx: &App) -> Option<StoryAction> {
+        self.story.as_ref()?.read(cx).action()
+    }
+
+    /// Do what the place where the player stands is for: the story first.
+    pub fn act(&mut self, cx: &mut Context<Self>) {
+        let Some(place) = self.place() else { return };
+        match (self.story_action(cx), place.kind) {
+            (Some(StoryAction::Talk), _) => {
+                if let Some(story) = &self.story {
+                    story.update(cx, |story, cx| story.open_talk(cx));
+                }
+            }
+            (Some(StoryAction::Duel), _) | (None, PlaceKind::Encounter { .. }) => {
+                let _ = self.challenge.send(place);
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+
     /// The place the player stands at, and what they can do there.
     fn place_panel(&self, place: &'static Place, cx: &mut Context<Self>) -> AnyElement {
-        let action = match place.kind {
-            PlaceKind::Encounter { .. } => Some("Challenge"),
-            PlaceKind::Person | PlaceKind::Landmark => None,
+        let action = match (self.story_action(cx), place.kind) {
+            (Some(StoryAction::Talk), _) => Some("Talk"),
+            (Some(StoryAction::Duel), _) => Some("Duel"),
+            (None, PlaceKind::Encounter { .. }) => Some("Challenge"),
+            _ => None,
         };
-        theme::paper()
-            .border_color(rgb(theme::VERMILION))
+        div()
             .absolute()
-            .occlude()
-            .left_4()
-            .bottom_4()
-            .w(px(360.0))
-            .p_4()
+            .left_0()
+            .right_0()
+            .bottom(px(PLACE_ABOVE))
             .flex()
-            .flex_col()
-            .gap_2()
-            .child(theme::title(place.name).text_xl())
+            .justify_center()
             .child(
-                div()
-                    .text_sm()
-                    .text_color(rgb(theme::SUMI_SOFT))
-                    .child(place.about),
+                theme::paper()
+                    .border_color(rgb(theme::VERMILION))
+                    .occlude()
+                    .w(px(460.0))
+                    .p_4()
+                    .flex()
+                    .items_center()
+                    .gap_4()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(theme::title(place.name).text_xl())
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(rgb(theme::SUMI_SOFT))
+                                    .child(place.about),
+                            ),
+                    )
+                    .children(action.map(|label| {
+                        div()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .gap_1()
+                            .child(
+                                theme::primary("place-action", label)
+                                    .px_5()
+                                    .on_click(cx.listener(|this, _, _, cx| this.act(cx))),
+                            )
+                            .child(theme::keycap("F"))
+                    })),
             )
-            .children(action.map(|label| {
-                theme::primary("place-action", label).on_click(cx.listener(
-                    move |this, _, _, cx| {
-                        let _ = this.challenge.send(place);
-                        cx.notify();
-                    },
-                ))
-            }))
             .into_any_element()
     }
-}
-
-fn panel() -> gpui::Div {
-    div()
-        .absolute()
-        .occlude()
-        .p_3()
-        .flex()
-        .flex_col()
-        .gap_1()
-        .rounded_sm()
-        .border_1()
-        .border_color(rgb(theme::LINE))
-        .bg(rgba(theme::NIGHT << 8 | 0xd8))
 }
 
 impl Render for ZoneMap {
@@ -667,10 +739,7 @@ impl Render for ZoneMap {
                     }
                 }),
             );
-        // Not before the server agrees that the player is there.
-        let place = land()
-            .place_at(self.me.goal())
-            .filter(|_| !walking && self.unanswered == 0);
+        let place = self.place();
         let notice = self.notice.as_ref().map(|(text, _)| {
             let text = match self.offline {
                 true => format!("Connection lost: {text}. Trying again…"),
@@ -696,8 +765,6 @@ impl Render for ZoneMap {
         screen
             .child(map)
             .children(banner)
-            .child(self.zone_panel(zone))
-            .child(self.world_panel(zone, now, cx))
             .children(place.map(|place| self.place_panel(place, cx)))
             .children(notice)
             .into_any_element()

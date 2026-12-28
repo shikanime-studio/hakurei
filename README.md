@@ -18,8 +18,8 @@ driver (`hakurei-server`), and a gpui desktop client (`hakurei-app`).
   (ADR-0010), every command saved to Postgres when configured (ADR-004),
   server-side AI for the enemies. Add servers to add capacity (ADR-0011).
 - **Thin gpui client** — renders full snapshots from the `Subscribe` stream
-  (ADR-0007, ADR-0008): scrolling world, deck picker, isometric board, turn strip,
-  battle hand, "Play again".
+  (ADR-0007, ADR-0008): scrolling world, deck picker, isometric board, turn
+  strip, battle hand, "Play again".
 
 ## Quick start
 
@@ -39,15 +39,18 @@ direnv allow   # or: nix develop --no-pure-eval
 
 ### Controls
 
-| Input                           | Action                     |
-| ------------------------------- | -------------------------- |
-| Click a highlighted board cell  | Move the active unit there |
-| Click a card, then a board cell | Cast that spellcard        |
-| **End turn** button             | End the active unit's turn |
-| **?** button                    | Show the in-game help      |
+| Input                            | Action                                |
+| -------------------------------- | ------------------------------------- |
+| Click a highlighted board cell   | Move the active unit there            |
+| Click a card or press its number | Pick the card up, then click a target |
+| Point at a unit                  | See its health and cards              |
+| Space                            | End the turn, or go on in a dialogue  |
+| F                                | Talk or duel where you stand          |
+| C, K, M, J, H                    | Character, cards, map, journal, help  |
+| Esc                              | Put a card back, close, or the menu   |
 
 You control Reimu + Marisa; the two Cirnos are played by the server AI. After a
-battle ends, click **Play Again** to restart the skirmish.
+battle ends, **Fight again** starts another one.
 
 ## Repo layout
 
@@ -64,8 +67,8 @@ battle ends, click **Play Again** to restart the skirmish.
 
 Start with [docs/design/architecture.md](docs/design/architecture.md), which
 describes the system as built. Other design docs live in `docs/design/` (data
-model, characters, roadmap, QA/KPIs), and decisions in `docs/adr/`.
-Agent workflow docs are in `docs/agents/`.
+model, characters, roadmap, QA/KPIs), and decisions in `docs/adr/`. Agent
+workflow docs are in `docs/agents/`.
 
 ## Tests
 
