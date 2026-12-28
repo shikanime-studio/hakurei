@@ -169,6 +169,23 @@ pub fn find_place(id: &str) -> Option<(&'static Zone, &'static Place)> {
         .find_map(|z| Some((z, z.places.iter().find(|p| p.id == id)?)))
 }
 
+/// Where a scenario is fought: its encounter on the map, or else the place of
+/// the story step that it decides.
+pub fn fight_place(scenario: &str) -> Option<(&'static Zone, &'static Place)> {
+    let encounter = ZONES
+        .iter()
+        .flat_map(|zone| zone.places.iter().map(move |place| (zone, place)))
+        .find(|(_, place)| {
+            matches!(place.kind, PlaceKind::Encounter { scenario: s } if s == scenario)
+        });
+    encounter.or_else(|| {
+        crate::STEPS
+            .iter()
+            .find(|step| matches!(step.objective, crate::Objective::Win(s) if s == scenario))
+            .map(|step| step.at())
+    })
+}
+
 /// Every zone (`lore.md` §2). Descriptions are original writing.
 pub const ZONES: &[Zone] = &[
     Zone {
@@ -562,11 +579,11 @@ pub const ZONES: &[Zone] = &[
             "B......,.B....B..B",
             ",,,,,,,,......o..B",
             "B..B...,.........B",
-            "B......,...B...B.B",
-            "BB..B..,,,,.o.BBBB",
+            "B......,...o...B.B",
+            "BB..B..,,,,...BBBB",
             "B......B..,.=====B",
-            "BB.B......,,=###=B",
-            "BBB..B..B...o###oB",
+            "BB.B......,o=###=B",
+            "BBB..B..B....###oB",
             "BBBBBBBBBBBBB##BBB",
         ],
         places: &[
@@ -589,14 +606,14 @@ pub const ZONES: &[Zone] = &[
             Place {
                 id: "eientei_gate",
                 name: "Reisen Udongein Inaba",
-                pos: (12, 9),
+                pos: (11, 8),
                 kind: PlaceKind::Person,
                 about: "The gate of Eientei. Its guard has long ears and has already heard you.",
             },
             Place {
                 id: "eientei_clinic",
                 name: "Eirin Yagokoro",
-                pos: (12, 12),
+                pos: (11, 11),
                 kind: PlaceKind::Person,
                 about: "The pharmacist of Eientei has a bottle for everything, and a look for people who ask what is in it.",
             },
@@ -749,6 +766,19 @@ mod tests {
 
     use super::*;
     use crate::scenarios::{all_scenarios, scenario_story};
+
+    #[test]
+    fn a_story_duel_is_fought_where_its_step_is() {
+        let zone = |scenario| fight_place(scenario).map(|(zone, _)| zone.id);
+        assert_eq!(zone("eientei_moon"), Some("bamboo_forest"));
+        assert_eq!(zone("netherworld_boss"), Some("netherworld"));
+        // A scenario with its own encounter is fought there.
+        assert_eq!(
+            fight_place("misty_lake").map(|(z, _)| z.id),
+            Some("misty_lake")
+        );
+        assert!(fight_place("nowhere").is_none());
+    }
 
     #[test]
     fn grounds_are_complete() {
