@@ -21,6 +21,8 @@ const SIZE: i32 = 256;
 const FINE: i32 = 2;
 /// Units that a piece reaches under its neighbours, so that no seams show.
 const LAP: i32 = 1;
+/// How much of a reflection the water lets through.
+const CLEAR: f32 = 0.80;
 /// Pieces kept. About half of them are in the window.
 const KEPT: usize = 72;
 
@@ -168,6 +170,21 @@ impl Heights {
         row(j) * (1.0 - v) + row(j + 1) * v
     }
 
+    /// Where the ground is that shows at `top`. The ground shows further down
+    /// the further down it is, so half of what is left can go at each step.
+    fn first(&self, left: f32, top: f32) -> f32 {
+        let (mut low, mut high) = (top - 8.0, top + relief::most() + 8.0);
+        for _ in 0..12 {
+            let middle = (low + high) / 2.0;
+            if middle - self.at(left, middle) < top {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        (low + high) / 2.0
+    }
+
     /// Where the ground is that shows at `top`, near `guess`.
     fn ground(&self, left: f32, top: f32, mut guess: f32) -> f32 {
         for _ in 0..2 {
@@ -300,8 +317,9 @@ impl Patch {
     }
 
     /// The colour of a point of the ground, as if it were flat. `hill` tells how
-    /// it lies.
-    fn paint(&self, left: f32, top: f32, hill: Hill) -> Color {
+    /// it lies. The second number is how much the ground covers what is under
+    /// it: water lets the reflections through.
+    fn paint(&self, left: f32, top: f32, hill: Hill) -> (Color, f32) {
         let (x, y) = cell_at(left, top);
         // Edges wander away from the cells.
         let stray = |salt| {
@@ -385,6 +403,7 @@ impl Patch {
             out = blend(out, way, step(0.47, 0.53, edge));
         }
 
+        let mut clear = 0.0;
         // Water lies lower, so that its far bank shows its earth.
         let deep = mix.water + blade * 0.02;
         if deep > 0.40 {
@@ -405,12 +424,16 @@ impl Patch {
                 let grain = value(left * 0.3, top * 0.08, 19);
                 let earth = blend(road, [44.0, 34.0, 44.0], 0.42 + part * 0.34);
                 let earth = bright(earth, 0.82 + grain * 0.3);
-                pool = blend(pool, earth, step(0.52, 0.48, back));
+                let bank = step(0.52, 0.48, back);
+                pool = blend(pool, earth, bank);
+                clear = 1.0 - bank;
             } else {
                 let wash = step(0.60, 0.52, back);
                 pool = blend(pool, [226.0, 240.0, 238.0], wash * 0.32);
+                clear = 1.0;
             }
             out = blend(out, bright(out, 0.78), step(0.40, 0.49, deep) * 0.5);
+            clear *= step(0.485, 0.515, deep) * (1.0 - ripple * 0.35) * CLEAR;
             out = blend(out, pool, step(0.485, 0.515, deep));
         }
 
@@ -430,6 +453,7 @@ impl Patch {
             if on(5.0) > 0.0 {
                 let side = bright(deck, 0.46 + own * 0.16);
                 out = blend(out, side, step(-0.015, 0.015, on(5.0)));
+                clear *= 1.0 - step(-0.015, 0.015, on(5.0));
             }
             let gap = ((along * 5.5).fract() - 0.5).abs();
             let grain = value(
@@ -441,11 +465,13 @@ impl Patch {
             wood = blend(wood, [26.0, 20.0, 30.0], step(0.43, 0.49, gap) * 0.55);
             wood = blend(wood, bright(deck, 1.3), step(0.10, 0.03, here) * 0.35);
             out = blend(out, wood, step(-0.015, 0.015, here));
+            clear *= 1.0 - step(-0.015, 0.015, here);
         }
         // Water lies even, whatever its banks do.
         let light = 1.0 + hill.turned * (1.0 - crag * 0.6) * (1.0 - step(0.45, 0.6, mix.water));
         let shade = (1.0 - hill.sun) * 0.34;
-        blend(bright(out, light), [14.0, 14.0, 40.0], shade)
+        let out = blend(bright(out, light), [14.0, 14.0, 40.0], shade);
+        (out, 1.0 - clear)
     }
 }
 
@@ -469,18 +495,14 @@ fn piece((px, py): (i32, i32), clearing: Option<Clearing>) -> RgbaImage {
     for x in 0..pixels {
         let left = left as f32 + (x as f32 + 0.5) / FINE as f32;
         // Down a column the ground comes nearer and nearer.
-        let mut ground = top as f32;
-        for _ in 0..12 {
-            ground = top as f32 + heights.at(left, ground);
-        }
+        let mut ground = heights.first(left, top as f32);
         for y in 0..pixels {
             let shown = top as f32 + (y as f32 + 0.5) / FINE as f32;
             ground = heights.ground(left, shown, ground);
             let hill = heights.hill(left, ground);
-            let [r, g, b] = patch
-                .paint(left, ground, hill)
-                .map(|v| v.clamp(0.0, 255.0) as u8);
-            out.put_pixel(x, y, Rgba([b, g, r, 255]));
+            let (color, cover) = patch.paint(left, ground, hill);
+            let [r, g, b] = color.map(|v| v.clamp(0.0, 255.0) as u8);
+            out.put_pixel(x, y, Rgba([b, g, r, (cover * 255.0) as u8]));
         }
     }
     out
@@ -502,6 +524,33 @@ thread_local! {
         pieces: HashMap::new(),
         now: 0,
         done: channel(),
+    });
+}
+
+/// Paint `sky` under the pieces that are ready, for the water to show.
+pub fn show_sky(
+    bounds: Bounds<Pixels>,
+    origin: (f32, f32),
+    scale: f32,
+    clearing: Option<Clearing>,
+    sky: u32,
+    window: &mut Window,
+) {
+    let side = SIZE as f32 * scale;
+    let corner = |(x, y): (i32, i32)| {
+        (
+            origin.0 + (x * SIZE) as f32 * scale,
+            origin.1 + (y * SIZE) as f32 * scale,
+        )
+    };
+    STORE.with_borrow(|store| {
+        for ((at, of), (image, _)) in &store.pieces {
+            let (x, y) = corner(*at);
+            let place = Bounds::new(point(px(x), px(y)), size(px(side), px(side)));
+            if image.is_some() && *of == clearing && place.intersects(&bounds) {
+                window.paint_quad(gpui::fill(place.dilate(px(0.5)), gpui::rgb(sky)));
+            }
+        }
     });
 }
 
@@ -557,9 +606,18 @@ pub fn show(
             let at = |v: i32, from: f32| px(from + (v * SIZE - LAP) as f32 * scale);
             let side = px((SIZE + LAP * 2) as f32 * scale);
             let place = Bounds::new(point(at(x, origin.0), at(y, origin.1)), size(side, side));
-            // Its outermost pixels would mix with what is beside it in memory.
+            // On whole pixels of the display, so that pieces meet exactly.
+            let edge = |x: i32, y: i32| {
+                let fine = window.scale_factor();
+                let at = |v: i32, from: f32| {
+                    px(((from + (v * SIZE) as f32 * scale) * fine).round() / fine)
+                };
+                point(at(x, origin.0), at(y, origin.1))
+            };
+            // Its outermost pixels would mix with what is beside it in memory, and
+            // two layers of water would show as a line.
             let mask = gpui::ContentMask {
-                bounds: place.inset(px(scale * LAP as f32 * 0.6)),
+                bounds: Bounds::from_corners(edge(x, y), edge(x + 1, y + 1)),
             };
             window.with_content_mask(Some(mask), |window| {
                 let _ = window.paint_image(place, Default::default(), image, 0, false);
@@ -584,6 +642,19 @@ mod tests {
 
     #[test]
     fn pieces_join_without_a_seam() {
+        // Around the cliffs at the shrine, one above the other.
+        for (x, y) in (4..8).flat_map(|x| (10..14).map(move |y| (x, y))) {
+            let (a, b) = (piece((x, y), None), piece((x, y + 1), None));
+            let lap = (LAP * 2 * FINE) as u32;
+            for x in (0..a.width()).step_by(7) {
+                for y in 0..lap {
+                    let above = a.get_pixel(x, a.height() - lap + y);
+                    let below = b.get_pixel(x, y);
+                    let off = (0..4).map(|i| above.0[i].abs_diff(below.0[i])).max();
+                    assert!(off < Some(12), "{off:?} at {x} {y}: {above:?} {below:?}");
+                }
+            }
+        }
         let (a, b) = (piece((3, 9), None), piece((4, 9), None));
         let lap = (LAP * 2 * FINE) as u32;
         for y in (0..a.height()).step_by(7) {

@@ -312,6 +312,171 @@ pub fn cast(image: &Arc<RenderImage>, (wide, high): (f32, f32), below: f32) -> O
     Some((made?, corner, size))
 }
 
+/// Pictures that are made from others, by what they are for.
+type Derived = HashMap<(gpui::ImageId, u32), Option<Arc<RenderImage>>>;
+
+/// Make a picture from `image` once. `make` gets its pixels.
+fn derive(
+    image: &Arc<RenderImage>,
+    what: u32,
+    make: impl FnOnce(RgbaImage) -> RgbaImage,
+) -> Option<Arc<RenderImage>> {
+    thread_local! {
+        static DERIVED: RefCell<Derived> = RefCell::default();
+    }
+    DERIVED.with_borrow_mut(|all| {
+        all.entry((image.id, what))
+            .or_insert_with(|| {
+                let size = image.size(0);
+                let (wide, high) = (size.width.0 as u32, size.height.0 as u32);
+                let pixels = RgbaImage::from_raw(wide, high, image.as_bytes(0)?.to_vec())?;
+                let frame = image::Frame::new(make(pixels));
+                Some(Arc::new(RenderImage::new(vec![frame])))
+            })
+            .clone()
+    })
+}
+
+/// What the water shows of a picture of `wide` by `high` map units: upside down,
+/// bent by the waves, and fainter with the height. `foot` units of it lie under
+/// the point where it touches the ground.
+pub fn mirrored(image: &Arc<RenderImage>, wide: f32, foot: f32) -> Option<Arc<RenderImage>> {
+    derive(image, 0, |pixels| {
+        let fine = pixels.width() as f32 / (wide + PAD as f32 * 2.0);
+        let (across, down) = pixels.dimensions();
+        // Rows under the ground have no reflection.
+        let ground = down as f32 - (foot + PAD as f32) * fine;
+        let out = RgbaImage::from_fn(across, down, |x, y| {
+            let up = ground - y as f32;
+            let far = y as f32 / fine;
+            let wave = ((far * 0.55).sin() + (far * 0.23 + 1.0).sin()) * (0.5 + far * 0.02);
+            let from = x as f32 + wave * fine;
+            if up < 0.0 || from < 0.0 || from as u32 >= across {
+                return Rgba([0; 4]);
+            }
+            let mut p = *pixels.get_pixel(from as u32, up as u32);
+            let fade = 1.0 - 0.5 * (y as f32 / ground.max(1.0));
+            p.0[3] = (f32::from(p.0[3]) * fade) as u8;
+            p
+        });
+        soften(&out, 0.8 * fine)
+    })
+}
+
+/// Where a lamp stands from what it lights.
+#[derive(Clone, Copy)]
+pub struct Lamp {
+    /// To the right of it.
+    pub right: bool,
+    /// Nearer to the viewer, so that it lights the front and not only the rim.
+    pub front: bool,
+    /// How strong its light is there, up to [`Lamp::MOST`].
+    pub power: u32,
+}
+
+impl Lamp {
+    pub const MOST: u32 = 8;
+}
+
+/// The light of a lamp on a picture, as if the picture were round.
+pub fn lit(image: &Arc<RenderImage>, lamp: Lamp) -> Option<Arc<RenderImage>> {
+    let what = 1 + lamp.power * 4 + u32::from(lamp.right) * 2 + u32::from(lamp.front);
+    derive(image, what, |pixels| {
+        // Broad and small shapes: a coarse picture of what it covers rises in
+        // the middle, and its slope is the side a pixel turns to.
+        let (across, down) = pixels.dimensions();
+        let small = image::imageops::thumbnail(&pixels, across / 4, down / 4);
+        let wide = image::imageops::blur(&small, 3.0);
+        let near = image::imageops::blur(&small, 1.2);
+        let cover = |of: &RgbaImage, x: i32, y: i32| {
+            let x = x.clamp(0, of.width() as i32 - 1) as u32;
+            let y = y.clamp(0, of.height() as i32 - 1) as u32;
+            f32::from(of.get_pixel(x, y).0[3]) / 255.0
+        };
+        let side = if lamp.right { 1.0 } else { -1.0 };
+        let mut turned = image::GrayImage::from_fn(small.width(), small.height(), |x, y| {
+            let (x, y) = (x as i32, y as i32);
+            let slope = |of, by| cover(of, x - by, y) - cover(of, x + by, y);
+            let to = (slope(&wide, 2) * 1.5 + slope(&near, 1) * 1.1) * side;
+            // Lamps stand low, so they reach the upper parts less.
+            let low = 0.45 + 0.55 * y as f32 / small.height() as f32;
+            let front = if lamp.front { 0.30 } else { -0.05 };
+            image::Luma([((to + front).clamp(0.0, 1.0) * low * 255.0) as u8])
+        });
+        turned =
+            image::imageops::resize(&turned, across, down, image::imageops::FilterType::Triangle);
+        let power = lamp.power as f32 / Lamp::MOST as f32;
+        RgbaImage::from_fn(across, down, |x, y| {
+            let p = pixels.get_pixel(x, y).0;
+            let light = f32::from(turned.get_pixel(x, y).0[0]) / 255.0;
+            let own = (f32::from(p[0]) + f32::from(p[1]) + f32::from(p[2])) / 765.0;
+            // What is dark stays darker, so that its leaves and folds still show.
+            let part = light * (0.55 + own * 1.5) * power * f32::from(p[3]) / 255.0;
+            // Blue first: a warm light in the colour of what it falls on.
+            let warm = |own: u8, light: f32| (f32::from(own) * 0.45 + light * 0.62).min(255.0);
+            let color = [warm(p[0], 70.0), warm(p[1], 165.0), warm(p[2], 255.0)];
+            let [b, g, r] = color.map(|v| v as u8);
+            Rgba([b, g, r, (part.min(0.9) * 255.0) as u8])
+        })
+    })
+}
+
+/// A picture right in front of the camera: dark and far out of focus. Leaves
+/// `hang` from above or rise from below.
+pub fn close(image: &Arc<RenderImage>, hang: bool) -> Option<Arc<RenderImage>> {
+    derive(image, 1000 + u32::from(hang), |pixels| {
+        // Only the crown, without the trunk and what is empty around it.
+        let drawn = || pixels.enumerate_pixels().filter(|(.., p)| p.0[3] > 60);
+        let (left, right) = drawn().fold((u32::MAX, 0), |(a, b), (x, ..)| (a.min(x), b.max(x)));
+        let (top, foot) = drawn().fold((u32::MAX, 0), |(a, b), (_, y, _)| (a.min(y), b.max(y)));
+        if left >= right || top >= foot {
+            return pixels;
+        }
+        let (wide, high) = (right - left, (foot - top) * 7 / 10);
+        let crown = image::imageops::crop_imm(&pixels, left, top, wide, high.max(1)).to_image();
+        let mut small = image::imageops::thumbnail(&crown, 72, 56);
+        if hang {
+            small = image::imageops::flip_vertical(&small);
+        }
+        for p in small.pixels_mut() {
+            for c in &mut p.0[..3] {
+                *c = (u32::from(*c) * 52 / 100) as u8;
+            }
+            p.0[3] = (u32::from(p.0[3]) * 90 / 100) as u8;
+        }
+        // Room for the blur to run into.
+        let mut out = RgbaImage::new(small.width() + 24, small.height() + 24);
+        image::imageops::replace(&mut out, &small, 12, 12);
+        soften(&out, 2.0)
+    })
+}
+
+/// A cloud of soft wisps. `salt` tells one from another, and `color` has how
+/// strong it is in its lowest byte.
+pub fn wisps(color: u32, salt: u32) -> Option<Arc<RenderImage>> {
+    const WIDE: u32 = 192;
+    const HIGH: u32 = 64;
+    let name = if salt == 0 { "wisps" } else { "cloud" };
+    keep(("", name, color, Finish::default()), || {
+        let [r, g, b, most] = color.to_be_bytes();
+        let grid = |x: i32, y: i32| noise((x + y * 57) as u32, 40 + salt);
+        let soft = |x: f32, y: f32| {
+            let ease = |t: f32| t * t * (3.0 - 2.0 * t);
+            let (u, v) = (ease(x.fract()), ease(y.fract()));
+            let (x, y) = (x as i32, y as i32);
+            let row = |y| grid(x, y) * (1.0 - u) + grid(x + 1, y) * u;
+            row(y) * (1.0 - v) + row(y + 1) * v
+        };
+        Some(RgbaImage::from_fn(WIDE, HIGH, |x, y| {
+            let (u, v) = (x as f32 / WIDE as f32, y as f32 / HIGH as f32);
+            let shape = soft(u * 7.0, v * 3.0) * 0.6 + soft(u * 17.0 + 3.0, v * 7.0) * 0.4;
+            let edge = (u * (1.0 - u) * 4.0).min(1.0) * (v * (1.0 - v) * 4.0).min(1.0);
+            let part = ((shape - 0.22) * 1.9).clamp(0.0, 1.0) * edge.powf(1.3);
+            Rgba([b, g, r, (part * f32::from(most)) as u8])
+        }))
+    })
+}
+
 /// The shadow of a building that covers `cells` and is `high` units tall. The
 /// corner is counted from the middle of its first cell.
 pub fn cast_block(cells: (i32, i32), high: u32) -> Option<Cast> {
@@ -392,7 +557,16 @@ pub fn paint_at(
     let Some(image) = image else { return };
     let corner = point(px(x - wide / 2.0), px(y - high / 2.0));
     let bounds = Bounds::new(corner, size(px(wide), px(high)));
-    let _ = window.paint_image(bounds, Corners::default(), image, 0, false);
+    // gpui keeps pictures side by side in memory, and one that is drawn larger
+    // than it is would show a line of its neighbour. So its rim, which is empty,
+    // is left out.
+    let texel = wide / image.size(0).width.0 as f32;
+    let mask = gpui::ContentMask {
+        bounds: bounds.inset(px(texel * 0.75 + 0.5)),
+    };
+    window.with_content_mask(Some(mask), |window| {
+        let _ = window.paint_image(bounds, Corners::default(), image, 0, false);
+    });
 }
 
 /// The light over a whole scene: a low sun with its rays from the upper left,
@@ -416,7 +590,7 @@ pub fn atmosphere(region: &'static str, bounds: Bounds<Pixels>, window: &mut Win
             let ray = ray.max(0.0) * (1.0 - far / 1.75).max(0.0);
             let sun = (1.0 - far / 1.5).max(0.0).powi(2);
             let sun = (sun * 0.6 + ray * 0.62) * power;
-            let haze = (0.3 - y).max(0.0) / 0.3 * 0.42 * power;
+            let haze = (0.3 - y).max(0.0) / 0.3 * 0.26 * power;
             let (cx, cy) = (x - 0.46, y - 0.46);
             let corner = ((cx * cx + cy * cy) * 2.0 - 0.13).clamp(0.0, 1.0);
             let dark = corner * 1.15 * (1.0 - sun);

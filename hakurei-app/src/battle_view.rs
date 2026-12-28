@@ -633,6 +633,8 @@ fn standing_figure(
     );
     let below = (people::BELOW + pad / 2) as f32 * unit;
     let shadow = crate::diorama::glow_of(crate::diorama::SHADOW);
+    let whole = (people::WIDE as f32, people::HIGH as f32);
+    let cast = crate::diorama::cast(&image, whole, people::BELOW as f32);
     div()
         .relative()
         .w(px(wide))
@@ -640,10 +642,19 @@ fn standing_figure(
         .children(shadow.map(|image| {
             gpui::img(image)
                 .absolute()
-                .left(px(wide * 0.5 - 24.0 * unit))
-                .top(px(high - 14.0 * unit))
-                .w(px(58.0 * unit))
-                .h(px(26.0 * unit))
+                .left(px(wide * 0.5 - 18.0 * unit))
+                .top(px(high - 9.0 * unit))
+                .w(px(40.0 * unit))
+                .h(px(18.0 * unit))
+                .object_fit(gpui::ObjectFit::Fill)
+        }))
+        .children(cast.map(|(image, corner, size)| {
+            gpui::img(image)
+                .absolute()
+                .left(px(wide * 0.5 + corner.0 * unit))
+                .top(px(high + corner.1 * unit))
+                .w(px(size.0 * unit))
+                .h(px(size.1 * unit))
                 .object_fit(gpui::ObjectFit::Fill)
         }))
         .child(
