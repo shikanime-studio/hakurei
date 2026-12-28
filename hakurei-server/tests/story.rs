@@ -5,8 +5,9 @@ mod common;
 use common::{REIMU, player, req, server, start, walk_to};
 use hakurei_content::story::{Objective, STEPS, current_step, story_fight};
 use hakurei_core::progression::{BattleOutcome, Outcome};
+use hakurei_gameserver::store::Store;
 use hakurei_server::ServerState;
-use hakurei_server::battle_store::{BattleStore, Company};
+use hakurei_server::battles::{BattleRules, Effect};
 use hakurei_server::world::story_service_server::StoryService;
 use hakurei_server::world::{FinishTalkRequest, GetStoryRequest, StoryProgress};
 use std::collections::BTreeMap;
@@ -37,7 +38,7 @@ async fn place(server: &ServerState, subject: &str) -> Option<&'static str> {
 
 /// Check that the duel of the current step starts here, then end it as if it had
 /// been played.
-async fn end(server: &ServerState, store: &BattleStore, subject: &str, outcome: Outcome) {
+async fn end(server: &ServerState, store: &Store<BattleRules>, subject: &str, outcome: Outcome) {
     let place = place(server, subject).await.unwrap();
     let before = finished(server, subject).await;
     let scenario = story_fight(before.as_deref(), place).expect("the story asks for a duel here");
@@ -59,7 +60,7 @@ async fn end(server: &ServerState, store: &BattleStore, subject: &str, outcome: 
 /// Save the end of a battle, through the store that a real last blow goes
 /// through.
 async fn record(
-    store: &BattleStore,
+    store: &Store<BattleRules>,
     subject: &str,
     scenario: &str,
     story_step: Option<&str>,
@@ -77,12 +78,23 @@ async fn record(
         scenario: scenario.into(),
     };
     let results = BTreeMap::from([(subject.to_string(), result)]);
-    let same = Company::Same;
-    let saved = store.save(id, 0, &battle, false, results, same).await;
+    let ended = Effect::Ended(results);
+    let saved = store.save(id, 0, &battle, false, Some(&ended)).await;
     saved.unwrap();
 }
 
-async fn play_the_story(server: ServerState, store: BattleStore) {
+/// The store that the server's battles use.
+fn store(server: &ServerState, pool: Option<sqlx::PgPool>) -> Store<BattleRules> {
+    let rules = BattleRules {
+        ai_pace: Duration::ZERO,
+        sheets: server.sheets.clone(),
+        story: server.story.clone(),
+        locations: server.locations.clone(),
+    };
+    Store::new(rules, pool)
+}
+
+async fn play_the_story(server: ServerState, store: Store<BattleRules>) {
     let me = player("reader");
     // Joining a battle creates the account, but `record` skips joining.
     server.accounts.get_or_create(&me).await.unwrap();
@@ -138,12 +150,7 @@ async fn play_the_story(server: ServerState, store: BattleStore) {
 #[tokio::test]
 async fn the_story_plays_from_start_to_end() {
     let server = server();
-    let store = BattleStore::new(
-        None,
-        server.sheets.clone(),
-        server.story.clone(),
-        server.locations.clone(),
-    );
+    let store = store(&server, None);
     play_the_story(server, store).await;
 }
 
@@ -154,12 +161,7 @@ async fn the_story_is_saved() {
     assert!(pool.is_some(), "set DATABASE_URL to run this test");
     let cluster = hakurei_server::cluster::Cluster::alone();
     let server = ServerState::new(pool.clone(), Duration::ZERO, cluster);
-    let store = BattleStore::new(
-        pool,
-        server.sheets.clone(),
-        server.story.clone(),
-        server.locations.clone(),
-    );
+    let store = store(&server, pool);
     play_the_story(server, store).await;
 }
 
@@ -171,7 +173,8 @@ async fn only_the_duel_at_the_place_of_the_step_belongs_to_the_story() {
     let step_of = async |place: &str| {
         walk_to(&server, &me, place).await;
         let id = start(&server, &me, REIMU).await;
-        server.battles.story_step(id).await.unwrap()
+        let view = server.battles.view(id).await.unwrap();
+        view.state.borrow().story_step.clone()
     };
     assert_eq!(step_of("forest_clearing").await, None);
     walk_to(&server, &me, "shrine_reimu").await;

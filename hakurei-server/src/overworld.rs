@@ -10,9 +10,10 @@ use tonic::{Request, Response, Status};
 
 use crate::accounts::AccountStore;
 use crate::auth;
-use crate::battles::Battles;
+use crate::battles::{Battles, Leave};
 use crate::cluster::{self, Cluster};
 use crate::locations::{LocationStore, Spot, Standing};
+use crate::world::overworld_service_client::OverworldServiceClient;
 use crate::world::overworld_service_server::OverworldService;
 use crate::world::{
     self, GetLocationRequest, GiveUpRequest, Location, LookAroundRequest, LookAroundResponse,
@@ -120,10 +121,14 @@ impl OverworldService for OverworldServiceImpl {
             let shared = self.locations.is_shared(battle, &subject).await;
             if shared.map_err(storage_failed)? {
                 if let Some(peer) = self.cluster.peer_for(battle, &request)? {
-                    let left = peer.overworld().give_up(cluster::forward(request)).await;
+                    let mut owner = OverworldServiceClient::new(peer.channel());
+                    let left = owner.give_up(cluster::forward(request)).await;
                     return cluster::answer(left);
                 }
-                if self.battles.leave(battle, subject.clone()).await? {
+                let leave = Leave {
+                    subject: subject.clone(),
+                };
+                if self.battles.ask(battle, leave).await? {
                     let there = self.locations.load(&subject).await;
                     return Ok(Response::new(there.map_err(storage_failed)?.into()));
                 }

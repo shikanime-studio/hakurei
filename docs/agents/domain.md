@@ -1,6 +1,6 @@
 # Domain
 
-Single-context repository: one Cargo workspace with seven crates.
+Single-context repository: one Cargo workspace with nine crates.
 
 ## Stack
 
@@ -63,6 +63,8 @@ Architecture decisions are recorded as individual files under `docs/adr/`:
   pure function, without Bevy or an ECS
 - `docs/adr/0014-events-between-players.md` — ADR-0014: how chat reaches players
   on other servers
+- `docs/adr/0015-game-server-sdk.md` — ADR-0015: what is in the game server SDK
+  (`hakurei-gameserver`) and what stays in `hakurei-server`
 
 Kameo, Tonic and sqlx are all in use. The early rule that kept them out until
 the simulation was proven no longer applies.

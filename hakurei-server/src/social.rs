@@ -14,7 +14,6 @@ use crate::battles::Battles;
 use crate::cluster::{Cluster, PEER_TIMEOUT};
 use crate::groups::{GroupError, GroupStore, Refusal};
 use crate::locations::LocationStore;
-use crate::post::Post;
 use crate::sheet::SheetStore;
 use crate::world::say_request::To;
 use crate::world::social_event::Event;
@@ -32,6 +31,9 @@ const LONGEST_TEXT: usize = 200;
 /// `PAUSE`. Each server counts for itself.
 const BURST: u32 = 5;
 const PAUSE: Duration = Duration::from_secs(1);
+
+/// Carries events to players on any server.
+pub type Post = hakurei_gameserver::post::Post<SocialEvent>;
 
 #[derive(Clone)]
 pub struct SocialServiceImpl {
@@ -155,7 +157,10 @@ impl SocialServiceImpl {
     /// How to join a battle, if it waits for that.
     async fn battle_call(&self, battle_id: u64) -> Option<BattleCall> {
         // Without an answer, the player's client asks again.
-        let state = self.battles.waiting(battle_id).await.ok()??;
+        let state = self.battles.peek(battle_id).await.ok()??;
+        if !state.waiting {
+            return None;
+        }
         let (entity, _) = state.seats.iter().find(|(_, seat)| !seat.picked)?;
         let class = state.world.entities.get(entity)?.class;
         Some(BattleCall {

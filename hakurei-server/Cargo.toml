@@ -1,28 +1,20 @@
 [package]
 name = "hakurei-server"
-description = "Authoritative game server: gRPC services over battle actors"
+description = "Authoritative game server: gRPC services over the game server SDK"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
 async-trait.workspace = true
-base64.workspace = true
 clap.workspace = true
 futures.workspace = true
 hakurei-content.workspace = true
 hakurei-core.workspace = true
+hakurei-gameserver.workspace = true
 hakurei-proto.workspace = true
-# rust_crypto: pure-Rust provider, portable to windows-gnu where the default
-# aws-lc-rs build breaks (jsonwebtoken requires exactly one provider).
-jsonwebtoken = { version = "12", features = ["rust_crypto"] }
-kameo.workspace = true
 opentelemetry = "0.32.0"
-opentelemetry-otlp = { version = "0.32.0", features = ["metrics"] }
-opentelemetry_sdk = { version = "0.32.1", features = ["rt-tokio"] }
-prost.workspace = true
 rand = "0.10"
-reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlx = { version = "0.8", features = [
@@ -44,12 +36,9 @@ tokio-stream = { workspace = true, features = ["net", "sync"] }
 # builds cleanly on the windows-gnu cross target).
 tonic = { workspace = true, features = ["tls-ring"] }
 tracing = "0.1.44"
-tracing-opentelemetry = "0.33.0"
-tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
 [dev-dependencies]
 anyhow.workspace = true
 hakurei-agent.workspace = true
 hakurei-client.workspace = true
 rcgen = "0.14"
-rsa = "0.10"
