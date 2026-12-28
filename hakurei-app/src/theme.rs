@@ -152,6 +152,25 @@ pub fn window(name: impl Into<SharedString>, close: Stateful<Div>) -> Div {
         )
 }
 
+/// One of several things to pick from, of which one is chosen.
+pub fn choice(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    chosen: bool,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .px_3()
+        .py_1()
+        .rounded_sm()
+        .border_1()
+        .border_color(rgb(if chosen { GOLD } else { LINE }))
+        .text_sm()
+        .cursor_pointer()
+        .hover(|s| s.border_color(rgb(GOLD)))
+        .child(label.into())
+}
+
 /// The key that does the same as the button it sits on.
 pub fn keycap(key: impl Into<SharedString>) -> Div {
     div()

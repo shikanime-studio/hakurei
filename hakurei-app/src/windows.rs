@@ -33,6 +33,8 @@ pub enum Window {
     Guild,
     Help,
     Menu,
+    /// About one player, whose menu opens it. It has no button in the bar.
+    Report,
 }
 
 /// A button of the bar.
@@ -155,13 +157,25 @@ const STEPS_TO_PLAY: &[(&str, &str)] = &[
 
 impl Shell {
     /// Whether the window has something to show while some features are off.
-    pub fn offers(&self, window: Window) -> bool {
+    pub fn offers(&self, window: Window, cx: &gpui::App) -> bool {
         match window {
             Window::Journal => self.has(Feature::Story),
-            Window::Friends => self.has(Feature::Friends),
+            Window::Friends => {
+                self.has(Feature::Friends) || self.friends_view.read(cx).blocks_anybody()
+            }
             Window::Guild => self.has(Feature::Guilds),
+            Window::Report => self.has(Feature::Reports),
             _ => true,
         }
+    }
+
+    /// Let the player write a report about somebody.
+    pub fn report(&mut self, number: u64, name: String, cx: &mut Context<Self>) {
+        let heard = self.chat_view.read(cx).heard_from(number);
+        self.report_view
+            .update(cx, |report, cx| report.about(number, name, heard, cx));
+        self.close_window(cx);
+        self.toggle_window(Window::Report, cx);
     }
 
     /// Open a window, or close it if it is open.
@@ -245,7 +259,7 @@ impl Shell {
 
     /// The bar with a button for every window.
     pub fn menu_bar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let bar = BAR.iter().filter(|entry| self.offers(entry.window));
+        let bar = BAR.iter().filter(|entry| self.offers(entry.window, cx));
         let buttons = bar.map(|entry| {
             let open = self.window == Some(entry.window);
             div()
@@ -298,7 +312,8 @@ impl Shell {
     /// The open window, if there is one.
     pub fn open_window(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let window = self.window?;
-        let title = BAR.iter().find(|e| e.window == window)?.title;
+        let entry = BAR.iter().find(|e| e.window == window);
+        let title = entry.map_or("Report a player", |entry| entry.title);
         let content = self.window_content(window, cx);
         let close = theme::secondary("window-close", "×")
             .px_3()
@@ -327,6 +342,7 @@ impl Shell {
             Window::Bag => self.bag_view.clone().into_any_element(),
             Window::Help => how_to_play(),
             Window::Menu => self.menu(cx),
+            Window::Report => self.report_view.clone().into_any_element(),
         }
     }
 

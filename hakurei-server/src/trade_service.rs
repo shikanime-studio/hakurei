@@ -84,7 +84,9 @@ impl TradeServiceImpl {
             view.agreed = trade.own.agreed;
             view.they_agreed = trade.other.agreed;
         }
-        let asking = self.trades.asking(player).await?;
+        let mut asking = self.trades.asking(player).await?;
+        let blocked = self.social.blocks.blocked_by(player).await?;
+        asking.retain(|host| !blocked.contains(host));
         let asking = accounts.by_number(&asking).await?;
         view.asking = asking
             .into_iter()
@@ -159,6 +161,9 @@ impl TradeService for TradeServiceImpl {
             .await?;
         if guest.number == player.number {
             return Err(Status::invalid_argument("you cannot trade with yourself"));
+        }
+        if !self.social.reaches(&player, &guest).await? {
+            return Ok(Response::new(AskTradeResponse {}));
         }
         self.trades.ask(player.number, guest.number).await?;
         let changed = Event::TradeChanged(TradeChanged {});

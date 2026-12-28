@@ -316,6 +316,8 @@ set and the database cannot be reached, the server does not start.
 | Friends                 | `FriendStore`    | Yes              | `friendship`            |
 | Guilds                  | `GuildStore`     | Yes              | `guild`, `guild_member` |
 | Chat                    | `Post`           | Never stored     |                         |
+| Blocked players | `BlockStore` | Yes | `block` |
+| Reports | `ReportStore` | Needs Postgres | `report` |
 | Bags | `BagStore` | Needs Postgres | `inventory` |
 | Trades | `TradeStore` | Needs Postgres | `trade`, `trade_side` |
 | Recipes | `InventoryStore` | Not wired | `recipe` |

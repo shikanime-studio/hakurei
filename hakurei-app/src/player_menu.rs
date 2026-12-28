@@ -40,6 +40,7 @@ fn item(id: &'static str, label: &'static str) -> gpui::Stateful<gpui::Div> {
 impl Shell {
     pub fn player_picked(&mut self, player: Picked, cx: &mut Context<Self>) {
         self.guild_view.update(cx, |guild, _| guild.sure = None);
+        self.sure_block = false;
         self.picked = Some(player);
     }
 
@@ -165,6 +166,36 @@ impl Shell {
             true => self.guild_menu(&player, cx),
             false => Vec::new(),
         };
+        let blocked = self.friends_view.read(cx).blocks(number);
+        let can_block = blocked || self.has(Feature::Blocking);
+        let block = can_block.then(|| {
+            let label = match (blocked, self.sure_block) {
+                (true, _) => "Unblock",
+                (false, false) => "Block",
+                (false, true) => "Really block?",
+            };
+            item("block", label).on_click(cx.listener(move |shell, _, _, cx| {
+                // It also ends a friendship, a group and a trade.
+                if !blocked && !shell.sure_block {
+                    shell.sure_block = true;
+                    return cx.notify();
+                }
+                shell.picked = None;
+                let _ = shell.social_tx.send(match blocked {
+                    true => SocialCommand::Unblock(number),
+                    false => SocialCommand::Block(number),
+                });
+                cx.notify();
+            }))
+        });
+        let name = player.name.to_string();
+        let report = (self.has(Feature::Reports) && self.screen == Screen::World).then(|| {
+            item("report", "Report").on_click(cx.listener(move |shell, _, _, cx| {
+                shell.report(number, name.clone(), cx);
+            }))
+        });
+        // The server refuses to send anything to somebody the player blocks.
+        let reach = |choice: Option<_>| choice.filter(|_| !blocked);
         let menu = theme::night()
             .id("player-menu")
             .occlude()
@@ -181,12 +212,14 @@ impl Shell {
                     .text_base()
                     .text_color(rgb(theme::GOLD)),
             )
-            .children(whisper)
-            .children(invite)
+            .children(reach(whisper))
+            .children(reach(invite))
             .children(walk)
-            .children(trade)
-            .children(friend)
+            .children(reach(trade))
+            .children(reach(friend))
             .children(guild)
+            .children(block)
+            .children(report)
             .on_mouse_down_out(cx.listener(|shell, _, _, cx| {
                 shell.picked = None;
                 cx.notify();

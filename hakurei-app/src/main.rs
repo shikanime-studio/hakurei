@@ -45,6 +45,7 @@ mod plants;
 mod player_menu;
 mod prelude;
 mod relief;
+mod report;
 mod scenery;
 mod session_store;
 mod shell;
@@ -71,6 +72,7 @@ use friends::FriendsWindow;
 use group::GroupPanel;
 use guild::GuildWindow;
 use prelude::Prelude;
+use report::ReportWindow;
 use shell::{GivingUp, Screen, Shell};
 use story_view::StoryView;
 use zone_map::ZoneMap;
@@ -130,6 +132,7 @@ fn main() {
     let (social_tx, social_rx) = mpsc::unbounded_channel();
     let (social_update_tx, social_update_rx) = mpsc::unbounded_channel();
     let (picked_tx, picked_rx) = mpsc::unbounded_channel();
+    let (reported_tx, reported_rx) = mpsc::unbounded_channel();
     let (joining_tx, joining_rx) = mpsc::unbounded_channel();
     let (deck_tx, deck_rx) = mpsc::unbounded_channel();
     let (join_tx, join_rx) = mpsc::unbounded_channel();
@@ -174,10 +177,11 @@ fn main() {
         let zone_view = cx.new(|_| ZoneMap::new(world_tx.clone(), challenge_tx, picked_tx.clone()));
         let story_view = cx.new(|_| StoryView::new(story_tx));
         zone_view.update(cx, |z, _| z.story = Some(story_view.clone()));
-        let chat_view = cx.new(|cx| Chat::new(social_tx.clone(), cx));
+        let chat_view = cx.new(|cx| Chat::new(social_tx.clone(), picked_tx.clone(), cx));
         let friends_view =
             cx.new(|cx| FriendsWindow::new(social_tx.clone(), picked_tx.clone(), cx));
         let guild_view = cx.new(|cx| GuildWindow::new(social_tx.clone(), picked_tx.clone(), cx));
+        let report_view = cx.new(|cx| ReportWindow::new(social_tx.clone(), reported_tx, cx));
         let bag_view = cx.new(|_| BagWindow::new(social_tx.clone()));
         let group_view = cx.new(|_| GroupPanel::new(social_tx.clone(), picked_tx, joining_tx));
         let shell = cx.new(|cx| Shell {
@@ -198,7 +202,9 @@ fn main() {
             friends_view,
             guild_view,
             bag_view,
+            report_view,
             picked: None,
+            sure_block: false,
             off: Vec::new(),
             friend: None,
             social_tx,
@@ -227,6 +233,9 @@ fn main() {
         forward(&shell, cx, progress_rx, Shell::story_changed);
         forward(&shell, cx, social_update_rx, Shell::social_changed);
         forward(&shell, cx, picked_rx, Shell::player_picked);
+        forward(&shell, cx, reported_rx, |shell, (), cx| {
+            shell.close_window(cx)
+        });
         forward(&shell, cx, joining_rx, Shell::join_friend);
         forward(&shell, cx, challenge_rx, Shell::challenged);
         forward(&shell, cx, deck_rx, Shell::deck_declared);

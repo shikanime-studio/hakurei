@@ -139,6 +139,8 @@ erDiagram
     account ||--o| party_member : "number"
     account ||--o{ party_invite : "number"
     account ||--o{ friendship : "number"
+    account ||--o{ block : "number"
+    account ||--o{ report : "number"
     account ||--o| guild_member : "number"
     account ||--o{ guild_invite : "number"
     guild ||--|{ guild_member : "id"
@@ -165,6 +167,22 @@ erDiagram
         bigint friend PK
         timestamptz asked
         timestamptz accepted "null until they agree"
+    }
+    block {
+        bigint player PK
+        bigint blocked PK
+        timestamptz since
+    }
+    report {
+        bigint id PK
+        bigint reporter FK
+        bigint reported FK
+        text name "what they were called then"
+        text reason
+        text note
+        text[] heard "as the reporter's client sent it"
+        timestamptz created
+        timestamptz closed "null until somebody has looked"
     }
     guild {
         bigint id PK
@@ -268,6 +286,8 @@ erDiagram
   two members. A `party_invite` counts for a minute after `sent`.
 - `friendship` has one row for two players, whoever asked. Turning somebody down
   deletes it.
+- A `block` works one way: `player` hears nothing from `blocked`. A `report` waits
+  for whoever runs the game ([moderation.md](../moderation.md)).
 - A `guild` has at least one member and exactly one leader. Whoever changes its
   members locks its row first.
 - A `character_sheet` row needs its `account` row first. `SelectCharacter`

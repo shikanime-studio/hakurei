@@ -71,6 +71,8 @@ possible, and so do the ways out: declining, leaving, cancelling, removing.
 | `groups`         | No invitations and no joining. Groups stay, and can be left        |
 | `shared-duels`   | Nobody joins another's duel, and duels do not wait for the group   |
 | `friends`        | No new friendships. Friends can be removed                         |
+| `blocking` | Nobody can block anybody else. Blocks stay, and can be taken back |
+| `reports` | Nobody can report a player |
 | `guilds`         | No founding, joining, ranks or removals. Members can leave         |
 | `trading`        | No new trades. An open one freezes, and can only be cancelled      |
 | `materials`      | Won duels bring no materials                                       |

@@ -100,10 +100,13 @@ Clients see that in the next answer to `LookAround`.
 | `Invite`           | Ask a player who is in the game, by name, to form a group                    |
 | `AnswerInvitation` | Join the group of a player who invited the caller, or decline                |
 | `LeaveGroup`       | Leave the group                                                              |
-| `GetFriends`       | Return the caller's friends, who asks to be one, and whom the caller asked   |
+| `GetFriends`       | Return the caller's friends, who asks to be one, and whom the caller asked and blocks |
 | `AskFriend`        | Ask a player by name to be friends; agree if they asked first                |
 | `AcceptFriend`     | Agree to be friends with a player who asked                                  |
 | `RemoveFriend`     | End a friendship, turn somebody down, or stop asking them                    |
+| `BlockPlayer` | Stop hearing from a player, who is not told |
+| `UnblockPlayer` | Hear from them again |
+| `ReportPlayer` | Tell whoever runs the game about a player ([moderation.md](../moderation.md)) |
 | `GetGuild` | Return the caller's guild, and who invites them to one |
 | `FoundGuild` | Start a guild; `ALREADY_EXISTS` if another one has the name |
 | `InviteToGuild` | Ask any player by name to join the guild |
