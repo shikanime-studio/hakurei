@@ -59,7 +59,7 @@ pub struct BattleScreen {
     /// Armed hand card (click a card, then a board cell to cast).
     selected: Option<usize>,
     /// Story intro for the current zone's encounter (shown once per battle).
-    intro: Option<String>,
+    pub intro: Option<String>,
     /// Scenario name behind the intro/epilogue.
     scenario: Option<String>,
     seen_intro: bool,

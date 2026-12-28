@@ -5,12 +5,19 @@
 //! to the built world right after `Scenario::build` — the sim already
 //! consumes them via `ai::decide` + the #94 threshold machinery.
 
+use crate::netherworld::{YUYUKO, yuyuko_phases};
 use hakurei_core::world::REMILIA;
 use hakurei_core::world::character::{SpellEffect, Spellcard};
 use hakurei_core::world::grid::AoeShape;
 use hakurei_core::world::types::{BossPhases, World};
 
-fn card(name: &'static str, ap: u32, range: u32, aoe: AoeShape, effect: SpellEffect) -> Spellcard {
+pub(crate) fn card(
+    name: &'static str,
+    ap: u32,
+    range: u32,
+    aoe: AoeShape,
+    effect: SpellEffect,
+) -> Spellcard {
     Spellcard {
         name: name.into(),
         ap_cost: ap,
@@ -23,7 +30,7 @@ fn card(name: &'static str, ap: u32, range: u32, aoe: AoeShape, effect: SpellEff
 }
 
 /// A card that can be cast once per turn.
-fn once(card: Spellcard) -> Spellcard {
+pub(crate) fn once(card: Spellcard) -> Spellcard {
     Spellcard {
         cooldown: 1,
         ..card
@@ -32,7 +39,7 @@ fn once(card: Spellcard) -> Spellcard {
 
 /// A named card in the canon sense: announced one turn ahead, so the party can
 /// leave its cells or break it, then resting for two turns.
-fn declared(card: Spellcard) -> Spellcard {
+pub(crate) fn declared(card: Spellcard) -> Spellcard {
     Spellcard {
         cooldown: 3,
         declared: true,
@@ -229,6 +236,10 @@ pub fn attach_boss_phases(w: &mut World, phase_count: u32) {
         let max_hp = w.entities[&2].max_hp;
         w.boss_phases
             .insert(2, remilia_sdm_phases(max_hp, phase_count));
+    }
+    let yuyuko = w.entities.values().find(|e| e.class == YUYUKO);
+    if let Some((id, max_hp)) = yuyuko.map(|e| (e.id, e.max_hp)) {
+        w.boss_phases.insert(id, yuyuko_phases(max_hp));
     }
 }
 

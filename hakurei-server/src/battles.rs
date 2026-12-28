@@ -12,7 +12,7 @@ use kameo::message::Message;
 use tokio::sync::{OnceCell, watch};
 
 use crate::battle::{
-    Battle, BattleActor, BattleArgs, BattleError, Claim, Play, Restart, Seat, Seats,
+    Battle, BattleActor, BattleArgs, BattleError, Claim, Play, Restart, Seat, Seats, StoryStep,
 };
 use crate::battle_store::{BattleStore, StoreError};
 use crate::cluster::Cluster;
@@ -149,6 +149,11 @@ impl Battles {
 
     pub async fn seats(&self, id: u64) -> Result<BTreeMap<EntityId, Seat>, BattleError> {
         self.ask(id, Seats).await
+    }
+
+    /// The story step whose duel this battle is, if any.
+    pub async fn story_step(&self, id: u64) -> Result<Option<String>, BattleError> {
+        self.ask(id, StoryStep).await
     }
 
     pub async fn view(&self, id: u64) -> Result<BattleView, BattleError> {
@@ -330,12 +335,18 @@ mod tests {
     use super::*;
     use crate::locations::LocationStore;
     use crate::sheet::SheetStore;
+    use crate::story::StoryStore;
     use hakurei_core::world::REIMU;
     use hakurei_core::world::sim::kit_for_tier;
 
     #[tokio::test]
     async fn idle_battles_leave_memory_and_watched_ones_stay() {
-        let store = BattleStore::new(None, SheetStore::default(), LocationStore::default());
+        let store = BattleStore::new(
+            None,
+            SheetStore::default(),
+            StoryStore::default(),
+            LocationStore::default(),
+        );
         let battles = Battles::new(store, Duration::ZERO, Cluster::alone());
         let world = hakurei_content::find_scenario("skirmish").build().unwrap();
         let (battle, _) =
