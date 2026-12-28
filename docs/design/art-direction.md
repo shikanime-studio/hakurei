@@ -1,8 +1,8 @@
 # Art Direction
 
 How Hakurei looks and feels. The code is in `hakurei-app/src/theme.rs` (colours,
-type, buttons, cards), `people.rs`, `plants.rs`, `scenery.rs`, `zone_art.rs`,
-`ground.rs` (the land) and `danmaku.rs`.
+type, buttons, cards), `people.rs`, `plants.rs`, `buildings.rs`, `zone_art.rs`,
+`ground.rs` and `relief.rs` (the land) and `danmaku.rs`.
 
 ## Idea
 
