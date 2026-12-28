@@ -166,6 +166,11 @@ pub fn warning(world: &ProjectionWorld) -> Option<(String, u32)> {
             format!("{card} goes off when {name}'s next turn starts"),
             0x8a6a1f,
         )
+    } else if d.guard == 0 {
+        (
+            format!("{name} answers with {card}! Leave the marked cells: damage cannot break it"),
+            0xa3216a,
+        )
     } else {
         (
             format!(
@@ -175,6 +180,12 @@ pub fn warning(world: &ProjectionWorld) -> Option<(String, u32)> {
             0xa3216a,
         )
     })
+}
+
+/// What the party can still deal to a foe this round before she answers.
+pub fn counter_note(e: &EntityState) -> Option<String> {
+    (e.alive && e.counter_in > 0 && !is_player_faction(e.faction))
+        .then(|| format!("Answers in {} HP", e.counter_in))
 }
 
 pub fn side_color(e: &EntityState) -> u32 {
@@ -288,6 +299,21 @@ impl BattleScreen {
                     cx.notify();
                 }))
         });
+        let answers = world.entities.iter().filter_map(|e| {
+            let note = counter_note(e)?;
+            let name = character_name(e.class);
+            Some(
+                div()
+                    .ml_2()
+                    .px_3()
+                    .py_1()
+                    .rounded_sm()
+                    .bg(rgba(NIGHT << 8 | 0xd8))
+                    .text_xs()
+                    .child(theme::title(name).text_sm())
+                    .child(div().text_color(rgb(GOLD)).child(note)),
+            )
+        });
         let prompt = match (turn.active, turn.mine, &turn.armed) {
             _ if outcome(world.winner, &world.entities).is_some() => String::new(),
             (Some(e), true, _) if e.frozen => {
@@ -313,7 +339,14 @@ impl BattleScreen {
             .flex_col()
             .items_center()
             .gap_1()
-            .child(div().flex().items_start().gap_1().children(strip))
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap_1()
+                    .children(strip)
+                    .children(answers),
+            )
             .child({
                 let line = div().px_4().py_1().rounded_full().text_sm();
                 match warning(world).filter(|_| self.selected.is_none()) {
@@ -405,8 +438,13 @@ impl BattleScreen {
                     e.frozen
                         .then(|| note("Frozen: skips the next turn".into(), 0x2f6db3)),
                 )
+                .children(counter_note(e).map(|text| note(format!("{text} this round"), 0xa3216a)))
                 .children(declared.map(|(name, guard)| {
-                    let text = format!("Declared {name}. Breaks after {guard} more damage.");
+                    let text = if guard == 0 {
+                        format!("Answers with {name}. Damage cannot break it.")
+                    } else {
+                        format!("Declared {name}. Breaks after {guard} more damage.")
+                    };
                     note(text, 0xa3216a)
                 }))
                 .children(cards)

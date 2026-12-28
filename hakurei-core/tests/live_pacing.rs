@@ -221,3 +221,67 @@ fn reacting_to_declared_cards_decides_boss_fights() {
     assert!(dodging >= ignoring + 10);
     assert!(dodging < 100, "strong decks must still be able to lose");
 }
+
+/// The deck every player starts with won each of these fights by attacking
+/// alone, before bosses had counters.
+#[test]
+fn the_default_deck_has_to_answer_the_boss() {
+    let kits = |level| [REIMU, MARISA].map(|class| kit_for_tier(class, kit_tier_for_level(level)));
+    let bosses = [
+        "bamboo_forest",
+        "scarlet_devil_mansion",
+        "netherworld_steps",
+        "netherworld_boss",
+    ];
+    for scenario in bosses {
+        let hp_left = |party| -> u32 {
+            [5, 7, 9]
+                .iter()
+                .filter_map(|&level| play_with(scenario, level, kits(level), party))
+                .sum()
+        };
+        let (dodging, ignoring) = (hp_left(Party::Dodges), hp_left(Party::IgnoresMarks));
+        eprintln!("{scenario}: {dodging} HP left of 600 dodging, {ignoring} ignoring the marks");
+        assert!(dodging > ignoring, "{scenario} must reward dodging");
+    }
+}
+
+/// A player who takes one action per turn never hurts a boss enough for a
+/// counter, so counters change nothing for beginners.
+#[test]
+fn one_action_per_turn_sets_off_no_counter() {
+    for s in all_scenarios() {
+        for level in 1..=9 {
+            let mut w = s.build().unwrap();
+            apply_enemy_tier_scaling(&mut w, enemy_tier_for_level(level), s.name);
+            let (ap, mp) = milestone_budget_bonus(level);
+            for (id, class) in (0..).zip([REIMU, MARISA]) {
+                let mut kit = kit_for_tier(class, kit_tier_for_level(level));
+                kit.budgets = (kit.budgets.0 + ap, kit.budgets.1 + mp);
+                w.equip(id, kit);
+            }
+            for _ in 0..500 {
+                if w.is_over() {
+                    break;
+                }
+                let actor = w.active_entity;
+                w = if is_player_faction(w.entities[&actor].faction) {
+                    let command = ai::decide(&w, actor);
+                    let w = step(w, command).0;
+                    assert!(
+                        w.declared.iter().all(|d| d.guard.is_some()),
+                        "{} at level {level}",
+                        s.name
+                    );
+                    if w.is_over() {
+                        w
+                    } else {
+                        step(w, Command::EndTurn).0
+                    }
+                } else {
+                    ai::play_turn(w)
+                };
+            }
+        }
+    }
+}

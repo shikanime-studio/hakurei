@@ -126,7 +126,8 @@ const STEPS_TO_PLAY: &[(&str, &str)] = &[
     (
         "Dodge",
         "Pink cells are about to be hit by a declared card. Leave them, or hurt the caster enough \
-         to break the card.",
+         to break the card. A boss also answers with a card nothing breaks when she loses the HP \
+         shown beside the turn order in one round.",
     ),
     (
         "End turn",

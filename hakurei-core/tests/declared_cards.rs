@@ -2,7 +2,7 @@
 
 use hakurei_core::world::grid::{AoeShape, aoe_cells};
 use hakurei_core::world::sim::MAX_GRAZE;
-use hakurei_core::world::types::BossPhases;
+use hakurei_core::world::types::{BossPhases, Counter};
 use hakurei_core::world::{
     Command, Coord, EntityId, Event, FACTION_FOREST, FACTION_HAKUREI, FACTION_SDM, MARISA, REIMU,
     REMILIA, SpellEffect, Spellcard, World, ai, step,
@@ -140,6 +140,98 @@ fn freezing_the_caster_breaks_its_card() {
         vec![card(AoeShape::Single, SpellEffect::Freeze)];
     let (_, events) = cast(w, HERO, Coord::new(5, 9));
     assert!(events.contains(&Event::CardBroken { caster: BOSS }));
+}
+
+/// The hero's turn, against a boss who answers 20 damage in one round.
+fn against_a_counter() -> World {
+    let mut w = duel(card(AoeShape::Single, SpellEffect::Damage(1)));
+    w.entities.get_mut(&BOSS).unwrap().counter = Some(Counter {
+        card: Spellcard {
+            range: 0,
+            ..declared(AoeShape::Radius(1), 30)
+        },
+        hp: 20,
+    });
+    end_turn(w).0
+}
+
+#[test]
+fn heavy_damage_in_one_round_sets_off_a_counter() {
+    let boss = Coord::new(5, 9);
+    let (w, events) = cast(against_a_counter(), HERO, boss);
+    assert!(!events.contains(&Event::CounterDeclared { caster: BOSS }));
+    assert_eq!(w.entities[&BOSS].counter_in(), Some(10));
+    let (mut w, events) = cast(w, HERO, boss);
+    assert!(events.contains(&Event::CounterDeclared { caster: BOSS }));
+    assert_eq!(w.entities[&BOSS].counter_in(), None);
+    assert!(w.is_threatened(HERO, Coord::new(5, 5)), "aimed at the hero");
+
+    // Neither more damage nor a second trigger changes it.
+    w.entities.get_mut(&HERO).unwrap().ap = 30;
+    for _ in 0..3 {
+        w = cast(w, HERO, boss).0;
+    }
+    assert_eq!(w.declared.len(), 1);
+    let (w, events) = end_turn(w);
+    assert!(events.contains(&Event::CardUnleashed { caster: BOSS }));
+    assert_eq!(w.entities[&HERO].hp, 70);
+    assert_eq!(w.entities[&BOSS].counter_in(), Some(20), "a new round");
+}
+
+#[test]
+fn damage_spread_over_rounds_sets_off_no_counter() {
+    let mut w = against_a_counter();
+    for _ in 0..4 {
+        let (next, events) = cast(w, HERO, Coord::new(5, 9));
+        assert!(!events.contains(&Event::CounterDeclared { caster: BOSS }));
+        w = end_turn(end_turn(next).0).0;
+    }
+    assert_eq!(w.entities[&BOSS].hp, 60);
+}
+
+#[test]
+fn a_counter_replaces_a_declared_card_and_outlives_a_phase() {
+    let mut w = against_a_counter();
+    w.boss_phases.insert(
+        BOSS,
+        BossPhases {
+            hp_thresholds: vec![90, 80],
+            cards: vec![w.entities[&BOSS].spellcard_set.clone(); 2],
+            fired: 0,
+        },
+    );
+    // The first hit starts a phase, so only then does she hold a card.
+    w = cast(w, HERO, Coord::new(5, 9)).0;
+    let mut waiting = declared_on_hero().declared;
+    waiting[0].guard = Some(50);
+    w.declared = waiting;
+    w.boss_phases.get_mut(&BOSS).unwrap().hp_thresholds[1] = 70;
+    let (w, events) = cast(w, HERO, Coord::new(5, 9));
+    assert!(events.contains(&Event::CardBroken { caster: BOSS }));
+    assert_eq!(w.declared.len(), 1);
+    assert_eq!(w.declared[0].guard, None);
+
+    let mut w = w;
+    w.entities.get_mut(&HERO).unwrap().ap = 10;
+    let (w, events) = cast(w, HERO, Coord::new(5, 9));
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::PhaseChanged { .. }))
+    );
+    assert_eq!(w.declared.len(), 1, "a new phase does not break it");
+}
+
+#[test]
+fn freezing_the_caster_breaks_its_counter() {
+    let w = cast(against_a_counter(), HERO, Coord::new(5, 9)).0;
+    let mut w = cast(w, HERO, Coord::new(5, 9)).0;
+    let hero = w.entities.get_mut(&HERO).unwrap();
+    hero.ap = 10;
+    hero.spellcard_set = vec![card(AoeShape::Single, SpellEffect::Freeze)];
+    let (w, events) = cast(w, HERO, Coord::new(5, 9));
+    assert!(events.contains(&Event::CardBroken { caster: BOSS }));
+    assert!(w.declared.is_empty());
 }
 
 /// Reimu and Marisa belong to two factions but fight on one side.

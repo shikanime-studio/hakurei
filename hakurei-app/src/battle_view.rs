@@ -142,6 +142,12 @@ fn spell_between(
     };
     let card_name = |d: &DeclaredCard| d.card.as_ref().map(|c| c.name.clone());
     let by = |world: &ProjectionWorld, id| world.declared.iter().any(|d| d.caster == id);
+    // A counter replaces the card its caster had announced.
+    let known = |d: &DeclaredCard| {
+        old.declared
+            .iter()
+            .any(|o| (o.caster, o.guard == 0) == (d.caster, d.guard == 0))
+    };
     // An announced card goes off when its caster's next turn starts. One that
     // disappears in another turn was broken.
     let gone_off = |d: &&DeclaredCard| {
@@ -153,7 +159,7 @@ fn spell_between(
         return show(owner, card_name(d), cells, hits);
     }
     // Announcing a card only shows its name.
-    if let Some(d) = new.declared.iter().find(|d| !by(old, d.caster)) {
+    if let Some(d) = new.declared.iter().find(|d| !known(d)) {
         let owner = new.entities.iter().find(|e| e.id == d.caster)?;
         return show(owner, card_name(d), Vec::new(), Vec::new());
     }
@@ -1186,7 +1192,7 @@ impl BattleScreen {
 
 #[cfg(test)]
 mod tests {
-    use super::hud::{Forecast, forecast, warning};
+    use super::hud::{Forecast, counter_note, forecast, warning};
     use super::*;
     use hakurei_core::world::character::{CIRNO, MARISA, REIMU, REMILIA};
 
@@ -1404,6 +1410,38 @@ mod tests {
         );
         w.declared.remove(0);
         assert!(warning(&w).expect("a note").0.contains("Final Spark"));
+    }
+
+    #[test]
+    fn a_counter_is_announced_before_and_after_it_is_declared() {
+        let start = || {
+            let mut remilia = unit(1, REMILIA, 3, 4, 4);
+            remilia.counter_in = 12;
+            world(vec![unit(0, MARISA, 1, 0, 0), remilia])
+        };
+        let declared = |name: &str, guard| {
+            let mut w = start();
+            w.declared = vec![DeclaredCard {
+                caster: 1,
+                card: Some(SpellcardInfo {
+                    name: name.into(),
+                    ..Default::default()
+                }),
+                cells: Vec::new(),
+                guard,
+            }];
+            w
+        };
+        let note = |w: &ProjectionWorld| counter_note(&w.entities[1]);
+        assert_eq!(note(&start()).as_deref(), Some("Answers in 12 HP"));
+
+        let (gungnir, mut curse) = (declared("Gungnir", 12), declared("Curse", 0));
+        curse.entities[1].counter_in = 0;
+        assert_eq!(note(&curse), None);
+        assert!(warning(&curse).unwrap().0.contains("cannot break"));
+        let spell = spell_between(&gungnir, &curse, None).expect("the counter");
+        assert_eq!(spell.name.as_deref(), Some("Curse"));
+        assert!(spell_between(&curse, &curse, None).is_none());
     }
 
     #[test]
