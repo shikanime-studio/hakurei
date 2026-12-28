@@ -9,9 +9,7 @@ use hakurei_core::world::character::{ClassId, SpellEffect, Spellcard};
 use hakurei_core::world::grid::AoeShape;
 use hakurei_core::world::scenario::{Scenario, Spawn};
 use hakurei_core::world::types::KitSpec;
-use hakurei_core::world::{
-    CIRNO, FACTION_FOREST, FACTION_HAKUREI, FACTION_MOUNTAIN, MARISA, REIMU,
-};
+use hakurei_core::world::{CIRNO, FACTION_FOREST, FACTION_HAKUREI, FACTION_SDM, MARISA, REIMU};
 
 /// Hong Meiling — stable ClassId (next free slot after Remilia=3).
 pub const MEILING: ClassId = 4;
@@ -96,14 +94,14 @@ pub fn sdm_front_garden() -> Scenario {
             Spawn {
                 id: 2,
                 class: MEILING,
-                faction: FACTION_MOUNTAIN,
+                faction: FACTION_SDM,
                 pos: (9, 5),
                 hp_override: Some(80),
             },
             Spawn {
                 id: 3,
                 class: CIRNO,
-                faction: FACTION_MOUNTAIN,
+                faction: FACTION_SDM,
                 pos: (10, 7),
                 hp_override: Some(60),
             },
@@ -153,7 +151,7 @@ mod tests {
         w.spawn_entity_with_kit(
             2,
             MEILING,
-            FACTION_MOUNTAIN,
+            FACTION_SDM,
             Coord::new(9, 5),
             spawn_overrides()[&2].clone(),
         );

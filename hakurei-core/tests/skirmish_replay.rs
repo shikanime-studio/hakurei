@@ -2,7 +2,7 @@
 //! Reproduces the playtest's "skirmish resolves fast, real 2v2 fighting" check.
 
 use hakurei_core::world::{
-    Event, FACTION_FOREST, FACTION_HAKUREI, FACTION_MOUNTAIN, World, ai, step, step_end_turn,
+    Event, FACTION_FOREST, FACTION_HAKUREI, FACTION_UNALIGNED, World, ai, step, step_end_turn,
 };
 
 fn build_skirmish() -> World {
@@ -23,7 +23,7 @@ fn skirmish_resolves_with_real_teamfighting() {
         .iter()
         .filter(|&&f| f == FACTION_HAKUREI || f == FACTION_FOREST)
         .count();
-    let enemy = factions.iter().filter(|&&f| f == FACTION_MOUNTAIN).count();
+    let enemy = factions.iter().filter(|&&f| f == FACTION_UNALIGNED).count();
     assert_eq!(team, 2, "two allied (Hakurei+Forest) entities");
     assert_eq!(enemy, 2, "two Mountain enemies");
 

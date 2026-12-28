@@ -50,6 +50,11 @@ pub fn character_name(class: u32) -> &'static str {
         hakurei_content::MEILING => "Meiling",
         hakurei_content::YOUMU => "Youmu",
         hakurei_content::YUYUKO => "Yuyuko",
+        hakurei_content::MOMIJI => "Momiji",
+        hakurei_content::NITORI => "Nitori",
+        hakurei_content::YUUGI => "Yuugi",
+        hakurei_content::PARSEE => "Parsee",
+        hakurei_content::KOMACHI => "Komachi",
         _ => "Unknown",
     }
 }

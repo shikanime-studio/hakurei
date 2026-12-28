@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui::{IntoElement, ObjectFit, RenderImage, Styled, StyledImage, img};
-use hakurei_content::{MEILING, YOUMU, YUYUKO};
+use hakurei_content::{KOMACHI, MEILING, MOMIJI, NITORI, PARSEE, YOUMU, YUUGI, YUYUKO};
 use hakurei_core::world::character::{CIRNO, ClassId, MARISA, REIMU, REMILIA};
 use resvg::{tiny_skia, usvg};
 
@@ -22,7 +22,7 @@ macro_rules! svgs {
 
 const FIGURES: &[(&str, &str)] = svgs!("figures":
     "akyuu", "alice", "aya", "cirno", "fairy", "keine", "komachi", "marisa",
-    "meiling", "mokou", "nitori", "patchouli", "reimu", "remilia", "sakuya",
+    "meiling", "mokou", "momiji", "nitori", "parsee", "patchouli", "reimu", "remilia", "sakuya",
     "sanae", "satori", "youmu", "yuugi", "yuyuko",
 );
 
@@ -124,6 +124,11 @@ pub fn class_name(class: ClassId) -> Option<&'static str> {
         MEILING => Some("meiling"),
         YOUMU => Some("youmu"),
         YUYUKO => Some("yuyuko"),
+        MOMIJI => Some("momiji"),
+        NITORI => Some("nitori"),
+        YUUGI => Some("yuugi"),
+        PARSEE => Some("parsee"),
+        KOMACHI => Some("komachi"),
         _ => None,
     }
 }

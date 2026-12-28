@@ -96,6 +96,7 @@ three cards and adds 1 AP.
 | 1   | Forest of Magic       | Player, allied with Hakurei                |
 | 2   | Youkai Mountain       | AI                                         |
 | 3   | Scarlet Devil Mansion | Enemy, in `hakurei-content` scenarios only |
+| 4   | Unaligned             | Enemy, people on nobody's side             |
 
 Factions 0 and 1 fight as one alliance and are the only ones players command.
 The server plays every other faction.
