@@ -12,6 +12,16 @@ use crate::sheet::SheetStore;
 use crate::story::StoryStore;
 use hakurei_core::world::World;
 
+/// Who else than before is in a battle once it is saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Company<'a> {
+    Same,
+    /// This subject joins its creator, and is tied to it from now on.
+    Joins(&'a str),
+    /// This subject gives up, and the others play on.
+    Leaves(&'a str),
+}
+
 #[derive(Debug)]
 pub enum StoreError {
     /// The player is in another battle, or not where it starts.
@@ -131,6 +141,7 @@ impl BattleStore {
         battle: &Battle,
         start_changed: bool,
         results: BTreeMap<String, BattleOutcome>,
+        company: Company<'_>,
     ) -> Result<(), StoreError> {
         let Some(pool) = &self.pool else {
             for (subject, outcome) in &results {
@@ -153,7 +164,7 @@ impl BattleStore {
         .bind(revision as i64)
         .bind(Json(&battle.state))
         .bind(start_changed.then_some(Json(&battle.start)));
-        if results.is_empty() {
+        if results.is_empty() && company == Company::Same {
             // Nearly every save. Without a transaction it is one round trip.
             return match save.execute(pool).await?.rows_affected() {
                 0 => Err(StoreError::Conflict),
@@ -163,6 +174,18 @@ impl BattleStore {
         let mut tx = pool.begin().await?;
         if save.execute(&mut *tx).await?.rows_affected() == 0 {
             return Err(StoreError::Conflict);
+        }
+        match company {
+            Company::Same => {}
+            Company::Joins(subject) => {
+                let creator = &battle.state.creator;
+                if !LocationStore::join(&mut tx, subject, creator, id).await? {
+                    return Err(StoreError::Engaged);
+                }
+            }
+            Company::Leaves(subject) => {
+                LocationStore::release(&mut tx, subject, id, true).await?;
+            }
         }
         // Ordered by subject, so two battles that end together lock the rows
         // they share in the same order.
@@ -176,6 +199,20 @@ impl BattleStore {
         }
         tx.commit().await?;
         Ok(())
+    }
+
+    /// The state of a battle, if it waits for the group of its creator.
+    pub async fn waiting(&self, id: u64) -> Result<Option<BattleState>, StoreError> {
+        let Some(pool) = &self.pool else {
+            return Ok(None);
+        };
+        let state: Option<Json<BattleState>> = sqlx::query_scalar(
+            "SELECT state FROM battle WHERE id = $1 AND (state ->> 'waiting')::boolean",
+        )
+        .bind(id as i64)
+        .fetch_optional(pool)
+        .await?;
+        Ok(state.map(|Json(state)| state))
     }
 
     /// Which of these claims another server has replaced, or whose battle was

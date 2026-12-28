@@ -10,6 +10,8 @@ use tonic::{Request, Response, Status};
 
 use crate::accounts::AccountStore;
 use crate::auth;
+use crate::battles::Battles;
+use crate::cluster::{self, Cluster};
 use crate::locations::{LocationStore, Spot, Standing};
 use crate::world::overworld_service_server::OverworldService;
 use crate::world::{
@@ -17,11 +19,13 @@ use crate::world::{
     Occupant, WalkRequest,
 };
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct OverworldServiceImpl {
     pub locations: LocationStore,
     /// Who the others are. Their sign-in subjects stay on the server.
     pub accounts: AccountStore,
+    pub battles: Battles,
+    pub cluster: Cluster,
 }
 
 fn storage_failed(e: sqlx::Error) -> Status {
@@ -111,6 +115,20 @@ impl OverworldService for OverworldServiceImpl {
 
     async fn give_up(&self, request: Request<GiveUpRequest>) -> Result<Response<Location>, Status> {
         let subject = auth::require_subject(&request)?;
+        let standing = self.locations.load(&subject).await;
+        if let Some(battle) = standing.map_err(storage_failed)?.battle {
+            let shared = self.locations.is_shared(battle, &subject).await;
+            if shared.map_err(storage_failed)? {
+                if let Some(peer) = self.cluster.peer_for(battle, &request)? {
+                    let left = peer.overworld().give_up(cluster::forward(request)).await;
+                    return cluster::answer(left);
+                }
+                if self.battles.leave(battle, subject.clone()).await? {
+                    let there = self.locations.load(&subject).await;
+                    return Ok(Response::new(there.map_err(storage_failed)?.into()));
+                }
+            }
+        }
         let there = self.locations.give_up(&subject).await;
         Ok(Response::new(there.map_err(storage_failed)?.into()))
     }

@@ -22,13 +22,17 @@ use crate::auth;
 use crate::battle::Battle;
 use crate::battles::Battles;
 use crate::cluster::{self, Cluster};
+use crate::groups::GroupStore;
 use crate::locations::LocationStore;
+use crate::post::Post;
 use crate::sheet::{CharacterSheet, SheetStore};
 use crate::story::StoryStore;
 use crate::world::lobby_service_server::LobbyService;
+use crate::world::social_event::Event;
 use crate::world::{
     CharacterInfo, GetProgressRequest, GetProgressResponse, GetSessionRequest, GetSessionResponse,
-    ListCharactersRequest, ListCharactersResponse, SelectCharacterRequest, SelectCharacterResponse,
+    GroupChanged, ListCharactersRequest, ListCharactersResponse, SelectCharacterRequest,
+    SelectCharacterResponse, SocialEvent,
 };
 
 /// The playable roster the server advertises.
@@ -50,6 +54,41 @@ pub struct LobbyServiceImpl {
     /// The scenario for players who stand anywhere else. Without one, battles
     /// only start at encounters, so that towns are safe.
     pub practice_scenario: Option<String>,
+    pub groups: GroupStore,
+    pub post: Post,
+}
+
+impl LobbyServiceImpl {
+    /// The others of a player's group who could join them in a battle.
+    async fn free_company(&self, player: i64) -> Result<Vec<i64>, sqlx::Error> {
+        let mut free = Vec::new();
+        if !self.locations.knows_battles() {
+            return Ok(free);
+        }
+        let mut members = self.groups.members(player).await?;
+        members.retain(|member| *member != player);
+        for (subject, member) in self.accounts.by_number(&members).await? {
+            let here = self.locations.present(&subject).await?;
+            if here && self.locations.load(&subject).await?.battle.is_none() {
+                free.push(member.number);
+            }
+        }
+        Ok(free)
+    }
+
+    /// Let players look at their group, where they see the battle that waits
+    /// for them. Their clients also look now and then without this.
+    async fn call(&self, players: Vec<i64>) {
+        if players.is_empty() {
+            return;
+        }
+        let event = SocialEvent {
+            event: Some(Event::GroupChanged(GroupChanged {})),
+        };
+        if let Err(e) = self.post.send(players, &event).await {
+            tracing::warn!(error = %e, "the group was not called");
+        }
+    }
 }
 
 fn storage_failed(e: sqlx::Error) -> Status {
@@ -87,7 +126,7 @@ impl LobbyService for LobbyServiceImpl {
             }
             let seats = self.battles.seats(id).await?;
             let view = self.battles.view(id).await?;
-            let world = view.world.borrow();
+            let world = &view.state.borrow().world;
             taken = seats
                 .iter()
                 .filter(|(_, seat)| seat.picked && seat.subject != caller)
@@ -121,7 +160,8 @@ impl LobbyService for LobbyServiceImpl {
         }
         let req = request.into_inner();
         // The sheet, and the XP this battle will earn, need the account.
-        self.accounts
+        let player = self
+            .accounts
             .get_or_create(&subject)
             .await
             .map_err(storage_failed)?;
@@ -139,7 +179,7 @@ impl LobbyService for LobbyServiceImpl {
             Some(id) => {
                 let entity = self
                     .battles
-                    .claim(id, subject.clone(), req.class, kit)
+                    .claim(id, subject.clone(), player, req.class, kit)
                     .await?;
                 (entity, id)
             }
@@ -177,7 +217,20 @@ impl LobbyService for LobbyServiceImpl {
                 battle.state.story_step = story_duel
                     .and(current_step(finished.as_deref()))
                     .map(|s| s.id.to_string());
-                (entity, self.battles.create(battle, at).await?)
+                battle.state.introduce(&subject, &player);
+                let called = if req.with_group && at.is_some() {
+                    self.free_company(player.number)
+                        .await
+                        .map_err(storage_failed)?
+                } else {
+                    Vec::new()
+                };
+                if !called.is_empty() {
+                    battle.state.wait_for_group();
+                }
+                let id = self.battles.create(battle, at).await?;
+                self.call(called).await;
+                (entity, id)
             }
         };
         if let Some(build) = authored {

@@ -23,6 +23,7 @@ are in ADR-0007.
 | `CastSpellcard` | `caster`, `card_index`, `target` | `accepted`     | `caster`                          |
 | `EndTurn`       | `battle_id`                      | `accepted`     | the active entity                 |
 | `Reset`         | `battle_id`                      | empty          | a practice battle, as its creator |
+| `Begin` | `battle_id` | empty | a battle that waits, as its creator |
 
 - `accepted = false` means the rules rejected the command. The reason is not
   sent.
@@ -37,6 +38,10 @@ are in ADR-0007.
 - Any server answers for any battle. A `Subscribe` stream survives a battle
   moving between servers, and ends only if its own server stops.
 - `World.progress` is set by `GetState` only. `Subscribe` leaves it empty.
+- While `World.waiting` is set, the battle waits for its creator's group, and
+  commands are `FAILED_PRECONDITION`. `time_left_ms` counts down to the end of
+  the wait, or of the turn while another player waits for it.
+- `EntityState.player` names the player who commands a character.
 - `World.winner` stays unset for a draw, so a client cannot tell a draw from an
   unfinished battle by that field alone.
 
@@ -54,7 +59,10 @@ request it starts a private battle, the one of the encounter the caller stands
 at; elsewhere it fails with `FAILED_PRECONDITION`, unless the server sets
 `HAKUREI_SCENARIO`. With a `battle_id`, it takes a
 character over in that battle, and fails with `ALREADY_EXISTS` if another player
-picked it or `FAILED_PRECONDITION` if the battle has begun. A deck or build that
+picked it or `FAILED_PRECONDITION` if the battle has begun. At an encounter the
+caller must also be within 24 cells of the creator and in no other battle. With
+`with_group`, a new battle waits up to a minute for the others of the caller's
+group, who find it as `call` in `GetGroup`; it does not wait if none is free. A deck or build that
 the caller's level does not allow is `INVALID_ARGUMENT`.
 
 ## `OverworldService`
@@ -73,10 +81,10 @@ player for a minute after that player's own last `LookAround`.
 
 A player who starts a battle at an encounter is tied to it: `Location` names it in
 `battle_id`, and walks and new battles are refused until it ends or the
-player gives up, which deletes it. `Reset` is refused too: to fight again, they
-challenge the encounter again. A client that signs in subscribes to that battle again. Practice
-battles, and friends who join a battle, are not tied. Neither is anyone on a
-server without a database.
+player gives up. That deletes it, unless a friend plays on. `Reset` is refused too: to fight again, they
+challenge the encounter again. A client that signs in subscribes to that battle again. Friends who
+join it are tied to it in the same way. Practice battles tie nobody, and neither
+does a server without a database.
 
 The server itself brings players back to the shrine when they lose a battle.
 Clients see that in the next answer to `LookAround`.

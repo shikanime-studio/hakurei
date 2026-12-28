@@ -24,6 +24,11 @@ message World {
   repeated DeclaredCard declared = 10;
   // Lingering zones that hurt enemies of `owner` whose turn starts in them.
   repeated Glyph glyphs = 11;
+  // The battle waits for the group of its creator, and nobody can act yet.
+  bool waiting = 12;
+  // Until the wait or the turn is over, counted from when this was sent. Only
+  // set when somebody else waits for it.
+  optional uint32 time_left_ms = 13;
 }
 
 // A spellcard that goes off when its caster's next turn starts.
@@ -88,6 +93,8 @@ message EntityState {
   // has no counter, or has already declared it this round.
   SpellcardInfo counter = 18;
   uint32 counter_in = 19;
+  // Who commands it. Absent for the characters that the server plays.
+  Player player = 20;
 }
 
 // Spellcard capability exposed to clients so a policy can pick a castable card
@@ -177,7 +184,15 @@ service BattleService {
   rpc Subscribe(SubscribeRequest) returns (stream World);
   // Play the same battle again from its start. Only its creator may do this.
   rpc Reset(ResetRequest) returns (ResetResponse);
+  // Stop waiting for the group. Only its creator may do this.
+  rpc Begin(BeginRequest) returns (BeginResponse);
 }
+
+message BeginRequest {
+  uint64 battle_id = 20;
+}
+
+message BeginResponse {}
 
 // Identity-aware session + roster RPCs (issue #20). Complements the ownership
 // registry (#15): GetSession surfaces the caller's subject, ListCharacters
@@ -233,8 +248,12 @@ message SelectCharacterRequest {
   // Absent: start a private battle, the one of the encounter the caller stands
   // at. Set: take this
   // character over in a battle that another player started and that has not
-  // had its first turn yet.
+  // had its first turn yet. At an encounter the caller has to be within 24
+  // cells of that player, and is then tied to the battle like them.
   optional uint64 battle_id = 20;
+  // Let a new battle at an encounter wait up to a minute for the others of the
+  // caller's group. It does not wait if none of them is free to come.
+  bool with_group = 21;
 }
 
 message SelectCharacterResponse {
@@ -253,7 +272,8 @@ service OverworldService {
   // Walk to a cell of the land, at most 48 steps away.
   rpc Walk(WalkRequest) returns (Location);
   // Give up the battle the caller is in, which brings them to the shrine like
-  // a defeat. Without one, nothing changes.
+  // a defeat. Somebody who fights along plays on, and commands the caller's
+  // characters too. Without a battle, nothing changes.
   rpc GiveUp(GiveUpRequest) returns (Location);
   // Who else is within 24 cells, in any region (#87). Asking also shows the
   // caller to them, so clients repeat this while the world is on screen.
@@ -416,6 +436,15 @@ message GroupMember {
   // Where they are, and the battle they started. Absent while they are not in
   // the game.
   Location location = 3;
+  // Set while their battle waits for the group.
+  BattleCall call = 4;
+}
+
+// A battle that waits for somebody to join it with SelectCharacter.
+message BattleCall {
+  uint64 battle_id = 1;
+  string scenario = 2;
+  uint32 class = 3; // the character that is still free
 }
 
 message InviteRequest {
