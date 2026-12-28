@@ -100,6 +100,10 @@ Clients see that in the next answer to `LookAround`.
 | `Invite`           | Ask a player who is in the game, by name, to form a group                    |
 | `AnswerInvitation` | Join the group of a player who invited the caller, or decline                |
 | `LeaveGroup`       | Leave the group                                                              |
+| `GetFriends`       | Return the caller's friends, who asks to be one, and whom the caller asked   |
+| `AskFriend`        | Ask a player by name to be friends; agree if they asked first                |
+| `AcceptFriend`     | Agree to be friends with a player who asked                                  |
+| `RemoveFriend`     | End a friendship, turn somebody down, or stop asking them                    |
 | `Listen`           | Stream what reaches the caller from now on, on any server                    |
 
 Players know each other by number and name. The number never changes; a name is
@@ -115,6 +119,12 @@ A group has two members at most, because a battle has two player characters. It
 is saved, and survives a member who goes offline; it ends when only one is left.
 An invitation counts for a minute. `GroupChanged` says only that something is
 different: read `GetGroup` after it, and after each start of `Listen`.
+
+Friends see each other's level, whether they are in the game, in which region,
+and whether they are in a battle. Players who only asked see nothing. A player
+can have 100 friends, counting those they asked. `FriendsChanged` comes when the
+list changes, not when a friend enters or leaves the game: read `GetFriends` now
+and then for that.
 
 Events are not stored. A client that falls 64 events behind, or a fifth client of
 one player on the same server, loses its stream. When a stream ends, listen

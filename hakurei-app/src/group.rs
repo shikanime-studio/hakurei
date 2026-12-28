@@ -133,11 +133,8 @@ impl GroupPanel {
         let cell = at.and_then(|at| at.cell.as_ref());
         let who = (number(member), name(member).to_string());
         let cell = cell.map(|cell| Coord::new(cell.x, cell.y));
-        let color = if at.is_some() {
-            theme::TEXT
-        } else {
-            theme::MUTED
-        };
+        let here = at.is_some();
+        let color = if here { theme::TEXT } else { theme::MUTED };
         div()
             .id(("member", who.0 as usize))
             .px_2()
@@ -170,6 +167,7 @@ impl GroupPanel {
                     number: who.0,
                     name: who.1.clone().into(),
                     cell,
+                    here,
                     at: event.position(),
                 });
             }))

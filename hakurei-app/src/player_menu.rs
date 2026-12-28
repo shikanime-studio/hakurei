@@ -16,8 +16,10 @@ use crate::theme;
 pub struct Picked {
     pub number: u64,
     pub name: SharedString,
-    /// Where they stand, if they are in the game.
+    /// Where they stand, if that is known.
     pub cell: Option<Coord>,
+    /// Whether they are in the game.
+    pub here: bool,
     /// Where in the window the click was.
     pub at: Point<Pixels>,
 }
@@ -41,16 +43,33 @@ impl Shell {
                 .child(label)
         };
         let name = player.name.clone();
-        let whisper =
+        let whisper = player.here.then(|| {
             item("whisper", "Whisper").on_click(cx.listener(move |shell, _, window, cx| {
                 shell.picked = None;
+                shell.close_window(cx);
                 shell
                     .chat_view
                     .update(cx, |chat, cx| chat.whisper_to(&name, window, cx));
                 cx.notify();
-            }));
+            }))
+        });
         let name = player.name.to_string();
-        let can_invite = player.cell.is_some() && self.group_view.read(cx).has_room();
+        let number = player.number;
+        let known = self.friends_view.read(cx).knows(number);
+        let label = match known {
+            true => "Remove from friends",
+            false => "Ask to be friends",
+        };
+        let friend = item("friend", label).on_click(cx.listener(move |shell, _, _, cx| {
+            shell.picked = None;
+            let _ = shell.social_tx.send(match known {
+                true => SocialCommand::RemoveFriend(number),
+                false => SocialCommand::AskFriend(name.clone()),
+            });
+            cx.notify();
+        }));
+        let name = player.name.to_string();
+        let can_invite = player.here && self.group_view.read(cx).has_room();
         let invite = can_invite.then(|| {
             item("invite", "Invite to a group").on_click(cx.listener(move |shell, _, _, cx| {
                 shell.picked = None;
@@ -87,9 +106,10 @@ impl Shell {
                     .text_base()
                     .text_color(rgb(theme::GOLD)),
             )
-            .child(whisper)
+            .children(whisper)
             .children(invite)
             .children(walk)
+            .child(friend)
             .on_mouse_down_out(cx.listener(|shell, _, _, cx| {
                 shell.picked = None;
                 cx.notify();
