@@ -10,6 +10,7 @@ use tonic::{Request, Response, Status};
 
 use crate::accounts::{AccountStore, NameError, Player};
 use crate::auth;
+use crate::battles::Battles;
 use crate::cluster::{Cluster, PEER_TIMEOUT};
 use crate::groups::{GroupError, GroupStore, Refusal};
 use crate::locations::LocationStore;
@@ -19,9 +20,10 @@ use crate::world::say_request::To;
 use crate::world::social_event::Event;
 use crate::world::social_service_server::SocialService;
 use crate::world::{
-    self, AnswerInvitationRequest, ChatMessage, GetGroupRequest, GetProfileRequest, Group,
-    GroupChanged, GroupMember, InvitationDeclined, InviteRequest, InviteResponse,
-    LeaveGroupRequest, ListenRequest, RenameRequest, SayRequest, SayResponse, SocialEvent,
+    self, AnswerInvitationRequest, BattleCall, ChatMessage, GetGroupRequest, GetProfileRequest,
+    Group, GroupChanged, GroupMember, InvitationDeclined, InviteRequest, InviteResponse,
+    LeaveGroupRequest, ListenRequest, Location, RenameRequest, SayRequest, SayResponse,
+    SocialEvent,
 };
 
 /// Longest message, in characters.
@@ -37,6 +39,7 @@ pub struct SocialServiceImpl {
     pub locations: LocationStore,
     pub sheets: SheetStore,
     pub groups: GroupStore,
+    pub battles: Battles,
     pub post: Post,
     pub cluster: Cluster,
     pub patience: Patience,
@@ -149,19 +152,37 @@ impl SocialServiceImpl {
         Ok(Response::new(group))
     }
 
+    /// How to join a battle, if it waits for that.
+    async fn battle_call(&self, battle_id: u64) -> Option<BattleCall> {
+        // Without an answer, the player's client asks again.
+        let state = self.battles.waiting(battle_id).await.ok()??;
+        let (entity, _) = state.seats.iter().find(|(_, seat)| !seat.picked)?;
+        let class = state.world.entities.get(entity)?.class;
+        Some(BattleCall {
+            battle_id,
+            scenario: state.scenario,
+            class,
+        })
+    }
+
     async fn read_group(&self, player: i64) -> Result<Group, sqlx::Error> {
         let mut group = Group::default();
         let members = self.groups.members(player).await?;
         for (subject, player) in self.accounts.by_number(&members).await? {
-            let location = if self.locations.present(&subject).await? {
-                Some(self.locations.load(&subject).await?.into())
+            let standing = if self.locations.present(&subject).await? {
+                Some(self.locations.load(&subject).await?)
             } else {
                 None
+            };
+            let call = match standing.and_then(|standing| standing.battle) {
+                Some(battle) => self.battle_call(battle).await,
+                None => None,
             };
             group.members.push(GroupMember {
                 player: Some(player.into()),
                 level: self.sheets.load(&subject).await?.level,
-                location,
+                location: standing.map(Location::from),
+                call,
             });
         }
         let hosts = self.groups.invitations(player).await?;

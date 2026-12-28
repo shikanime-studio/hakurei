@@ -1,7 +1,7 @@
 //! What lies around the board: turn order, the acting character with their
 //! hand, whoever the player points at, the log, and the dialogs.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
@@ -15,7 +15,7 @@ use hakurei_core::world::character::{
 use hakurei_core::world::grid::AoeShape;
 
 use super::{
-    BattleScreen, HandCard, Outcome, Spell, Turn, figure, hand_card, hp_bar, outcome, turns,
+    BattleScreen, HandCard, Outcome, Spell, Turn, figure, friend, hand_card, hp_bar, outcome, turns,
 };
 use crate::char_select::character_name;
 use crate::deck::{aoe_label, effect_label};
@@ -316,6 +316,7 @@ impl BattleScreen {
         });
         let prompt = match (turn.active, turn.mine, &turn.armed) {
             _ if outcome(world.winner, &world.entities).is_some() => String::new(),
+            _ if world.waiting => "Your group can still join this duel".into(),
             (Some(e), true, _) if e.frozen => {
                 format!("{} is frozen. End the turn.", character_name(e.class))
             }
@@ -329,8 +330,16 @@ impl BattleScreen {
                 "{}'s turn: click a blue cell to move, or pick a card",
                 character_name(e.class)
             ),
-            (Some(e), false, _) => format!("{} is acting…", character_name(e.class)),
+            (Some(e), false, _) => match friend(e, self.me) {
+                Some(name) => format!("{name} plays {}…", character_name(e.class)),
+                None => format!("{} is acting…", character_name(e.class)),
+            },
             (None, ..) => String::new(),
+        };
+        let left = world.ends_at.map(|end| end.duration_since(Instant::now()));
+        let prompt = match left {
+            Some(left) if !prompt.is_empty() => format!("{prompt} ({} s)", left.as_secs()),
+            _ => prompt,
         };
         div()
             .h(px(TOP_H))
@@ -422,7 +431,11 @@ impl BattleScreen {
                         .justify_between()
                         .child(theme::title(character_name(e.class)).text_lg())
                         .child(note(
-                            if ours { "Your side" } else { "Opponent" }.into(),
+                            match friend(e, self.me) {
+                                Some(name) => name.into(),
+                                None if ours => "Your side".into(),
+                                None => "Opponent".into(),
+                            },
                             if ours { 0x2f6db3 } else { theme::VERMILION },
                         )),
                 )
@@ -498,6 +511,7 @@ impl BattleScreen {
         let hand = turn.hand.iter().enumerate();
         let hand: Vec<_> = hand.map(|(i, card)| self.card(i, card, e, cx)).collect();
         let can_end = turn.mine && !self.is_ending_turn();
+        let waiting = self.world.as_ref().is_some_and(|w| w.waiting);
         let who = div()
             .flex()
             .items_center()
@@ -533,7 +547,9 @@ impl BattleScreen {
             .items_center()
             .gap_2()
             .child(
-                if can_end {
+                if waiting {
+                    theme::primary("end-turn", "Start now")
+                } else if can_end {
                     theme::primary("end-turn", "End turn")
                 } else {
                     theme::primary_disabled("end-turn", "End turn")
@@ -541,7 +557,9 @@ impl BattleScreen {
                 .w_full()
                 .px_2()
                 .on_click(cx.listener(move |b, _, _, cx| {
-                    if can_end {
+                    if waiting {
+                        b.begin();
+                    } else if can_end {
                         b.end_turn(cx);
                     }
                 })),

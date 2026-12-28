@@ -4,15 +4,17 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use hakurei_core::world::Command;
 use hakurei_core::world::types::{EntityId, KitSpec};
-use hakurei_core::world::{Command, World};
 use kameo::actor::{ActorRef, Spawn as _};
 use kameo::error::SendError;
 use kameo::message::Message;
 use tokio::sync::{OnceCell, watch};
 
+use crate::accounts::Player;
 use crate::battle::{
-    Battle, BattleActor, BattleArgs, BattleError, Claim, Play, Restart, Seat, Seats, StoryStep,
+    Battle, BattleActor, BattleArgs, BattleError, BattleState, Begin, Claim, Leave, Play, Restart,
+    Seat, Seats, StoryStep,
 };
 use crate::battle_store::{BattleStore, StoreError};
 use crate::cluster::Cluster;
@@ -26,16 +28,16 @@ const SWEEP_EVERY: Duration = Duration::from_secs(60);
 #[derive(Clone)]
 struct Running {
     actor: ActorRef<BattleActor>,
-    view: watch::Receiver<Arc<World>>,
+    view: watch::Receiver<Arc<BattleState>>,
     last_used: Arc<Mutex<Instant>>,
     /// The claim this server made when it loaded the battle.
     claim: i64,
 }
 
-/// A live view of a battle: its current world, then every saved change. While
+/// A live view of a battle: its current state, then every saved change. While
 /// it is held, the battle stays in memory.
 pub struct BattleView {
-    pub world: watch::Receiver<Arc<World>>,
+    pub state: watch::Receiver<Arc<BattleState>>,
     _in_use: Arc<Mutex<Instant>>,
 }
 
@@ -127,11 +129,13 @@ impl Battles {
         &self,
         id: u64,
         subject: String,
+        player: Player,
         class: u32,
         kit: KitSpec,
     ) -> Result<EntityId, BattleError> {
         let claim = Claim {
             subject,
+            player,
             class,
             kit,
         };
@@ -147,6 +151,22 @@ impl Battles {
         self.ask(id, Restart { subject, losses }).await
     }
 
+    /// Start a battle that waits for its creator's group.
+    pub async fn begin(&self, id: u64, subject: String) -> Result<(), BattleError> {
+        self.ask(id, Begin { subject }).await
+    }
+
+    /// Take a player out of a battle that others play on. False if nobody
+    /// else does.
+    pub async fn leave(&self, id: u64, subject: String) -> Result<bool, BattleError> {
+        self.ask(id, Leave { subject }).await
+    }
+
+    /// The state of a battle that waits for its creator's group.
+    pub async fn waiting(&self, id: u64) -> Result<Option<BattleState>, BattleError> {
+        self.inner.store.waiting(id).await.map_err(store_failed)
+    }
+
     pub async fn seats(&self, id: u64) -> Result<BTreeMap<EntityId, Seat>, BattleError> {
         self.ask(id, Seats).await
     }
@@ -159,7 +179,7 @@ impl Battles {
     pub async fn view(&self, id: u64) -> Result<BattleView, BattleError> {
         let running = self.running(id).await?;
         Ok(BattleView {
-            world: running.view,
+            state: running.view,
             _in_use: running.last_used,
         })
     }
@@ -240,7 +260,7 @@ impl Battles {
     }
 
     fn start(&self, id: u64, battle: Battle, revision: u64, claim: i64) -> Running {
-        let (publish, view) = watch::channel(Arc::new(battle.state.world.clone()));
+        let (publish, view) = watch::channel(Arc::new(battle.state.clone()));
         let actor = BattleActor::spawn(BattleArgs {
             id,
             battle,
@@ -366,7 +386,7 @@ mod tests {
         ));
         let played = battles.play(watched, "a".into(), Command::EndTurn).await;
         assert_eq!(played, Ok(true));
-        assert_eq!(view.world.borrow().tick, 1);
+        assert_eq!(view.state.borrow().world.tick, 1);
         drop(view);
         battles.unload_all().await;
         assert_eq!(battles.in_memory(), 0);

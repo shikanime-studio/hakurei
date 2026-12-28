@@ -7,10 +7,14 @@ use crate::auth::Session;
 use crate::auth_screen::AuthScreen;
 use crate::battle_view::BattleScreen;
 use crate::char_select::CharSelect;
+use crate::chat::Chat;
 use crate::config::AppConfig;
 use crate::deck::{DeckChoice, DeckScreen};
+use crate::group::{GroupPanel, Joining};
 use crate::net::{Command, Join, JoinRequest, ProjectionUpdate};
+use crate::player_menu::Picked;
 use crate::prelude::Prelude;
+use crate::social_link::{SocialCommand, SocialUpdate};
 use crate::story_view::{StoryView, goal_panel};
 use crate::theme;
 use crate::windows::{BAR, Window};
@@ -18,8 +22,8 @@ use crate::world_link::{WorldCommand, WorldUpdate};
 use crate::zone_map::ZoneMap;
 
 use gpui::{
-    Context, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Render,
-    StatefulInteractiveElement, Styled,
+    Context, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
+    Render, StatefulInteractiveElement, Styled,
 };
 use hakurei_content::{Place, PlaceKind};
 
@@ -77,6 +81,13 @@ pub struct Shell {
     pub zone_view: gpui::Entity<ZoneMap>,
     /// The goal in the world, and the dialogue over any screen.
     pub story_view: gpui::Entity<StoryView>,
+    pub chat_view: gpui::Entity<Chat>,
+    pub group_view: gpui::Entity<GroupPanel>,
+    /// The player whose menu is open.
+    pub picked: Option<Picked>,
+    /// The battle of a friend that the player declares their deck for.
+    pub friend: Option<u64>,
+    pub social_tx: mpsc::UnboundedSender<SocialCommand>,
     pub auth_view: gpui::Entity<AuthScreen>,
     /// Last login outcome error (shown on the login screen).
     pub login_error: Option<String>,
@@ -152,7 +163,12 @@ impl Shell {
         crate::config::save(&self.config);
     }
 
-    fn key_pressed(&mut self, event: &KeyDownEvent, window: &gpui::Window, cx: &mut Context<Self>) {
+    fn key_pressed(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
         let held = event.keystroke.modifiers;
         // Whoever types into a field has the focus instead.
         if !self.focus.is_focused(window) || held.control || held.alt || held.platform {
@@ -163,6 +179,10 @@ impl Shell {
             if matches!(key, "space" | "enter") {
                 self.story_view.update(cx, |story, cx| story.go_on(cx));
             }
+            return;
+        }
+        if key == "escape" && self.picked.take().is_some() {
+            cx.notify();
             return;
         }
         if key == "escape" && self.window.is_some() {
@@ -194,6 +214,12 @@ impl Shell {
             _ => false,
         };
         if used {
+            return;
+        }
+        if key == "enter" && matches!(self.screen, Screen::World | Screen::Battle) {
+            window.focus(&self.chat_view.focus_handle(cx));
+            cx.stop_propagation();
+            cx.notify();
             return;
         }
         if let Some(entry) = BAR.iter().find(|e| e.key == key)
@@ -275,6 +301,7 @@ impl Shell {
     fn enter_battle(&mut self, scenario: &'static str, join: Join, cx: &mut Context<Self>) {
         self.scenario = scenario;
         self.close_window(cx);
+        self.picked = None;
         self.giving_up = GivingUp::No;
         self.battle_view.update(cx, |b, _| {
             b.open(scenario);
@@ -300,6 +327,23 @@ impl Shell {
         cx.notify();
     }
 
+    pub fn social_changed(&mut self, update: SocialUpdate, cx: &mut Context<Self>) {
+        if let SocialUpdate::Me(me) = &update {
+            let number = me.number;
+            self.battle_view.update(cx, |b, _| b.set_me(number));
+        }
+        let news = self.group_view.update(cx, |group, cx| {
+            cx.notify();
+            group.apply(&update)
+        });
+        self.chat_view.update(cx, |chat, cx| {
+            chat.apply(update, cx);
+            for text in news {
+                chat.note(text, cx);
+            }
+        });
+    }
+
     pub fn story_changed(&mut self, finished: Option<String>, cx: &mut Context<Self>) {
         let goal = self.story_view.update(cx, |s, cx| {
             s.progress(finished, cx);
@@ -323,7 +367,29 @@ impl Shell {
                 return;
             }
         };
-        self.declare_for(scenario, cx);
+        self.friend = None;
+        self.declare_for(scenario, self.class, cx);
+    }
+
+    /// The player answers a friend who waits for them in a battle.
+    pub fn join_friend(&mut self, joining: Joining, cx: &mut Context<Self>) {
+        if self.screen != Screen::World {
+            return;
+        }
+        let far = joining
+            .cell
+            .filter(|cell| !self.zone_view.read(cx).sees(*cell));
+        if let Some(cell) = far {
+            let why = format!("{} is far away. Join when you are there.", joining.name);
+            self.zone_view.update(cx, |z, _| {
+                z.walk_up_to(cell);
+                z.notify(why);
+            });
+            return;
+        }
+        let scenario = hakurei_content::find_scenario(&joining.battle.scenario).name;
+        self.friend = Some(joining.battle.battle_id);
+        self.declare_for(scenario, joining.battle.class, cx);
     }
 
     /// The player finished a battle and challenges whoever is there now: a duel
@@ -335,11 +401,12 @@ impl Shell {
         }
     }
 
-    fn declare_for(&mut self, scenario: &'static str, cx: &mut Context<Self>) {
+    fn declare_for(&mut self, scenario: &'static str, class: u32, cx: &mut Context<Self>) {
         self.scenario = scenario;
         self.join_error = None;
         self.close_window(cx);
-        let (class, level) = (self.class, self.level);
+        self.picked = None;
+        let level = self.level;
         self.deck_view.update(cx, |d, _| {
             d.set_class(class, level);
             d.set_scenario(Some(scenario));
@@ -353,9 +420,11 @@ impl Shell {
             class: choice.class,
             declared_cards: choice.declared_cards,
             spell_points: choice.spell_points,
+            friend: self.friend,
         };
         self.enter_battle(self.scenario, Join::New(join), cx);
-        if self.story_view.update(cx, |s, cx| s.open_duel(cx)) {
+        // A friend's duel is not the player's own story.
+        if self.friend.is_none() && self.story_view.update(cx, |s, cx| s.open_duel(cx)) {
             // The story has its own dialogue for this duel.
             self.battle_view.update(cx, |b, _| b.intro = None);
         }
@@ -411,6 +480,9 @@ impl Render for Shell {
         if window.focused(cx).is_none() {
             window.focus(&self.focus);
         }
+        let fighting = self.screen == Screen::Battle;
+        self.chat_view
+            .update(cx, |chat, _| chat.set_small(fighting));
         let body: gpui::AnyElement = match self.screen {
             Screen::Login => gpui::div()
                 .size_full()
@@ -440,7 +512,18 @@ impl Render for Shell {
                     // The land goes on past the edge of the screen.
                     .overflow_hidden()
                     .child(self.zone_view.clone())
-                    .child(self.player_frame(cx))
+                    .child(
+                        gpui::div()
+                            .absolute()
+                            .top_4()
+                            .left_4()
+                            .w(gpui::px(220.0))
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .child(self.player_frame(cx))
+                            .child(self.group_view.clone()),
+                    )
                     .child(
                         gpui::div()
                             .absolute()
@@ -452,6 +535,13 @@ impl Render for Shell {
                             .gap_2()
                             .child(map)
                             .children(goal_panel(self.story_view.read(cx))),
+                    )
+                    .child(
+                        gpui::div()
+                            .absolute()
+                            .left_4()
+                            .bottom_4()
+                            .child(self.chat_view.clone()),
                     )
                     .child(self.menu_bar(cx))
                     .into_any_element()
@@ -482,6 +572,14 @@ impl Render for Shell {
                 .size_full()
                 .relative()
                 .child(self.battle_view.clone())
+                .child(
+                    // Above the hand of cards.
+                    gpui::div()
+                        .absolute()
+                        .left_4()
+                        .bottom(gpui::px(164.0))
+                        .child(self.chat_view.clone()),
+                )
                 .child(
                     theme::secondary("battle-menu", "Menu")
                         .occlude()
@@ -517,6 +615,7 @@ impl Render for Shell {
             .text_color(gpui::rgb(theme::TEXT))
             .child(body)
             .children(self.open_window(cx))
+            .children(self.player_menu(cx))
             .child(self.story_view.clone())
     }
 }

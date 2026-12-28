@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use hakurei_core::progression::{BattleOutcome, Outcome};
 use hakurei_core::world::character::{ClassId, is_player_faction};
@@ -19,12 +19,26 @@ use kameo::messages;
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
-use crate::battle_store::{BattleStore, StoreError};
+use crate::accounts::Player;
+use crate::battle_store::{BattleStore, Company, StoreError};
 use crate::lobby::seed_world;
 use crate::obs;
 
 /// How long the actor waits before it repeats a server turn it could not save.
 const RETRY_DELAY: Duration = Duration::from_secs(1);
+/// How long a battle waits for the group of its creator.
+const WAIT_LIMIT: Duration = Duration::from_secs(60);
+/// How long a turn may take while another player waits for it, and how long once
+/// its player has let one pass without doing anything.
+const TURN_LIMIT: Duration = Duration::from_secs(60);
+const ABSENT_LIMIT: Duration = Duration::from_secs(10);
+
+/// Milliseconds since 1970, which mean the same after the battle has moved to
+/// another server.
+fn unix_ms() -> u64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    now.map_or(0, |since| since.as_millis() as u64)
+}
 
 /// Who commands a player character.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,6 +47,13 @@ pub struct Seat {
     /// Whether the subject chose this character. The creator also commands the
     /// characters nobody chose, until another player takes one over.
     pub picked: bool,
+    /// How others see the subject. Unknown for battles saved before it was
+    /// recorded.
+    #[serde(default)]
+    pub player: Option<Player>,
+    /// Whether the last turn passed without a command.
+    #[serde(default)]
+    pub absent: bool,
 }
 
 /// Everything about a battle that changes while it is played. Entities without
@@ -55,6 +76,13 @@ pub struct BattleState {
     /// Unknown for battles saved before it was recorded.
     #[serde(default)]
     pub level: Option<u32>,
+    /// Whether the battle waits for the creator's group. Nobody can act yet.
+    #[serde(default)]
+    pub waiting: bool,
+    /// When the wait or the turn ends by itself, as `unix_ms`. Only set when
+    /// somebody else waits for it.
+    #[serde(default)]
+    pub deadline: Option<u64>,
 }
 
 /// A battle with the world it started from.
@@ -83,6 +111,8 @@ impl Battle {
                 let seat = Seat {
                     subject: creator.to_string(),
                     picked: false,
+                    player: None,
+                    absent: false,
                 };
                 (e.id, seat)
             })
@@ -97,6 +127,8 @@ impl Battle {
                 seats,
                 world,
                 level: None,
+                waiting: false,
+                deadline: None,
             },
         };
         let entity = battle.claim(creator, class, kit)?;
@@ -125,9 +157,16 @@ impl Battle {
         *seat = Seat {
             subject: subject.to_string(),
             picked: true,
+            player: None,
+            absent: false,
         };
         state.world.equip(entity, kit);
         self.start = state.world.clone();
+        if state.is_shared() {
+            // The one it waited for is here.
+            state.waiting = false;
+            state.time_turn();
+        }
         Ok(entity)
     }
 
@@ -148,6 +187,68 @@ impl Battle {
 }
 
 impl BattleState {
+    /// Note how others see `subject`.
+    pub fn introduce(&mut self, subject: &str, player: &Player) {
+        for seat in self.seats.values_mut().filter(|s| s.subject == subject) {
+            seat.player = Some(player.clone());
+        }
+    }
+
+    /// Hold the first turn back until somebody joins, for a while.
+    pub fn wait_for_group(&mut self) {
+        self.waiting = true;
+        self.deadline = Some(unix_ms() + WAIT_LIMIT.as_millis() as u64);
+    }
+
+    /// Whether more than one player plays.
+    fn is_shared(&self) -> bool {
+        let mut subjects = self.seats.values().map(|seat| &seat.subject);
+        let first = subjects.next();
+        subjects.any(|subject| Some(subject) != first)
+    }
+
+    /// Give the turn that begins its time. Practice takes as long as it likes:
+    /// an agent may think for minutes.
+    fn time_turn(&mut self) {
+        let timed = self.encounter && self.is_shared() && !self.world.is_over();
+        let seat = self.seats.get(&self.world.active_entity);
+        let seat = seat.filter(|_| timed && !self.server_acts());
+        self.deadline = seat.map(|seat| {
+            let limit = if seat.absent {
+                ABSENT_LIMIT
+            } else {
+                TURN_LIMIT
+            };
+            unix_ms() + limit.as_millis() as u64
+        });
+    }
+
+    /// How long until the wait or the turn ends by itself.
+    pub fn time_left(&self) -> Option<Duration> {
+        let deadline = self.deadline?;
+        Some(Duration::from_millis(deadline.saturating_sub(unix_ms())))
+    }
+
+    /// Hand the characters of `subject` to another player. False if there is
+    /// none.
+    fn leave(&mut self, subject: &str) -> bool {
+        let heir = self.seats.values().find(|seat| seat.subject != subject);
+        let Some(heir) = heir.cloned() else {
+            return false;
+        };
+        for seat in self.seats.values_mut().filter(|s| s.subject == subject) {
+            *seat = Seat {
+                picked: false,
+                ..heir.clone()
+            };
+        }
+        if self.creator == subject {
+            self.creator = heir.subject;
+        }
+        self.time_turn();
+        true
+    }
+
     fn commands(&self, subject: &str, entity: EntityId) -> bool {
         self.seats
             .get(&entity)
@@ -159,7 +260,7 @@ impl BattleState {
     fn server_acts(&self) -> bool {
         let active = self.world.active_entity;
         let alive = self.world.entities.get(&active).is_some_and(|e| e.alive);
-        !self.world.is_over() && !(alive && self.seats.contains_key(&active))
+        !self.waiting && !self.world.is_over() && !(alive && self.seats.contains_key(&active))
     }
 
     /// How a finished battle ended for each player in it, ordered by subject.
@@ -189,6 +290,10 @@ pub enum BattleError {
     NoSuchCharacter(ClassId),
     CharacterTaken(ClassId),
     AlreadyStarted,
+    /// The battle waits for the group.
+    Waiting,
+    /// The player is too far from the one they want to join, or in a battle.
+    TooFar,
     /// The player left, or started another battle, at the same moment.
     Engaged,
     NoRestart,
@@ -203,12 +308,14 @@ impl std::fmt::Display for BattleError {
         match self {
             Self::NotFound(id) => write!(f, "battle {id} not found"),
             Self::NotYourCharacter(e) => write!(f, "entity {e} is not under your command"),
-            Self::NotYourBattle => write!(f, "only the player who started a battle may restart it"),
+            Self::NotYourBattle => write!(f, "only the player who started a battle may do that"),
             Self::NoSuchCharacter(c) => write!(f, "no character of class {c} in this battle"),
             Self::CharacterTaken(c) => {
                 write!(f, "character class {c} already claimed by another player")
             }
             Self::AlreadyStarted => write!(f, "the battle has already started"),
+            Self::Waiting => write!(f, "the battle waits for the group"),
+            Self::TooFar => write!(f, "you are too far away, or in another battle"),
             Self::Engaged => write!(f, "you are not at the encounter any more"),
             Self::NoRestart => write!(f, "challenge the encounter again instead"),
             Self::Moved => write!(f, "the battle moved to another server, try again"),
@@ -228,9 +335,11 @@ impl From<BattleError> for tonic::Status {
                 Self::permission_denied(message)
             }
             BattleError::CharacterTaken(_) => Self::already_exists(message),
-            BattleError::AlreadyStarted | BattleError::Engaged | BattleError::NoRestart => {
-                Self::failed_precondition(message)
-            }
+            BattleError::AlreadyStarted
+            | BattleError::Waiting
+            | BattleError::TooFar
+            | BattleError::Engaged
+            | BattleError::NoRestart => Self::failed_precondition(message),
             BattleError::Moved | BattleError::Unavailable(_) => Self::unavailable(message),
         }
     }
@@ -243,8 +352,8 @@ pub struct BattleArgs {
     pub store: BattleStore,
     /// Pause before the server plays a turn, so a player can follow it.
     pub ai_pace: Duration,
-    /// Where the actor publishes each saved world.
-    pub view: watch::Sender<Arc<World>>,
+    /// Where the actor publishes each saved state.
+    pub view: watch::Sender<Arc<BattleState>>,
 }
 
 pub struct BattleActor {
@@ -263,6 +372,7 @@ impl kameo::Actor for BattleActor {
         };
         // A battle loaded in the middle of a server turn has to continue.
         actor.schedule_server_turn(actor.args.ai_pace);
+        actor.schedule_deadline(Duration::ZERO);
         Ok(actor)
     }
 }
@@ -281,11 +391,15 @@ impl BattleActor {
         if !state.commands(&subject, entity) {
             return Err(BattleError::NotYourCharacter(entity));
         }
+        if state.waiting {
+            return Err(BattleError::Waiting);
+        }
+        let turn_ends = command == Command::EndTurn;
         let (world, events) = step(state.world.clone(), command);
         if events == [Event::Rejected] {
             return Ok(false);
         }
-        self.commit(world).await?;
+        self.commit(world, turn_ends, false).await?;
         Ok(true)
     }
 
@@ -294,13 +408,68 @@ impl BattleActor {
     pub async fn claim(
         &mut self,
         subject: String,
+        player: Player,
         class: ClassId,
         kit: KitSpec,
     ) -> Result<EntityId, BattleError> {
         let mut next = self.args.battle.clone();
+        let new = next.state.seats.values().all(|s| s.subject != subject);
         let entity = next.claim(&subject, class, kit)?;
-        self.save(next, true).await?;
+        next.state.introduce(&subject, &player);
+        let company = if new && next.state.encounter {
+            Company::Joins(&subject)
+        } else {
+            Company::Same
+        };
+        self.save(next, true, company).await?;
         Ok(entity)
+    }
+
+    /// Stop waiting for the creator's group.
+    #[message(derive(Clone))]
+    pub async fn begin(&mut self, subject: String) -> Result<(), BattleError> {
+        if self.args.battle.state.creator != subject {
+            return Err(BattleError::NotYourBattle);
+        }
+        if !self.args.battle.state.waiting {
+            return Ok(());
+        }
+        self.stop_waiting().await
+    }
+
+    /// Take a player out of a battle that others play on. False if nobody
+    /// else plays, or it is over. Then nothing changes.
+    #[message(derive(Clone))]
+    pub async fn leave(&mut self, subject: String) -> Result<bool, BattleError> {
+        let mut next = self.args.battle.clone();
+        if next.state.world.is_over() || !next.state.leave(&subject) {
+            return Ok(false);
+        }
+        self.save(next, false, Company::Leaves(&subject)).await?;
+        Ok(true)
+    }
+
+    /// The wait or the turn has taken too long.
+    #[message]
+    pub async fn time_up(&mut self, deadline: u64) {
+        let state = &self.args.battle.state;
+        if state.deadline != Some(deadline) || state.world.is_over() {
+            return;
+        }
+        let done = if state.waiting {
+            self.stop_waiting().await
+        } else {
+            let (world, _) = step(state.world.clone(), Command::EndTurn);
+            self.commit(world, true, true).await
+        };
+        match done {
+            // The new owner has a timer of its own.
+            Ok(()) | Err(BattleError::Moved) => {}
+            Err(e) => {
+                tracing::warn!(battle = self.args.id, error = %e, "time limit not saved; will retry");
+                self.schedule_deadline(RETRY_DELAY);
+            }
+        }
     }
 
     /// Play a practice battle again from its start.
@@ -318,7 +487,7 @@ impl BattleActor {
         }
         let mut next = self.args.battle.clone();
         next.restart(&losses);
-        self.save(next, true).await
+        self.save(next, true, Company::Same).await
     }
 
     #[message(derive(Clone))]
@@ -338,7 +507,8 @@ impl BattleActor {
         if revision != self.args.revision || !state.server_acts() {
             return;
         }
-        match self.commit(ai::play_turn(state.world.clone())).await {
+        let world = ai::play_turn(state.world.clone());
+        match self.commit(world, true, false).await {
             // The new owner plays it.
             Ok(()) | Err(BattleError::Moved) => {}
             Err(e) => {
@@ -350,15 +520,42 @@ impl BattleActor {
 }
 
 impl BattleActor {
-    async fn commit(&mut self, world: World) -> Result<(), BattleError> {
+    /// Go on with `world`. `turn_ends` tells that a turn is over, and `absent`
+    /// that its player let it pass.
+    async fn commit(
+        &mut self,
+        world: World,
+        turn_ends: bool,
+        absent: bool,
+    ) -> Result<(), BattleError> {
         let mut next = self.args.battle.clone();
-        next.state.world = world;
-        self.save(next, false).await
+        let state = &mut next.state;
+        let active = state.world.active_entity;
+        if let Some(seat) = state.seats.get_mut(&active) {
+            seat.absent = absent;
+        }
+        state.world = world;
+        if turn_ends || state.world.active_entity != active || state.world.is_over() {
+            state.time_turn();
+        }
+        self.save(next, false, Company::Same).await
+    }
+
+    async fn stop_waiting(&mut self) -> Result<(), BattleError> {
+        let mut next = self.args.battle.clone();
+        next.state.waiting = false;
+        next.state.time_turn();
+        self.save(next, false, Company::Same).await
     }
 
     /// Make `next` the battle: save it, then publish it and let the server
     /// play. If it cannot be saved, nothing changes.
-    async fn save(&mut self, next: Battle, start_changed: bool) -> Result<(), BattleError> {
+    async fn save(
+        &mut self,
+        next: Battle,
+        start_changed: bool,
+        company: Company<'_>,
+    ) -> Result<(), BattleError> {
         let BattleArgs {
             id,
             battle,
@@ -374,7 +571,7 @@ impl BattleActor {
             BTreeMap::new()
         };
         match store
-            .save(id, *revision, &next, start_changed, results)
+            .save(id, *revision, &next, start_changed, results, company)
             .await
         {
             Ok(()) => {
@@ -399,6 +596,7 @@ impl BattleActor {
                 });
                 Err(BattleError::Moved)
             }
+            Err(StoreError::Engaged) => Err(BattleError::TooFar),
             Err(e) => Err(self.store_failed(e)),
         }
     }
@@ -412,12 +610,30 @@ impl BattleActor {
     }
 
     fn adopt(&mut self, battle: Battle, revision: u64) {
-        self.args
-            .view
-            .send_replace(Arc::new(battle.state.world.clone()));
+        self.args.view.send_replace(Arc::new(battle.state.clone()));
+        let timed = self.args.battle.state.deadline;
         self.args.battle = battle;
         self.args.revision = revision;
         self.schedule_server_turn(self.args.ai_pace);
+        if self.args.battle.state.deadline != timed {
+            self.schedule_deadline(Duration::ZERO);
+        }
+    }
+
+    /// Wake up when the wait or the turn is over, but not before `at_least` has
+    /// passed.
+    fn schedule_deadline(&self, at_least: Duration) {
+        let state = &self.args.battle.state;
+        let (Some(deadline), Some(left)) = (state.deadline, state.time_left()) else {
+            return;
+        };
+        let me = self.me.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(left.max(at_least)).await;
+            if let Some(me) = me.upgrade() {
+                let _ = me.tell(TimeUp { deadline }).await;
+            }
+        });
     }
 
     fn schedule_server_turn(&self, delay: Duration) {
@@ -442,6 +658,7 @@ mod tests {
     use super::*;
     use hakurei_core::world::sim::kit_for_tier;
     use hakurei_core::world::{MARISA, REIMU};
+    use kameo::actor::Spawn as _;
 
     fn skirmish() -> Battle {
         let world = hakurei_content::find_scenario("skirmish").build().unwrap();
@@ -522,5 +739,70 @@ mod tests {
         state.world.entities.get_mut(&0).unwrap().alive = false;
         assert!(state.server_acts());
         assert_eq!(ai::play_turn(state.world).active_entity, 1);
+    }
+
+    fn together() -> Battle {
+        let mut battle = skirmish();
+        battle.state.encounter = true;
+        battle.state.wait_for_group();
+        assert!(battle.state.waiting && !battle.state.server_acts());
+        battle.claim("b", MARISA, kit_for_tier(MARISA, 1)).unwrap();
+        assert!(!battle.state.waiting, "nobody else can come");
+        battle
+    }
+
+    #[test]
+    fn a_turn_has_a_limit_while_somebody_else_waits() {
+        let left = |b: &Battle| b.state.time_left().map(|d| d.as_secs_f64().round() as u64);
+        assert_eq!(left(&skirmish()), None);
+        let mut battle = together();
+        assert_eq!(left(&battle), Some(60));
+        battle.state.seats.get_mut(&0).unwrap().absent = true;
+        battle.state.time_turn();
+        assert_eq!(left(&battle), Some(10));
+        battle.state.world.active_entity = 2;
+        battle.state.time_turn();
+        assert_eq!(left(&battle), None, "the server needs no limit");
+    }
+
+    #[test]
+    fn who_gives_up_leaves_their_character_to_the_other() {
+        let mut battle = together();
+        assert!(battle.state.leave("a"));
+        assert_eq!(battle.state.creator, "b");
+        assert!(battle.state.commands("b", 0) && battle.state.commands("b", 1));
+        assert_eq!(battle.state.time_left(), None, "nobody else waits");
+        assert!(!battle.state.leave("b"), "the last one");
+    }
+
+    #[tokio::test]
+    async fn a_turn_nobody_plays_passes() {
+        let mut battle = together();
+        battle.state.deadline = Some(unix_ms() + 20);
+        let (publish, mut view) = watch::channel(Arc::new(battle.state.clone()));
+        let store = BattleStore::new(
+            None,
+            Default::default(),
+            Default::default(),
+            Default::default(),
+        );
+        let actor = BattleActor::spawn(BattleArgs {
+            id: 1,
+            battle,
+            revision: 0,
+            store,
+            ai_pace: Duration::ZERO,
+            view: publish,
+        });
+        let next = view.wait_for(|state| state.world.active_entity == 1);
+        let state = next.await.unwrap().clone();
+        assert!(state.seats[&0].absent && !state.seats[&1].absent);
+        assert!(state.time_left() > Some(ABSENT_LIMIT));
+        let (subject, command) = ("b".to_string(), Command::EndTurn);
+        let played = actor.ask(Play { subject, command }).await;
+        assert!(played.unwrap());
+        let next = view.wait_for(|state| state.world.active_entity == 0);
+        let state = next.await.unwrap().clone();
+        assert!(state.time_left() <= Some(ABSENT_LIMIT), "still away");
     }
 }

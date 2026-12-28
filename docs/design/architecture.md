@@ -142,6 +142,9 @@ database, a battle lives only in its actor.
 | ------------ | -------------------------------------------------------------- | -------------------- |
 | `Play`       | Checks the caller's seat, runs `step`, saves, publishes        | `BattleService`      |
 | `Claim`      | Gives a character to a subject before the first turn           | `SelectCharacter`    |
+| `Begin`      | Stops waiting for the creator's group                          | `Begin` RPC          |
+| `Leave`      | Hands a player's characters to the one who plays on            | `GiveUp` RPC         |
+| `TimeUp`     | Ends a wait or a turn that took too long                       | The actor, to itself |
 | `Restart`    | Puts a practice battle back to its start; only the creator may | `Reset` RPC          |
 | `Seats`      | Returns who commands which character                           | `ListCharacters`     |
 | `ServerTurn` | Plays the turn of an AI entity with `ai::play_turn`            | The actor, to itself |
@@ -264,7 +267,18 @@ sequenceDiagram
 The creator commands every player character until a friend takes one over.
 Battle ids are random; knowing one is the invitation to watch or to join.
 Enemies scale with the creator's level, and get easier in a scenario they keep
-losing. `Reset` of a practice battle keeps the kit and enemy level, so a level
+losing.
+
+A battle at an encounter can wait up to a minute for the creator's group
+(`with_group`). The others see it in `GetGroup` as a call, and join from within
+sight of the creator. From then on both are tied to it: they return to it after
+a restart and share its result. While two players play, a turn ends by itself
+after a minute, or after ten seconds for somebody who let their last turn pass.
+Who gives up goes back to the shrine, and the other commands both characters.
+The deadline is part of the saved state, so a server that takes the battle over
+keeps it. Without a database nobody is tied to a battle, so none waits.
+
+`Reset` of a practice battle keeps the kit and enemy level, so a level
 gained in a battle applies to the next `SelectCharacter`; losses apply at once.
 
 ### Sign-in
@@ -371,23 +385,21 @@ desktop client's own tests run only locally (see
 | [0010](../adr/0010-per-battle-actors.md) battle actors         | Holds.                                                                                |
 | [0011](../adr/0011-battle-ownership.md) ownership              | Holds.                                                                                |
 | [0012](../adr/0012-declared-spellcards.md) declared spellcards | Implemented.                                                                          |
-| [0014](../adr/0014-events-between-players.md) player events    | Holds for chat. The desktop client does not show it yet.                              |
+| [0014](../adr/0014-events-between-players.md) player events    | Holds for chat.                                                                       |
 
 ## 11. Known gaps
 
 These are places where the code does not yet do what its design intends. They
 are listed so nobody mistakes them for features.
 
-1. **The desktop client cannot invite or join a friend.** The server and the
-   agent support it (`--battle`); the client has no screen for it.
-2. **Servers do not encrypt their calls to each other.** `HAKUREI_NODE_URL` does
+1. **Servers do not encrypt their calls to each other.** `HAKUREI_NODE_URL` does
    not work together with `--tls-cert`.
-3. **Connections do not spread by themselves.** Battles move to a new server at
+2. **Connections do not spread by themselves.** Battles move to a new server at
    once, but a client stays connected to the server it first reached.
-4. **The Kubernetes overlays do not start.** The image binds a public address
+3. **The Kubernetes overlays do not start.** The image binds a public address
    and the overlays set neither SSO nor `--allow-insecure`, so the server exits.
    The deployment also names a different image from the one Skaffold builds.
-5. **Some modules have no caller outside tests.** These are the economy stores,
+4. **Some modules have no caller outside tests.** These are the economy stores,
    campaign progress, encounter templates, Meiling and the vision policy.
-6. **Only the player who starts a battle is tied to it.** Friends who join by its
-   number can walk on, and do not find their way back after a restart.
+5. **A shared battle has the enemies of its creator's level.** A friend of a much
+   higher or lower level makes it easier or harder.

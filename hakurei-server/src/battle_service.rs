@@ -18,16 +18,16 @@ use tonic::{Code, Request, Response, Status, async_trait};
 use tracing::Instrument;
 
 use crate::auth;
-use crate::battle::BattleError;
+use crate::battle::{BattleError, BattleState};
 use crate::battles::Battles;
 use crate::cluster::{self, Cluster};
 use crate::obs;
 use crate::sheet::{CharacterSheet, SheetStore};
 use crate::world::battle_service_server::BattleService;
 use crate::world::{
-    CastRequest, CastResult, Coord, DeclaredCard, EndTurnRequest, EndTurnResult, EntityState,
-    GetStateRequest, Glyph, MoveRequest, MoveResult, ProgressionInfo, ResetRequest, ResetResponse,
-    SpellcardInfo, SubscribeRequest, World,
+    BeginRequest, BeginResponse, CastRequest, CastResult, Coord, DeclaredCard, EndTurnRequest,
+    EndTurnResult, EntityState, GetStateRequest, Glyph, MoveRequest, MoveResult, Player,
+    ProgressionInfo, ResetRequest, ResetResponse, SpellcardInfo, SubscribeRequest, World,
 };
 
 #[derive(Clone)]
@@ -74,9 +74,9 @@ impl BattleServiceImpl {
     async fn watch_here(&self, battle_id: u64) -> Result<Worlds, Status> {
         let view = self.battles.view(battle_id).await?;
         // A slow client skips to the newest world instead of falling behind.
-        let worlds = WatchStream::new(view.world.clone()).map(move |world| {
+        let worlds = WatchStream::new(view.state.clone()).map(move |state| {
             let _keep_in_memory = &view;
-            Ok(wire_world(&world))
+            Ok(wire_world(&state))
         });
         Ok(Box::pin(worlds))
     }
@@ -156,7 +156,7 @@ impl BattleService for BattleServiceImpl {
             return cluster::answer(peer.battle().get_state(cluster::forward(request)).await);
         }
         let view = self.battles.view(request.get_ref().battle_id).await?;
-        let mut world = wire_world(&view.world.borrow());
+        let mut world = wire_world(&view.state.borrow());
         // #229: the HUD shows the caller's account progression during play.
         world.progress = match self.sheets.load(&subject).await {
             Ok(sheet) => Some(progression_info(&sheet)),
@@ -277,18 +277,39 @@ impl BattleService for BattleServiceImpl {
             .await?;
         Ok(Response::new(ResetResponse {}))
     }
+
+    async fn begin(
+        &self,
+        request: Request<BeginRequest>,
+    ) -> Result<Response<BeginResponse>, Status> {
+        let subject = auth::require_subject(&request)?;
+        let battle_id = request.get_ref().battle_id;
+        if let Some(peer) = self.cluster.peer_for(battle_id, &request)? {
+            return cluster::answer(peer.battle().begin(cluster::forward(request)).await);
+        }
+        self.battles.begin(battle_id, subject).await?;
+        Ok(Response::new(BeginResponse {}))
+    }
 }
 
-fn wire_world(world: &core::World) -> World {
+fn wire_world(state: &BattleState) -> World {
+    let world = &state.world;
+    let player = |entity| Some(state.seats.get(&entity)?.player.clone()?.into());
     World {
         tick: world.tick,
         active_entity: world.active_entity,
         entity_count: world.entities.len() as u32,
         width: world.width as u32,
         height: world.height as u32,
-        entities: world.entities.values().map(wire_entity).collect(),
+        entities: world
+            .entities
+            .values()
+            .map(|e| wire_entity(e, player(e.id)))
+            .collect(),
         winner: world.winner,
         progress: None,
+        waiting: state.waiting,
+        time_left_ms: state.time_left().map(|left| left.as_millis() as u32),
         // #208: lets a client detect that it was built for another server.
         server_version: env!("CARGO_PKG_VERSION").to_string(),
         declared: world
@@ -314,7 +335,7 @@ fn wire_world(world: &core::World) -> World {
     }
 }
 
-fn wire_entity(e: &core::Entity) -> EntityState {
+fn wire_entity(e: &core::Entity, player: Option<Player>) -> EntityState {
     EntityState {
         id: e.id,
         class: e.class,
@@ -340,6 +361,7 @@ fn wire_entity(e: &core::Entity) -> EntityState {
         graze: e.graze,
         counter: e.counter.as_ref().map(|c| wire_card(&c.card, 0)),
         counter_in: e.counter_in().unwrap_or(0),
+        player,
     }
 }
 
