@@ -70,6 +70,21 @@ turns after it. The rest of her kits is in
 | 2, 3  | Divine Spear "Spear the Gungnir"    | Beam(12)  | 20     |
 | 4     | "Scarlet Gensokyo"                  | Radius(3) | 18     |
 
+From level 3, some bosses also hold a counter card. It is declared by itself
+once the boss loses the HP below between two of her turns, and damage cannot
+break it (ADR-0012). These are the numbers at levels 5 and 6. The HP is 10%
+lower and the damage half at levels 3 and 4, and the HP rises to 120% by
+level 9.
+
+| Boss    | Counter card                          | HP lost | Area      | Damage |
+| ------- | ------------------------------------- | ------- | --------- | ------ |
+| Remilia | Curse "Curse of Vlad Tepes"           | 55      | Radius(2) | 17     |
+| Meiling | Colorful Sign "Extreme Color Typhoon" | 40      | Radius(2) | 40     |
+| Youmu   | Second Sword, Already Drawn (our own) | 45      | Radius(2) | 40     |
+| Yuyuko  | Nobody Leaves the Table (our own)     | 45      | Radius(3) | 34     |
+| Yuugi   | Now It Is a Party (our own)           | 45      | Radius(2) | 40     |
+| Komachi | Overtime (our own)                    | 45      | Radius(2) | 34     |
+
 ## 4. Residents
 
 These opponents belong to no chapter of the story. Their cards, with names of

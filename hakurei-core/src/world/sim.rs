@@ -111,6 +111,8 @@ impl World {
             cooldowns: Default::default(),
             graze: 0,
             budget: Some(kit.budgets),
+            counter: None,
+            round_damage: 0,
             damage_dealt: 0,
             damage_taken: 0,
             idle_ap_turns: 0,
@@ -431,6 +433,8 @@ pub fn step_end_turn(mut world: World) -> (World, Vec<Event>) {
             // may have decided the battle — check victory on every turn
             // advance so a post-victory limbo of allied EndTurns can never
             // form regardless of what caused the last death.
+            let next = world.entities.get_mut(&next_entity).unwrap();
+            next.round_damage = 0;
             // The card this entity declared last turn goes off now, unless
             // something broke it on the way here.
             break_declared(&mut world, &mut events, 0);
@@ -448,6 +452,7 @@ pub fn step_end_turn(mut world: World) -> (World, Vec<Event>) {
                     &mut events,
                 );
                 break_declared(&mut world, &mut events, from);
+                declare_counters(&mut world, next_entity, &mut events, from);
             }
             if let Some(winner) = world.battle_winner() {
                 world.winner = Some(winner);
@@ -585,11 +590,12 @@ fn step_spellcard(
             caster,
             card,
             cells,
-            guard,
+            guard: Some(guard),
         });
     } else {
         resolve_card(&mut world, caster, card.effect, &cells, &mut events);
         break_declared(&mut world, &mut events, 0);
+        declare_counters(&mut world, caster, &mut events, 0);
     }
 
     // Battle decided: record the winner once and stop further turns.
@@ -612,13 +618,15 @@ fn break_declared(world: &mut World, events: &mut Vec<Event>, from: usize) {
         for event in &events[from..] {
             match event {
                 Event::Damage { target, amount } if *target == d.caster => {
-                    d.guard = d.guard.saturating_sub(*amount);
+                    d.guard = d.guard.map(|guard| guard.saturating_sub(*amount));
                 }
-                Event::PhaseChanged { entity, .. } if *entity == d.caster => d.guard = 0,
+                Event::PhaseChanged { entity, .. } if *entity == d.caster => {
+                    d.guard = d.guard.map(|_| 0);
+                }
                 _ => {}
             }
         }
-        let holds = d.guard > 0
+        let holds = d.guard != Some(0)
             && world
                 .entities
                 .get(&d.caster)
@@ -630,6 +638,48 @@ fn break_declared(world: &mut World, events: &mut Vec<Event>, from: usize) {
     });
     world.declared = waiting;
     events.append(&mut broken);
+}
+
+/// Count the damage `attacker` dealt in `events[from..]`, and declare the
+/// [`Counter`] of every enemy that has now had enough.
+fn declare_counters(world: &mut World, attacker: EntityId, events: &mut Vec<Event>, from: usize) {
+    let bounds = world.bounds();
+    let (faction, aim) = (
+        world.entities[&attacker].faction,
+        world.entities[&attacker].pos,
+    );
+    let mut declared = Vec::new();
+    for event in &events[from..] {
+        let Event::Damage { target, amount } = event else {
+            continue;
+        };
+        let hurt = world.entities.get_mut(target).unwrap();
+        if !is_hostile(faction, hurt.faction) {
+            continue;
+        }
+        let had_enough = hurt.counter_in().is_some_and(|left| left <= *amount);
+        hurt.round_damage += amount;
+        let Some(counter) = hurt.counter.as_ref().filter(|_| had_enough) else {
+            continue;
+        };
+        if !hurt.alive || hurt.is_frozen() {
+            continue;
+        }
+        let card = counter.card.clone();
+        let cells = card.aoe.cells(hurt.pos, aim, bounds);
+        if world.declared.iter().any(|d| d.caster == *target) {
+            world.declared.retain(|d| d.caster != *target);
+            declared.push(Event::CardBroken { caster: *target });
+        }
+        world.declared.push(DeclaredCard {
+            caster: *target,
+            card,
+            cells,
+            guard: None,
+        });
+        declared.push(Event::CounterDeclared { caster: *target });
+    }
+    events.append(&mut declared);
 }
 
 /// Give one graze to every enemy of `caster` standing right next to `cells`

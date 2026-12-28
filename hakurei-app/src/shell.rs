@@ -426,6 +426,11 @@ fn help_overlay(this: Option<WeakEntity<Shell>>) -> gpui::AnyElement {
              Casting costs AP.",
         ),
         (
+            "Dodge",
+            "Leave pink cells before your turn ends. A boss marks them when she declares a card, \
+             and when you take the HP shown under her name in one round.",
+        ),
+        (
             "End turn",
             "AP and MP come back on your next turn, so spend what is useful.",
         ),

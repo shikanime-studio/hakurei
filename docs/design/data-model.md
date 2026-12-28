@@ -59,12 +59,13 @@ fn step(world: World, command: Command) -> (World, Vec<Event>);
 
 `Entity` holds identity (`id`, `class`, `faction`), position, HP, the current AP
 and MP, its refill `budget`, statuses, its spellcards with their `cooldowns`,
-`graze` and the post-battle counters.
+`graze`, a boss's `counter` card with the `round_damage` that sets it off, and
+the post-battle counters.
 
 `Event` values are internal to the server: `Stepped`, `Rejected`, `Damage`,
 `Healed`, `Moved`, `SpellCast`, `StatusApplied`, `StatusEnded`, `Died`,
 `TurnEnded`, `TurnStarted`, `BattleEnded`, `Draw`, `Escalation`, `PhaseChanged`,
-`CardDeclared`, `CardUnleashed`, `CardBroken` and `Grazed`.
+`CardDeclared`, `CounterDeclared`, `CardUnleashed`, `CardBroken` and `Grazed`.
 
 ## 3. Spellcards and factions
 

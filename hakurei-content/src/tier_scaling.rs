@@ -93,7 +93,8 @@ const EASING_PCT: u32 = 20;
 ///
 /// A step goes down one rung, and takes 20% off enemy HP and damage: the lower
 /// rung alone would do nothing for a new player, and less HP alone does not
-/// help a slow player against a boss.
+/// help a slow player against a boss. The first step also takes away the bosses'
+/// counters.
 pub fn apply_enemy_scaling(w: &mut World, level: u32, steps: u32, scenario: &str) {
     let level_tier = enemy_tier_for_level(level);
     let rung = RUNGS.iter().position(|t| *t == level_tier).unwrap_or(0);
@@ -104,6 +105,9 @@ pub fn apply_enemy_scaling(w: &mut World, level: u32, steps: u32, scenario: &str
     let ease = |n: &mut u32| *n = (*n * pct / 100).max(1);
     let foes = w.entities.values_mut();
     for foe in foes.filter(|e| !is_player_team(e.faction)) {
+        if steps > 0 {
+            foe.counter = None;
+        }
         ease(&mut foe.max_hp);
         foe.hp = foe.max_hp;
         for card in &mut foe.spellcard_set {
@@ -254,6 +258,28 @@ pub fn apply_enemy_tier_scaling(w: &mut World, tier: u32, scenario: &str) {
     }
     crate::attach_boss_phases(w, boss_phase_count);
 
+    // The lowest rung is for new players, whose bosses do not counter. The next
+    // one shows the rule at half strength.
+    let counter_pct = match tier {
+        0..=2 => None,
+        3..=4 => Some((90, 50)),
+        5..=6 => Some((100, 100)),
+        7..=8 => Some((110, 100)),
+        _ => Some((120, 100)),
+    };
+    if let Some((hp_pct, damage_pct)) = counter_pct {
+        let bosses = w.entities.values_mut();
+        for boss in bosses.filter(|e| !is_player_team(e.faction)) {
+            boss.counter = crate::boss_attachments::boss_counter(boss.class).map(|mut c| {
+                c.hp = c.hp * hp_pct / 100;
+                if let SpellEffect::Damage(damage) = &mut c.card.effect {
+                    *damage = *damage * damage_pct / 100;
+                }
+                c
+            });
+        }
+    }
+
     // Players who leave the marked cells never pay for this, so it raises the
     // price of ignoring declared cards rather than the length of the fight.
     let declared_pct = match tier {
@@ -398,6 +424,22 @@ mod tests {
                 above = threshold;
             }
         }
+    }
+
+    #[test]
+    fn bosses_counter_from_level_3_until_the_fight_is_eased() {
+        let counters = |name, level, steps| {
+            let mut w = find_scenario(name).build().unwrap();
+            apply_enemy_scaling(&mut w, level, steps, name);
+            let hp = |e: &hakurei_core::world::Entity| e.counter.as_ref().map(|c| c.hp);
+            w.entities.values().filter_map(hp).collect::<Vec<_>>()
+        };
+        assert_eq!(counters("scarlet_devil_mansion", 2, 0), []);
+        assert_eq!(counters("scarlet_devil_mansion", 3, 0), [49]);
+        assert_eq!(counters("scarlet_devil_mansion", 9, 0), [66]);
+        assert_eq!(counters("scarlet_devil_mansion", 9, 1), []);
+        assert_eq!(counters("netherworld_boss", 5, 0), [45, 45]);
+        assert_eq!(counters("skirmish", 9, 0), [], "fairies have none");
     }
 
     /// The strongest declared card each rung puts in front of the party.

@@ -31,7 +31,9 @@ message DeclaredCard {
   uint32 caster = 1;
   SpellcardInfo card = 2;
   repeated Coord cells = 3;
-  uint32 guard = 4; // damage the caster can still take before the card breaks
+  // Damage the caster can still take before the card breaks. 0 is a counter,
+  // which damage cannot break.
+  uint32 guard = 4;
 }
 
 // A zone left by a spellcard.
@@ -81,6 +83,11 @@ message EntityState {
   uint32 idle_ap_banked_turns = 16;
   // Near misses collected; each one is an extra AP on the next turn.
   uint32 graze = 17;
+  // The card this entity declares by itself once enemy cards have taken
+  // `counter_in` more HP from it before its next turn. `counter_in` is 0 when it
+  // has no counter, or has already declared it this round.
+  SpellcardInfo counter = 18;
+  uint32 counter_in = 19;
 }
 
 // Spellcard capability exposed to clients so a policy can pick a castable card

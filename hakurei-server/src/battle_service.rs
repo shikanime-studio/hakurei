@@ -298,7 +298,7 @@ fn wire_world(world: &core::World) -> World {
                 caster: d.caster,
                 card: Some(wire_card(&d.card, 0)),
                 cells: d.cells.iter().map(wire_coord).collect(),
-                guard: d.guard,
+                guard: d.guard.unwrap_or(0),
             })
             .collect(),
         glyphs: world
@@ -338,6 +338,8 @@ fn wire_entity(e: &core::Entity) -> EntityState {
         idle_ap_starved_turns: e.idle_ap_starved_turns,
         idle_ap_banked_turns: e.idle_ap_banked_turns,
         graze: e.graze,
+        counter: e.counter.as_ref().map(|c| wire_card(&c.card, 0)),
+        counter_in: e.counter_in().unwrap_or(0),
     }
 }
 

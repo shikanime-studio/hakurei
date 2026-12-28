@@ -163,17 +163,18 @@ break it?
 
 ### Touhou mechanics on a grid
 
-[ADR-0012](../adr/0012-declared-spellcards.md) covers the first three rows. The
+[ADR-0012](../adr/0012-declared-spellcards.md) covers the first four rows. The
 rest are **Proposed**.
 
-| In the shooters                     | On the grid                                                                              | The choice it creates                 |
-| ----------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------- |
-| A boss declares a named card        | The card marks its cells and goes off when the caster's next turn starts                 | Leave, stay and take it, or stop it   |
-| Break the card before time runs out | It breaks if the caster loses 20% of its maximum health, is frozen or enters a new phase | Spend the turn on attack or on safety |
-| Graze bullets for a bonus           | An attack that lands next to you without hitting gives 1 AP next turn, up to 3           | Stand close to danger for tempo       |
-| Focus: slow, precise movement       | Give up remaining MP to add range to the next card                                       | Position now or power now             |
-| A bomb clears the screen            | One emergency card per duel cancels a pattern around you                                 | When to use the only one              |
-| Last Spell                          | A boss's final card must be survived for a set number of turns                           | Endurance instead of damage           |
+| In the shooters                      | On the grid                                                                                               | The choice it creates                     |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| A boss declares a named card         | The card marks its cells and goes off when the caster's next turn starts                                  | Leave, stay and take it, or stop it       |
+| A cornered boss reveals another card | A boss who loses too much health in one round answers with a counter card that cannot be broken by damage | Attack with everything, or keep a way out |
+| Break the card before time runs out  | It breaks if the caster loses 20% of its maximum health, is frozen or enters a new phase                  | Spend the turn on attack or on safety     |
+| Graze bullets for a bonus            | An attack that lands next to you without hitting gives 1 AP next turn, up to 3                            | Stand close to danger for tempo           |
+| Focus: slow, precise movement        | Give up remaining MP to add range to the next card                                                        | Position now or power now                 |
+| A bomb clears the screen             | One emergency card per duel cancels a pattern around you                                                  | When to use the only one                  |
+| Last Spell                           | A boss's final card must be survived for a set number of turns                                            | Endurance instead of damage               |
 
 ### Balance rules
 
@@ -205,6 +206,11 @@ settings add marked cells and new cards before they add health.
 A fight already gets easier for a player who keeps losing it. From the second
 loss or draw, its enemies weaken a step each time, up to three steps, and a win
 takes one step back.
+
+Bosses also answer strong play inside the fight. From level 3, one that loses
+enough HP in a single round declares a counter card that damage cannot break. A
+player who takes one action per turn never sets it off, and the first easing
+step removes it.
 
 ## Characters
 
