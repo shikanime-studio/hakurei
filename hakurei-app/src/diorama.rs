@@ -421,6 +421,53 @@ pub fn lit(image: &Arc<RenderImage>, lamp: Lamp) -> Option<Arc<RenderImage>> {
     })
 }
 
+/// The light of a lamp on a picture whose shape is known. The flame is at `lamp`
+/// from the point where the picture touches the ground: to the right, down on the
+/// screen, and nearer to the viewer. `foot` is that point in the picture.
+pub fn lit_by_shape(
+    image: &Arc<RenderImage>,
+    turn: &RgbaImage,
+    foot: (f32, f32),
+    lamp: (f32, f32, f32),
+) -> Option<Arc<RenderImage>> {
+    // Steps of 4 units are too small to be seen.
+    let step = |v: f32| ((v / 4.0).round() as i32 + 128).clamp(0, 255) as u32;
+    let what = 1 << 24 | step(lamp.2 / 2.0) << 16 | step(lamp.0) << 8 | step(lamp.1);
+    derive(image, what, |pixels| {
+        let (across, down) = pixels.dimensions();
+        let fine = across as f32 / (turn.width() as f32 / FINE as f32 + PAD as f32 * 2.0);
+        RgbaImage::from_fn(across, down, |x, y| {
+            let p = pixels.get_pixel(x, y).0;
+            let at = |v: u32| (v as f32 + 0.5) / fine - PAD as f32;
+            let (u, v) = (at(x), at(y));
+            let inside = u >= 0.0 && v >= 0.0;
+            let turned = turn.get_pixel_checked((u * FINE as f32) as u32, (v * FINE as f32) as u32);
+            let Some(n) = turned.filter(|_| inside && p[3] > 0) else {
+                return Rgba([0; 4]);
+            };
+            // Read blue first: to the viewer, up, to the right.
+            let n = [n.0[2], n.0[1], n.0[0]].map(|v| f32::from(v) / 127.0 - 1.0);
+            let to = [lamp.0 + foot.0 - u, v - foot.1 - lamp.1, lamp.2];
+            let far = (to[0] * to[0] + to[1] * to[1] + to[2] * to[2])
+                .sqrt()
+                .max(1.0);
+            let facing = (n[0] * to[0] + n[1] * to[1] + n[2] * to[2]) / far;
+            let near = (1.0 - far / 210.0).max(0.0).powi(2);
+            let part = (facing * 0.85 + 0.15).max(0.0) * near * 1.25;
+            let own = (f32::from(p[0]) + f32::from(p[1]) + f32::from(p[2])) / 765.0;
+            let part = (part * (0.6 + own)).min(0.8) * f32::from(p[3]);
+            let warm =
+                |own: u8, light: f32| (f32::from(own) * 0.45 + light * 0.62).min(255.0) as u8;
+            Rgba([
+                warm(p[0], 70.0),
+                warm(p[1], 165.0),
+                warm(p[2], 255.0),
+                part as u8,
+            ])
+        })
+    })
+}
+
 /// A picture right in front of the camera: dark and far out of focus. Leaves
 /// `hang` from above or rise from below.
 pub fn close(image: &Arc<RenderImage>, hang: bool) -> Option<Arc<RenderImage>> {

@@ -38,8 +38,10 @@ another game.
   them. Shores, banks and roads wander, roofs hang and rise at their corners, and
   marks on the ground are round. Only a duel shows its cells, as thin lines.
 - **No pixels.** Pictures have two pixels for each map unit and smooth edges.
-  People and plants are renders of our own small models, and `diorama.rs` paints
-  our own SVGs for buildings and landmarks.
+  People, plants, buildings and landmarks are renders of our own 3D models.
+- **2.5D, without a 3D engine.** The models are rendered ahead of time, with
+  how each pixel turns beside its colour. The client draws only pictures, so the
+  camera can't turn, and light changes in simple ways.
 - **The ground is one surface.** `ground.rs` paints it in pieces away from the
   thread that draws, and keeps the pieces that are near.
 - **People turn.** Each has eight sides and a walk. They look where they walk, at
@@ -55,11 +57,18 @@ another game.
 - **Every region has its own light, shade and motes** (`diorama::mood`): a low
   sun and petals at the shrine, green light and fireflies in the Forest of
   Magic.
-- **What is far or very near is blurred.** What stands near the upper and lower edge of the window is
-  out of focus.
+- **What is far or very near is blurred.** What stands near the upper and lower
+  edge of the window is out of focus. Mist lies between the rows of the land and
+  adds up with the distance. Leaves right before the camera pass faster than the
+  land, and only along the edges, where they hide nothing.
+- **Water shows what stands beside it.** `ground.rs` leaves the water partly
+  clear, and `Pen::reflections` paints under it.
+- **Lanterns light what stands near them**, from their own side. Buildings know
+  their real shape (`diorama::lit_by_shape`). For people and plants it is guessed
+  from their outline (`diorama::lit`).
 - **A duel is fought where it is met**, on ground that is cleared for it.
-- gpui has no shaders. Blurred pictures are made once and kept, and light is a
-  picture over the others. So the light can't follow a person.
+- gpui has no shaders. Blurred, lit and mirrored pictures are made once and
+  kept, and light is a picture over the others.
 
 ## Dialogue
 
@@ -97,7 +106,8 @@ no figure.
 - **Other players are travellers** in a straw hat and a robe of their own colour,
   so that nobody is taken for a character of the story.
 - `plants.rs` gives the plants, rocks and grass the colours of each region.
-  `scenery.rs` draws buildings and landmarks as pictures, once for each region.
+  `buildings.rs` does the same for buildings and landmarks. `scenery.rs` draws
+  the mushrooms.
   A picture paints much faster than the shapes it is made of.
 
 ## Danmaku

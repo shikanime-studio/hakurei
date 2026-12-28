@@ -14,6 +14,7 @@ use hakurei_content::{Place, PlaceKind, SHRINE_CELL, Terrain, ZONES, land};
 use hakurei_core::world::grid::Coord;
 
 use crate::board::Board;
+use crate::buildings;
 use crate::diorama;
 use crate::ground::{self, Clearing, Cover, Soil};
 use crate::people::{self, Facing, Pose, TRAVELLERS};
@@ -566,7 +567,7 @@ pub fn soil(cell: Coord) -> Soil {
 
 /// The first and the last cell of the building at `cell`, if it is a solid block
 /// that one roof can cover.
-fn hall(cell: Coord) -> Option<(Coord, Coord)> {
+pub fn hall(cell: Coord) -> Option<(Coord, Coord)> {
     let wall = |x: i32, y: i32| land().terrain(Coord::new(x, y)) == Terrain::Wall;
     let (mut a, mut b) = (cell, cell);
     while wall(a.x - 1, cell.y) {
@@ -688,6 +689,11 @@ impl Pen<'_> {
         let Some((image, lamp)) = image.zip(lantern(near)) else {
             return;
         };
+        if let Some(turn) = buildings::turn(image) {
+            let light = self.shape_light(image, &turn, lamp, foot, size);
+            self.sprite(light, foot, size);
+            return;
+        }
         let (x, y) = (lamp.x as f32 - cell.0, lamp.y as f32 - cell.1);
         let power = (1.0 - x.hypot(y) / (LIGHT as f32 + 0.6)).max(0.0).powf(0.8);
         let power = (power * diorama::Lamp::MOST as f32).round() as u32;
@@ -701,6 +707,29 @@ impl Pen<'_> {
         };
         let light = diorama::lit(image, lamp);
         self.sprite(light, foot, size);
+    }
+
+    /// The light of a lantern on a picture whose shape is known.
+    fn shape_light(
+        &self,
+        image: &Arc<RenderImage>,
+        turn: &image::RgbaImage,
+        lamp: Coord,
+        foot: (f32, f32),
+        size: (f32, f32),
+    ) -> Option<Arc<RenderImage>> {
+        // Where the flame hangs over the ground.
+        const FLAME: f32 = 37.0;
+        let at = self.view.middle(lamp);
+        let from = (at.0 - foot.0, at.1 - FLAME - foot.1);
+        // What stands lower on the screen stands nearer.
+        let nearer = (at.1 - foot.1 + 16.0) * 1.7;
+        diorama::lit_by_shape(
+            image,
+            turn,
+            (size.0 / 2.0, size.1),
+            (from.0, from.1, nearer),
+        )
     }
 
     /// Mist over everything that is painted already, as wide as the window. The
@@ -1038,7 +1067,11 @@ impl Pen<'_> {
         let blur = self.blur(at);
         let Some(sheet) = kind.sheet() else {
             let image = match kind {
-                Kind::Lantern => scenery::lantern(tile.region, tile.tint, blur),
+                Kind::Lantern => {
+                    let image = buildings::landmark(tile.region, "lantern", blur);
+                    let (size, below) = buildings::LANTERN;
+                    return Some((image, at, size, below));
+                }
                 _ => scenery::mushrooms(tile.region, tile.dice / 7 % 3, blur),
             };
             return Some((image, at, (scenery::WIDE, scenery::HIGH), scenery::FOOT));
@@ -1069,9 +1102,16 @@ impl Pen<'_> {
                 let near = (0..9)
                     .filter(|i| own(i % 3 - 1, i / 3 - 1) == Terrain::Wall)
                     .fold(0, |all, i| all | 1 << i);
-                scenery::wall(self.region, wall, roof, window, near, self.blur(at))
+                let paint = buildings::Paint {
+                    walls: wall[0],
+                    roof,
+                };
+                buildings::wing(self.region, near, window, paint, self.blur(at))
             };
-            self.sprite(image, (at.0, at.1 + HALF_H), scenery::WALL_CELL);
+            let foot = (at.0, at.1 + HALF_H);
+            self.sprite(image.clone(), foot, buildings::WING);
+            let here = (cell.x as f32, cell.y as f32);
+            self.lamplight(image.as_ref(), here, foot, buildings::WING);
             return;
         }
         let faint = own.is_some_and(|own| {
@@ -1101,11 +1141,15 @@ impl Pen<'_> {
     ) -> (Option<Arc<RenderImage>>, (f32, f32), (f32, f32)) {
         let size = (last.x - first.x + 1, last.y - first.y + 1);
         let start = self.view.middle(first);
-        let (wide, high, under) = scenery::building_size(size);
-        let left = start.0 - size.1 as f32 * HALF_W - scenery::EAVES;
+        let (wide, high, under) = buildings::hall_size(size);
+        let left = start.0 - size.1 as f32 * HALF_W - buildings::EAVES;
         let foot = (left + wide / 2.0, start.1 - under + high);
         let blur = self.blur(foot);
-        let image = scenery::building(self.region, size, colors.wall, colors.roof, blur);
+        let paint = buildings::Paint {
+            walls: colors.wall[0],
+            roof: colors.roof,
+        };
+        let image = buildings::hall(self.region, size, paint, blur);
         (image, foot, (wide, high))
     }
 
@@ -1114,7 +1158,18 @@ impl Pen<'_> {
     /// at the time of the nearest cell in it.
     fn hall(&mut self, cell: Coord, first: Coord, last: Coord, colors: &Palette) {
         let (image, foot, (wide, high)) = self.building(first, last, colors);
-        let far = scenery::EAVES + diorama::PAD as f32;
+        // The lantern nearest to one of its corners lights it.
+        let corners = [
+            Coord::new(first.x, last.y),
+            last,
+            Coord::new(last.x, first.y),
+        ];
+        let light = corners.into_iter().find_map(lantern).and_then(|lamp| {
+            let image = image.as_ref()?;
+            let turn = buildings::turn(image)?;
+            self.shape_light(image, &turn, lamp, foot, (wide, high))
+        });
+        let far = buildings::EAVES + diorama::PAD as f32;
         let mut strips = Vec::new();
         // Two cells ahead of its turn, because a tree in front reaches over the
         // strips beside its own.
@@ -1147,9 +1202,10 @@ impl Pen<'_> {
             let (middle, scale) = (self.spot((foot.0, foot.1 - high / 2.0)), self.view.scale);
             let pad = diorama::PAD as f32 * 2.0;
             let size = ((wide + pad) * scale, (high + pad) * scale);
-            let image = image.clone();
+            let (image, light) = (image.clone(), light.clone());
             self.window.with_content_mask(Some(mask), |window| {
                 diorama::paint_at(window, image, middle, size);
+                diorama::paint_at(window, light, middle, size);
             });
         }
     }
@@ -1224,13 +1280,26 @@ impl Pen<'_> {
             if tile.grows == Some(Kind::Lantern) {
                 let flicker = (diorama::clock() * 2.3 + tile.dice as f32 % 7.0).sin() * 6.0;
                 self.glow(
-                    (at.0, at.1 - 28.0),
+                    (at.0, at.1 - 37.0),
                     (118.0 + flicker, 118.0 + flicker),
                     0xffb0_4ad8,
                 );
-                self.glow((at.0, at.1 - 28.0), (34.0, 34.0), 0xfff0_c0ff);
+                self.glow((at.0, at.1 - 37.0), (34.0, 34.0), 0xfff0_c0ff);
             }
         }
+    }
+
+    /// A landmark with its shadow, lit by the lantern nearest to it.
+    fn landmark(
+        &mut self,
+        image: Option<Arc<RenderImage>>,
+        cell: Coord,
+        (size, below): buildings::Size,
+    ) {
+        let at = self.view.middle(cell);
+        self.upright(image.clone(), at, size, below);
+        let here = (cell.x as f32, cell.y as f32);
+        self.lamplight(image.as_ref(), here, (at.0, at.1 + below), size);
     }
 
     fn place(&mut self, cell: Coord, place: &Place, colors: &Palette, player: Option<(f32, f32)>) {
@@ -1244,8 +1313,8 @@ impl Pen<'_> {
             }
             PlaceKind::Landmark => match place.id {
                 "shrine_torii" => {
-                    let image = scenery::torii(self.region, self.blur(at));
-                    self.upright(image, at, scenery::TORII, 10.0);
+                    let image = buildings::landmark(self.region, "torii", self.blur(at));
+                    self.landmark(image, cell, buildings::TORII);
                 }
                 "netherworld_tree" => {
                     let (wide, high, below) = plants::GREAT;
@@ -1255,17 +1324,20 @@ impl Pen<'_> {
                     self.upright(image, at, (wide as f32, high as f32), below as f32);
                 }
                 "shrine_donation_box" => {
-                    let image = scenery::donation_box(self.region, self.blur(at));
-                    self.upright(image, at, scenery::BOX, 13.0);
+                    let image = buildings::landmark(self.region, "box", self.blur(at));
+                    self.landmark(image, cell, buildings::BOX);
                 }
                 "forest_mushrooms" => {
                     let image = scenery::mushrooms(self.region, 2, self.blur(at));
                     self.upright(image, at, (scenery::WIDE, scenery::HIGH), scenery::FOOT);
                 }
                 id => {
-                    let stone = matches!(id, "village_statue" | "muenzuka_graves");
-                    let image = scenery::marker(self.region, stone, self.blur(at));
-                    self.upright(image, at, scenery::MARKER, 6.0);
+                    let (name, size) = match id {
+                        "village_statue" | "muenzuka_graves" => ("stone", buildings::STONE),
+                        _ => ("sign", buildings::SIGN),
+                    };
+                    let image = buildings::landmark(self.region, name, self.blur(at));
+                    self.landmark(image, cell, size);
                 }
             },
         }
@@ -1409,8 +1481,8 @@ fn paint_land(
             PlaceKind::Person => (-70.0, theme::TEXT),
             PlaceKind::Encounter { .. } => (-70.0, 0xff9a8a),
             PlaceKind::Landmark if place.id == "netherworld_tree" => (-186.0, 0xc9ced8),
-            PlaceKind::Landmark if place.id == "shrine_torii" => (-94.0, 0xc9ced8),
-            PlaceKind::Landmark => (-36.0, 0xc9ced8),
+            PlaceKind::Landmark if place.id == "shrine_torii" => (-100.0, 0xc9ced8),
+            PlaceKind::Landmark => (-54.0, 0xc9ced8),
         };
         pen.label((at.0, at.1 + above), place.name.into(), color);
     }

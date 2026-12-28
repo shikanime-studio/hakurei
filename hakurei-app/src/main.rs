@@ -26,6 +26,7 @@ mod auth;
 mod auth_screen;
 mod battle_view;
 mod board;
+mod buildings;
 mod char_select;
 mod chat;
 mod config;
