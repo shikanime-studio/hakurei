@@ -2,18 +2,19 @@
 
 use std::time::Instant;
 
-use hakurei_content::find_item;
+use hakurei_content::{ItemKind, find_item, find_zone};
 use tonic::{Request, Response, Status};
 
 use crate::bags::{BagStore, Items};
+use crate::locations::LocationStore;
 use crate::social::{SocialServiceImpl, storage_failed};
 use crate::trades::{Refusal, TradeError, TradeStore};
 use crate::world::social_event::Event;
 use crate::world::trade_service_server::TradeService;
 use crate::world::{
     AgreeTradeRequest, AnswerTradeRequest, AskTradeRequest, AskTradeResponse, Bag, BagChanged,
-    CancelTradeRequest, GetBagRequest, GetTradeRequest, OfferTradeRequest, Stack, TradeChanged,
-    TradeDeclined, TradeView,
+    CancelTradeRequest, CraftRequest, GetBagRequest, GetTradeRequest, OfferTradeRequest, Stack,
+    TradeChanged, TradeDeclined, TradeView,
 };
 
 #[derive(Clone)]
@@ -22,6 +23,8 @@ pub struct TradeServiceImpl {
     pub social: SocialServiceImpl,
     pub bags: BagStore,
     pub trades: TradeStore,
+    /// Items are made in their region.
+    pub locations: LocationStore,
 }
 
 impl From<TradeError> for Status {
@@ -104,6 +107,28 @@ impl TradeService for TradeServiceImpl {
         Ok(Response::new(Bag {
             items: stacks(items),
         }))
+    }
+
+    async fn craft(&self, request: Request<CraftRequest>) -> Result<Response<Bag>, Status> {
+        let (subject, _) = self.social.caller(&request).await?;
+        let item = find_item(&request.get_ref().item)
+            .filter(|item| matches!(item.kind, ItemKind::Craft { .. }))
+            .ok_or_else(|| Status::invalid_argument("nobody can make that"))?;
+        let standing = self.locations.load(&subject).await;
+        if standing.map_err(storage_failed)?.spot.zone.id != item.zone {
+            let place = find_zone(item.zone).map_or(item.zone, |zone| zone.name);
+            let why = format!("{} is made in this region: {place}", item.name);
+            return Err(Status::failed_precondition(why));
+        }
+        if !self
+            .bags
+            .craft(&subject, item)
+            .await
+            .map_err(storage_failed)?
+        {
+            return Err(Status::failed_precondition("you lack materials for that"));
+        }
+        self.get_bag(request.map(|_| GetBagRequest {})).await
     }
 
     async fn get_trade(

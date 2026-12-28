@@ -254,6 +254,9 @@ message SelectCharacterRequest {
   // Let a new battle at an encounter wait up to a minute for the others of the
   // caller's group. It does not wait if none of them is free to come.
   bool with_group = 21;
+  // An item from the caller's bag that helps this character, or empty. It is
+  // used up when they are tied to the battle; practice takes none.
+  string item = 22;
 }
 
 message SelectCharacterResponse {
@@ -608,6 +611,8 @@ message GetProgressResponse {
 service TradeService {
   // What the caller carries. Read it after a duel and after each BagChanged.
   rpc GetBag(GetBagRequest) returns (Bag);
+  // Make an item out of materials. The caller must stand in its region.
+  rpc Craft(CraftRequest) returns (Bag);
   // The caller's trade, and who wants to begin one. Read it after starting to
   // listen and after each TradeChanged.
   rpc GetTrade(GetTradeRequest) returns (TradeView);
@@ -642,6 +647,10 @@ message GetBagRequest {}
 
 message Bag {
   repeated Stack items = 1;
+}
+
+message CraftRequest {
+  string item = 1;
 }
 
 message GetTradeRequest {}

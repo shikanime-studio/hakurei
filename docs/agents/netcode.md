@@ -149,6 +149,7 @@ again (ADR-0014).
 | RPC           | Purpose                                                           |
 | ------------- | ----------------------------------------------------------------- |
 | `GetBag`      | Return what the caller carries                                    |
+| `Craft` | Make an item out of materials; the caller must stand in its region |
 | `GetTrade`    | Return the caller's trade, and who asks for one                   |
 | `AskTrade`    | Ask a player who is in the game, by name, to trade                |
 | `AnswerTrade` | Begin the trade that a player asked for, or decline               |
@@ -159,6 +160,11 @@ again (ADR-0014).
 Whoever wins a duel at an encounter gets two of the region's material
 (`hakurei-content/src/items.rs`), saved together with the XP. Practice gives
 nothing.
+
+Three items are made of materials, each in its own region. `SelectCharacter`
+takes one of them along with `item`: it leaves the bag in the transaction that
+ties the player to the battle, and helps the character they picked until that
+duel ends. Practice refuses items. A character who has one keeps their deck.
 
 A player is in one trade at a time, and a question counts for a minute. Every
 offer raises the revision and takes back both agreements. When both agree, the

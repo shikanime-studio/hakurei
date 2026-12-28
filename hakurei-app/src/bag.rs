@@ -1,4 +1,5 @@
-//! The window with what the player carries, and the trade they are in.
+//! The window with what the player carries and can make, and the trade they are
+//! in.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -8,7 +9,7 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window, div, px, rgb,
 };
 use hakurei_client::world::{Player, Stack, TradeView};
-use hakurei_content::{Item, find_item, find_zone};
+use hakurei_content::{Item, ItemKind, crafts, find_item, find_zone};
 use tokio::sync::mpsc;
 
 use crate::social_link::{SocialCommand, SocialUpdate};
@@ -24,6 +25,8 @@ type Items = BTreeMap<String, u32>;
 pub struct BagWindow {
     /// Not known until the server has told it.
     bag: Option<Items>,
+    /// The region the player is in, where some things are made.
+    zone: Option<&'static str>,
     trade: TradeView,
     /// What the player gives in the trade, also before the server knows.
     offer: Items,
@@ -84,12 +87,27 @@ impl BagWindow {
     pub fn new(commands: mpsc::UnboundedSender<SocialCommand>) -> Self {
         Self {
             bag: None,
+            zone: None,
             trade: TradeView::default(),
             offer: Items::new(),
             unanswered: 0,
             changed: None,
             commands,
         }
+    }
+
+    pub fn set_zone(&mut self, zone: Option<&'static str>, cx: &mut Context<Self>) {
+        if self.zone != zone {
+            self.zone = zone;
+            cx.notify();
+        }
+    }
+
+    /// What the player can take to a duel, and how many of each.
+    pub fn helps(&self) -> Vec<(&'static Item, u32)> {
+        let mut items = self.bag.as_ref().map(known).unwrap_or_default();
+        items.retain(|(item, _)| matches!(item.kind, ItemKind::Craft { .. }));
+        items
     }
 
     pub fn is_trading(&self) -> bool {
@@ -267,9 +285,67 @@ impl BagWindow {
             .into_any_element()
     }
 
+    /// Something the player could make, and what it takes.
+    fn craft(&self, item: &'static Item, cx: &mut Context<Self>) -> AnyElement {
+        let ItemKind::Craft { needs, .. } = item.kind else {
+            return div().into_any_element();
+        };
+        let has = |id: &str| self.bag.as_ref().and_then(|bag| bag.get(id)).copied();
+        let mut enough = true;
+        let needs = needs.iter().map(|(id, count)| {
+            let has = has(id).unwrap_or(0);
+            enough &= has >= *count;
+            let name = find_item(id).map_or(*id, |item| item.name);
+            format!("{name} {has}/{count}")
+        });
+        let needs = needs.collect::<Vec<_>>().join(", ");
+        let here = self.zone == Some(item.zone);
+        let make = gpui::SharedString::from(format!("make-{}", item.id));
+        let make = if !here {
+            let place = find_zone(item.zone).map_or("", |zone| zone.name);
+            div()
+                .text_sm()
+                .text_color(rgb(theme::MUTED))
+                .child(format!("Made in: {place}"))
+                .into_any_element()
+        } else if !enough {
+            theme::primary_disabled(make, "Make")
+                .px_3()
+                .py_1()
+                .into_any_element()
+        } else {
+            theme::primary(make, "Make")
+                .px_3()
+                .py_1()
+                .on_click(cx.listener(|window, _, _, _| {
+                    let _ = window.commands.send(SocialCommand::Craft(item.id.into()));
+                }))
+                .into_any_element()
+        };
+        div()
+            .px_2()
+            .flex()
+            .items_center()
+            .gap_3()
+            .child(seal(item))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(theme::title(item.name))
+                    .child(div().text_xs().child(item.about))
+                    .child(div().text_xs().text_color(rgb(theme::MUTED)).child(needs)),
+            )
+            .child(make)
+            .into_any_element()
+    }
+
     /// An item in the bag. During a trade, a click gives one.
     fn stack(&self, item: &'static Item, count: u32, cx: &mut Context<Self>) -> AnyElement {
-        let place = find_zone(item.zone).map_or("", |zone| zone.name);
+        let place = match item.kind {
+            ItemKind::Material => find_zone(item.zone).map_or("", |zone| zone.name),
+            ItemKind::Craft { .. } => "For a duel",
+        };
         let given = self.offer.get(item.id).copied().unwrap_or(0);
         let left = count.saturating_sub(given);
         let row = div()
@@ -358,24 +434,40 @@ impl Render for BagWindow {
             };
             div().px_2().text_color(rgb(theme::MUTED)).child(text)
         });
+        let making = (!self.is_trading()).then(|| {
+            let mut rows = Vec::new();
+            for item in crafts() {
+                rows.push(self.craft(item, cx));
+            }
+            div()
+                .w(px(380.0))
+                .flex_none()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .child(theme::title("Things to make"))
+                .children(rows)
+        });
+        let trading = trade.is_some();
+        let bag = div()
+            .id("bag")
+            .flex_1()
+            .min_w_0()
+            .max_h(px(if trading { 230.0 } else { 460.0 }))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .children(rows)
+            .children(empty);
         div()
-            .w(px(560.0))
+            .w(px(if trading { 560.0 } else { 900.0 }))
             .flex()
             .flex_col()
             .gap_4()
             .children(asking)
             .children(trade)
-            .child(
-                div()
-                    .id("bag")
-                    .max_h(px(if self.is_trading() { 230.0 } else { 300.0 }))
-                    .overflow_y_scroll()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .children(rows)
-                    .children(empty),
-            )
+            .child(div().flex().gap_6().child(bag).children(making))
     }
 }
 
