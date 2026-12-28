@@ -1,16 +1,28 @@
 //! Paints the part of the land around the player: the ground, what stands on it,
-//! and the people walking there. Everything is drawn from flat shapes, so a new
-//! zone needs no image files.
+//! and the people walking there. The land is drawn from flat shapes, so a new
+//! zone needs no image files. The people are the figures in `art`.
 
-use gpui::{App, Bounds, Hsla, PathBuilder, Pixels, SharedString, TextRun, Window, point, px, rgb};
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+use gpui::{
+    App, Bounds, Corners, Hsla, PathBuilder, Pixels, SharedString, TextRun, Window,
+    linear_color_stop, linear_gradient, point, px, rgb,
+};
 use hakurei_content::{Place, PlaceKind, Terrain, ZONES, land};
 use hakurei_core::world::grid::Coord;
+
+use crate::scenery::{self, Kind, Tint, mix};
+use crate::{art, theme};
 
 /// Size of one cell on the map before scaling (2:1, isometric-view.md).
 const HALF_W: f32 = 32.0;
 const HALF_H: f32 = 16.0;
+/// How tall somebody stands on it.
+const FIGURE_HEIGHT: f32 = 62.0;
 
 /// The colours of a zone.
+#[derive(Clone, Copy)]
 struct Palette {
     grass: [u32; 2],
     path: u32,
@@ -22,6 +34,42 @@ struct Palette {
     rock: [u32; 3],
     wall: [u32; 2],
     roof: u32,
+}
+
+impl Palette {
+    fn average(all: &[Self]) -> Self {
+        let blend = |of: &dyn Fn(&Self) -> u32| {
+            let channel = |shift: u32| {
+                let sum: u32 = all.iter().map(|p| (of(p) >> shift) & 0xff).sum();
+                (sum / all.len() as u32) << shift
+            };
+            channel(16) | channel(8) | channel(0)
+        };
+        Self {
+            grass: [blend(&|p| p.grass[0]), blend(&|p| p.grass[1])],
+            path: blend(&|p| p.path),
+            water: [blend(&|p| p.water[0]), blend(&|p| p.water[1])],
+            // Nothing else reaches from one region into another.
+            ..all[0]
+        }
+    }
+
+    /// The land at dusk, so that the people and the exits stand out from it.
+    fn at_dusk(self) -> Self {
+        let dim = |color: u32| mix(color, 0x2c2458, 28);
+        Self {
+            grass: self.grass.map(dim),
+            path: dim(self.path),
+            floor: dim(self.floor),
+            flowers: mix(self.flowers, 0x2c2458, 10),
+            water: self.water.map(dim),
+            leaves: self.leaves.map(dim),
+            trunk: dim(self.trunk),
+            rock: self.rock.map(dim),
+            wall: self.wall.map(dim),
+            roof: dim(self.roof),
+        }
+    }
 }
 
 fn palette(zone: &str) -> Palette {
@@ -111,34 +159,17 @@ fn palette(zone: &str) -> Palette {
 
 /// How somebody looks from afar.
 #[derive(Clone, Copy)]
-pub struct Look {
-    robe: u32,
-    hair: u32,
-    hat: Option<u32>,
+pub enum Look {
+    /// A figure from `art`.
+    Known(&'static str),
+    /// Another player, in a robe of this colour.
+    Traveller(u32),
 }
 
 impl Look {
-    const fn new(robe: u32, hair: u32) -> Self {
-        Self {
-            robe,
-            hair,
-            hat: None,
-        }
-    }
-
-    const fn hat(self, hat: u32) -> Self {
-        Self {
-            hat: Some(hat),
-            ..self
-        }
-    }
-
     /// The character the player chose.
     pub fn of_class(class: u32) -> Self {
-        match class {
-            hakurei_core::world::MARISA => MARISA,
-            _ => REIMU,
-        }
+        Self::Known(art::class_name(class).unwrap_or("reimu"))
     }
 
     /// Another player. The same name always looks the same.
@@ -147,40 +178,38 @@ impl Look {
         let hash = subject
             .bytes()
             .fold(7usize, |h, b| h.wrapping_mul(31).wrapping_add(b as usize));
-        Self::new(ROBES[hash % ROBES.len()], 0x4a3a35)
+        Self::Traveller(ROBES[hash % ROBES.len()])
     }
 
     fn of_place(place: &Place) -> Self {
-        match place.id {
-            "shrine_reimu" => REIMU,
-            "forest_marisa" => MARISA,
-            "forest_alice" => Self::new(0x4f73c4, 0xf0d683),
-            "village_school" => Self::new(0x2f4f9e, 0xb9c6e4).hat(0x2f4f9e),
-            "village_archive" => Self::new(0x6fae5a, 0x6d3f8c),
-            "mansion_hall" => Self::new(0xf1c3cb, 0x9db4e8).hat(0xf1c3cb),
-            "mansion_library" => Self::new(0xc79be0, 0x7a4fa8).hat(0xd9bce8),
-            "mansion_gate" => Self::new(0x3f8f5a, 0xc43c2c).hat(0x3f8f5a),
-            "mountain_moriya" => Self::new(0x4c8fd0, 0x5fbf6a),
-            "mountain_aya" => Self::new(0xeeeeee, 0x2a2a30).hat(0xc4302b),
-            "mountain_nitori" => Self::new(0x3f86c9, 0x63b7dd).hat(0x4a9a55),
-            "bamboo_guide" => Self::new(0xc4302b, 0xece9e4),
-            "bamboo_thicket" => Self::new(0xf1c3cb, 0x9db4e8).hat(0xf1c3cb),
-            "netherworld_steps" => Self::new(0x3f7f63, 0xe8ebef),
-            "hell_yuugi" => Self::new(0xeeeeee, 0xf0d060),
-            "hell_satori" => Self::new(0x7fb6d9, 0xd58bb4),
-            "muenzuka_ferry" => Self::new(0x3f63a8, 0xc9443a),
-            // The ice fairies of the lake and the forest.
-            _ => Self::new(0x3f7fd0, 0x9fdcf5),
-        }
+        Self::Known(match place.id {
+            "shrine_reimu" => "reimu",
+            "forest_marisa" => "marisa",
+            "forest_alice" => "alice",
+            "village_school" => "keine",
+            "village_archive" => "akyuu",
+            "mansion_hall" | "bamboo_thicket" => "remilia",
+            "mansion_library" => "patchouli",
+            "mansion_gate" => "meiling",
+            "mountain_moriya" => "sanae",
+            "mountain_aya" => "aya",
+            "mountain_nitori" => "nitori",
+            "bamboo_guide" => "mokou",
+            "netherworld_steps" => "youmu",
+            "hell_yuugi" => "yuugi",
+            "hell_satori" => "satori",
+            "muenzuka_ferry" => "komachi",
+            "lake_ice" => "cirno",
+            _ => "fairy",
+        })
     }
 }
-
-const REIMU: Look = Look::new(0xd0352f, 0x3a2a28).hat(0xe04038);
-const MARISA: Look = Look::new(0x26262e, 0xf2cf5b).hat(0x26262e);
 
 /// Somebody on the map, at a position between cells while they walk.
 pub struct Figure {
     pub at: (f32, f32),
+    /// How far their step has lifted them off the ground.
+    pub hop: f32,
     pub look: Look,
     pub name: Option<SharedString>,
     /// The player themselves gets a ring on the ground.
@@ -235,7 +264,7 @@ impl View {
             .map(|(cell, _)| cell)
             .filter(|cell| {
                 let (cx, cy) = center((cell.x as f32, cell.y as f32));
-                (x - cx).abs() < 13.0 && (-50.0..6.0).contains(&(y - cy))
+                (x - cx).abs() < 16.0 && (-FIGURE_HEIGHT..6.0).contains(&(y - cy))
             })
             // The one in front.
             .max_by_key(|cell| cell.x + cell.y)
@@ -262,7 +291,7 @@ pub fn places() -> impl Iterator<Item = (Coord, &'static Place)> {
 
 /// The colour of a cell on the map of Gensokyo.
 pub fn map_color(cell: Coord) -> u32 {
-    let colors = palette(land().zone(cell).id);
+    let colors = palette(land().zone(cell).id).at_dusk();
     match land().terrain(cell) {
         Terrain::Path | Terrain::Floor | Terrain::Place => colors.path,
         Terrain::Tree | Terrain::Bamboo => colors.leaves[0],
@@ -270,6 +299,143 @@ pub fn map_color(cell: Coord) -> u32 {
         Terrain::Water => colors.water[0],
         Terrain::Wall => colors.roof,
         Terrain::Grass | Terrain::Flowers => colors.grass[0],
+    }
+}
+
+/// All that is known about how a cell looks. It never changes, so it is worked
+/// out once.
+#[derive(Clone, Copy)]
+struct Tile {
+    terrain: Terrain,
+    /// The region whose plants grow here.
+    region: &'static str,
+    /// Colours of the ground, blended with those of regions close by.
+    colors: Palette,
+    /// Colours of what grows here, which are the region's own.
+    tint: Tint,
+    grows: Option<Kind>,
+    /// The sides (north-east first, then clockwise) where the terrain ends.
+    rims: u8,
+    /// A number that is always the same for a cell and tells it from others.
+    dice: u32,
+}
+
+thread_local! {
+    static TILES: RefCell<HashMap<(i32, i32), Tile>> = RefCell::default();
+}
+
+fn tile(cell: Coord) -> Tile {
+    TILES.with_borrow_mut(|tiles| {
+        *tiles
+            .entry((cell.x, cell.y))
+            .or_insert_with(|| Tile::new(cell))
+    })
+}
+
+fn dice(cell: Coord) -> u32 {
+    let mixed =
+        (cell.x as u32).wrapping_mul(0x9e37_79b1) ^ (cell.y as u32).wrapping_mul(0x85eb_ca6b);
+    let mixed = (mixed ^ (mixed >> 15)).wrapping_mul(0x2c1b_3c6d);
+    mixed ^ (mixed >> 13)
+}
+
+impl Tile {
+    fn new(cell: Coord) -> Self {
+        let land = land();
+        let dice = dice(cell);
+        let beside = |x, y| Coord::new(cell.x + x, cell.y + y);
+        let mut terrain = land.terrain(cell);
+        // Somebody inside a building stands on its floor.
+        if terrain == Terrain::Place && land.terrain(beside(0, 1)) == Terrain::Floor {
+            terrain = Terrain::Floor;
+        }
+
+        // Near a border plants of both regions mix, and the ground changes
+        // little by little.
+        let (dx, dy) = ((dice >> 8) % 7, (dice >> 12) % 7);
+        let region = land.zone(beside(dx as i32 - 3, dy as i32 - 3)).id;
+        let own = palette(region).at_dusk();
+        let around = [
+            (0, 0),
+            (6, 0),
+            (-6, 0),
+            (0, 6),
+            (0, -6),
+            (3, 3),
+            (-3, -3),
+            (3, -3),
+            (-3, 3),
+        ];
+        let around = around.map(|(x, y)| palette(land.zone(beside(x, y)).id).at_dusk());
+        let colors = Palette::average(&around);
+
+        let same = |other: Terrain| match terrain {
+            Terrain::Path => !matches!(other, Terrain::Grass | Terrain::Flowers),
+            // A bridge crosses the water without a shore.
+            _ => matches!(other, Terrain::Water | Terrain::Path | Terrain::Floor),
+        };
+        let rims = [(0, -1), (1, 0), (0, 1), (-1, 0)]
+            .into_iter()
+            .enumerate()
+            .filter(|(_, (x, y))| !same(land.terrain(beside(*x, *y))))
+            .fold(0, |rims, (side, _)| rims | 1 << side);
+
+        let by_road = || {
+            [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                .iter()
+                .any(|(x, y)| land.terrain(beside(*x, *y)) == Terrain::Path)
+        };
+        let grows = match terrain {
+            // Only where nobody can walk, so that it is in nobody's way.
+            Terrain::Tree | Terrain::Rock | Terrain::Bamboo
+                if dice.is_multiple_of(6) && by_road() =>
+            {
+                Some(Kind::Lantern)
+            }
+            Terrain::Tree => Some(tree(region, dice)),
+            Terrain::Bamboo => Some(Kind::Bamboo),
+            Terrain::Rock => Some(match region {
+                "youkai_mountain" if dice % 5 < 2 => Kind::Round,
+                "netherworld" if dice % 5 < 2 => Kind::Round,
+                "former_hell" if dice.is_multiple_of(4) => Kind::Ember,
+                "former_hell" if dice % 9 == 1 => Kind::Bare,
+                _ => Kind::Rock,
+            }),
+            Terrain::Flowers => Some(Kind::Flowers),
+            Terrain::Grass if dice.is_multiple_of(6) => Some(Kind::Tuft),
+            _ => None,
+        };
+        Self {
+            terrain,
+            region,
+            colors,
+            tint: Tint {
+                leaves: own.leaves,
+                trunk: own.trunk,
+                rock: own.rock,
+                flowers: own.flowers,
+            },
+            grows,
+            rims,
+            dice,
+        }
+    }
+}
+
+/// The kind of tree that stands in a region.
+fn tree(region: &str, dice: u32) -> Kind {
+    match region {
+        "forest_of_magic" => match dice % 9 {
+            0 => Kind::Mushroom,
+            1..=5 => Kind::Pine,
+            _ => Kind::Round,
+        },
+        "misty_lake" if dice % 5 < 3 => Kind::Pine,
+        "scarlet_devil_mansion" if dice % 5 < 2 => Kind::Pine,
+        "hakurei_shrine" if dice.is_multiple_of(5) => Kind::Pine,
+        "muenzuka" if dice % 5 < 3 => Kind::Bare,
+        "former_hell" => Kind::Bare,
+        _ => Kind::Round,
     }
 }
 
@@ -352,113 +518,151 @@ impl Pen<'_> {
             point(left - px(5.0), top - px(2.0)),
             gpui::size(line.width + px(10.0), size * 1.4 + px(4.0)),
         );
-        self.window
-            .paint_quad(gpui::fill(plate, gpui::rgba(0x14121ab8)).corner_radii(px(4.0)));
+        self.window.paint_quad(
+            gpui::fill(plate, gpui::rgba(theme::NIGHT << 8 | 0xc8)).corner_radii(px(4.0)),
+        );
         let _ = line.paint(point(left, top), size * 1.4, self.window, self.cx);
     }
 
-    fn figure(&mut self, at: (f32, f32), look: Look) {
-        let Look { robe, hair, hat } = look;
-        self.oval(at, (11.0, 5.0), gpui::rgba(0x00000050));
-        self.shape(
-            at,
-            &[(-4.0, -25.0), (4.0, -25.0), (10.0, -1.0), (-10.0, -1.0)],
-            rgb(robe),
-        );
-        self.oval((at.0, at.1 - 31.0), (8.5, 9.0), rgb(hair));
-        self.oval((at.0, at.1 - 29.5), (5.5, 6.0), rgb(0xf6ddc8));
-        if let Some(hat) = hat {
-            let brim = [
-                (-11.0, -36.0),
-                (11.0, -36.0),
-                (5.0, -39.0),
-                (0.0, -49.0),
-                (-5.0, -39.0),
-            ];
-            self.shape(at, &brim, rgb(hat));
+    /// Somebody with their feet at `at`, lifted off the ground by `hop`.
+    fn figure(&mut self, at: (f32, f32), look: Look, hop: f32) {
+        self.oval(at, (13.0, 6.0), gpui::rgba(0x00000060));
+        let feet = (at.0, at.1 + 3.0 - hop);
+        match look {
+            Look::Known(name) => {
+                let View { origin, scale } = self.view;
+                let height = FIGURE_HEIGHT * scale;
+                let Some(image) = art::figure(name, height) else {
+                    return;
+                };
+                let width = height * 0.75;
+                let corner = point(
+                    px(origin.0 + feet.0 * scale - width / 2.0),
+                    px(origin.1 + feet.1 * scale - height),
+                );
+                let bounds = Bounds::new(corner, gpui::size(px(width), px(height)));
+                let _ = self
+                    .window
+                    .paint_image(bounds, Corners::default(), image, 0, false);
+            }
+            Look::Traveller(robe) => self.traveller(feet, robe),
         }
     }
 
-    fn ground(&mut self, cell: Coord, terrain: Terrain, colors: &Palette) {
+    /// A stranger in a wide straw hat, with the same ink outline as the figures.
+    fn traveller(&mut self, at: (f32, f32), robe: u32) {
+        let ink = rgb(theme::SUMI);
+        let body = |out: f32| {
+            [
+                (-6.0 - out, -30.0),
+                (6.0 + out, -30.0),
+                (13.0 + out, out - 1.0),
+                (-13.0 - out, out - 1.0),
+            ]
+        };
+        self.shape(at, &body(1.2), ink);
+        self.shape(at, &body(0.0), rgb(robe));
+        let shade = [(2.0, -30.0), (6.0, -30.0), (13.0, -1.0), (5.0, -1.0)];
+        self.shape(at, &shade, gpui::rgba(0x2a223038));
+        let face = (at.0, at.1 - 36.0);
+        self.oval(face, (11.2, 11.2), ink);
+        self.oval(face, (10.0, 10.0), rgb(0xf6ddc8));
+        for x in [-4.0, 4.0] {
+            self.oval((face.0 + x, face.1 + 2.0), (1.3, 2.0), ink);
+        }
+        let hat = |out: f32| {
+            [
+                (-19.0 - out * 2.0, -38.0 + out),
+                (0.0, -56.0 - out),
+                (19.0 + out * 2.0, -38.0 + out),
+            ]
+        };
+        self.shape(at, &hat(1.2), ink);
+        self.shape(at, &hat(0.0), rgb(0xd9b878));
+    }
+
+    fn ground(&mut self, cell: Coord, tile: &Tile) {
         let at = center((cell.x as f32, cell.y as f32));
-        let shade = ((cell.x * 7 + cell.y * 13).rem_euclid(3) == 0) as usize;
-        let color = match terrain {
+        let colors = &tile.colors;
+        let color = match tile.terrain {
             Terrain::Path => colors.path,
             Terrain::Floor | Terrain::Wall => colors.floor,
             Terrain::Water => colors.water[0],
-            Terrain::Rock => colors.rock[1],
-            _ => colors.grass[shade],
+            Terrain::Rock => mix(colors.grass[0], colors.rock[1], 45),
+            _ => colors.grass[(tile.dice.is_multiple_of(3)) as usize],
         };
         // A little larger than the cell, so that no seams show.
         self.diamond(at, 1.03, rgb(color));
-        match terrain {
-            Terrain::Water if shade == 0 => {
-                let ripple = [(-12.0, 0.0), (0.0, -2.0), (12.0, 0.0), (0.0, 2.0)];
-                self.shape(at, &ripple, rgb(colors.water[1]));
-            }
-            Terrain::Flowers => {
-                for (x, y) in [(-10.0, 0.0), (1.0, -7.0), (10.0, 1.0), (-1.0, 6.0)] {
-                    self.oval((at.0 + x, at.1 + y), (2.6, 2.2), rgb(colors.flowers));
-                }
-            }
-            _ => {}
+        // Where the neighbours are something else, the edge shows it.
+        let (deep, rim) = match tile.terrain {
+            Terrain::Water => (0.1, mix(colors.water[1], 0xe8f0ff, 25)),
+            Terrain::Path => (0.07, mix(colors.path, colors.grass[0], 55)),
+            _ => return,
+        };
+        let (w, h) = (HALF_W * 1.02, HALF_H * 1.02);
+        let corners = [(0.0, -h), (w, 0.0), (0.0, h), (-w, 0.0)];
+        for side in (0..4).filter(|side| tile.rims & (1 << side) != 0) {
+            let (a, b) = (corners[side], corners[(side + 1) % 4]);
+            // Inwards along the next side, so that the edges of two cells join.
+            let next = corners[(side + 2) % 4];
+            let inner = ((next.0 - b.0) * deep, (next.1 - b.1) * deep);
+            let along = |p: (f32, f32)| (p.0 + inner.0, p.1 + inner.1);
+            self.shape(at, &[a, b, along(b), along(a)], rgb(rim));
+        }
+        if tile.terrain == Terrain::Water && tile.dice.is_multiple_of(5) {
+            let ripple = [(-12.0, 0.0), (0.0, -1.6), (12.0, 0.0), (0.0, 1.6)];
+            self.shape(at, &ripple, rgb(colors.water[1]));
         }
     }
 
     /// What rises from a cell.
-    fn scenery(&mut self, cell: Coord, terrain: Terrain, colors: &Palette) {
+    ///
+    /// `own` is where the player stands. What would hide them is faint.
+    fn scenery(&mut self, cell: Coord, tile: &Tile, own: Option<(f32, f32)>) {
         let at = center((cell.x as f32, cell.y as f32));
-        // The same cell always looks the same.
-        let vary = ((cell.x * 31 + cell.y * 17).rem_euclid(7)) as f32;
-        match terrain {
-            Terrain::Tree => {
-                let top = -44.0 - vary * 2.0;
-                self.oval(at, (15.0, 7.0), gpui::rgba(0x00000040));
-                let trunk = [(-3.0, 0.0), (3.0, 0.0), (3.0, -14.0), (-3.0, -14.0)];
-                self.shape(at, &trunk, rgb(colors.trunk));
-                self.oval((at.0, at.1 - 24.0), (19.0, 14.0), rgb(colors.leaves[0]));
-                self.oval(
-                    (at.0 - 3.0, at.1 + top + 12.0),
-                    (13.0, 11.0),
-                    rgb(colors.leaves[1]),
-                );
-            }
-            Terrain::Bamboo => {
-                for (i, x) in [-14.0, -4.0, 6.0, 15.0].into_iter().enumerate() {
-                    let foot = at.1 + [2.0, -5.0, 6.0, 0.0][i];
-                    let height = 48.0 + ((vary as usize + i * 3) % 5) as f32 * 5.0;
-                    let stalk = [(-1.6, 0.0), (1.6, 0.0), (1.6, -height), (-1.6, -height)];
-                    let foot = (at.0 + x, foot);
-                    self.shape(foot, &stalk, rgb(colors.leaves[i % 2]));
-                    let leaf = [(0.0, -height), (11.0, 5.0 - height), (0.0, 7.0 - height)];
-                    self.shape(foot, &leaf, rgb(colors.leaves[1]));
-                }
-            }
-            Terrain::Rock => {
-                let up = 16.0 + vary * 3.0;
-                let (w, h) = (HALF_W, HALF_H);
-                let [light, dark, _] = colors.rock;
-                self.shape(at, &[(-w, 0.0), (0.0, h), (2.0, -up)], rgb(light));
-                self.shape(at, &[(0.0, h), (w, 0.0), (2.0, -up)], rgb(dark));
-                self.shape(at, &[(-w, 0.0), (2.0, -up), (0.0, -h)], rgb(colors.rock[2]));
-            }
-            Terrain::Wall => {
-                let [light, dark] = colors.wall;
-                self.block(at, 26.0, [light, dark, dark]);
-                self.block((at.0, at.1 - 26.0), 7.0, [colors.roof; 3]);
-                self.diamond((at.0, at.1 - 33.0), 0.86, gpui::rgba(0xffffff18));
-            }
-            _ => {}
+        if tile.terrain == Terrain::Wall {
+            let [light, dark] = tile.colors.wall;
+            self.block(at, 26.0, [light, dark, dark]);
+            let roof = tile.colors.roof;
+            let eaves = mix(roof, 0x140c20, 30);
+            self.block(
+                (at.0, at.1 - 26.0),
+                7.0,
+                [eaves, mix(eaves, 0x140c20, 25), roof],
+            );
+            self.diamond((at.0, at.1 - 33.0), 0.86, gpui::rgba(0xffffff10));
+            return;
         }
+        let Some(kind) = tile.grows else { return };
+        let View { origin, scale } = self.view;
+        let variant = tile.dice / 7 % scenery::VARIANTS;
+        let faint = own.is_some_and(|own| {
+            (at.0 - own.0).abs() < 34.0 && (1.0..FIGURE_HEIGHT + 24.0).contains(&(at.1 - own.1))
+        });
+        let image = scenery::picture(tile.region, kind, variant, tile.tint, faint, scale);
+        let Some(image) = image else {
+            return;
+        };
+        let corner = point(
+            px(origin.0 + (at.0 - scenery::WIDE / 2.0) * scale),
+            px(origin.1 + (at.1 + scenery::FOOT - scenery::HIGH) * scale),
+        );
+        let size = gpui::size(px(scenery::WIDE * scale), px(scenery::HIGH * scale));
+        let bounds = Bounds::new(corner, size);
+        let _ = self
+            .window
+            .paint_image(bounds, Corners::default(), image, 0, false);
     }
 
     fn place(&mut self, cell: Coord, place: &Place, colors: &Palette) {
         let at = center((cell.x as f32, cell.y as f32));
         match place.kind {
-            PlaceKind::Person => self.figure(at, Look::of_place(place)),
+            PlaceKind::Person => self.figure(at, Look::of_place(place), 0.0),
             PlaceKind::Encounter { .. } => {
-                self.diamond(at, 1.0, gpui::rgba(0xd8303080));
-                self.figure(at, Look::of_place(place));
+                // A ring, because the floor of the mansion is red as well.
+                self.diamond(at, 1.0, rgb(theme::FOE));
+                self.diamond(at, 0.84, gpui::rgba(0x3a0c1ec0));
+                self.figure(at, Look::of_place(place), 0.0);
             }
             PlaceKind::Landmark => match place.id {
                 "shrine_torii" => {
@@ -543,19 +747,9 @@ pub fn paint(
     cx: &mut App,
 ) {
     let mut pen = Pen { view, window, cx };
-    let land = land();
-    let cells: Vec<(Coord, Terrain, Palette)> = view
-        .cells(bounds)
-        .map(|cell| (cell, land.terrain(cell), palette(land.zone(cell).id)))
-        .collect();
-    for (cell, terrain, colors) in &cells {
-        let mut terrain = *terrain;
-        // Somebody inside a building stands on its floor.
-        let beside = land.terrain(Coord::new(cell.x, cell.y + 1));
-        if terrain == Terrain::Place && beside == Terrain::Floor {
-            terrain = Terrain::Floor;
-        }
-        pen.ground(*cell, terrain, colors);
+    let cells: Vec<(Coord, Tile)> = view.cells(bounds).map(|cell| (cell, tile(cell))).collect();
+    for (cell, tile) in &cells {
+        pen.ground(*cell, tile);
     }
     if let Some(cell) = hover {
         pen.diamond(
@@ -565,6 +759,7 @@ pub fn paint(
         );
     }
     let depth = |f: &Figure| f.at.0 + f.at.1;
+    let own = figures.iter().find(|f| f.own).map(|f| center(f.at));
     let mut figures = figures;
     figures.sort_by(|a, b| depth(a).total_cmp(&depth(b)));
     let mut names = Vec::new();
@@ -572,29 +767,46 @@ pub fn paint(
     let mut draw = |pen: &mut Pen, f: Figure| {
         let at = center(f.at);
         if f.own {
-            pen.diamond(at, 0.7, gpui::rgba(0xffd479b0));
+            pen.diamond(at, 0.7, gpui::rgba(theme::GOLD << 8 | 0xc0));
             pen.diamond(at, 0.55, gpui::rgba(0x00000040));
         }
-        pen.figure(at, f.look);
+        pen.figure(at, f.look, f.hop);
         if let Some(name) = f.name {
-            names.push(((at.0, at.1 - 54.0), name));
+            names.push(((at.0, at.1 - 64.0), name));
         }
     };
     // From the back to the front, so that a tree hides who stands behind it.
-    for (cell, terrain, colors) in &cells {
+    let land = land();
+    // Not only near a place, but on its cell.
+    let place_on = |cell: Coord| match land.terrain(cell) {
+        Terrain::Place => land.place_at(cell),
+        _ => None,
+    };
+    for (cell, tile) in &cells {
         while let Some(f) = waiting.next_if(|f| depth(f) < (cell.x + cell.y) as f32 - 0.5) {
             draw(&mut pen, f);
         }
-        pen.scenery(*cell, *terrain, colors);
-        if *terrain == Terrain::Place
-            && let Some(place) = land.place_at(*cell)
-        {
-            pen.place(*cell, place, colors);
+        pen.scenery(*cell, tile, own);
+        if let Some(place) = place_on(*cell) {
+            pen.place(*cell, place, &tile.colors);
         }
     }
     for f in waiting {
         draw(&mut pen, f);
     }
+    // Night comes down from the top of the window, where the land is farthest.
+    let (night, clear) = (theme::NIGHT << 8 | 0x78, theme::NIGHT << 8);
+    pen.window.paint_quad(gpui::fill(
+        Bounds::new(
+            bounds.origin,
+            gpui::size(bounds.size.width, bounds.size.height * 0.45),
+        ),
+        linear_gradient(
+            180.0,
+            linear_color_stop(gpui::rgba(night), 0.0),
+            linear_color_stop(gpui::rgba(clear), 1.0),
+        ),
+    ));
     // The barrier is a mist that nobody comes back from.
     let (width, height) = land.size();
     for (Coord { x, y }, ..) in &cells {
@@ -605,14 +817,11 @@ pub fn paint(
             pen.diamond((at.0, at.1 - 24.0), 1.03, gpui::rgba(0xc9cbe0 << 8 | mist));
         }
     }
-    let shown = cells
-        .iter()
-        .filter(|(_, terrain, _)| *terrain == Terrain::Place);
-    for (cell, place) in shown.filter_map(|(cell, ..)| Some((cell, land.place_at(*cell)?))) {
+    for (cell, place) in cells.iter().filter_map(|(c, _)| Some((c, place_on(*c)?))) {
         let at = center((cell.x as f32, cell.y as f32));
         let (above, color) = match place.kind {
-            PlaceKind::Person => (-54.0, 0xf0f0f0),
-            PlaceKind::Encounter { .. } => (-54.0, 0xff9a8a),
+            PlaceKind::Person => (-64.0, theme::TEXT),
+            PlaceKind::Encounter { .. } => (-64.0, 0xff9a8a),
             PlaceKind::Landmark if place.id == "netherworld_tree" => (-108.0, 0xc9ced8),
             PlaceKind::Landmark if place.id == "shrine_torii" => (-68.0, 0xc9ced8),
             PlaceKind::Landmark => (-36.0, 0xc9ced8),

@@ -1,22 +1,20 @@
-//! Prelude: the intro story shown once per launch before character select.
-//! Original writing in Touhou's spirit — no verbatim ZUN text (licensing).
+//! Prelude: the title and the intro story, shown once per launch before
+//! character select. Original writing in Touhou's spirit; no verbatim ZUN text.
 
 use gpui::{
-    Context, InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement,
-    Styled, WeakEntity,
+    Context, IntoElement, ParentElement, Render, StatefulInteractiveElement, Styled, WeakEntity,
+    div, px, relative, rgb,
 };
 use tokio::sync::mpsc;
 
+use crate::{art, danmaku, theme};
+
 const PRELUDE: &[&str] = &[
-    "Gensokyo — the sealed land beyond the border of worlds.",
-    "",
+    "Gensokyo, the sealed land beyond the border of worlds.",
     "Quarrels here are settled by spell card: you call out its name, and only \
      then may you cast it. This week, the names have started to go missing.",
-    "",
     "You have come to the Hakurei Shrine to keep its records. You brought a \
      brush, an empty ledger, and very sensible shoes.",
-    "",
-    "An unofficial fan work based on Touhou Project by Team Shanghai Alice.",
 ];
 
 pub struct Prelude {
@@ -36,53 +34,74 @@ impl Prelude {
 impl Render for Prelude {
     fn render(&mut self, _window: &mut gpui::Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let done_tx = self.done_tx.clone();
-        let lines: Vec<gpui::AnyElement> = PRELUDE
-            .iter()
-            .map(|l| {
-                gpui::div()
-                    .text_base()
-                    .text_color(if l.is_empty() {
-                        gpui::rgb(0x191b1f)
-                    } else {
-                        gpui::rgb(0xe8e0d0)
-                    })
-                    .child(l.to_string())
-                    .into_any_element()
-            })
-            .collect();
-        gpui::div()
+        div()
             .size_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap_4()
-            .bg(gpui::rgb(0x14121a))
-            .text_color(gpui::rgb(0xe8e0d0))
-            .child(gpui::div().text_3xl().child("Hakurei"))
+            .relative()
+            .overflow_hidden()
+            .text_color(rgb(theme::TEXT))
+            .children(art::backdrop_layer("title"))
+            .child(theme::shade(270.0, 0xe0, 0x00).w(relative(0.56)))
+            // Clear of the text on the left.
             .child(
-                gpui::div()
-                    .w(gpui::px(560.0))
+                div()
+                    .absolute()
+                    .top_0()
+                    .right_0()
+                    .h_full()
+                    .w(relative(0.52))
+                    .child(danmaku::petals("title-petals")),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left(px(88.0))
+                    .h_full()
+                    .w(px(440.0))
                     .flex()
                     .flex_col()
-                    .gap_1()
-                    .children(lines),
+                    .justify_center()
+                    .child(
+                        div()
+                            .flex()
+                            .items_end()
+                            .gap_4()
+                            .child(
+                                theme::title("Hakurei")
+                                    .text_size(px(76.0))
+                                    .line_height(px(84.0)),
+                            )
+                            .child(
+                                theme::title("博麗")
+                                    .text_size(px(26.0))
+                                    .pb_3()
+                                    .text_color(rgb(theme::GOLD)),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .mt_4()
+                            .w(px(64.0))
+                            .h(px(4.0))
+                            .bg(rgb(theme::VERMILION)),
+                    )
+                    .child(
+                        div()
+                            .mt_6()
+                            .flex()
+                            .flex_col()
+                            .gap_3()
+                            .line_height(px(26.0))
+                            .children(PRELUDE.iter().map(|p| div().child(*p))),
+                    )
+                    .child(div().mt_8().flex().child(
+                        theme::primary("prelude-begin", "Begin").text_xl().on_click(
+                            move |_, _, _| {
+                                let _ = done_tx.send(());
+                            },
+                        ),
+                    )),
             )
-            .child(
-                gpui::div()
-                    .id("prelude-begin")
-                    .mt_4()
-                    .px_6()
-                    .py_3()
-                    .border_1()
-                    .border_color(gpui::rgb(0xcc4444))
-                    .rounded_md()
-                    .cursor_pointer()
-                    .text_lg()
-                    .child("Begin")
-                    .on_click(move |_, _, _cx| {
-                        let _ = done_tx.send(());
-                    }),
-            )
+            .child(theme::fan_work_note().absolute().bottom_4().left(px(88.0)))
     }
 }

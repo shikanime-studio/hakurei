@@ -11,6 +11,7 @@ use crate::deck::{DeckChoice, DeckScreen};
 use crate::net::{Command, Join, JoinRequest, ProjectionUpdate};
 use crate::prelude::Prelude;
 use crate::story_view::{StoryView, goal_line};
+use crate::theme;
 use crate::world_link::{WorldCommand, WorldUpdate};
 use crate::zone_map::ZoneMap;
 
@@ -270,7 +271,8 @@ impl Shell {
 }
 
 impl Render for Shell {
-    fn render(&mut self, _window: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::art::set_scale(window.scale_factor());
         let this = self.this.clone();
         let this_toggle = this.clone();
         let show_help = self.show_help;
@@ -284,7 +286,7 @@ impl Render for Shell {
                     gpui::div()
                         .p_2()
                         .text_sm()
-                        .text_color(gpui::rgb(0xff6666))
+                        .text_color(gpui::rgb(theme::FOE))
                         .child(format!("Session restore failed: {err}"))
                         .into_any_element()
                 } else {
@@ -314,17 +316,10 @@ impl Render for Shell {
                 .relative()
                 .child(self.deck_view.clone())
                 .child(
-                    gpui::div()
-                        .id("deck-back")
+                    theme::secondary("deck-back", "Back to the world")
                         .absolute()
                         .top_4()
                         .left_4()
-                        .px_4()
-                        .py_2()
-                        .border_1()
-                        .border_color(gpui::rgb(0x888888))
-                        .cursor_pointer()
-                        .child("Back to the world")
                         .on_click(cx.listener(|shell, _, _, cx| {
                             shell.screen = Screen::World;
                             cx.notify();
@@ -337,7 +332,7 @@ impl Render for Shell {
                         .left_0()
                         .right_0()
                         .text_center()
-                        .text_color(gpui::rgb(0xff6666))
+                        .text_color(gpui::rgb(theme::FOE))
                         .child(format!("The battle did not start: {why}"))
                 }))
                 .into_any_element(),
@@ -346,21 +341,15 @@ impl Render for Shell {
                 .relative()
                 .child(self.battle_view.clone())
                 .children(self.battle_view.read(cx).running().then(|| {
-                    gpui::div()
-                        .id("give-up")
+                    let label = match self.giving_up {
+                        GivingUp::Asked => "Really give up? You lose.",
+                        _ => "Give up",
+                    };
+                    theme::secondary("give-up", label)
                         .occlude()
                         .absolute()
                         .top_4()
                         .left_4()
-                        .px_4()
-                        .py_2()
-                        .border_1()
-                        .border_color(gpui::rgb(0x888888))
-                        .cursor_pointer()
-                        .child(match self.giving_up {
-                            GivingUp::Asked => "Really give up? You lose.",
-                            _ => "Give up",
-                        })
                         .on_click(cx.listener(|shell, _, _, cx| shell.give_up(cx)))
                 }))
                 .into_any_element(),
@@ -373,33 +362,35 @@ impl Render for Shell {
             .size_full()
             .flex()
             .flex_col()
-            .bg(gpui::rgb(0x191b1f))
-            .text_color(gpui::rgb(0xf0f0f0))
+            .relative()
+            .font_family(theme::BODY)
+            .bg(gpui::rgb(theme::NIGHT))
+            .text_color(gpui::rgb(theme::TEXT))
             .child(body)
             .child(self.story_view.clone())
             .child(
-                // ? button, top-right, drawn over every screen.
+                // Last, so that it stays above every screen's backdrop.
                 gpui::div()
                     .id("help-toggle")
                     .occlude()
                     .absolute()
-                    .top_2()
-                    .right_2()
-                    .w(gpui::px(32.0))
-                    .h(gpui::px(32.0))
-                    .border_1()
-                    .border_color(gpui::rgb(0x888888))
-                    .bg(gpui::rgba(0x15131be0))
+                    .top_3()
+                    .right_3()
+                    .size(gpui::px(34.0))
                     .rounded_full()
+                    .bg(gpui::rgb(theme::PAPER))
+                    .border_2()
+                    .border_color(gpui::rgb(theme::PAPER_EDGE))
+                    .hover(|s| s.border_color(gpui::rgb(theme::GOLD)))
+                    .text_color(gpui::rgb(theme::SUMI))
                     .flex()
                     .items_center()
                     .justify_center()
                     .cursor_pointer()
-                    .text_sm()
-                    .child("?")
+                    .child(theme::title("?"))
                     .on_click(move |_, _, cx| {
-                        if let Some(this) = this_toggle.clone() {
-                            let _ = this.update(cx, move |shell, cx| {
+                        if let Some(this) = &this_toggle {
+                            let _ = this.update(cx, |shell, cx| {
                                 shell.show_help = !shell.show_help;
                                 cx.notify();
                             });
@@ -416,70 +407,74 @@ impl Render for Shell {
 
 /// How-to-play overlay (shown by the ? button).
 fn help_overlay(this: Option<WeakEntity<Shell>>) -> gpui::AnyElement {
-    let lines: &[&str] = &[
-        "How to play",
-        "",
-        "1. WALK: click the ground or a person. Click the map of Gensokyo to walk far away.",
-        "2. FIGHT: walk up to somebody on a red cell, challenge them, and declare your deck.",
-        "3. In battle, the acting character is highlighted in the turn order on top.",
-        "4. MOVE: click a blue cell — your entity walks there (costs MP).",
-        "5. CAST: click a card in your hand at the bottom, then click a red cell — the spell fires there (costs AP). Orange cells are the blast area.",
-        "6. Click \"End turn\" when done. The server AI plays its turn.",
-        "7. Reduce the enemy entities to 0 HP to win. If you lose or give up, you wake up at the shrine. If you close the game, the battle waits for you.",
+    const STEPS: &[(&str, &str)] = &[
+        (
+            "Walk",
+            "Click the ground or a person. Click the map of Gensokyo to walk far away.",
+        ),
+        (
+            "Challenge",
+            "Walk up to somebody on a red cell, challenge them, and pick the spell cards you may use.",
+        ),
+        (
+            "Move",
+            "On your turn, click a blue cell to walk there. Each step costs one MP.",
+        ),
+        (
+            "Cast",
+            "Click a card in your hand, then a red cell. Orange cells are the ones it will hit. \
+             Casting costs AP.",
+        ),
+        (
+            "End turn",
+            "AP and MP come back on your next turn, so spend what is useful.",
+        ),
+        (
+            "Win",
+            "Bring every opponent to 0 HP. If you lose or give up, you wake up at the shrine. If \
+             you close the game, the battle waits for you.",
+        ),
     ];
-    let children: Vec<gpui::AnyElement> = lines
-        .iter()
-        .map(|l| {
-            gpui::div()
-                .text_sm()
-                .text_color(if l.is_empty() {
-                    gpui::rgb(0x191b1f)
-                } else {
-                    gpui::rgb(0xf0f0f0)
-                })
-                .child(l.to_string())
-                .into_any_element()
-        })
-        .collect();
+    let steps = STEPS.iter().map(|(name, text)| {
+        gpui::div()
+            .flex()
+            .gap_4()
+            .child(
+                theme::title(*name)
+                    .w(gpui::px(84.0))
+                    .flex_none()
+                    .text_color(gpui::rgb(theme::VERMILION)),
+            )
+            .child(gpui::div().flex_1().min_w_0().child(*text))
+    });
     gpui::div()
         .absolute()
         .inset_0()
         .occlude()
-        .bg(gpui::rgba(0x000000cc))
+        .bg(gpui::rgba(theme::NIGHT << 8 | 0xc8))
         .flex()
         .items_center()
         .justify_center()
         .child(
-            gpui::div()
-                .w(gpui::px(520.0))
-                .p_6()
-                .border_1()
-                .border_color(gpui::rgb(0x888888))
-                .rounded_lg()
-                .bg(gpui::rgb(0x1d2026))
+            theme::paper()
+                .border_color(gpui::rgb(theme::VERMILION))
+                .w(gpui::px(560.0))
+                .p_8()
                 .flex()
                 .flex_col()
-                .gap_1()
-                .children(children)
-                .child(
-                    gpui::div()
-                        .id("help-close")
-                        .mt_3()
-                        .px_4()
-                        .py_2()
-                        .border_1()
-                        .border_color(gpui::rgb(0x66ccff))
-                        .cursor_pointer()
-                        .child("Got it")
-                        .on_click(move |_, _, cx| {
-                            if let Some(this) = this.clone() {
-                                let _ = this.update(cx, move |shell, cx| {
-                                    shell.show_help = false;
-                                    cx.notify();
-                                });
-                            }
-                        }),
-                ),
+                .gap_4()
+                .child(theme::title("How to play").text_3xl())
+                .children(steps)
+                .child(gpui::div().mt_2().flex().child(
+                    theme::primary("help-close", "Got it").on_click(move |_, _, cx| {
+                        if let Some(this) = &this {
+                            let _ = this.update(cx, |shell, cx| {
+                                shell.show_help = false;
+                                cx.notify();
+                            });
+                        }
+                    }),
+                )),
         )
         .into_any_element()
 }

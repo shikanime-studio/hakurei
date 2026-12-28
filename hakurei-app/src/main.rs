@@ -23,12 +23,15 @@ mod battle_view;
 mod board;
 mod char_select;
 mod config;
+mod danmaku;
 mod deck;
 mod net;
 mod prelude;
+mod scenery;
 mod session_store;
 mod shell;
 mod story_view;
+mod theme;
 mod world_link;
 mod zone_art;
 mod zone_map;
@@ -125,6 +128,7 @@ fn main() {
     }
 
     Application::new().run(move |cx| {
+        theme::init(cx);
         let auth_view = cx.new(|_| AuthScreen::new(sso, login_tx));
         auth_view.update(cx, |v, cx| v.this = Some(cx.weak_entity()));
         let char_view = cx.new(|_| CharSelect::new(select_tx));

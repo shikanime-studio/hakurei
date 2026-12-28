@@ -4,7 +4,7 @@
 
 use gpui::{
     AnyElement, App, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
-    StatefulInteractiveElement, Styled,
+    StatefulInteractiveElement, Styled, div, img, px, rgb, rgba,
 };
 use hakurei_client::world::story_service_client::StoryServiceClient;
 use hakurei_client::world::{FinishTalkRequest, GetStoryRequest};
@@ -16,6 +16,7 @@ use hakurei_core::world::Coord;
 use tokio::sync::mpsc;
 
 use crate::net::{ProjectionWorld, TokenSlot, auth_interceptor};
+use crate::{art, theme};
 
 /// Pause before asking a server again that did not answer.
 const RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(2);
@@ -231,94 +232,74 @@ impl StoryView {
     }
 }
 
-fn button(id: &'static str, label: &'static str) -> gpui::Stateful<gpui::Div> {
-    gpui::div()
-        .id(id)
-        .px_4()
-        .py_2()
-        .border_1()
-        .rounded_md()
-        .border_color(gpui::rgb(0xcc4444))
-        .cursor_pointer()
-        .text_sm()
-        .child(label)
+/// The figure of whoever speaks. "The other Cirno" looks like Cirno.
+fn portrait(who: &str) -> Option<AnyElement> {
+    const HEIGHT: f32 = 300.0;
+    let name = who.split(' ').next_back()?.to_lowercase();
+    let image = art::figure(&name, HEIGHT)?;
+    let figure = img(image).w(px(HEIGHT * 0.75)).h(px(HEIGHT));
+    Some(figure.into_any_element())
 }
 
 /// The dialogue box. Nothing while nobody speaks.
 impl Render for StoryView {
     fn render(&mut self, _window: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(scene) = self.story.scene else {
-            return gpui::div().into_any_element();
+            return div().into_any_element();
         };
         let line = scene.lines[scene.at];
         let last = scene.at + 1 == scene.lines.len();
-        gpui::div()
+        let speaker = div().w(px(225.0)).flex_none().children(portrait(line.who));
+        let next = theme::primary("story-next", if last { "Close" } else { "Next" });
+        let skip = (!last).then(|| {
+            theme::secondary("story-skip", "Skip").on_click(cx.listener(|view, _, _, cx| {
+                let talk = view.story.close();
+                view.finish(talk, cx);
+            }))
+        });
+        let page = format!("{} / {}", scene.at + 1, scene.lines.len());
+        div()
             .absolute()
             .inset_0()
             // Clicks belong to the dialogue, not to the board under it.
             .occlude()
-            .bg(gpui::rgba(0x00000099))
+            .bg(rgba(theme::NIGHT << 8 | 0x99))
             .flex()
-            .flex_col()
-            .items_center()
-            .justify_end()
+            .items_end()
+            .justify_center()
             .pb_8()
+            .child(speaker)
             .child(
-                gpui::div()
-                    .w(gpui::px(760.0))
-                    .min_h(gpui::px(170.0))
-                    .p_5()
-                    .border_1()
-                    .border_color(gpui::rgb(0x8a6d3b))
-                    .rounded_lg()
-                    .bg(gpui::rgb(0x1a171f))
+                theme::paper()
+                    .border_color(rgb(theme::VERMILION))
+                    .w(px(700.0))
+                    .min_h(px(190.0))
+                    .p_6()
                     .flex()
                     .flex_col()
                     .gap_3()
                     // Narration has no speaker.
                     .children((!line.who.is_empty()).then(|| {
-                        gpui::div()
-                            .text_sm()
-                            .text_color(gpui::rgb(0xffd479))
-                            .child(line.who)
+                        theme::title(line.who)
+                            .text_xl()
+                            .text_color(rgb(theme::VERMILION))
                     }))
+                    .child(div().flex_1().text_lg().child(line.text))
                     .child(
-                        gpui::div()
-                            .flex_1()
-                            .text_lg()
-                            .text_color(gpui::rgb(0xe8e0d0))
-                            .child(line.text),
-                    )
-                    .child(
-                        gpui::div()
+                        div()
                             .flex()
-                            .flex_row()
                             .items_center()
                             .gap_3()
+                            .child(next.on_click(cx.listener(|view, _, _, cx| {
+                                let talk = view.story.next();
+                                view.finish(talk, cx);
+                            })))
+                            .children(skip)
                             .child(
-                                button("story-next", if last { "Close" } else { "Next" }).on_click(
-                                    cx.listener(|view, _, _, cx| {
-                                        let talk = view.story.next();
-                                        view.finish(talk, cx);
-                                    }),
-                                ),
-                            )
-                            .child(if last {
-                                gpui::div().into_any_element()
-                            } else {
-                                button("story-skip", "Skip")
-                                    .border_color(gpui::rgb(0x555555))
-                                    .on_click(cx.listener(|view, _, _, cx| {
-                                        let talk = view.story.close();
-                                        view.finish(talk, cx);
-                                    }))
-                                    .into_any_element()
-                            })
-                            .child(
-                                gpui::div()
+                                div()
                                     .text_xs()
-                                    .text_color(gpui::rgb(0x8a8f98))
-                                    .child(format!("{} / {}", scene.at + 1, scene.lines.len())),
+                                    .text_color(rgb(theme::SUMI_SOFT))
+                                    .child(page),
                             ),
                     ),
             )
@@ -331,7 +312,7 @@ impl Render for StoryView {
 pub fn goal_line(view: &Entity<StoryView>, cx: &App) -> AnyElement {
     let story = &view.read(cx).story;
     if story.finished.is_none() {
-        return gpui::div().into_any_element();
+        return div().into_any_element();
     }
     let (title, goal) = match story.step() {
         Some(step) => (step.chapter().title, step.goal),
@@ -343,7 +324,7 @@ pub fn goal_line(view: &Entity<StoryView>, cx: &App) -> AnyElement {
     let action = match story.step().map(|s| s.objective) {
         Some(Objective::Talk) if story.at_step() => {
             let view = view.clone();
-            button("story-talk", "Talk")
+            theme::primary("story-talk", "Talk")
                 .on_click(move |_, _, cx| {
                     view.update(cx, |view, cx| {
                         view.story.open_talk();
@@ -354,7 +335,7 @@ pub fn goal_line(view: &Entity<StoryView>, cx: &App) -> AnyElement {
         }
         Some(Objective::Win(_)) if story.at_step() => {
             let view = view.clone();
-            button("story-duel", "Duel")
+            theme::primary("story-duel", "Duel")
                 .on_click(move |_, _, cx| {
                     let view = view.read(cx);
                     if let Some(place) = view.story.place {
@@ -363,9 +344,9 @@ pub fn goal_line(view: &Entity<StoryView>, cx: &App) -> AnyElement {
                 })
                 .into_any_element()
         }
-        _ => gpui::div().into_any_element(),
+        _ => div().into_any_element(),
     };
-    gpui::div()
+    div()
         .w_full()
         .pl_4()
         // Clear of the help button in the corner.
@@ -376,18 +357,15 @@ pub fn goal_line(view: &Entity<StoryView>, cx: &App) -> AnyElement {
         .items_center()
         .justify_between()
         .gap_4()
-        .bg(gpui::rgb(0x1a171f))
+        .bg(rgb(theme::NIGHT))
+        .border_b_2()
+        .border_color(rgb(theme::VERMILION))
         .child(
-            gpui::div()
+            div()
                 .flex()
                 .flex_col()
-                .child(
-                    gpui::div()
-                        .text_xs()
-                        .text_color(gpui::rgb(0xcc8844))
-                        .child(title),
-                )
-                .child(gpui::div().text_sm().child(goal)),
+                .child(theme::title(title).text_color(rgb(theme::GOLD)))
+                .child(div().text_sm().child(goal)),
         )
         .child(action)
         .into_any_element()
@@ -449,6 +427,19 @@ pub fn spawn(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_speaker_has_a_figure() {
+        let steps = hakurei_content::story::STEPS.iter();
+        let lines = steps.flat_map(|step| step.lines.iter().chain(step.after));
+        for line in lines.chain(LOST).chain(DRAWN) {
+            assert!(
+                line.who.is_empty() || portrait(line.who).is_some(),
+                "{}",
+                line.who
+            );
+        }
+    }
 
     fn find(place: &str) -> Option<&'static Place> {
         hakurei_content::find_place(place).map(|(_, place)| place)
