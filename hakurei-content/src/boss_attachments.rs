@@ -5,6 +5,7 @@
 //! to the built world right after `Scenario::build` — the sim already
 //! consumes them via `ai::decide` + the #94 threshold machinery.
 
+use crate::eientei::{KAGUYA, MOKOU, REISEN, kaguya_phases, mokou_phases};
 use crate::meiling::MEILING;
 use crate::netherworld::{YOUMU, YUYUKO, yuyuko_phases};
 use crate::residents::{KOMACHI, YUUGI, komachi_phases, yuugi_phases};
@@ -93,6 +94,9 @@ pub(crate) fn boss_counter(class: ClassId) -> Option<Counter> {
         YUYUKO => ("Nobody Leaves the Table", 45, 3, 34),
         YUUGI => ("Now It Is a Party", 45, 2, 40),
         KOMACHI => ("Overtime", 45, 2, 34),
+        MOKOU => ("Ashes Stand Up Angry", 45, 2, 28),
+        REISEN => ("Don't Look Now", 40, 2, 34),
+        KAGUYA => ("A Sixth Request", 45, 3, 34),
         _ => return None,
     };
     let area = AoeShape::Radius(radius);
@@ -263,6 +267,8 @@ pub fn attach_boss_phases(w: &mut World, phase_count: u32) {
     for e in w.entities.values() {
         let phases = match e.class {
             YUYUKO => yuyuko_phases(e.max_hp),
+            MOKOU => mokou_phases(e.max_hp),
+            KAGUYA => kaguya_phases(e.max_hp),
             YUUGI => yuugi_phases(e.max_hp),
             KOMACHI => komachi_phases(e.max_hp),
             _ => continue,

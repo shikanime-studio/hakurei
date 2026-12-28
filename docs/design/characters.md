@@ -70,7 +70,7 @@ turns after it. The rest of her kits is in
 | 2, 3  | Divine Spear "Spear the Gungnir"    | Beam(12)  | 20     |
 | 4     | "Scarlet Gensokyo"                  | Radius(3) | 18     |
 
-From level 3, some bosses also hold a counter card. It is declared by itself
+From level 3, most bosses also hold a counter card. It is declared by itself
 once the boss loses the HP below between two of her turns, and damage cannot
 break it (ADR-0012). These are the numbers at levels 5 and 6. The HP is 10%
 lower and the damage half at levels 3 and 4, and the HP rises to 120% by
@@ -84,6 +84,9 @@ level 9.
 | Yuyuko  | Nobody Leaves the Table (our own)     | 45      | Radius(3) | 34     |
 | Yuugi   | Now It Is a Party (our own)           | 45      | Radius(2) | 40     |
 | Komachi | Overtime (our own)                    | 45      | Radius(2) | 34     |
+| Mokou   | Ashes Stand Up Angry (our own)        | 45      | Radius(2) | 28     |
+| Reisen  | Don't Look Now (our own)              | 40      | Radius(2) | 34     |
+| Kaguya  | A Sixth Request (our own)             | 45      | Radius(3) | 34     |
 
 ## 4. Residents
 

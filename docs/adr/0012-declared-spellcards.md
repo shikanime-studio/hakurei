@@ -33,8 +33,8 @@ Five rules are added to `hakurei-core`:
 5. **Counters** (added 2026-12-28). A boss who loses a set amount of HP to cards
    between two of her turns declares a card of her own at once, for free, aimed
    at whoever dealt the last hit. Neither damage nor a new phase breaks it, only
-   a freeze or her defeat. Each boss has one from level 3, at half damage until
-   level 5.
+   a freeze or her defeat. Most bosses have one from level 3, at half damage
+   until level 5.
 
 The first two exist in Dofus. The others do not, so this extends ADR-002: the
 loop, the grid and the AP/MP economy stay as they are.

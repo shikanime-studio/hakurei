@@ -10,7 +10,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui::{IntoElement, ObjectFit, RenderImage, Styled, StyledImage, img};
-use hakurei_content::{KOMACHI, MEILING, MOMIJI, NITORI, PARSEE, YOUMU, YUUGI, YUYUKO};
+use hakurei_content::{
+    EIRIN, KAGUYA, KOMACHI, MEILING, MOKOU, MOMIJI, NITORI, PARSEE, REISEN, TEWI, YOUMU, YUUGI,
+    YUYUKO,
+};
 use hakurei_core::world::character::{CIRNO, ClassId, MARISA, REIMU, REMILIA};
 use resvg::{tiny_skia, usvg};
 
@@ -21,9 +24,10 @@ macro_rules! svgs {
 }
 
 const FIGURES: &[(&str, &str)] = svgs!("figures":
-    "akyuu", "alice", "aya", "cirno", "fairy", "keine", "komachi", "marisa",
-    "meiling", "mokou", "momiji", "nitori", "parsee", "patchouli", "reimu", "remilia", "sakuya",
-    "sanae", "satori", "youmu", "yuugi", "yuyuko",
+    "akyuu", "alice", "aya", "cirno", "eirin", "fairy", "kaguya", "keine",
+    "komachi", "marisa", "meiling", "mokou", "momiji", "nitori", "parsee", "patchouli",
+    "reimu", "reisen", "remilia", "sakuya", "sanae", "satori", "tane", "tewi",
+    "youmu", "yuugi", "yuyuko",
 );
 
 const BACKDROPS: &[(&str, &str)] = svgs!("backdrops":
@@ -124,6 +128,11 @@ pub fn class_name(class: ClassId) -> Option<&'static str> {
         MEILING => Some("meiling"),
         YOUMU => Some("youmu"),
         YUYUKO => Some("yuyuko"),
+        MOKOU => Some("mokou"),
+        REISEN => Some("reisen"),
+        TEWI => Some("tewi"),
+        KAGUYA => Some("kaguya"),
+        EIRIN => Some("eirin"),
         MOMIJI => Some("momiji"),
         NITORI => Some("nitori"),
         YUUGI => Some("yuugi"),
