@@ -1,4 +1,4 @@
-//! SocialService: names, and what players say to each other (ADR-0014).
+//! SocialService: names, groups, and what players say to each other (ADR-0014).
 
 use std::collections::HashMap;
 use std::pin::Pin;
@@ -11,14 +11,17 @@ use tonic::{Request, Response, Status};
 use crate::accounts::{AccountStore, NameError, Player};
 use crate::auth;
 use crate::cluster::{Cluster, PEER_TIMEOUT};
+use crate::groups::{GroupError, GroupStore, Refusal};
 use crate::locations::LocationStore;
 use crate::post::Post;
+use crate::sheet::SheetStore;
 use crate::world::say_request::To;
 use crate::world::social_event::Event;
 use crate::world::social_service_server::SocialService;
 use crate::world::{
-    self, ChatMessage, GetProfileRequest, ListenRequest, RenameRequest, SayRequest, SayResponse,
-    SocialEvent,
+    self, AnswerInvitationRequest, ChatMessage, GetGroupRequest, GetProfileRequest, Group,
+    GroupChanged, GroupMember, InvitationDeclined, InviteRequest, InviteResponse,
+    LeaveGroupRequest, ListenRequest, RenameRequest, SayRequest, SayResponse, SocialEvent,
 };
 
 /// Longest message, in characters.
@@ -32,6 +35,8 @@ const PAUSE: Duration = Duration::from_secs(1);
 pub struct SocialServiceImpl {
     pub accounts: AccountStore,
     pub locations: LocationStore,
+    pub sheets: SheetStore,
+    pub groups: GroupStore,
     pub post: Post,
     pub cluster: Cluster,
     pub patience: Patience,
@@ -63,6 +68,20 @@ impl Patience {
 fn storage_failed(e: sqlx::Error) -> Status {
     tracing::error!(error = %e, "social storage failed");
     Status::unavailable("storage failed, try again")
+}
+
+impl From<GroupError> for Status {
+    fn from(e: GroupError) -> Self {
+        let refusal = match e {
+            GroupError::Database(e) => return storage_failed(e),
+            GroupError::Refused(refusal) => refusal,
+        };
+        match refusal {
+            Refusal::Full => Status::failed_precondition("the group is full"),
+            Refusal::Grouped => Status::failed_precondition("already in a group"),
+            Refusal::NotInvited => Status::not_found("the invitation is over"),
+        }
+    }
 }
 
 /// One line of visible text. Control characters could break the line, and the
@@ -114,6 +133,42 @@ impl SocialServiceImpl {
         }
         Ok(player)
     }
+
+    /// Tell players about something. Those who miss it lose nothing that they
+    /// cannot ask for, so a failure does not undo what has happened.
+    async fn tell(&self, to: Vec<i64>, event: Event) {
+        let event = SocialEvent { event: Some(event) };
+        if let Err(e) = self.post.send(to, &event).await {
+            tracing::warn!(error = %e, "players were not told");
+        }
+    }
+
+    /// The player's group as they see it.
+    async fn group(&self, player: i64) -> Result<Response<Group>, Status> {
+        let group = self.read_group(player).await.map_err(storage_failed)?;
+        Ok(Response::new(group))
+    }
+
+    async fn read_group(&self, player: i64) -> Result<Group, sqlx::Error> {
+        let mut group = Group::default();
+        let members = self.groups.members(player).await?;
+        for (subject, player) in self.accounts.by_number(&members).await? {
+            let location = if self.locations.present(&subject).await? {
+                Some(self.locations.load(&subject).await?.into())
+            } else {
+                None
+            };
+            group.members.push(GroupMember {
+                player: Some(player.into()),
+                level: self.sheets.load(&subject).await?.level,
+                location,
+            });
+        }
+        let hosts = self.groups.invitations(player).await?;
+        let hosts = self.accounts.by_number(&hosts).await?;
+        group.invitations = hosts.into_iter().map(|(_, host)| host.into()).collect();
+        Ok(group)
+    }
 }
 
 #[async_trait::async_trait]
@@ -150,6 +205,7 @@ impl SocialService for SocialServiceImpl {
         let SayRequest { text, to } = request.into_inner();
         let text = clean(&text)?;
         self.patience.spend(player.number, Instant::now())?;
+        let to_group = matches!(to, Some(To::Group(_)));
         let (mut hearers, whisper_to) = match to {
             Some(To::Nearby(_)) => {
                 let nearby = self.nearby(&subject).await.map_err(storage_failed)?;
@@ -158,6 +214,14 @@ impl SocialService for SocialServiceImpl {
             Some(To::Whisper(name)) => {
                 let other = self.present(name.trim()).await?;
                 (vec![other.number], Some(other.into()))
+            }
+            Some(To::Group(_)) => {
+                let members = self.groups.members(player.number).await;
+                let members = members.map_err(storage_failed)?;
+                if members.is_empty() {
+                    return Err(Status::failed_precondition("you are not in a group"));
+                }
+                (members, None)
             }
             None => return Err(Status::invalid_argument("who is the message for?")),
         };
@@ -169,6 +233,7 @@ impl SocialService for SocialServiceImpl {
             from: Some(player.into()),
             text,
             whisper_to,
+            to_group,
         };
         let event = SocialEvent {
             event: Some(Event::Message(message)),
@@ -178,6 +243,73 @@ impl SocialService for SocialServiceImpl {
             .await
             .map_err(storage_failed)?;
         Ok(Response::new(SayResponse {}))
+    }
+
+    async fn get_group(
+        &self,
+        request: Request<GetGroupRequest>,
+    ) -> Result<Response<Group>, Status> {
+        let (_, player) = self.caller(&request).await?;
+        self.group(player.number).await
+    }
+
+    async fn invite(
+        &self,
+        request: Request<InviteRequest>,
+    ) -> Result<Response<InviteResponse>, Status> {
+        let (_, player) = self.caller(&request).await?;
+        self.patience.spend(player.number, Instant::now())?;
+        let guest = self.present(request.into_inner().name.trim()).await?;
+        if guest.number == player.number {
+            return Err(Status::invalid_argument("you cannot invite yourself"));
+        }
+        match self.groups.invite(player.number, guest.number).await {
+            Err(GroupError::Refused(Refusal::Grouped)) => {
+                let why = format!("{} is already in a group", guest.name);
+                return Err(Status::failed_precondition(why));
+            }
+            invited => invited?,
+        }
+        let changed = Event::GroupChanged(GroupChanged {});
+        self.tell(vec![guest.number], changed).await;
+        Ok(Response::new(InviteResponse {}))
+    }
+
+    async fn answer_invitation(
+        &self,
+        request: Request<AnswerInvitationRequest>,
+    ) -> Result<Response<Group>, Status> {
+        let (_, player) = self.caller(&request).await?;
+        let AnswerInvitationRequest { from, accept } = request.into_inner();
+        let (host, guest) = (from as i64, player.number);
+        if accept {
+            let members = self.groups.accept(host, guest).await?;
+            self.tell(members, Event::GroupChanged(GroupChanged {}))
+                .await;
+        } else {
+            let open = self.groups.decline(host, guest).await;
+            if open.map_err(storage_failed)? {
+                let by = Some(player.into());
+                let declined = Event::InvitationDeclined(InvitationDeclined { by });
+                self.tell(vec![host], declined).await;
+            }
+        }
+        self.group(guest).await
+    }
+
+    async fn leave_group(
+        &self,
+        request: Request<LeaveGroupRequest>,
+    ) -> Result<Response<Group>, Status> {
+        let (_, player) = self.caller(&request).await?;
+        let left = self.groups.leave(player.number).await;
+        let mut told = left.map_err(storage_failed)?;
+        if !told.is_empty() {
+            // The player's other clients.
+            told.push(player.number);
+            self.tell(told, Event::GroupChanged(GroupChanged {})).await;
+        }
+        self.group(player.number).await
     }
 
     type ListenStream = Pin<Box<dyn Stream<Item = Result<SocialEvent, Status>> + Send>>;

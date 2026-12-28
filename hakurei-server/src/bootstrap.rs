@@ -19,6 +19,7 @@ use crate::battle_service::BattleServiceImpl;
 use crate::battle_store::BattleStore;
 use crate::battles::Battles;
 use crate::cluster::Cluster;
+use crate::groups::GroupStore;
 use crate::lobby::LobbyServiceImpl;
 use crate::locations::LocationStore;
 use crate::overworld::OverworldServiceImpl;
@@ -44,6 +45,7 @@ pub struct ServerState {
     pub story: StoryStore,
     pub accounts: AccountStore,
     pub locations: LocationStore,
+    pub groups: GroupStore,
     pub post: Post,
     pub patience: Patience,
     pub practice_scenario: Option<String>,
@@ -94,6 +96,7 @@ impl ServerState {
             story,
             accounts: AccountStore::new(pool.clone()),
             locations,
+            groups: GroupStore::new(pool.clone()),
             post: Post::new(pool),
             patience: Patience::default(),
             practice_scenario: None,
@@ -140,6 +143,8 @@ impl ServerState {
         SocialServiceImpl {
             accounts: self.accounts.clone(),
             locations: self.locations.clone(),
+            sheets: self.sheets.clone(),
+            groups: self.groups.clone(),
             post: self.post.clone(),
             cluster: self.cluster.clone(),
             patience: self.patience.clone(),

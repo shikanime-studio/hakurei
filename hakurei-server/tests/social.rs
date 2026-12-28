@@ -15,8 +15,9 @@ use hakurei_server::world::say_request::To;
 use hakurei_server::world::social_event::Event;
 use hakurei_server::world::social_service_server::SocialService;
 use hakurei_server::world::{
-    ChatMessage, GetProfileRequest, ListenRequest, LookAroundRequest, Nearby, Player,
-    RenameRequest, SayRequest, SocialEvent,
+    AnswerInvitationRequest, ChatMessage, GetGroupRequest, GetProfileRequest, Group, InviteRequest,
+    LeaveGroupRequest, ListenRequest, LookAroundRequest, Nearby, Player, RenameRequest, SayRequest,
+    SocialEvent, ToGroup,
 };
 use tonic::{Code, Status};
 
@@ -71,15 +72,21 @@ impl Ear {
     }
 }
 
+async fn event(
+    events: &mut (impl futures::Stream<Item = Result<SocialEvent, Status>> + Unpin),
+) -> Event {
+    let next = tokio::time::timeout(Duration::from_secs(5), events.next()).await;
+    let event = next.expect("an event arrives soon").unwrap().unwrap();
+    event.event.expect("a known kind")
+}
+
 async fn message(
     events: &mut (impl futures::Stream<Item = Result<SocialEvent, Status>> + Unpin),
 ) -> ChatMessage {
-    let next = tokio::time::timeout(Duration::from_secs(5), events.next()).await;
-    let event = next.expect("an event arrives soon").unwrap().unwrap();
-    let Some(Event::Message(message)) = event.event else {
-        panic!("not a message: {event:?}");
-    };
-    message
+    match event(events).await {
+        Event::Message(message) => message,
+        other => panic!("not a message: {other:?}"),
+    }
 }
 
 async fn names(server: ServerState) {
@@ -138,6 +145,141 @@ async fn chat(here: ServerState, there: ServerState) {
     assert_eq!(b.hears().await.text, "bye");
 }
 
+async fn group(server: &ServerState, subject: &str) -> Group {
+    let request = req(subject, GetGroupRequest {});
+    let group = server.social_service().get_group(request).await;
+    group.unwrap().into_inner()
+}
+
+fn members(group: &Group) -> Vec<u64> {
+    let number = |m: &hakurei_server::world::GroupMember| m.player.as_ref().unwrap().number;
+    group.members.iter().map(number).collect()
+}
+
+async fn invite(server: &ServerState, subject: &str, name: &str) -> Result<(), Code> {
+    let request = req(subject, InviteRequest { name: name.into() });
+    let invited = server.social_service().invite(request).await;
+    invited.map(|_| ()).map_err(|e| e.code())
+}
+
+async fn answer(
+    server: &ServerState,
+    subject: &str,
+    from: &Player,
+    accept: bool,
+) -> Result<Group, Code> {
+    let request = AnswerInvitationRequest {
+        from: from.number,
+        accept,
+    };
+    let answered = server.social_service();
+    let answered = answered.answer_invitation(req(subject, request)).await;
+    answered.map(|r| r.into_inner()).map_err(|e| e.code())
+}
+
+async fn leave(server: &ServerState, subject: &str) -> Group {
+    let request = req(subject, LeaveGroupRequest {});
+    let left = server.social_service().leave_group(request).await;
+    left.unwrap().into_inner()
+}
+
+/// `here` and `there` may be two servers.
+async fn groups(here: ServerState, there: ServerState) {
+    let mut a = Ear::open(&here, "a").await;
+    let mut b = Ear::open(&there, "b").await;
+    let mut c = Ear::open(&here, "c").await;
+    let to_group = || To::Group(ToGroup {});
+    assert_eq!(group(&here, &a.subject).await, Group::default());
+    let alone = say(&here, &a.subject, "x", to_group()).await;
+    assert_eq!(alone, Err(Code::FailedPrecondition));
+    let own = invite(&here, &a.subject, &a.me.name).await;
+    assert_eq!(own, Err(Code::InvalidArgument));
+    let uninvited = answer(&there, &b.subject, &a.me, true).await;
+    assert_eq!(uninvited, Err(Code::NotFound));
+
+    invite(&here, &a.subject, &b.me.name).await.unwrap();
+    assert!(matches!(event(&mut b.events).await, Event::GroupChanged(_)));
+    let asked = group(&there, &b.subject).await;
+    assert_eq!(asked.invitations, [a.me.clone()]);
+    assert!(asked.members.is_empty());
+    let no = answer(&there, &b.subject, &a.me, false).await.unwrap();
+    assert_eq!(no, Group::default());
+    let declined = event(&mut a.events).await;
+    let Event::InvitationDeclined(declined) = declined else {
+        panic!("{declined:?}");
+    };
+    assert_eq!(declined.by, Some(b.me.clone()));
+
+    // Both invite b, who can accept only one of them.
+    invite(&here, &a.subject, &b.me.name).await.unwrap();
+    invite(&here, &c.subject, &b.me.name).await.unwrap();
+    let pair = answer(&there, &b.subject, &a.me, true).await.unwrap();
+    assert_eq!(members(&pair), [a.me.number, b.me.number]);
+    let place = pair.members[0].location.as_ref();
+    assert_eq!(place.unwrap().zone_id, "hakurei_shrine");
+    assert_eq!(pair.members[1].level, 1);
+    assert!(matches!(event(&mut a.events).await, Event::GroupChanged(_)));
+    assert_eq!(members(&group(&here, &a.subject).await), members(&pair));
+    let second = answer(&there, &b.subject, &c.me, true).await;
+    assert_eq!(second, Err(Code::FailedPrecondition));
+    let taken = invite(&here, &c.subject, &b.me.name).await;
+    assert_eq!(taken, Err(Code::FailedPrecondition));
+    let full = invite(&here, &a.subject, &c.me.name).await;
+    assert_eq!(full, Err(Code::FailedPrecondition));
+
+    walk_to(&there, &b.subject, "mansion_gate").await;
+    say(&there, &b.subject, "come!", to_group()).await.unwrap();
+    let heard = a.hears().await;
+    assert_eq!((&*heard.text, heard.to_group), ("come!", true));
+
+    // The invitation that b could not accept is still open.
+    assert_eq!(leave(&there, &b.subject).await.invitations, [c.me.clone()]);
+    assert!(matches!(event(&mut a.events).await, Event::GroupChanged(_)));
+    assert!(group(&here, &a.subject).await.members.is_empty());
+    let pair = answer(&there, &b.subject, &c.me, true).await.unwrap();
+    assert_eq!(members(&pair), [c.me.number, b.me.number]);
+    assert!(matches!(event(&mut c.events).await, Event::GroupChanged(_)));
+}
+
+/// However the answers and departures fall together, nobody is in a group that
+/// is too large, or alone in one.
+async fn everyone_answers_at_once(server: ServerState) {
+    for _ in 0..20 {
+        let mut players = Vec::new();
+        for name in ["a", "b", "c", "d"] {
+            players.push(Ear::open(&server, name).await);
+        }
+        let numbers: Vec<_> = players.iter().map(|p| p.me.number as i64).collect();
+        for host in &numbers {
+            for guest in numbers.iter().filter(|guest| *guest != host) {
+                server.groups.invite(*host, *guest).await.unwrap();
+            }
+        }
+        let mut doing = tokio::task::JoinSet::new();
+        for (i, guest) in numbers.iter().enumerate() {
+            for (j, host) in numbers.iter().enumerate().filter(|(j, _)| *j != i) {
+                let (groups, host, guest) = (server.groups.clone(), *host, *guest);
+                doing.spawn(async move {
+                    let answered = groups.accept(host, guest).await;
+                    if let Err(hakurei_server::groups::GroupError::Database(e)) = answered {
+                        panic!("{e}");
+                    }
+                    if (i + j) % 3 == 0 {
+                        groups.leave(guest).await.unwrap();
+                    }
+                });
+            }
+        }
+        while let Some(done) = doing.join_next().await {
+            done.unwrap();
+        }
+        for number in &numbers {
+            let group = server.groups.members(*number).await.unwrap();
+            assert!(group.is_empty() || group.len() == 2, "{group:?}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn players_have_names() {
     names(server()).await;
@@ -147,6 +289,17 @@ async fn players_have_names() {
 async fn players_talk() {
     let server = server();
     chat(server.clone(), server).await;
+}
+
+#[tokio::test]
+async fn players_form_groups() {
+    let server = server();
+    groups(server.clone(), server).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn groups_stay_whole() {
+    everyone_answers_at_once(server()).await;
 }
 
 #[tokio::test]
@@ -171,6 +324,8 @@ async fn the_database_agrees() {
     let server = || ServerState::new(pool.clone(), Duration::ZERO, Cluster::alone());
     names(server()).await;
     chat(server(), server()).await;
+    groups(server(), server()).await;
+    everyone_answers_at_once(server()).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
