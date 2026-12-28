@@ -45,11 +45,17 @@ another game.
 - **People turn.** Each has eight sides and a walk. They look where they walk, at
   the target of their card, and at a player who comes near.
 - **The light comes from the upper left.** Its side gets a bright rim, the other
-  side a dark one, and shadows fall to the lower right.
+  side a dark one. Everything throws a shadow of its own shape to the lower
+  right (`diorama::cast`), and hills shade what lies behind them.
+- **The land has heights.** `relief.rs` raises hills, plateaus and cliffs, the
+  same in every client. The rules know only flat cells, so height never changes
+  a walk or a duel. Water, buildings and the ground of a duel lie even. No slope
+  hides the land behind it, so a click always finds its cell. A new thing in the
+  land gets its place from `View::stand`, or it floats.
 - **Every region has its own light, shade and motes** (`diorama::mood`): a low
   sun and petals at the shrine, green light and fireflies in the Forest of
   Magic.
-- **Depth is blur.** What stands near the upper and lower edge of the window is
+- **What is far or very near is blurred.** What stands near the upper and lower edge of the window is
   out of focus.
 - **A duel is fought where it is met**, on ground that is cleared for it.
 - gpui has no shaders. Blurred pictures are made once and kept, and light is a

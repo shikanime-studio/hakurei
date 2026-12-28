@@ -13,6 +13,7 @@ use gpui::{App, Bounds, Pixels, RenderImage, Window, point, px, size};
 use hakurei_core::world::grid::Coord;
 use image::{Rgba, RgbaImage};
 
+use crate::relief::{self, Arena};
 use crate::zone_art::soil;
 
 /// Side of a piece in map units, and the pixels for each of them.
@@ -48,18 +49,16 @@ pub struct Soil {
     pub rock: u32,
 }
 
-/// Even ground for a duel, cut into the land from the cell `first` on.
+/// Open ground for a duel.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Clearing {
-    pub first: Coord,
-    pub size: (i32, i32),
+    pub arena: Arena,
     pub cover: Cover,
 }
 
 impl Clearing {
     fn holds(&self, cell: Coord) -> bool {
-        let (x, y) = (cell.x - self.first.x, cell.y - self.first.y);
-        (-1..=self.size.0).contains(&x) && (-1..=self.size.1).contains(&y)
+        self.arena.outside((cell.x as f32, cell.y as f32)) < 1.0
     }
 }
 
@@ -109,6 +108,95 @@ struct Mix {
     deck: f32,
     rock: f32,
     colors: [Color; 5],
+}
+
+/// How the land lies at a point.
+#[derive(Clone, Copy)]
+struct Hill {
+    high: f32,
+    /// How steeply it falls towards the viewer, in units for each cell.
+    fall: f32,
+    /// How far it is turned to the sun, or away from it below 0.
+    turned: f32,
+    sun: f32,
+}
+
+/// The heights around a piece, looked up before it is painted.
+struct Heights {
+    from: (i32, i32),
+    wide: usize,
+    high: Vec<f32>,
+    sun: Vec<f32>,
+}
+
+impl Heights {
+    /// Units between two of them.
+    const STEP: i32 = 4;
+
+    /// For all ground from `from` on that is `size` large.
+    fn new(from: (i32, i32), size: (i32, i32), clearing: Option<Clearing>) -> Self {
+        let (wide, tall) = (size.0 / Self::STEP + 2, size.1 / Self::STEP + 2);
+        let arena = clearing.map(|c| c.arena);
+        let (high, sun) = (0..tall)
+            .flat_map(|j| (0..wide).map(move |i| (i * Self::STEP, j * Self::STEP)))
+            .map(|(x, y)| cell_at((from.0 + x) as f32, (from.1 + y) as f32))
+            .map(|at| (relief::height(at, arena), relief::sunlight(at)))
+            .unzip();
+        Self {
+            from,
+            wide: wide as usize,
+            high,
+            sun,
+        }
+    }
+
+    fn at(&self, left: f32, top: f32) -> f32 {
+        self.between(&self.high, left, top)
+    }
+
+    fn between(&self, values: &[f32], left: f32, top: f32) -> f32 {
+        let of = |v: f32, from: i32, most: usize| {
+            let v = ((v - from as f32) / Self::STEP as f32).clamp(0.0, most as f32 - 1.001);
+            (v as usize, v.fract())
+        };
+        let (i, u) = of(left, self.from.0, self.wide);
+        let (j, v) = of(top, self.from.1, self.high.len() / self.wide);
+        let row = |j: usize| {
+            let row = &values[j * self.wide + i..];
+            row[0] * (1.0 - u) + row[1] * u
+        };
+        row(j) * (1.0 - v) + row(j + 1) * v
+    }
+
+    /// Where the ground is that shows at `top`, near `guess`.
+    fn ground(&self, left: f32, top: f32, mut guess: f32) -> f32 {
+        for _ in 0..2 {
+            let miss = guess - self.at(left, guess) - top;
+            let fall = 1.0 - (self.at(left, guess + 3.0) - self.at(left, guess - 3.0)) / 6.0;
+            guess -= miss / fall.max(0.25);
+        }
+        guess
+    }
+
+    fn hill(&self, left: f32, top: f32) -> Hill {
+        // One cell along x is 32 units to the right and 16 down.
+        let along = |dx: f32, dy: f32| {
+            self.at(left + dx * 16.0, top + dy * 8.0) - self.at(left - dx * 16.0, top - dy * 8.0)
+        };
+        let (x, y) = (along(1.0, 1.0), along(-1.0, 1.0));
+        Hill {
+            high: self.at(left, top),
+            fall: -(x + y),
+            turned: ((x + y * 0.15) * 0.036).clamp(-0.34, 0.5),
+            sun: self.between(&self.sun, left, top),
+        }
+    }
+}
+
+/// The position in cells of a point of the flat map.
+pub fn cell_at(left: f32, top: f32) -> (f32, f32) {
+    let (x, y) = (left / 32.0, top / 16.0);
+    ((x + y) / 2.0, (y - x) / 2.0)
 }
 
 struct Cell {
@@ -211,12 +299,10 @@ impl Patch {
         self.sum((x, y), 1.0, 0.0, |all, m, w| *all += of(m) * w)
     }
 
-    /// The colour of a point of the map.
-    fn paint(&self, left: f32, top: f32) -> Color {
-        let (x, y) = (
-            (left / 32.0 + top / 16.0) / 2.0,
-            (top / 16.0 - left / 32.0) / 2.0,
-        );
+    /// The colour of a point of the ground, as if it were flat. `hill` tells how
+    /// it lies.
+    fn paint(&self, left: f32, top: f32, hill: Hill) -> Color {
+        let (x, y) = cell_at(left, top);
         // Edges wander away from the cells.
         let stray = |salt| {
             (value(x * 0.8, y * 0.8, salt) - 0.5) * 0.75
@@ -238,7 +324,7 @@ impl Patch {
         let spike = value(left * 0.62 - top * 0.05, top * 0.21, 23);
         let spike = step(0.74, 0.90, spike) - step(0.24, 0.10, spike) * 0.8;
         let lum = 1.0
-            + slope * 0.30
+            + slope * 0.20
             + (tuft - 0.5) * 0.16
             + blade * (0.05 + tuft * 0.14)
             + spike * step(0.35, 0.8, tuft) * 0.17;
@@ -255,6 +341,29 @@ impl Patch {
                 step(0.25, 0.8, mix.rock + (grit - 0.5) * 0.4) * 0.6,
             );
         }
+
+        // Earth and stone show where a hill falls towards the viewer.
+        let steep = hill.fall + (tuft - 0.5) * 9.0 + blade * 7.0;
+        let crag = step(13.0, 16.5, steep);
+        if crag > 0.0 {
+            // Layers that lie one above the other, broken by upright cracks.
+            let bend = value(left * 0.022, hill.high * 0.05, 24) * 26.0;
+            let layer = value(left * 0.03, (hill.high + bend) * 0.20, 25);
+            let block = value(left * 0.075, (hill.high + bend) * 0.11, 26);
+            let crack = value(left * 0.21, hill.high * 0.045, 27);
+            let grit = value(left * 0.55, hill.high * 0.6, 28);
+            let mut stone = blend(rock, road, 0.30 + layer * 0.4);
+            stone = bright(stone, 0.70 + block * 0.62 + (grit - 0.5) * 0.22);
+            let gap = step(0.30, 0.20, layer) * 0.45 + step(0.27, 0.17, crack) * 0.55;
+            stone = blend(stone, [20.0, 16.0, 30.0], gap.min(0.7));
+            stone = blend(stone, bright(stone, 1.35), step(0.66, 0.80, layer) * 0.6);
+            // Moss and grass hold on in places.
+            stone = blend(stone, out, step(0.60, 0.78, tuft) * 0.7);
+            out = blend(out, stone, crag);
+        }
+        // The turf hangs over its edge.
+        let lip = step(9.0, 12.5, steep) * step(16.0, 13.0, steep);
+        out = blend(out, bright(grass, 1.18), lip * 0.30);
 
         // Roads are worn in the middle, and grass hangs over their sides.
         let edge = mix.road + blade * 0.10 + (tuft - 0.5) * 0.06;
@@ -333,7 +442,10 @@ impl Patch {
             wood = blend(wood, bright(deck, 1.3), step(0.10, 0.03, here) * 0.35);
             out = blend(out, wood, step(-0.015, 0.015, here));
         }
-        out
+        // Water lies even, whatever its banks do.
+        let light = 1.0 + hill.turned * (1.0 - crag * 0.6) * (1.0 - step(0.45, 0.6, mix.water));
+        let shade = (1.0 - hill.sun) * 0.34;
+        blend(bright(out, light), [14.0, 14.0, 40.0], shade)
     }
 }
 
@@ -341,20 +453,37 @@ impl Patch {
 fn piece((px, py): (i32, i32), clearing: Option<Clearing>) -> RgbaImage {
     let (left, top) = (px * SIZE - LAP, py * SIZE - LAP);
     let side = SIZE + LAP * 2;
-    // The cells that lie in it, and two more for the stray edges.
-    let cell = |x: i32, y: i32| (x as f32 / 64.0, y as f32 / 32.0);
-    let ((l, t), (r, b)) = (cell(left, top), cell(left + side, top + side));
-    let from = ((l + t).floor() as i32 - 3, (t - r).floor() as i32 - 3);
-    let to = ((r + b).ceil() as i32 + 3, (b - l).ceil() as i32 + 3);
+    // High ground shows above its place, so the piece reaches further down.
+    let deep = side + relief::most() as i32 + 8;
+    let heights = Heights::new((left - 16, top - 16), (side + 32, deep + 32), clearing);
+    // The cells that lie in it, and some more for the stray edges.
+    let corner = |x: i32, y: i32| cell_at((left + x) as f32, (top + y) as f32);
+    let from = (corner(0, 0).0 as i32 - 4, corner(side, 0).1 as i32 - 4);
+    let to = (
+        corner(side, deep).0 as i32 + 4,
+        corner(0, deep).1 as i32 + 4,
+    );
     let patch = Patch::new(from, to, clearing);
     let pixels = (side * FINE) as u32;
-    RgbaImage::from_fn(pixels, pixels, |x, y| {
-        let at = |v: u32, from: i32| from as f32 + (v as f32 + 0.5) / FINE as f32;
-        let [r, g, b] = patch
-            .paint(at(x, left), at(y, top))
-            .map(|v| v.clamp(0.0, 255.0) as u8);
-        Rgba([b, g, r, 255])
-    })
+    let mut out = RgbaImage::new(pixels, pixels);
+    for x in 0..pixels {
+        let left = left as f32 + (x as f32 + 0.5) / FINE as f32;
+        // Down a column the ground comes nearer and nearer.
+        let mut ground = top as f32;
+        for _ in 0..12 {
+            ground = top as f32 + heights.at(left, ground);
+        }
+        for y in 0..pixels {
+            let shown = top as f32 + (y as f32 + 0.5) / FINE as f32;
+            ground = heights.ground(left, shown, ground);
+            let hill = heights.hill(left, ground);
+            let [r, g, b] = patch
+                .paint(left, ground, hill)
+                .map(|v| v.clamp(0.0, 255.0) as u8);
+            out.put_pixel(x, y, Rgba([b, g, r, 255]));
+        }
+    }
+    out
 }
 
 type Key = ((i32, i32), Option<Clearing>);
@@ -460,7 +589,9 @@ mod tests {
         for y in (0..a.height()).step_by(7) {
             for x in 0..lap {
                 let left = a.get_pixel(a.width() - lap + x, y);
-                assert_eq!(left, b.get_pixel(x, y), "{x} {y}");
+                let right = b.get_pixel(x, y);
+                let off = (0..3).map(|i| left.0[i].abs_diff(right.0[i])).max();
+                assert!(off < Some(9), "{off:?} at {x} {y}");
             }
         }
     }

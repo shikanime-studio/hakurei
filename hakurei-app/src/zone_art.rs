@@ -18,6 +18,7 @@ use crate::diorama;
 use crate::ground::{self, Clearing, Cover, Soil};
 use crate::people::{self, Facing, Pose, TRAVELLERS};
 use crate::plants;
+use crate::relief::{self, Arena};
 use crate::scenery::{self, Kind, Tint, mix};
 use crate::{art, theme};
 
@@ -240,6 +241,8 @@ pub struct Figure {
 pub struct View {
     origin: (f32, f32),
     scale: f32,
+    /// Where the ground is even for a duel.
+    arena: Option<Arena>,
 }
 
 impl View {
@@ -255,13 +258,31 @@ impl View {
         // A larger window shows the land larger, and only a little more of it.
         let scale = (height / 720.0).max(width / 1280.0).clamp(0.6, 3.0) * zoom;
         let (x, y) = center(camera);
+        let y = y - relief::height(camera, None);
         Self {
             origin: (
                 f32::from(bounds.origin.x) + width * spot.0 - x * scale,
                 f32::from(bounds.origin.y) + height * spot.1 - y * scale,
             ),
             scale,
+            arena: None,
         }
+    }
+
+    /// Where a point of the flat map shows, in map units: hills raise it.
+    fn lay(&self, (left, top): (f32, f32)) -> (f32, f32) {
+        let high = relief::height(ground::cell_at(left, top), self.arena);
+        (left, top - high)
+    }
+
+    /// Where the ground of a position in the land shows, in map units.
+    fn stand(&self, at: (f32, f32)) -> (f32, f32) {
+        self.lay(center(at))
+    }
+
+    /// The same for the middle of a cell.
+    fn middle(&self, cell: Coord) -> (f32, f32) {
+        self.stand((cell.x as f32, cell.y as f32))
     }
 
     /// The cells to paint for `bounds`, from the back to the front.
@@ -271,12 +292,18 @@ impl View {
         let across = |x: Pixels| (f32::from(x) - self.origin.0) / self.scale / HALF_W;
         let down = |y: Pixels, more| ((f32::from(y) - self.origin.1) / self.scale + more) / HALF_H;
         let (left, right) = (across(bounds.left()), across(bounds.right()));
-        let (top, bottom) = (down(bounds.top(), 0.0), down(bounds.bottom(), TALLEST));
+        let (top, bottom) = (
+            down(bounds.top(), 0.0),
+            down(bounds.bottom(), TALLEST + relief::most()),
+        );
+        let lowest = (f32::from(bounds.bottom()) - self.origin.1) / self.scale + TALLEST;
+        let view = *self;
         let (left, right) = (left.floor() as i32 - 1, right.ceil() as i32 + 1);
         (top.floor() as i32 - 1..=bottom.ceil() as i32 + 1).flat_map(move |sum| {
             (left..=right)
                 .filter(move |across| (sum + across) % 2 == 0)
                 .map(move |across| Coord::new((sum + across) / 2, (sum - across) / 2))
+                .filter(move |cell| view.middle(*cell).1 < lowest)
         })
     }
 
@@ -296,18 +323,21 @@ impl View {
     pub fn covers(&self, figure: (f32, f32), at: gpui::Point<Pixels>) -> bool {
         let x = (f32::from(at.x) - self.origin.0) / self.scale;
         let y = (f32::from(at.y) - self.origin.1) / self.scale;
-        let (cx, cy) = center(figure);
+        let (cx, cy) = self.stand(figure);
         (x - cx).abs() < 16.0 && (-FIGURE_HEIGHT..6.0).contains(&(y - cy))
     }
 
     /// The cell under a point of the window.
     fn cell(&self, at: gpui::Point<Pixels>) -> Coord {
-        let x = (f32::from(at.x) - self.origin.0) / self.scale / HALF_W;
-        let y = (f32::from(at.y) - self.origin.1) / self.scale / HALF_H;
-        Coord::new(
-            ((y + x) / 2.0).round() as i32,
-            ((y - x) / 2.0).round() as i32,
-        )
+        let left = (f32::from(at.x) - self.origin.0) / self.scale;
+        let shown = (f32::from(at.y) - self.origin.1) / self.scale;
+        // Go down from the spot until the ground there is raised up to it.
+        let mut top = shown;
+        for _ in 0..24 {
+            top += shown - self.lay((left, top)).1;
+        }
+        let (x, y) = ground::cell_at(left, top);
+        Coord::new(x.round() as i32, y.round() as i32)
     }
 }
 
@@ -570,7 +600,7 @@ fn center((x, y): (f32, f32)) -> (f32, f32) {
 impl Pen<'_> {
     /// Where a point of the map lies in the window.
     fn spot(&self, at: (f32, f32)) -> (f32, f32) {
-        let View { origin, scale } = self.view;
+        let View { origin, scale, .. } = self.view;
         (origin.0 + at.0 * scale, origin.1 + at.1 * scale)
     }
 
@@ -590,6 +620,45 @@ impl Pen<'_> {
         let scale = self.view.scale;
         let size = ((wide + PAD * 2.0) * scale, (high + PAD * 2.0) * scale);
         diorama::paint_at(self.window, image, middle, size);
+    }
+
+    /// The shadow of a picture that stands on the ground at `at`, with `below`
+    /// units of it under that point.
+    fn cast(
+        &mut self,
+        image: Option<&Arc<RenderImage>>,
+        at: (f32, f32),
+        size: (f32, f32),
+        below: f32,
+    ) {
+        self.shade(at, image.and_then(|i| diorama::cast(i, size, below)));
+    }
+
+    /// Paint a shadow whose owner stands at `at`.
+    fn shade(&mut self, at: (f32, f32), shadow: Option<diorama::Cast>) {
+        let Some((shadow, corner, (wide, high))) = shadow else {
+            return;
+        };
+        let middle = (at.0 + corner.0 + wide / 2.0, at.1 + corner.1 + high / 2.0);
+        let (middle, scale) = (self.spot(middle), self.view.scale);
+        diorama::paint_at(
+            self.window,
+            Some(shadow),
+            middle,
+            (wide * scale, high * scale),
+        );
+    }
+
+    /// A picture that stands on the ground, and its shadow.
+    fn upright(
+        &mut self,
+        image: Option<Arc<RenderImage>>,
+        at: (f32, f32),
+        size: (f32, f32),
+        below: f32,
+    ) {
+        self.cast(image.as_ref(), at, size, below);
+        self.sprite(image, (at.0, at.1 + below), size);
     }
 
     /// Light or shadow around `at`, of a colour and its strength.
@@ -615,7 +684,7 @@ impl Pen<'_> {
             .window
             .text_system()
             .shape_line(text, size, &[run], None);
-        let View { origin, scale } = self.view;
+        let View { origin, scale, .. } = self.view;
         let left = px(origin.0 + at.0 * scale) - line.width / 2.0;
         let top = px(origin.1 + at.1 * scale) - size;
         let plate = Bounds::new(
@@ -630,10 +699,10 @@ impl Pen<'_> {
 
     /// Somebody with their feet at `at`.
     fn figure(&mut self, at: (f32, f32), look: Look, pose: Pose) {
-        self.glow((at.0 + 5.0, at.1 + 1.0), (58.0, 26.0), diorama::SHADOW);
+        self.glow((at.0 + 2.0, at.1 + 1.0), (40.0, 18.0), diorama::SHADOW);
         let image = people::sprite(self.region, look.0, pose, self.blur(at));
-        let foot = (at.0, at.1 + people::BELOW as f32 + 2.0);
-        self.sprite(image, foot, (people::WIDE as f32, people::HIGH as f32));
+        let size = (people::WIDE as f32, people::HIGH as f32);
+        self.upright(image, at, size, people::BELOW as f32 + 2.0);
     }
 
     /// Somebody who lives here. They turn to the player who comes near.
@@ -648,7 +717,7 @@ impl Pen<'_> {
             1 => Facing::DownRight,
             _ => Facing::Left,
         });
-        self.figure(center(here), look, Pose::standing(facing));
+        self.figure(self.view.stand(here), look, Pose::standing(facing));
     }
 
     /// The light that glitters on the water.
@@ -656,7 +725,7 @@ impl Pen<'_> {
         if tile.terrain != Terrain::Water || !tile.dice.is_multiple_of(3) {
             return;
         }
-        let at = center((cell.x as f32, cell.y as f32));
+        let at = self.view.middle(cell);
         let shine = (diorama::clock() * 1.4 + (tile.dice % 63) as f32 / 10.0).sin();
         if shine > 0.2 {
             let x = (tile.dice >> 9) as f32 % 30.0 - 15.0;
@@ -667,7 +736,7 @@ impl Pen<'_> {
 
     /// Light that falls through the leaves here and there.
     fn sunlight(&mut self, cell: Coord, tile: &Tile) {
-        let at = center((cell.x as f32, cell.y as f32));
+        let at = self.view.middle(cell);
         let sun = diorama::mood(self.region).sun;
         match tile.dice % 29 {
             0 => self.glow(
@@ -689,30 +758,74 @@ impl Pen<'_> {
 
     /// The shadow of what rises from a cell, away from the sun.
     fn shadow(&mut self, cell: Coord, tile: &Tile) {
-        let at = center((cell.x as f32, cell.y as f32));
+        let at = self.view.middle(cell);
         let dark = diorama::SHADOW;
-        match (tile.grows, tile.hall) {
-            (_, Some((_, last))) if last == cell => {
-                self.glow((at.0 + 70.0, at.1 + 14.0), (330.0, 150.0), dark);
+        if let Some((first, last)) = tile.hall {
+            if last == cell {
+                let size = (last.x - first.x + 1, last.y - first.y + 1);
+                self.shade(self.view.middle(first), diorama::cast_block(size, 130));
             }
-            (Some(Kind::Tuft | Kind::Flowers), _) | (None, _) => {}
-            (Some(Kind::Lantern), _) => {
+            return;
+        }
+        if tile.terrain == Terrain::Wall {
+            // Walls behind each other share one shadow.
+            if land().terrain(Coord::new(cell.x + 1, cell.y)) != Terrain::Wall {
+                self.shade(at, diorama::cast_block((1, 1), 56));
+            }
+            return;
+        }
+        match tile.grows {
+            Some(Kind::Tuft | Kind::Flowers) | None => return,
+            Some(Kind::Lantern) => {
                 let warm = 0xffa6_3cb0;
                 self.glow((at.0, at.1 + 4.0), (210.0, 105.0), warm);
             }
-            (Some(Kind::Bush), _) => self.glow((at.0 + 8.0, at.1 + 4.0), (76.0, 34.0), dark),
-            (Some(kind), _) => {
-                let (x, y) = strayed(kind, tile.dice);
-                self.glow((at.0 + x + 18.0, at.1 + y + 7.0), (128.0, 56.0), dark);
-            }
+            Some(_) => {}
         }
+        let Some((image, at, size, below)) = self.growth(cell, tile, false) else {
+            return;
+        };
+        self.glow(
+            (at.0 + 4.0, at.1 + 1.0),
+            (size.0 * 0.5, size.0 * 0.22),
+            dark,
+        );
+        self.cast(image.as_ref(), at, size, below);
+    }
+
+    /// The picture of what grows on a cell, the point of the ground it stands
+    /// on, its size, and how much of it lies below that point.
+    #[expect(clippy::type_complexity, reason = "only the two callers see it")]
+    fn growth(
+        &self,
+        cell: Coord,
+        tile: &Tile,
+        faint: bool,
+    ) -> Option<(Option<Arc<RenderImage>>, (f32, f32), (f32, f32), f32)> {
+        let kind = tile.grows?;
+        let at = self.view.middle(cell);
+        let blur = self.blur(at);
+        let Some(sheet) = kind.sheet() else {
+            let image = match kind {
+                Kind::Lantern => scenery::lantern(tile.region, tile.tint, blur),
+                _ => scenery::mushrooms(tile.region, tile.dice / 7 % 3, blur),
+            };
+            return Some((image, at, (scenery::WIDE, scenery::HIGH), scenery::FOOT));
+        };
+        let (x, y) = strayed(kind, tile.dice);
+        let flat = center((cell.x as f32, cell.y as f32));
+        let at = self.view.lay((flat.0 + x, flat.1 + y));
+        let variant = (tile.dice >> 10) % plants::variants(sheet);
+        let image = plants::picture(tile.region, sheet, variant, tile.tint, faint, blur);
+        let size = (plants::WIDE as f32, plants::HIGH as f32);
+        Some((image, at, size, plants::BELOW as f32))
     }
 
     /// What rises from a cell.
     ///
     /// `own` is where the player stands. What would hide them is faint.
     fn scenery(&mut self, cell: Coord, tile: &Tile, own: Option<(f32, f32)>) {
-        let at = center((cell.x as f32, cell.y as f32));
+        let at = self.view.middle(cell);
         if let Some((first, last)) = tile.hall {
             self.hall(cell, first, last, &tile.colors);
             return;
@@ -730,27 +843,14 @@ impl Pen<'_> {
             self.sprite(image, (at.0, at.1 + HALF_H), scenery::WALL_CELL);
             return;
         }
-        let Some(kind) = tile.grows else { return };
         let faint = own.is_some_and(|own| {
             (at.0 - own.0).abs() < 40.0 && (1.0..FIGURE_HEIGHT + 30.0).contains(&(at.1 - own.1))
         });
-        let blur = self.blur(at);
-        let Some(sheet) = kind.sheet() else {
-            let image = match kind {
-                Kind::Lantern => scenery::lantern(tile.region, tile.tint, blur),
-                _ => scenery::mushrooms(tile.region, tile.dice / 7 % 3, blur),
-            };
-            let foot = (at.0, at.1 + scenery::FOOT);
-            self.sprite(image, foot, (scenery::WIDE, scenery::HIGH));
+        let Some((image, at, size, below)) = self.growth(cell, tile, faint) else {
             return;
         };
-        let (x, y) = strayed(kind, tile.dice);
-        let at = (at.0 + x, at.1 + y);
-        let variant = (tile.dice >> 10) % plants::variants(sheet);
-        let image = plants::picture(tile.region, sheet, variant, tile.tint, faint, blur);
-        let foot = (at.0, at.1 + plants::BELOW as f32);
-        self.sprite(image, foot, (plants::WIDE as f32, plants::HIGH as f32));
-        if kind == Kind::Ember {
+        self.sprite(image, (at.0, at.1 + below), size);
+        if tile.grows == Some(Kind::Ember) {
             // Fire under the stone.
             let glow = (diorama::clock() * 1.1 + tile.dice as f32 % 6.0).sin() * 10.0;
             self.glow((at.0, at.1 + 2.0), (96.0 + glow, 40.0), 0xff6a_24b0);
@@ -762,7 +862,7 @@ impl Pen<'_> {
     /// at the time of the nearest cell in it.
     fn hall(&mut self, cell: Coord, first: Coord, last: Coord, colors: &Palette) {
         let size = (last.x - first.x + 1, last.y - first.y + 1);
-        let start = center((first.x as f32, first.y as f32));
+        let start = self.view.middle(first);
         let (wide, high, under) = scenery::building_size(size);
         let left = start.0 - size.1 as f32 * HALF_W - scenery::EAVES;
         let foot = (left + wide / 2.0, start.1 - under + high);
@@ -809,7 +909,7 @@ impl Pen<'_> {
     }
 
     fn floor(&mut self, cells: &[(Coord, Tile)], clearing: Option<Clearing>) {
-        let View { origin, scale } = self.view;
+        let View { origin, scale, .. } = self.view;
         // Until the ground is painted, it has its plain colour.
         let plain = cells.get(cells.len() / 2).map(|(_, t)| t.colors.grass[0]);
         let plain = gpui::fill(self.bounds, rgb(plain.unwrap_or(theme::NIGHT)));
@@ -827,7 +927,7 @@ impl Pen<'_> {
     /// The light of lanterns, over everything near them.
     fn lamps(&mut self, cells: &[(Coord, Tile)]) {
         for (cell, tile) in cells {
-            let at = center((cell.x as f32, cell.y as f32));
+            let at = self.view.middle(*cell);
             if tile.grows == Some(Kind::Lantern) {
                 let flicker = (diorama::clock() * 2.3 + tile.dice as f32 % 7.0).sin() * 6.0;
                 self.glow(
@@ -841,7 +941,7 @@ impl Pen<'_> {
     }
 
     fn place(&mut self, cell: Coord, place: &Place, colors: &Palette, player: Option<(f32, f32)>) {
-        let at = center((cell.x as f32, cell.y as f32));
+        let at = self.view.middle(cell);
         match place.kind {
             PlaceKind::Person => self.resident(cell, Look::of_place(place), player),
             PlaceKind::Encounter { .. } => {
@@ -852,29 +952,27 @@ impl Pen<'_> {
             PlaceKind::Landmark => match place.id {
                 "shrine_torii" => {
                     let image = scenery::torii(self.region, self.blur(at));
-                    self.sprite(image, (at.0, at.1 + 10.0), scenery::TORII);
+                    self.upright(image, at, scenery::TORII, 10.0);
                 }
                 "netherworld_tree" => {
                     let (wide, high, below) = plants::GREAT;
                     let blur = self.blur(at);
                     let tint = colors.tint();
                     let image = plants::picture(self.region, "great", 0, tint, false, blur);
-                    let foot = (at.0, at.1 + below as f32);
-                    self.sprite(image, foot, (wide as f32, high as f32));
+                    self.upright(image, at, (wide as f32, high as f32), below as f32);
                 }
                 "shrine_donation_box" => {
                     let image = scenery::donation_box(self.region, self.blur(at));
-                    self.sprite(image, (at.0, at.1 + 13.0), scenery::BOX);
+                    self.upright(image, at, scenery::BOX, 13.0);
                 }
                 "forest_mushrooms" => {
                     let image = scenery::mushrooms(self.region, 2, self.blur(at));
-                    let foot = (at.0, at.1 + scenery::FOOT);
-                    self.sprite(image, foot, (scenery::WIDE, scenery::HIGH));
+                    self.upright(image, at, (scenery::WIDE, scenery::HIGH), scenery::FOOT);
                 }
                 id => {
                     let stone = matches!(id, "village_statue" | "muenzuka_graves");
                     let image = scenery::marker(self.region, stone, self.blur(at));
-                    self.sprite(image, (at.0, at.1 + 6.0), scenery::MARKER);
+                    self.upright(image, at, scenery::MARKER, 6.0);
                 }
             },
         }
@@ -951,17 +1049,17 @@ fn paint_land(
     let cells: Vec<(Coord, Tile)> = view.cells(bounds).map(|cell| (cell, tile(cell))).collect();
     pen.floor(&cells, None);
     if let Some(cell) = hover {
-        pen.ring(center((cell.x as f32, cell.y as f32)), 52.0, 0xffff_ff90);
+        pen.ring(pen.view.middle(cell), 52.0, 0xffff_ff90);
     }
     let depth = |f: &Figure| f.at.0 + f.at.1;
     let player = figures.iter().find(|f| f.own).map(|f| f.at);
-    let own = player.map(center);
+    let own = player.map(|at| view.stand(at));
     let mut figures = figures;
     figures.sort_by(|a, b| depth(a).total_cmp(&depth(b)));
     let mut names = Vec::new();
     let mut waiting = figures.into_iter().peekable();
     let mut draw = |pen: &mut Pen, f: Figure| {
-        let at = center(f.at);
+        let at = view.stand(f.at);
         if f.own {
             pen.ring(at, 50.0, theme::GOLD << 8 | 0xe0);
         }
@@ -995,7 +1093,7 @@ fn paint_land(
         let inside = (*x).min(*y).min(width - 1 - x).min(height - 1 - y);
         if inside < 6 {
             let mist = ((6 - inside) * 34).min(250) as u32;
-            let at = center((*x as f32, *y as f32));
+            let at = view.middle(Coord::new(*x, *y));
             pen.glow((at.0, at.1 - 24.0), (190.0, 95.0), 0xc9cbe0 << 8 | mist);
         }
     }
@@ -1006,7 +1104,7 @@ fn paint_land(
         return;
     }
     for (cell, place) in cells.iter().filter_map(|(c, _)| Some((c, place_on(*c)?))) {
-        let at = center((cell.x as f32, cell.y as f32));
+        let at = view.middle(*cell);
         let (above, color) = match place.kind {
             PlaceKind::Person => (-70.0, theme::TEXT),
             PlaceKind::Encounter { .. } => (-70.0, 0xff9a8a),
@@ -1033,13 +1131,22 @@ pub fn paint_stage(
 ) {
     let first = Coord::new(middle.x - board.width / 2, middle.y - board.height / 2);
     let scale = board.tile_w / (HALF_W * 2.0);
+    let arena = Arena {
+        first,
+        size: (board.width, board.height),
+    };
     let (x, y) = center((first.x as f32, first.y as f32));
+    let y = y - relief::height((first.x as f32, first.y as f32), Some(arena));
     let (cx0, cy0) = board.center(0, 0);
     let origin = (
         f32::from(corner.x) + cx0 - x * scale,
         f32::from(corner.y) + cy0 - y * scale,
     );
-    let view = View { origin, scale };
+    let view = View {
+        origin,
+        scale,
+        arena: Some(arena),
+    };
     let region = land().zone(middle).id;
     let mut pen = Pen {
         view,
@@ -1050,8 +1157,7 @@ pub fn paint_stage(
     };
     let cells: Vec<_> = view.cells(bounds).map(|cell| (cell, tile(cell))).collect();
     let clearing = Clearing {
-        first,
-        size: (board.width, board.height),
+        arena,
         cover: match region {
             "scarlet_devil_mansion" => Cover::Deck,
             "netherworld" | "former_hell" => Cover::Road,
@@ -1096,15 +1202,16 @@ mod tests {
                 let at = origin + point(px(width * x), px(height * y));
                 let cell = view.cell(at);
                 assert!(painted.contains(&cell), "a hole at {at:?}");
-                let (cx, cy) = center((cell.x as f32, cell.y as f32));
-                let off = (
-                    (f32::from(at.x) - view.origin.0) / view.scale - cx,
-                    (f32::from(at.y) - view.origin.1) / view.scale - cy,
+                let (left, top) = view.middle(cell);
+                let middle = point(
+                    px(view.origin.0 + left * view.scale),
+                    px(view.origin.1 + top * view.scale),
                 );
-                assert!(
-                    off.0.abs() / HALF_W + off.1.abs() / HALF_H <= 1.01,
-                    "{off:?}"
-                );
+                assert_eq!(view.cell(middle), cell);
+                let off = middle - at;
+                let near = (HALF_W * view.scale, HALF_H * 3.0 * view.scale);
+                assert!(f32::from(off.x).abs() <= near.0 + 1.0, "{off:?}");
+                assert!(f32::from(off.y).abs() <= near.1 + 1.0, "{off:?}");
             }
         }
     }

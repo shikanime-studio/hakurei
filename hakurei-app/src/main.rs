@@ -39,6 +39,7 @@ mod people;
 mod plants;
 mod player_menu;
 mod prelude;
+mod relief;
 mod scenery;
 mod session_store;
 mod shell;

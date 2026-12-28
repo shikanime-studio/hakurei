@@ -250,6 +250,101 @@ pub fn blur_at(y: f32, bounds: Bounds<Pixels>) -> u8 {
 /// The colour and the strength of a shadow in the middle.
 pub const SHADOW: u32 = 0x0503_0f90;
 
+/// Where a point one unit above the ground throws its shadow: away from the sun,
+/// which stands on the upper left.
+const THROWN: (f32, f32) = (0.62, 0.36);
+/// The darkest part of a thrown shadow, of 255.
+const DARK: f32 = 150.0;
+
+/// A shadow, where its corner lies from the point its owner stands on, and its
+/// size in map units.
+pub type Cast = (Arc<RenderImage>, (f32, f32), (f32, f32));
+
+fn shadow(wide: u32, high: u32, blur: f32, dark: impl Fn(f32, f32) -> f32) -> Arc<RenderImage> {
+    let image = RgbaImage::from_fn(wide, high, |x, y| {
+        let part = dark(x as f32 + 0.5, y as f32 + 0.5);
+        Rgba([26, 8, 10, (part * DARK) as u8])
+    });
+    let image = image::imageops::blur(&image, blur);
+    Arc::new(RenderImage::new(vec![image::Frame::new(image)]))
+}
+
+/// The shadow of a picture of `wide` by `high` map units, with `below` of them
+/// under the point where it touches the ground. It has the picture's own shape.
+pub fn cast(image: &Arc<RenderImage>, (wide, high): (f32, f32), below: f32) -> Option<Cast> {
+    thread_local! {
+        static CAST: RefCell<HashMap<gpui::ImageId, Arc<RenderImage>>> = RefCell::default();
+    }
+    const EDGE: f32 = 8.0;
+    let tall = high - below;
+    let corner = (-wide / 2.0 - EDGE, -EDGE);
+    let size = (
+        (wide + tall * THROWN.0 + EDGE * 2.0).ceil(),
+        (tall * THROWN.1 + EDGE * 2.0).ceil(),
+    );
+    let made = CAST.with_borrow_mut(|cast| {
+        if let Some(made) = cast.get(&image.id) {
+            return Some(made.clone());
+        }
+        let pixels = image.as_bytes(0)?;
+        let across = image.size(0).width.0 as usize;
+        let down = image.size(0).height.0 as usize;
+        let fine = across as f32 / (wide + PAD as f32 * 2.0);
+        let made = shadow(size.0 as u32, size.1 as u32, 1.6, |x, y| {
+            let up = (y + corner.1) / THROWN.1;
+            if up < -4.0 {
+                return 0.0;
+            }
+            let up = up.max(0.0);
+            let from = x + corner.0 - up * THROWN.0 + wide / 2.0 + PAD as f32;
+            let row = tall - up + PAD as f32;
+            let (px, py) = (from * fine, row * fine);
+            if px < 0.0 || py < 0.0 || px as usize >= across || py as usize >= down {
+                return 0.0;
+            }
+            let alpha = pixels[(py as usize * across + px as usize) * 4 + 3];
+            // The further from what throws it, the softer.
+            f32::from(alpha) / 255.0 * (1.0 - 0.45 * up / tall)
+        });
+        cast.insert(image.id, made.clone());
+        Some(made)
+    });
+    Some((made?, corner, size))
+}
+
+/// The shadow of a building that covers `cells` and is `high` units tall. The
+/// corner is counted from the middle of its first cell.
+pub fn cast_block(cells: (i32, i32), high: u32) -> Option<Cast> {
+    const EDGE: f32 = 12.0;
+    let (across, down) = (cells.0 as f32, cells.1 as f32);
+    let far = (high as f32 * THROWN.0, high as f32 * THROWN.1);
+    let corner = (-down * 32.0 - EDGE, -16.0 - EDGE);
+    let size = (
+        ((across + down) * 32.0 + far.0 + EDGE * 2.0).ceil(),
+        ((across + down) * 16.0 + far.1 + EDGE * 2.0).ceil(),
+    );
+    let key = (cells.0 * 1000 + cells.1) as u32 * 1000 + high;
+    let made = MADE.with_borrow_mut(|made| {
+        let key = ("", "block", key, Finish::default());
+        let make = || {
+            Some(shadow(size.0 as u32, size.1 as u32, 3.5, |x, y| {
+                const STEPS: i32 = 48;
+                let (x, y) = (x + corner.0, y + corner.1);
+                let under = |i: &i32| {
+                    let t = *i as f32 / STEPS as f32;
+                    let (x, y) = crate::ground::cell_at(x - far.0 * t, y - far.1 * t);
+                    (-0.5..across - 0.5).contains(&x) && (-0.5..down - 0.5).contains(&y)
+                };
+                (0..=STEPS)
+                    .find(under)
+                    .map_or(0.0, |i| 1.0 - 0.3 * i as f32 / STEPS as f32)
+            }))
+        };
+        made.entry(key).or_insert_with(make).clone()
+    });
+    Some((made?, corner, size))
+}
+
 /// A round light of `color` that fades to nothing.
 pub fn glow(color: u32) -> Option<Arc<RenderImage>> {
     glow_of(color << 8 | 0xff)
