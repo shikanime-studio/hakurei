@@ -476,7 +476,11 @@ impl Tile {
             terrain,
             region,
             colors,
-            tint: own.tint(),
+            // Bamboo is green wherever it grows.
+            tint: match grows {
+                Some(Kind::Bamboo) => palette("bamboo_forest").at_dusk().tint(),
+                _ => own.tint(),
+            },
             grows,
             hall: (terrain == Terrain::Wall).then(|| hall(cell)).flatten(),
             rims,
@@ -785,16 +789,28 @@ impl Pen<'_> {
         let foot = (left + wide / 2.0, start.1 - under + high);
         let blur = self.blur(foot);
         let image = scenery::building(self.region, size, colors.wall, colors.roof, blur);
-        let x = center((cell.x as f32, cell.y as f32)).0;
         let far = scenery::EAVES + diorama::PAD as f32;
         let mut strips = Vec::new();
+        // Two cells ahead of its turn, because a tree in front reaches over the
+        // strips beside its own.
+        const AHEAD: i32 = 2;
+        let due = |at: i32, first: i32, last: i32| {
+            let from = if at == first { first } else { at + AHEAD };
+            from..=(at + AHEAD).min(last)
+        };
         if cell.y == last.y {
-            let over = if cell.x == first.x { far } else { 0.0 };
-            strips.push((x - HALF_W - over, x));
+            for at in due(cell.x, first.x, last.x) {
+                let x = center((at as f32, last.y as f32)).0;
+                let over = if at == first.x { far } else { 0.0 };
+                strips.push((x - HALF_W - over, x));
+            }
         }
         if cell.x == last.x {
-            let over = if cell.y == first.y { far } else { 0.0 };
-            strips.push((x, x + HALF_W + over));
+            for at in due(cell.y, first.y, last.y) {
+                let x = center((last.x as f32, at as f32)).0;
+                let over = if at == first.y { far } else { 0.0 };
+                strips.push((x, x + HALF_W + over));
+            }
         }
         for (from, to) in strips {
             let (from, to) = (self.spot((from, 0.0)).0, self.spot((to, 0.0)).0);
