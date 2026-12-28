@@ -11,8 +11,8 @@
 //! - `zone_map`, `zone_art` — the open world: walking, and how a zone looks
 //! - `windows`, `icons` — the bar, the windows it opens and the settings
 //! - `chat`, `text_input` — what players say, and the field they type in
-//! - `group`, `friends`, `player_menu` — the player's group and friends, and what
-//!   to do with a player
+//! - `group`, `friends`, `guild`, `player_menu` — those the player belongs to, and
+//!   what to do with a player
 //! - `story_view` — the story: goal, dialogue and its gRPC task
 //! - `world_link` — background gRPC task for the overworld
 //! - `social_link` — background gRPC task for names, chat and groups
@@ -36,6 +36,7 @@ mod diorama;
 mod friends;
 mod ground;
 mod group;
+mod guild;
 mod icons;
 mod net;
 mod people;
@@ -66,6 +67,7 @@ use chat::Chat;
 use deck::DeckScreen;
 use friends::FriendsWindow;
 use group::GroupPanel;
+use guild::GuildWindow;
 use prelude::Prelude;
 use shell::{GivingUp, Screen, Shell};
 use story_view::StoryView;
@@ -173,6 +175,7 @@ fn main() {
         let chat_view = cx.new(|cx| Chat::new(social_tx.clone(), cx));
         let friends_view =
             cx.new(|cx| FriendsWindow::new(social_tx.clone(), picked_tx.clone(), cx));
+        let guild_view = cx.new(|cx| GuildWindow::new(social_tx.clone(), picked_tx.clone(), cx));
         let group_view = cx.new(|_| GroupPanel::new(social_tx.clone(), picked_tx, joining_tx));
         let shell = cx.new(|cx| Shell {
             screen: if dev_mode {
@@ -190,6 +193,7 @@ fn main() {
             chat_view,
             group_view,
             friends_view,
+            guild_view,
             picked: None,
             friend: None,
             social_tx,

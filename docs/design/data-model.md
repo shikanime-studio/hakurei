@@ -139,6 +139,10 @@ erDiagram
     account ||--o| party_member : "number"
     account ||--o{ party_invite : "number"
     account ||--o{ friendship : "number"
+    account ||--o| guild_member : "number"
+    account ||--o{ guild_invite : "number"
+    guild ||--|{ guild_member : "id"
+    guild ||--o{ guild_invite : "id"
     party ||--|{ party_member : "id"
     party {
         bigint id PK
@@ -158,6 +162,23 @@ erDiagram
         bigint friend PK
         timestamptz asked
         timestamptz accepted "null until they agree"
+    }
+    guild {
+        bigint id PK
+        text name UK "in any case"
+        timestamptz founded
+    }
+    guild_member {
+        bigint player PK
+        bigint guild FK
+        smallint rank "1 member, 2 officer, 3 leader"
+        timestamptz joined
+    }
+    guild_invite {
+        bigint guest PK
+        bigint guild PK
+        bigint host FK
+        timestamptz sent
     }
     character_sheet {
         text subject PK
@@ -229,6 +250,8 @@ erDiagram
   two members. A `party_invite` counts for a minute after `sent`.
 - `friendship` has one row for two players, whoever asked. Turning somebody down
   deletes it.
+- A `guild` has at least one member and exactly one leader. Whoever changes its
+  members locks its row first.
 - A `character_sheet` row needs its `account` row first. `SelectCharacter`
   creates it, and so do `LookAround` and every `SocialService` call.
 - No RPC reads or writes `inventory`, `recipe` or `market_order`.
