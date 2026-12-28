@@ -5,8 +5,8 @@ issues #2–#5. Companion to `docs/adr/` and `docs/agents/`.
 
 - [architecture.md](architecture.md): The system as built: crates, server,
   client, main flows, state, configuration, ADR comparison and known gaps.
-- [gdd.md](gdd.md): Gameplay design: core loop, combat model, AP/MP, spellcards,
-  factions, progression.
+- [gdd.md](gdd.md): Game design: vision, the Touhou universe, duels, characters,
+  progression, campaign, economy, fan-work rules and order of work.
 - [data-model.md](data-model.md): Types as built: simulation, wire and database,
   and what each form leaves out.
 - [characters.md](characters.md): Touhou character + faction data (reskin
@@ -20,8 +20,9 @@ issues #2–#5. Companion to `docs/adr/` and `docs/agents/`.
 - [observability.md](observability.md): OTel/telemetry wiring, signals, and how
   to point the server at a collector.
 
-`architecture.md`, `data-model.md` and `docs/agents/netcode.md` describe the code.
-The other documents describe intent, and parts of them are older than the code.
+`architecture.md`, `data-model.md` and `docs/agents/netcode.md` describe the
+code. The other documents describe intent, and parts of them are older than the
+code.
 
 ## Source of truth
 

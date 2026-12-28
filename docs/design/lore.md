@@ -18,10 +18,13 @@
     favored by yōkai to protect the human/yōkai balance as human civilization
     grew.
   - The **Great Hakurei Barrier**, managed by past Hakurei shrine maidens, was
-    constructed several decades before EoSD. It is described as a "**barrier of
-    common sense**" — a logical barrier so strong not even yōkai can pass
-    through it. Inside, magical and spiritual qualities prevail; outside
-    (post-Meiji Japan), the unscientific is dismissed as superstition.
+    constructed in 1885 according to
+    [Moegirlpedia](https://zh.moegirl.org.cn/en/%E5%B9%BB%E6%83%B3%E4%B9%A1).
+    Wikipedia only says that it is several decades older than EoSD. It is
+    described as a "**barrier of common sense**" — a logical barrier so strong
+    not even yōkai can pass through it. Inside, magical and spiritual qualities
+    prevail; outside (post-Meiji Japan), the unscientific is dismissed as
+    superstition.
   - The Moon holds the **Lunar Kingdom**, sealed behind its own barrier the same
     way Gensokyo is, yet accessible from Gensokyo [W1].
 - The series premise: supernatural **"incidents"** (異変) break the peace — a
@@ -102,9 +105,9 @@ Introduced-in column cites the game whose plot establishes the location
   canon; a TH06 stage boss). Star of _Fairy Wars_ (TH12.8), where she is the
   sole playable character with "the unique ability to **freeze bullets
   mid-air**" [W1]; also playable in TH09/TH12.3+. Famously the "strongest" (⑨)
-  despite being a minor fairy. Faction: assigned to Youkai Mountain in this game
-  (design choice — fairies are unaligned nature spirits in canon; noted as
-  reskin liberty). Spellcard flavor: freeze / area control.
+  despite being a minor fairy. Faction: the unaligned fairies of Misty Lake. The
+  code still puts her in Youkai Mountain. Spellcard flavor: freeze / area
+  control.
 
 ### Future class candidates (recurring figures, verified in [W1])
 
@@ -218,8 +221,7 @@ Canon, per Wikipedia's description of the Windows-era games [W1]:
   works like _Perfect Memento in Strange Reign_). These are long-established,
   uncontroversial series facts; re-verify against Touhou Wiki once egress is
   opened. Nothing here is invented.
-- **Deliberate reskin liberties:** Cirno assigned to the Youkai Mountain faction
-  (canon fairies are unaligned); Netherworld/Former Hell framed as "late-game"
+- **Deliberate reskin liberties:** Netherworld/Former Hell framed as "late-game"
   (a game pacing choice, not canon).
 - Everything here is **design input**; it changes no code. Characters are
   hardcoded per issue #5.

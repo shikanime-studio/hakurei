@@ -10,6 +10,8 @@
 - **Hakurei:** Shrine / boundary keepers — Neutral arbiters (Hakurei Shrine).
 - **Forest of Magic:** Magicians — Expansionist (Forest of Magic).
 - **Youkai Mountain:** Tengu / kappa / oni — Militant (Youkai Mountain).
+- **Misty Lake fairies:** Unaligned, and on nobody's side (Misty Lake). Not in
+  the code yet.
 
 Relations: Forest of Magic ↔ Youkai Mountain are rivals; Hakurei is neutral (but
 Reimu resolves incidents between them).
@@ -40,7 +42,10 @@ Reimu resolves incidents between them).
 | Stars        | 3       | 4     | Radius(1) | 7 damage            | 1        |
 | Final Spark  | 5       | 6     | Beam(12)  | 30 damage, declared | 3        |
 
-### Cirno — class `Cirno`, faction `Youkai Mountain`
+### Cirno — class `Cirno`, unaligned fairy of Misty Lake
+
+The code still gives her the `Youkai Mountain` faction. That changes with the
+faction work.
 
 - **AP budget:** 7, **MP budget:** 6.
 - **Spellcard set:**
