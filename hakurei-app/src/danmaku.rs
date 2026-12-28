@@ -260,42 +260,6 @@ pub fn wheel(id: &'static str, style: Style, radius: f32) -> impl IntoElement {
         )
 }
 
-/// Cherry petals drifting down over the parent, which must be `relative`.
-pub fn petals(id: &'static str) -> impl IntoElement {
-    const COUNT: u32 = 34;
-    div()
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
-        .with_animation(
-            id,
-            Animation::new(Duration::from_secs(40)).repeat(),
-            move |el, t| {
-                el.child(layer(move |bounds, window| {
-                    let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
-                    for i in 0..COUNT {
-                        // Whole numbers of falls per loop, so the loop has no seam.
-                        let falls = 2 + i % 3;
-                        let fall = (t * falls as f32 + noise(i, 1)).fract();
-                        let sway = (t * TAU * (4 + i % 4) as f32 + noise(i, 2) * TAU).sin();
-                        let x = (noise(i, 3) * 1.4 - 0.1 - fall * 0.28) * w + sway * 18.0;
-                        let at = bounds.origin + point(px(x), px(fall * (h + 40.0) - 20.0));
-                        let near = noise(i, 4);
-                        fill(
-                            window,
-                            Shape::Petal,
-                            at,
-                            4.0 + near * 5.0,
-                            sway * 1.2 + noise(i, 5) * TAU,
-                            alpha(0xf7c9d6, 0.45 + near * 0.45),
-                        );
-                    }
-                }))
-            },
-        )
-}
-
 /// A canvas over the whole parent.
 pub fn layer(paint: impl FnOnce(Bounds<Pixels>, &mut Window) + 'static) -> impl IntoElement {
     canvas(

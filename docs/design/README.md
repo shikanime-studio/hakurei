@@ -16,7 +16,7 @@ issues #2–#5. Companion to `docs/adr/` and `docs/agents/`.
 - [lore.md](lore.md): Touhou lore: regions, characters, factions, spellcard
   canon, mapping to game.
 - [art-direction.md](art-direction.md): How the game looks and feels: colours,
-  type, figures, backdrops and danmaku.
+  type, figures, the land and danmaku.
 - [roadmap.md](roadmap.md): Milestone map of issues #1–#5, greyboxing gates, KPI
   targets per phase.
 - [kpi.md](kpi.md): Success-metric catalog: definition, target, how measured.

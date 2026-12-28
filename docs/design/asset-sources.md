@@ -15,8 +15,6 @@ music, or other fan artists.
 - `hakurei-app/assets/plants/*.png`: original plants and rocks, made by
   `hakurei-app/art/plants.py`. Red is the material and green the tone, and the
   client gives them the colours of a region.
-- `hakurei-app/assets/backdrops/*.svg`: original views of the zones and the
-  title screen, made for this project.
 - `hakurei-app/assets/fonts/ShipporiMincho-SemiBold.ttf`: Shippori Mincho
   (<https://github.com/fontdasu/ShipporiMincho>), **SIL OFL 1.1**.
 - `hakurei-app/assets/fonts/ZenKakuGothicNew-*.ttf`: Zen Kaku Gothic New

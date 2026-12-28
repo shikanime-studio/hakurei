@@ -697,8 +697,8 @@ mod tests {
             .map(|variant| mushrooms_svg(variant as f32))
             .chain([lantern_svg([0x666666, 0x444444, 0x888888])]);
         for body in bodies {
-            let image = crate::art::draw(&whole(body), 112).expect("drawn");
-            assert!(image.as_bytes(0).unwrap().iter().any(|byte| *byte != 0));
+            let image = crate::art::raster(&whole(body), 112).expect("drawn");
+            assert!(image.as_raw().iter().any(|byte| *byte != 0));
         }
     }
 }

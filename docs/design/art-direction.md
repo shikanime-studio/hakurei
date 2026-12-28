@@ -1,8 +1,8 @@
 # Art Direction
 
 How Hakurei looks and feels. The code is in `hakurei-app/src/theme.rs` (colours,
-type, buttons, cards), `people.rs`, `plants.rs`, `scenery.rs`, `art.rs`
-(backdrops) and `danmaku.rs`.
+type, buttons, cards), `people.rs`, `plants.rs`, `scenery.rs`, `zone_art.rs`
+(the land) and `danmaku.rs`.
 
 ## Idea
 
@@ -25,8 +25,8 @@ look at.
   small faces. Colours are those of cloth and leaves outdoors, never pure.
 - **Nothing is even.** Trees, rocks and the ends of roads are irregular, and no
   two next to each other look the same.
-- **Backdrops are flat shapes without an outline.** Bands of mist, as on painted
-  screens, tie them together.
+- **The land is behind every screen**, slowly swaying (`zone_art::vista`). A shade
+  over it keeps the text readable.
 
 ## Pixel art in a lit scene
 

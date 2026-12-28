@@ -7,10 +7,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui::{
-    App, Bounds, ContentMask, Hsla, PathBuilder, Pixels, RenderImage, SharedString, TextRun,
-    Window, point, px, rgb,
+    App, Bounds, ContentMask, Hsla, IntoElement, PathBuilder, Pixels, RenderImage, SharedString,
+    Styled, TextRun, Window, point, px, rgb,
 };
-use hakurei_content::{Place, PlaceKind, Terrain, ZONES, land};
+use hakurei_content::{Place, PlaceKind, SHRINE_CELL, Terrain, ZONES, land};
 use hakurei_core::world::grid::Coord;
 
 use crate::board::Board;
@@ -249,14 +249,20 @@ pub struct View {
 impl View {
     /// Look at `camera`, a position in the land, from the middle of `bounds`.
     pub fn around(camera: (f32, f32), bounds: Bounds<Pixels>) -> Self {
+        Self::near(camera, bounds, 1.35, (0.5, 0.5))
+    }
+
+    /// Look at `camera` from `zoom` times as near. It lies at `spot`, a part of
+    /// the width and the height of `bounds`.
+    fn near(camera: (f32, f32), bounds: Bounds<Pixels>, zoom: f32, spot: (f32, f32)) -> Self {
         let (width, height) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
         // A larger window shows the land larger, and only a little more of it.
-        let scale = (height / 720.0).max(width / 1280.0).clamp(0.6, 3.0) * 1.35;
+        let scale = (height / 720.0).max(width / 1280.0).clamp(0.6, 3.0) * zoom;
         let (x, y) = center(camera);
         Self {
             origin: (
-                f32::from(bounds.origin.x) + width / 2.0 - x * scale,
-                f32::from(bounds.origin.y) + height / 2.0 - y * scale,
+                f32::from(bounds.origin.x) + width * spot.0 - x * scale,
+                f32::from(bounds.origin.y) + height * spot.1 - y * scale,
             ),
             scale,
         }
@@ -887,6 +893,54 @@ pub fn paint(
     window: &mut Window,
     cx: &mut App,
 ) {
+    paint_land(bounds, view, figures, hover, true, window, cx);
+}
+
+/// The land of a region as the picture behind a screen, which must be
+/// `relative`. The view sways a little. "title" is the shrine from nearer, to the
+/// right of the middle, where the title leaves room for it.
+pub fn vista(region: &str) -> impl IntoElement + use<> {
+    let (camera, zoom, spot) = match hakurei_content::find_zone(region) {
+        None => (SHRINE_CELL, 2.0, (0.68, 0.46)),
+        Some(zone) => {
+            let place = zone.places.first();
+            (
+                place.map_or(SHRINE_CELL, |p| zone.cell(p.pos)),
+                1.6,
+                (0.5, 0.5),
+            )
+        }
+    };
+    gpui::canvas(
+        |_, window, _| window.request_animation_frame(),
+        move |bounds, _, window, cx| {
+            let t = diorama::clock();
+            let camera = (
+                camera.x as f32 + (t * 0.11).sin() * 0.45,
+                camera.y as f32 + (t * 0.083).cos() * 0.45,
+            );
+            let view = View::near(camera, bounds, zoom, spot);
+            let mask = ContentMask { bounds };
+            window.with_content_mask(Some(mask), |window| {
+                paint_land(bounds, view, Vec::new(), None, false, window, cx);
+            });
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
+fn paint_land(
+    bounds: Bounds<Pixels>,
+    view: View,
+    figures: Vec<Figure>,
+    hover: Option<Coord>,
+    named: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let middle = view.cell(bounds.center());
     let region = land().zone(middle).id;
     let mut pen = Pen {
@@ -955,6 +1009,9 @@ pub fn paint(
     pen.lamps(&cells);
     diorama::atmosphere(region, bounds, pen.window);
     diorama::motes(region, bounds, pen.window);
+    if !named {
+        return;
+    }
     for (cell, place) in cells.iter().filter_map(|(c, _)| Some((c, place_on(*c)?))) {
         let at = center((cell.x as f32, cell.y as f32));
         let (above, color) = match place.kind {
@@ -1036,7 +1093,6 @@ pub fn paint_detail(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hakurei_content::SHRINE_CELL;
 
     #[test]
     fn a_click_finds_the_cell_that_was_drawn_there() {

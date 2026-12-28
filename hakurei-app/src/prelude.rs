@@ -7,7 +7,7 @@ use gpui::{
 };
 use tokio::sync::mpsc;
 
-use crate::{art, danmaku, theme};
+use crate::{art, theme};
 
 const PRELUDE: &[&str] = &[
     "Gensokyo, the sealed land beyond the border of worlds.",
@@ -40,17 +40,7 @@ impl Render for Prelude {
             .overflow_hidden()
             .text_color(rgb(theme::TEXT))
             .children(art::backdrop_layer("title"))
-            .child(theme::shade(270.0, 0xe0, 0x00).w(relative(0.56)))
-            // Clear of the text on the left.
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .right_0()
-                    .h_full()
-                    .w(relative(0.52))
-                    .child(danmaku::petals("title-petals")),
-            )
+            .child(theme::shade(270.0, 0xf6, 0x00).w(relative(0.64)))
             .child(
                 div()
                     .absolute()

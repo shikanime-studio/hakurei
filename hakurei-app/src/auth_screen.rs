@@ -101,7 +101,7 @@ impl Render for AuthScreen {
             .overflow_hidden()
             .text_color(rgb(theme::TEXT))
             .children(art::backdrop_layer("title"))
-            .child(theme::shade(270.0, 0xc0, 0x00).w(relative(0.56)))
+            .child(theme::shade(270.0, 0xf0, 0x00).w(relative(0.62)))
             .child(
                 div()
                     .absolute()
