@@ -120,6 +120,7 @@ fn main() {
     let (social_tx, social_rx) = mpsc::unbounded_channel();
     let (social_update_tx, social_update_rx) = mpsc::unbounded_channel();
     let (picked_tx, picked_rx) = mpsc::unbounded_channel();
+    let (joining_tx, joining_rx) = mpsc::unbounded_channel();
     let (deck_tx, deck_rx) = mpsc::unbounded_channel();
     let (join_tx, join_rx) = mpsc::unbounded_channel();
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
@@ -164,7 +165,7 @@ fn main() {
         let story_view = cx.new(|_| StoryView::new(story_tx));
         zone_view.update(cx, |z, _| z.story = Some(story_view.clone()));
         let chat_view = cx.new(|cx| Chat::new(social_tx.clone(), cx));
-        let group_view = cx.new(|_| GroupPanel::new(social_tx.clone(), picked_tx));
+        let group_view = cx.new(|_| GroupPanel::new(social_tx.clone(), picked_tx, joining_tx));
         let shell = cx.new(|cx| Shell {
             screen: if dev_mode {
                 Screen::Prelude
@@ -181,6 +182,7 @@ fn main() {
             chat_view,
             group_view,
             picked: None,
+            friend: None,
             social_tx,
             auth_view,
             login_error: None,
@@ -207,6 +209,7 @@ fn main() {
         forward(&shell, cx, progress_rx, Shell::story_changed);
         forward(&shell, cx, social_update_rx, Shell::social_changed);
         forward(&shell, cx, picked_rx, Shell::player_picked);
+        forward(&shell, cx, joining_rx, Shell::join_friend);
         forward(&shell, cx, challenge_rx, Shell::challenged);
         forward(&shell, cx, deck_rx, Shell::deck_declared);
         forward(&shell, cx, update_rx, Shell::battle_changed);

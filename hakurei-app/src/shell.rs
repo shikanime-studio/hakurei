@@ -10,7 +10,7 @@ use crate::char_select::CharSelect;
 use crate::chat::Chat;
 use crate::config::AppConfig;
 use crate::deck::{DeckChoice, DeckScreen};
-use crate::group::GroupPanel;
+use crate::group::{GroupPanel, Joining};
 use crate::net::{Command, Join, JoinRequest, ProjectionUpdate};
 use crate::player_menu::Picked;
 use crate::prelude::Prelude;
@@ -85,6 +85,8 @@ pub struct Shell {
     pub group_view: gpui::Entity<GroupPanel>,
     /// The player whose menu is open.
     pub picked: Option<Picked>,
+    /// The battle of a friend that the player declares their deck for.
+    pub friend: Option<u64>,
     pub social_tx: mpsc::UnboundedSender<SocialCommand>,
     pub auth_view: gpui::Entity<AuthScreen>,
     /// Last login outcome error (shown on the login screen).
@@ -326,6 +328,10 @@ impl Shell {
     }
 
     pub fn social_changed(&mut self, update: SocialUpdate, cx: &mut Context<Self>) {
+        if let SocialUpdate::Me(me) = &update {
+            let number = me.number;
+            self.battle_view.update(cx, |b, _| b.set_me(number));
+        }
         let news = self.group_view.update(cx, |group, cx| {
             cx.notify();
             group.apply(&update)
@@ -361,7 +367,29 @@ impl Shell {
                 return;
             }
         };
-        self.declare_for(scenario, cx);
+        self.friend = None;
+        self.declare_for(scenario, self.class, cx);
+    }
+
+    /// The player answers a friend who waits for them in a battle.
+    pub fn join_friend(&mut self, joining: Joining, cx: &mut Context<Self>) {
+        if self.screen != Screen::World {
+            return;
+        }
+        let far = joining
+            .cell
+            .filter(|cell| !self.zone_view.read(cx).sees(*cell));
+        if let Some(cell) = far {
+            let why = format!("{} is far away. Join when you are there.", joining.name);
+            self.zone_view.update(cx, |z, _| {
+                z.walk_up_to(cell);
+                z.notify(why);
+            });
+            return;
+        }
+        let scenario = hakurei_content::find_scenario(&joining.battle.scenario).name;
+        self.friend = Some(joining.battle.battle_id);
+        self.declare_for(scenario, joining.battle.class, cx);
     }
 
     /// The player finished a battle and challenges whoever is there now: a duel
@@ -373,12 +401,12 @@ impl Shell {
         }
     }
 
-    fn declare_for(&mut self, scenario: &'static str, cx: &mut Context<Self>) {
+    fn declare_for(&mut self, scenario: &'static str, class: u32, cx: &mut Context<Self>) {
         self.scenario = scenario;
         self.join_error = None;
         self.close_window(cx);
         self.picked = None;
-        let (class, level) = (self.class, self.level);
+        let level = self.level;
         self.deck_view.update(cx, |d, _| {
             d.set_class(class, level);
             d.set_scenario(Some(scenario));
@@ -392,9 +420,11 @@ impl Shell {
             class: choice.class,
             declared_cards: choice.declared_cards,
             spell_points: choice.spell_points,
+            friend: self.friend,
         };
         self.enter_battle(self.scenario, Join::New(join), cx);
-        if self.story_view.update(cx, |s, cx| s.open_duel(cx)) {
+        // A friend's duel is not the player's own story.
+        if self.friend.is_none() && self.story_view.update(cx, |s, cx| s.open_duel(cx)) {
             // The story has its own dialogue for this duel.
             self.battle_view.update(cx, |b, _| b.intro = None);
         }

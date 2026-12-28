@@ -39,6 +39,8 @@ const AHEAD: usize = 6;
 const FARTHEST: u32 = 600;
 /// Somebody who moved farther than this between two looks is not shown walking.
 const STRIDE: u32 = 40;
+/// How far away players see each other, as the server has it.
+const SIGHT: u32 = 24;
 /// How long the name of a region shows when the player enters it.
 const BANNER_FOR: Duration = Duration::from_millis(2600);
 /// Room under the place panel for the menu bar.
@@ -442,6 +444,11 @@ impl ZoneMap {
             cell: Some(walker.goal()),
             at: position,
         })
+    }
+
+    /// Whether the player is near enough to join somebody's battle there.
+    pub fn sees(&self, cell: Coord) -> bool {
+        self.arrived && chebyshev(self.me.goal(), cell) <= SIGHT
     }
 
     /// Mark where the story continues on the map of Gensokyo.

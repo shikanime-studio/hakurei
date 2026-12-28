@@ -117,7 +117,8 @@ const STEPS_TO_PLAY: &[(&str, &str)] = &[
     ),
     (
         "Challenge",
-        "Walk up to somebody on a red cell, challenge them, and declare your spell cards.",
+        "Walk up to somebody on a red cell, challenge them, and declare your spell cards. The \
+         duel waits a minute for your group.",
     ),
     (
         "Move",

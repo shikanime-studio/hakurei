@@ -5,7 +5,7 @@ use gpui::{
     Context, InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement,
     Styled, Window, div, px, rgb,
 };
-use hakurei_client::world::{Group, GroupMember, Location, Player};
+use hakurei_client::world::{BattleCall, Group, GroupMember, Location, Player};
 use hakurei_core::world::grid::Coord;
 use tokio::sync::mpsc;
 
@@ -16,6 +16,15 @@ use crate::theme;
 /// Most members of a group, as the server has it.
 const GROUP_LIMIT: usize = 2;
 
+/// The battle of a friend that the player wants to join.
+#[derive(Debug, Clone)]
+pub struct Joining {
+    pub name: String,
+    /// Where the friend stands.
+    pub cell: Option<Coord>,
+    pub battle: BattleCall,
+}
+
 pub struct GroupPanel {
     /// Not known until the server has told it.
     group: Option<Group>,
@@ -23,6 +32,7 @@ pub struct GroupPanel {
     me: Option<u64>,
     commands: mpsc::UnboundedSender<SocialCommand>,
     picked: mpsc::UnboundedSender<Picked>,
+    joining: mpsc::UnboundedSender<Joining>,
 }
 
 fn number(member: &GroupMember) -> u64 {
@@ -68,6 +78,18 @@ fn news(before: Option<&Group>, after: &Group, me: Option<u64>) -> Vec<String> {
         |from: &Group, host: &Player| from.invitations.iter().any(|h| h.number == host.number);
     let invited = after.invitations.iter().filter(|host| !asks(old, host));
     news.extend(invited.map(|host| format!("{} asks you to join their group.", host.name)));
+    let called = |from: &Group, battle| {
+        let mut calls = from.members.iter().filter_map(|m| m.call.as_ref());
+        calls.any(|call| call.battle_id == battle)
+    };
+    for member in &after.members {
+        if let Some(call) = &member.call
+            && absent(&none, member)
+            && !called(old, call.battle_id)
+        {
+            news.push(format!("{} waits for you in a duel.", name(member)));
+        }
+    }
     news
 }
 
@@ -75,12 +97,14 @@ impl GroupPanel {
     pub fn new(
         commands: mpsc::UnboundedSender<SocialCommand>,
         picked: mpsc::UnboundedSender<Picked>,
+        joining: mpsc::UnboundedSender<Joining>,
     ) -> Self {
         Self {
             group: None,
             me: None,
             commands,
             picked,
+            joining,
         }
     }
 
@@ -151,6 +175,35 @@ impl GroupPanel {
             }))
     }
 
+    /// A friend whose battle waits for the player.
+    fn call(&self, member: &GroupMember, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let at = member.location.as_ref().and_then(|at| at.cell.as_ref());
+        let joining = Joining {
+            name: name(member).into(),
+            cell: at.map(|cell| Coord::new(cell.x, cell.y)),
+            battle: member.call.clone()?,
+        };
+        Some(
+            theme::night()
+                .occlude()
+                .border_color(rgb(theme::GOLD))
+                .p_2()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .text_sm()
+                .child(format!("{} waits for you in a duel.", joining.name))
+                .child(
+                    theme::primary("join-duel", "Join the duel")
+                        .px_2()
+                        .py_1()
+                        .on_click(cx.listener(move |panel, _, _, _| {
+                            let _ = panel.joining.send(joining.clone());
+                        })),
+                ),
+        )
+    }
+
     fn invitation(&self, host: &Player, cx: &mut Context<Self>) -> impl IntoElement {
         let from = host.number;
         let id = from as usize;
@@ -199,6 +252,12 @@ impl Render for GroupPanel {
             .filter(|member| self.me != Some(number(member)))
             .map(|member| self.member(member, cx).into_any_element())
             .collect();
+        let calls: Vec<_> = group
+            .members
+            .iter()
+            .filter(|member| self.me != Some(number(member)))
+            .filter_map(|member| Some(self.call(member, cx)?.into_any_element()))
+            .collect();
         let invitations: Vec<_> = group
             .invitations
             .iter()
@@ -241,6 +300,7 @@ impl Render for GroupPanel {
             .gap_2()
             .min_w(px(0.0))
             .children(members)
+            .children(calls)
             .children(invitations)
     }
 }
@@ -261,6 +321,7 @@ mod tests {
             player: Some(player(*number, name)),
             level: 1,
             location: None,
+            call: None,
         };
         Group {
             members: members.iter().map(member).collect(),
@@ -289,13 +350,21 @@ mod tests {
             news(Some(&both), &alone, me),
             ["You are not in a group any more."]
         );
+        let mut called = both.clone();
+        called.members[0].call = Some(BattleCall::default());
+        assert_eq!(
+            news(Some(&both), &called, me),
+            ["Ann waits for you in a duel."]
+        );
+        assert!(news(Some(&called), &called, me).is_empty());
     }
 
     #[test]
     fn there_is_room_for_one_other_player() {
         let (commands, _) = mpsc::unbounded_channel();
         let (picked, _) = mpsc::unbounded_channel();
-        let mut panel = GroupPanel::new(commands, picked);
+        let (joining, _) = mpsc::unbounded_channel();
+        let mut panel = GroupPanel::new(commands, picked, joining);
         assert!(!panel.has_room(), "not before the server has answered");
         panel.apply(&SocialUpdate::Group(group(&[], &[])));
         assert!(panel.has_room());
