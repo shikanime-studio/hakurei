@@ -112,12 +112,15 @@ flowchart LR
         INT --> LS["LobbyService<br/>lobby.rs"]
         INT --> OS["OverworldService<br/>overworld.rs"]
         INT --> SS["StoryService<br/>story.rs"]
+        INT --> SO["SocialService<br/>social.rs"]
+        SO --> PO["Post<br/>post.rs"]
         BS --> B["Battles<br/>battles.rs"]
         LS -->|create, claim| B
         B -->|ask| A1["BattleActor"]
         B -->|ask| A2["BattleActor"]
         LS -.->|position| OS
     end
+    PO <-->|notify| PG
     B -->|load| PG[("Postgres<br/>optional")]
     A1 -->|save, credit XP| PG
     A2 -->|save, credit XP| PG
@@ -127,6 +130,9 @@ flowchart LR
 passes the request to the owner, which answers it. `Battles` finds the actor of
 a battle by id and loads it from Postgres when it is not in memory. Without a
 database, a battle lives only in its actor.
+
+`Post` carries chat to players on any server through Postgres notifications
+(ADR-0014).
 
 ### The battle actor
 
@@ -283,6 +289,7 @@ set and the database cannot be reached, the server does not start.
 | XP, level, plays        | `SheetStore`     | Yes              | `character_sheet`      |
 | Spell-point build       | `SheetStore`     | Yes              | `character_sheet`      |
 | Accounts                | `AccountStore`   | Yes              | `account`              |
+| Chat                    | `Post`           | Never stored     |                        |
 | Inventory, recipes      | `InventoryStore` | Not wired        | `inventory`, `recipe`  |
 | Market orders           | `MarketStore`    | No               | `market_order`, unused |
 
@@ -304,7 +311,7 @@ row that cannot be read is an error for that battle only.
 | `HAKUREI_RATE_PER_SEC`        | `100000`        | Request rate limit for the whole process      |
 | `DATABASE_URL`                | unset           | Postgres; unset means in memory               |
 | `HAKUREI_NODE_URL`            | unset           | Where other servers reach this one; see below |
-| `HAKUREI_DB_CONNECTIONS`      | `16`            | Most connections to Postgres, plus one        |
+| `HAKUREI_DB_CONNECTIONS`      | `16`            | Most connections to Postgres, plus two        |
 | `SSO_ISSUER_URL`              | unset           | OIDC issuer                                   |
 | `SSO_CLIENT_ID`               | unset           | Expected token audience                       |
 | `SSO_FAIL_CLOSED`             | unset           | `1` refuses to start if the JWKS cannot load  |
@@ -363,6 +370,7 @@ desktop client's own tests run only locally (see
 | [0010](../adr/0010-per-battle-actors.md) battle actors         | Holds.                                                                                |
 | [0011](../adr/0011-battle-ownership.md) ownership              | Holds.                                                                                |
 | [0012](../adr/0012-declared-spellcards.md) declared spellcards | Implemented.                                                                          |
+| [0014](../adr/0014-events-between-players.md) player events    | Holds for chat. The desktop client does not show it yet.                              |
 
 ## 11. Known gaps
 

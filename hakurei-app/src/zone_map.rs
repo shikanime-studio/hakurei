@@ -13,7 +13,8 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     AnyElement, Bounds, Context, InteractiveElement, IntoElement, MouseButton, ParentElement,
-    Pixels, Point, Render, RenderImage, StatefulInteractiveElement, Styled, div, px, rgb, rgba,
+    Pixels, Point, Render, RenderImage, SharedString, StatefulInteractiveElement, Styled, div, px,
+    rgb, rgba,
 };
 use hakurei_client::world::{Location, Occupant};
 use hakurei_content::{Place, PlaceKind, SHRINE_CELL, ZONES, Zone, land};
@@ -186,7 +187,8 @@ pub struct ZoneMap {
     /// How much of `me.path` the server has been told: up to this index.
     told: usize,
     look: Look,
-    others: HashMap<String, Walker>,
+    /// By player number.
+    others: HashMap<u64, (SharedString, Walker)>,
     /// Walks the server has not answered. Until it has, a regular look at the
     /// world may still show the position before them.
     unanswered: u32,
@@ -317,10 +319,13 @@ impl ZoneMap {
     fn meet(&mut self, others: Vec<Occupant>, now: Instant) {
         let mut before = std::mem::take(&mut self.others);
         for other in others {
+            let Some(player) = other.player else {
+                continue;
+            };
             let cell = other.cell.unwrap_or_default();
             let cell = Coord::new(cell.x, cell.y);
-            let walker = match before.remove(&other.subject) {
-                Some(mut walker) => {
+            let walker = match before.remove(&player.number) {
+                Some((_, mut walker)) => {
                     if walker.goal() != cell {
                         match land().path(walker.next_cell(now), cell, STRIDE) {
                             Some(route) => walker.walk(route, now),
@@ -331,7 +336,8 @@ impl ZoneMap {
                 }
                 None => Walker::at(cell, now),
             };
-            self.others.insert(other.subject, walker);
+            self.others
+                .insert(player.number, (player.name.into(), walker));
         }
     }
 
@@ -413,7 +419,7 @@ impl ZoneMap {
                 .bg(rgb(color))
         };
         let others = self.others.values();
-        let others = others.map(|walker| dot(walker.position(now), 6.0, theme::ALLY));
+        let others = others.map(|(_, walker)| dot(walker.position(now), 6.0, theme::ALLY));
         let goal = self
             .goal
             .map(|cell| dot((cell.x as f32, cell.y as f32), 11.0, theme::VERMILION));
@@ -610,11 +616,11 @@ impl Render for ZoneMap {
             name: None,
             own: true,
         }];
-        figures.extend(self.others.iter().map(|(name, walker)| Figure {
+        figures.extend(self.others.iter().map(|(number, (name, walker))| Figure {
             at: walker.position(now),
             hop: walker.hop(now),
-            look: Look::of_player(name),
-            name: Some(name.clone().into()),
+            look: Look::of_player(*number),
+            name: Some(name.clone()),
             own: false,
         }));
         // The land moves under the mouse while the player walks.

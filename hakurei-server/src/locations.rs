@@ -156,16 +156,17 @@ impl LocationStore {
         Ok(to)
     }
 
-    /// Note that a subject is around.
-    pub async fn touch(&self, subject: &str) -> Result<(), sqlx::Error> {
+    /// Note that a subject is around. Returns whether that was written down,
+    /// which happens when they arrive and now and then after that.
+    pub async fn touch(&self, subject: &str) -> Result<bool, sqlx::Error> {
         let Some(pool) = &self.pool else {
             let mut mem = self.mem.lock().unwrap();
             let login = || (Spot::login(), Instant::now());
             mem.entry(subject.to_string()).or_insert_with(login).1 = Instant::now();
-            return Ok(());
+            return Ok(true);
         };
         let login = Spot::login();
-        sqlx::query(
+        let done = sqlx::query(
             "INSERT INTO location (subject, zone, x, y) VALUES ($1, $2, $3, $4) \
              ON CONFLICT (subject) DO UPDATE SET seen = now() \
              WHERE location.seen < now() - make_interval(secs => $5)",
@@ -177,7 +178,24 @@ impl LocationStore {
         .bind(TOUCH_AFTER.as_secs_f64())
         .execute(pool)
         .await?;
-        Ok(())
+        Ok(done.rows_affected() == 1)
+    }
+
+    /// Whether a subject has been around lately.
+    pub async fn present(&self, subject: &str) -> Result<bool, sqlx::Error> {
+        let Some(pool) = &self.pool else {
+            let mem = self.mem.lock().unwrap();
+            let seen = mem.get(subject).map(|(_, seen)| seen.elapsed());
+            return Ok(seen.is_some_and(|ago| ago < PRESENT_FOR));
+        };
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM location \
+             WHERE subject = $1 AND seen > now() - make_interval(secs => $2))",
+        )
+        .bind(subject)
+        .bind(PRESENT_FOR.as_secs_f64())
+        .fetch_one(pool)
+        .await
     }
 
     /// Who else is in sight of a cell, ordered by subject.
