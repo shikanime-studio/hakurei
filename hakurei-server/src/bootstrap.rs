@@ -20,6 +20,7 @@ use crate::battle_store::BattleStore;
 use crate::battles::Battles;
 use crate::cluster::Cluster;
 use crate::lobby::LobbyServiceImpl;
+use crate::locations::LocationStore;
 use crate::overworld::OverworldServiceImpl;
 use crate::sheet::SheetStore;
 use crate::world::battle_service_server::BattleServiceServer;
@@ -36,8 +37,8 @@ pub struct ServerState {
     pub cluster: Cluster,
     pub sheets: SheetStore,
     pub accounts: AccountStore,
-    pub overworld: OverworldServiceImpl,
-    pub default_scenario: String,
+    pub locations: LocationStore,
+    pub practice_scenario: Option<String>,
 }
 
 impl ServerState {
@@ -61,7 +62,7 @@ impl ServerState {
         };
         let mut state = Self::new(pool, ai_pace, cluster);
         if let Ok(scenario) = std::env::var("HAKUREI_SCENARIO") {
-            state.default_scenario = scenario;
+            state.practice_scenario = Some(scenario);
         }
         Ok(state)
     }
@@ -70,20 +71,25 @@ impl ServerState {
     /// process.
     pub fn new(pool: Option<PgPool>, ai_pace: Duration, cluster: Cluster) -> Self {
         let sheets = SheetStore::new(pool.clone());
-        let store = BattleStore::new(pool.clone(), sheets.clone());
+        let locations = LocationStore::new(pool.clone());
+        let store = BattleStore::new(pool.clone(), sheets.clone(), locations.clone());
         Self {
             battles: Battles::new(store, ai_pace, cluster.clone()),
             cluster,
             sheets,
-            accounts: AccountStore::new(pool.clone()),
-            overworld: OverworldServiceImpl::new(pool),
-            default_scenario: "skirmish".into(),
+            accounts: AccountStore::new(pool),
+            locations,
+            practice_scenario: None,
         }
     }
 
-    /// A server alone, without a database.
+    /// A server alone, without a database, where players can practise the
+    /// skirmish anywhere.
     pub fn in_memory(ai_pace: Duration) -> Self {
-        Self::new(None, ai_pace, Cluster::alone())
+        Self {
+            practice_scenario: Some("skirmish".into()),
+            ..Self::new(None, ai_pace, Cluster::alone())
+        }
     }
 
     pub fn battle_service(&self) -> BattleServiceImpl {
@@ -94,14 +100,20 @@ impl ServerState {
         }
     }
 
+    pub fn overworld_service(&self) -> OverworldServiceImpl {
+        OverworldServiceImpl {
+            locations: self.locations.clone(),
+        }
+    }
+
     pub fn lobby_service(&self) -> LobbyServiceImpl {
         LobbyServiceImpl {
             battles: self.battles.clone(),
             cluster: self.cluster.clone(),
             sheets: self.sheets.clone(),
             accounts: self.accounts.clone(),
-            overworld: self.overworld.clone(),
-            default_scenario: self.default_scenario.clone(),
+            locations: self.locations.clone(),
+            practice_scenario: self.practice_scenario.clone(),
         }
     }
 }
@@ -160,7 +172,7 @@ pub async fn services(state: &ServerState) -> Result<Services, String> {
             interceptor.clone(),
         ),
         overworld: InterceptedService::new(
-            OverworldServiceServer::new(state.overworld.clone())
+            OverworldServiceServer::new(state.overworld_service())
                 .max_decoding_message_size(decode)
                 .max_encoding_message_size(encode),
             interceptor,

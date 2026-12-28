@@ -42,6 +42,10 @@ pub struct BattleState {
     pub scenario: String,
     /// The subject who started the battle, and the only one who may restart it.
     pub creator: String,
+    /// Whether it was started at an encounter. Then the creator is tied to it,
+    /// and fights again by challenging again.
+    #[serde(default)]
+    pub encounter: bool,
     pub seats: BTreeMap<EntityId, Seat>,
     pub world: World,
     /// The creator's level when the battle was made, which its enemies match.
@@ -85,6 +89,7 @@ impl Battle {
             state: BattleState {
                 scenario: scenario.into(),
                 creator: creator.to_string(),
+                encounter: false,
                 seats,
                 world,
                 level: None,
@@ -180,6 +185,9 @@ pub enum BattleError {
     NoSuchCharacter(ClassId),
     CharacterTaken(ClassId),
     AlreadyStarted,
+    /// The player left, or started another battle, at the same moment.
+    Engaged,
+    NoRestart,
     /// This actor no longer owns the battle. Nothing was changed.
     Moved,
     /// Nothing was changed; the caller may try again.
@@ -197,6 +205,8 @@ impl std::fmt::Display for BattleError {
                 write!(f, "character class {c} already claimed by another player")
             }
             Self::AlreadyStarted => write!(f, "the battle has already started"),
+            Self::Engaged => write!(f, "you are not at the encounter any more"),
+            Self::NoRestart => write!(f, "challenge the encounter again instead"),
             Self::Moved => write!(f, "the battle moved to another server, try again"),
             Self::Unavailable(why) => write!(f, "battle unavailable, try again: {why}"),
         }
@@ -214,7 +224,9 @@ impl From<BattleError> for tonic::Status {
                 Self::permission_denied(message)
             }
             BattleError::CharacterTaken(_) => Self::already_exists(message),
-            BattleError::AlreadyStarted => Self::failed_precondition(message),
+            BattleError::AlreadyStarted | BattleError::Engaged | BattleError::NoRestart => {
+                Self::failed_precondition(message)
+            }
             BattleError::Moved | BattleError::Unavailable(_) => Self::unavailable(message),
         }
     }
@@ -287,7 +299,7 @@ impl BattleActor {
         Ok(entity)
     }
 
-    /// Play the battle again from its start.
+    /// Play a practice battle again from its start.
     #[message(derive(Clone))]
     pub async fn restart(
         &mut self,
@@ -296,6 +308,9 @@ impl BattleActor {
     ) -> Result<(), BattleError> {
         if self.args.battle.state.creator != subject {
             return Err(BattleError::NotYourBattle);
+        }
+        if self.args.battle.state.encounter {
+            return Err(BattleError::NoRestart);
         }
         let mut next = self.args.battle.clone();
         next.restart(&losses);

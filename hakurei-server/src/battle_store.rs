@@ -2,16 +2,19 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use hakurei_core::progression::BattleOutcome;
+use hakurei_core::progression::{BattleOutcome, Outcome};
 use sqlx::PgPool;
 use sqlx::types::Json;
 
 use crate::battle::{Battle, BattleState};
+use crate::locations::{LocationStore, Spot};
 use crate::sheet::SheetStore;
 use hakurei_core::world::World;
 
 #[derive(Debug)]
 pub enum StoreError {
+    /// The player is in another battle, or not where it starts.
+    Engaged,
     /// Another server has claimed or saved the battle since.
     Conflict,
     /// The database failed, or the row could not be read back (issue #106).
@@ -21,6 +24,7 @@ pub enum StoreError {
 impl std::fmt::Display for StoreError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Engaged => write!(f, "the player is elsewhere"),
             Self::Conflict => write!(f, "another server owns the battle"),
             Self::Database(e) => write!(f, "{e}"),
         }
@@ -41,16 +45,29 @@ impl From<sqlx::Error> for StoreError {
 pub struct BattleStore {
     pool: Option<PgPool>,
     sheets: SheetStore,
+    locations: LocationStore,
 }
 
 impl BattleStore {
-    pub fn new(pool: Option<PgPool>, sheets: SheetStore) -> Self {
-        Self { pool, sheets }
+    pub fn new(pool: Option<PgPool>, sheets: SheetStore, locations: LocationStore) -> Self {
+        Self {
+            pool,
+            sheets,
+            locations,
+        }
     }
 
-    /// Save a new battle at revision 0, claimed by the caller.
-    pub async fn create(&self, id: u64, claim: i64, battle: &Battle) -> Result<(), StoreError> {
+    /// Save a new battle at revision 0, claimed by the caller. `at` is
+    /// the place in the world that its creator is tied to.
+    pub async fn create(
+        &self,
+        id: u64,
+        claim: i64,
+        battle: &Battle,
+        at: Option<Spot>,
+    ) -> Result<(), StoreError> {
         if let Some(pool) = &self.pool {
+            let mut tx = pool.begin().await?;
             sqlx::query(
                 "INSERT INTO battle (id, claim, revision, start, state) VALUES ($1, $2, 0, $3, $4)",
             )
@@ -58,8 +75,14 @@ impl BattleStore {
             .bind(claim)
             .bind(Json(&battle.start))
             .bind(Json(&battle.state))
-            .execute(pool)
+            .execute(&mut *tx)
             .await?;
+            if let Some(at) = at
+                && !LocationStore::engage(&mut tx, &battle.state.creator, at, id).await?
+            {
+                return Err(StoreError::Engaged);
+            }
+            tx.commit().await?;
         }
         Ok(())
     }
@@ -83,8 +106,9 @@ impl BattleStore {
     }
 
     /// Replace revision `revision` of a battle. When the save ends the battle,
-    /// `results` are credited in the same transaction, so a player is paid
-    /// exactly when the end of the battle is on record.
+    /// `results` are credited in the same transaction, so a player is paid,
+    /// free to walk again, and at the shrine after a defeat, exactly when the end
+    /// of the battle is on record.
     pub async fn save(
         &self,
         id: u64,
@@ -96,6 +120,9 @@ impl BattleStore {
         let Some(pool) = &self.pool else {
             for (subject, outcome) in &results {
                 self.sheets.credit_in_memory(subject, outcome);
+                if outcome.outcome == Outcome::Loss {
+                    self.locations.retreat_in_memory(subject);
+                }
             }
             return Ok(());
         };
@@ -119,16 +146,19 @@ impl BattleStore {
         if save.execute(&mut *tx).await?.rows_affected() == 0 {
             return Err(StoreError::Conflict);
         }
-        // Ordered by subject, so two battles that end together lock the sheets
+        // Ordered by subject, so two battles that end together lock the rows
         // they share in the same order.
         for (subject, outcome) in &results {
             SheetStore::credit(&mut tx, subject, outcome).await?;
+            let lost = outcome.outcome == Outcome::Loss;
+            LocationStore::release(&mut tx, subject, id, lost).await?;
         }
         tx.commit().await?;
         Ok(())
     }
 
-    /// Which of these claims another server has replaced.
+    /// Which of these claims another server has replaced, or whose battle was
+    /// given up.
     pub async fn lost(&self, claims: &HashMap<u64, i64>) -> Result<HashSet<u64>, StoreError> {
         let Some(pool) = &self.pool else {
             return Ok(HashSet::new());
@@ -138,8 +168,8 @@ impl BattleStore {
             .map(|(id, claim)| (*id as i64, *claim))
             .unzip();
         let lost: Vec<i64> = sqlx::query_scalar(
-            "SELECT id FROM battle JOIN UNNEST($1::bigint[], $2::bigint[]) AS mine (id, claim) \
-             USING (id) WHERE battle.claim <> mine.claim",
+            "SELECT id FROM UNNEST($1::bigint[], $2::bigint[]) AS mine (id, claim) \
+             LEFT JOIN battle USING (id) WHERE battle.claim IS DISTINCT FROM mine.claim",
         )
         .bind(ids)
         .bind(claims)

@@ -59,14 +59,16 @@ pub struct BattleScreen {
     /// Armed hand card (click a card, then a board cell to cast).
     selected: Option<usize>,
     /// Story intro for the current zone's encounter (shown once per battle).
-    pub intro: Option<String>,
+    intro: Option<String>,
     /// Scenario name behind the intro/epilogue.
-    pub scenario: Option<String>,
-    pub seen_intro: bool,
+    scenario: Option<String>,
+    seen_intro: bool,
     /// Outgoing commands (move / cast / end turn).
     cmd_tx: mpsc::UnboundedSender<Command>,
-    /// Battle reset ("Play Again").
-    reset_tx: mpsc::UnboundedSender<()>,
+    /// The player challenges the same encounter again.
+    again_tx: mpsc::UnboundedSender<()>,
+    /// The player goes back to the world.
+    leave_tx: mpsc::UnboundedSender<()>,
     /// Currently hovered cell.
     hover: Option<(i32, i32)>,
     /// When End turn was sent, and whether a snapshot has answered it. A second click before the next snapshot would
@@ -141,7 +143,8 @@ fn turns(n: u32) -> String {
 impl BattleScreen {
     pub fn new(
         cmd_tx: mpsc::UnboundedSender<Command>,
-        reset_tx: mpsc::UnboundedSender<()>,
+        again_tx: mpsc::UnboundedSender<()>,
+        leave_tx: mpsc::UnboundedSender<()>,
     ) -> Self {
         Self {
             world: None,
@@ -150,13 +153,26 @@ impl BattleScreen {
             scenario: None,
             seen_intro: false,
             cmd_tx,
-            reset_tx,
+            again_tx,
+            leave_tx,
             hover: None,
             ending_turn: None,
             notice: None,
             board_origin: Rc::default(),
             this: None,
         }
+    }
+
+    /// Forget the last battle and wait for the first snapshot of a new one.
+    pub fn open(&mut self, scenario: &str) {
+        self.world = None;
+        self.selected = None;
+        self.hover = None;
+        self.ending_turn = None;
+        self.notice = None;
+        self.intro = hakurei_content::scenario_story(scenario).map(|(intro, _)| intro.into());
+        self.scenario = Some(scenario.into());
+        self.seen_intro = false;
     }
 
     /// Show a new server snapshot.
@@ -173,6 +189,13 @@ impl BattleScreen {
         }
         self.notice = None;
         self.world = Some(world);
+    }
+
+    /// Whether there is still something to give up.
+    pub fn running(&self) -> bool {
+        self.world
+            .as_ref()
+            .is_none_or(|w| outcome(w.winner, &w.entities).is_none())
     }
 
     /// Tell the player about a problem until the next snapshot arrives.
@@ -971,7 +994,8 @@ impl BattleScreen {
                 )
                 .child(div().text_sm().child(format!("took {}", e.damage_taken)))
         });
-        let this = self.this.clone();
+        let leave_tx = self.leave_tx.clone();
+        let again_tx = self.again_tx.clone();
         dialog(color)
             .child(
                 div()
@@ -983,12 +1007,16 @@ impl BattleScreen {
             .child(div().child(story))
             .children(rows)
             .child(
-                button("play-again", "Play again").on_click(move |_, _, cx| {
-                    if let Some(this) = &this {
-                        let _ = this.update(cx, |b, _| b.reset_tx.send(()));
-                    }
+                button("return", "Return to the world").on_click(move |_, _, _| {
+                    let _ = leave_tx.send(());
                 }),
             )
+            // A defeated player is back at the shrine, away from the encounter.
+            .children((outcome != Outcome::Defeat).then(|| {
+                button("fight-again", "Fight again").on_click(move |_, _, _| {
+                    let _ = again_tx.send(());
+                })
+            }))
             .into_backdrop()
     }
 

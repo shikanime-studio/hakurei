@@ -34,6 +34,9 @@ DATABASE_URL=postgres://user:pass@localhost:5432/hakurei \
 
 - `--addr` — gRPC bind address (default `0.0.0.0:50051`, which needs SSO or
   `--allow-insecure`)
+- `HAKUREI_SCENARIO` — a scenario that players can practise anywhere, such as
+  `skirmish`. `hakurei-agent` needs it to start battles, because it does not walk
+  to an encounter.
 - `DATABASE_URL` — Postgres URL; omit for in-memory mode. The server does not
   start if it is set and unreachable.
 

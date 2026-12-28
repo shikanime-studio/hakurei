@@ -16,6 +16,7 @@ use crate::battle::{
 };
 use crate::battle_store::{BattleStore, StoreError};
 use crate::cluster::Cluster;
+use crate::locations::Spot;
 
 /// A battle leaves memory after this long without a request or a subscriber.
 const IDLE_AFTER: Duration = Duration::from_secs(30 * 60);
@@ -88,15 +89,17 @@ impl Battles {
         Self { inner }
     }
 
-    /// Save and start a battle. Returns its id.
-    pub async fn create(&self, battle: Battle) -> Result<u64, BattleError> {
+    /// Save and start a battle. Returns its id. `at` is the encounter its
+    /// creator stands at and cannot leave before it ends; practice has none.
+    pub async fn create(&self, mut battle: Battle, at: Option<Spot>) -> Result<u64, BattleError> {
+        battle.state.encounter = at.is_some();
         // Random, so that ids need no coordination between servers and knowing
         // one means being told. The top bit stays clear for Postgres.
         let id = rand::random_range(1..=i64::MAX as u64);
         let claim = rand::random();
         self.inner
             .store
-            .create(id, claim, &battle)
+            .create(id, claim, &battle, at)
             .await
             .map_err(store_failed)?;
         // Another owner loads it with the first request.
@@ -269,8 +272,8 @@ async fn unload_idle(inner: &Inner, idle_after: Duration) {
     .await;
 }
 
-/// Stop the battles that belong to another server now, even while someone
-/// watches. That ends their streams, which then continue from the new owner.
+/// Stop the battles that belong to another server now, or that were given up,
+/// even while someone watches. That ends their streams, which then continue from the new owner.
 ///
 /// Servers can disagree for a moment about who owns a battle, and another one
 /// may have claimed it and given it back. The claims tell which copies are out
@@ -281,6 +284,9 @@ async fn unload_moved(inner: &Inner) {
         let claim = |(id, cell): (&u64, &Arc<OnceCell<Running>>)| Some((*id, cell.get()?.claim));
         running.iter().filter_map(claim).collect::<HashMap<_, _>>()
     };
+    if claims.is_empty() {
+        return;
+    }
     let lost = inner.store.lost(&claims).await.unwrap_or_else(|e| {
         tracing::warn!(error = %e, "could not check the claims");
         HashSet::new()
@@ -312,6 +318,9 @@ async fn unload(inner: &Inner, matches: impl Fn(u64, &Running) -> bool) {
 }
 
 fn store_failed(e: StoreError) -> BattleError {
+    if matches!(e, StoreError::Engaged) {
+        return BattleError::Engaged;
+    }
     tracing::error!(error = %e, "battle store failed");
     BattleError::Unavailable("storage failed".into())
 }
@@ -319,19 +328,20 @@ fn store_failed(e: StoreError) -> BattleError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::locations::LocationStore;
     use crate::sheet::SheetStore;
     use hakurei_core::world::REIMU;
     use hakurei_core::world::sim::kit_for_tier;
 
     #[tokio::test]
     async fn idle_battles_leave_memory_and_watched_ones_stay() {
-        let store = BattleStore::new(None, SheetStore::default());
+        let store = BattleStore::new(None, SheetStore::default(), LocationStore::default());
         let battles = Battles::new(store, Duration::ZERO, Cluster::alone());
         let world = hakurei_content::find_scenario("skirmish").build().unwrap();
         let (battle, _) =
             Battle::new("skirmish", world, "a", REIMU, kit_for_tier(REIMU, 1)).unwrap();
-        let watched = battles.create(battle.clone()).await.unwrap();
-        let idle = battles.create(battle).await.unwrap();
+        let watched = battles.create(battle.clone(), None).await.unwrap();
+        let idle = battles.create(battle, None).await.unwrap();
         let view = battles.view(watched).await.unwrap();
         assert!(battles.view(watched ^ idle).await.is_err());
         assert_eq!(battles.in_memory(), 2, "a failed lookup leaves nothing");

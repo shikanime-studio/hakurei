@@ -2,14 +2,13 @@
 
 mod common;
 
-use common::{MARISA, REIMU, req, server, start, state};
+use common::{MARISA, REIMU, req, server, start, state, walk_to};
 use hakurei_core::world::character::spellcards_for_class;
 use hakurei_server::ServerState;
 use hakurei_server::sheet::CharacterSheet;
 use hakurei_server::world::lobby_service_server::LobbyService;
-use hakurei_server::world::overworld_service_server::OverworldService;
 use hakurei_server::world::{
-    ListCharactersRequest, SelectCharacterRequest, SelectCharacterResponse, TravelRequest,
+    ListCharactersRequest, SelectCharacterRequest, SelectCharacterResponse,
 };
 use tonic::{Code, Status};
 
@@ -113,20 +112,35 @@ async fn enemies_ease_after_repeated_losses() {
 }
 
 #[tokio::test]
-async fn battle_takes_place_where_the_player_stands() {
-    let server = server();
-    for zone in ["misty_lake", "scarlet_devil_mansion"] {
-        let travel = TravelRequest {
-            target_zone: zone.into(),
-        };
-        server.overworld.travel(req("a", travel)).await.unwrap();
-    }
+async fn battle_is_the_one_the_player_stands_at() {
+    let mut server = server();
+    server.practice_scenario = None;
+    let request = SelectCharacterRequest {
+        class: MARISA,
+        ..Default::default()
+    };
+    let refused = select(&server, "a", request.clone()).await.unwrap_err();
+    assert_eq!(
+        refused.code(),
+        Code::FailedPrecondition,
+        "the shrine is safe"
+    );
+
+    walk_to(&server, "a", "mansion_hall").await;
     let id = start(&server, "a", MARISA).await;
     let world = state(&server, id).await;
     assert_eq!((world.width, world.height), (10, 12), "the mansion's map");
     assert_eq!(world.entities.len(), 4, "the boss has her guard (#342)");
     let marisa = &world.entities[1];
     assert_eq!(marisa.faction, 1, "Marisa keeps her own faction");
+
+    walk_to(&server, "a", "mansion_gate").await;
+    let refused = select(&server, "a", request).await.unwrap_err();
+    assert_eq!(
+        refused.code(),
+        Code::FailedPrecondition,
+        "off the encounter"
+    );
 }
 
 /// #401: a declared deck is taken as declared or refused.

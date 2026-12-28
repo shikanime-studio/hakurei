@@ -223,7 +223,8 @@ message SelectCharacterRequest {
   // above the cap, keys outside the resolved kit and more points in total than
   // the caller's level grants (one per level gained) are InvalidArgument.
   map<uint32, uint32> spell_points = 3;
-  // Absent: start a private battle in the caller's zone. Set: take this
+  // Absent: start a private battle, the one of the encounter the caller stands
+  // at. Set: take this
   // character over in a battle that another player started and that has not
   // had its first turn yet.
   optional uint64 battle_id = 20;
@@ -236,61 +237,55 @@ message SelectCharacterResponse {
 }
 
 // ---------------------------------------------------------------------------
-// OverworldService (#78/#83): zone-graph traversal, no sim involvement.
+// OverworldService (#78): where players stand in Gensokyo. The land is
+// data in hakurei-content; only positions are on the wire.
 // ---------------------------------------------------------------------------
 
 service OverworldService {
-  rpc GetLocation(GetLocationRequest) returns (GetLocationResponse);
-  rpc Travel(TravelRequest) returns (TravelResponse);
-  // Zone encounter entry/exit (#85): engage binds the zone's scenario;
-  // resolve returns the party home (defeat -> shrine, non-lethal canon).
-  rpc EngageEncounter(EngageEncounterRequest) returns (EngageEncounterResponse);
-  rpc ResolveEncounter(ResolveEncounterRequest) returns (ResolveEncounterResponse);
-  // Hub presence roster (#87): who else is standing in a zone right now.
-  rpc GetZoneRoster(GetZoneRosterRequest) returns (GetZoneRosterResponse);
+  rpc GetLocation(GetLocationRequest) returns (Location);
+  // Walk to a cell of the land, at most 48 steps away.
+  rpc Walk(WalkRequest) returns (Location);
+  // Give up the battle the caller is in, which brings them to the shrine like
+  // a defeat. Without one, nothing changes.
+  rpc GiveUp(GiveUpRequest) returns (Location);
+  // Who else is within 24 cells, in any region (#87). Asking also shows the
+  // caller to them, so clients repeat this while the world is on screen.
+  rpc LookAround(LookAroundRequest) returns (LookAroundResponse);
+}
+
+// Where a player stands. After a lost battle that is the shrine.
+message Location {
+  // The region the cell is in.
+  string zone_id = 1;
+  // A cell of the land.
+  Coord cell = 2;
+  // The place the player can use from here, one step away. Empty when there is none. At an encounter,
+  // SelectCharacter starts its battle.
+  string place_id = 3;
+  // The unfinished battle the player started here. Until it ends or they give
+  // up, they cannot walk away or start another one.
+  optional uint64 battle_id = 4;
 }
 
 message GetLocationRequest {}
 
-message GetLocationResponse {
-  string zone_id = 1;
+message GiveUpRequest {}
+
+message WalkRequest {
+  Coord target = 1;
 }
 
-message TravelRequest {
-  string target_zone = 1;
+message LookAroundRequest {}
+
+message LookAroundResponse {
+  Location here = 1;
+  // Sorted by subject, without the caller.
+  repeated Occupant others = 2;
 }
 
-message TravelResponse {
-  string zone_id = 1;
-}
-
-message EngageEncounterRequest {}
-
-message EngageEncounterResponse {
-  // Scenario bound to the current zone (e.g. "misty_lake"); seed the battle
-  // with this name.
-  string scenario = 1;
-  string zone_id = 2;
-}
-
-message ResolveEncounterRequest {
-  bool victory = 1;
-}
-
-message GetZoneRosterRequest {}
-
-message GetZoneRosterResponse {
-  // Zone the caller currently occupies (rosters are per-zone).
-  string zone_id = 1;
-  // Every subject whose current location is this zone, sorted ascending for
-  // deterministic client display.
-  repeated string occupants = 2;
-}
-
-message ResolveEncounterResponse {
-  // Zone the party returns to: current zone on victory, shrine on defeat
-  // (non-lethal canon — defeat is a retreat across the barrier).
-  string zone_id = 1;
+message Occupant {
+  string subject = 1;
+  Coord cell = 2;
 }
 
 // #79 progression loop: the caller's account-level sheet.

@@ -1,126 +1,820 @@
-//! Zone map: the world hub. Lists Gensokyo zones (hakurei-content), marks the
-//! current location, and offers Travel buttons to linked zones. Battle seeding
-//! follows the zone's encounter server-side.
+//! The world screen: the player walks through Gensokyo, meets who else is
+//! around, and challenges the encounters. The land scrolls with them.
+//!
+//! The server decides where everybody stands. The client walks ahead of the
+//! answer, because it knows the same land, and corrects itself if the server
+//! disagrees.
+
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use gpui::{
-    Context, InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement,
-    Styled, WeakEntity,
+    AnyElement, Bounds, Context, FontWeight, InteractiveElement, IntoElement, MouseButton,
+    ParentElement, Pixels, Point, Render, RenderImage, StatefulInteractiveElement, Styled, div, px,
+    rgb, rgba,
 };
+use hakurei_client::world::{Location, Occupant};
+use hakurei_content::{Place, PlaceKind, SHRINE_CELL, ZONES, Zone, land};
+use hakurei_core::world::grid::{Coord, chebyshev};
 use tokio::sync::mpsc;
 
-pub struct ZoneMap {
-    /// Current zone id (from the overworld task).
-    pub current: Option<String>,
-    travel_tx: mpsc::UnboundedSender<String>,
-    pub(crate) this: Option<WeakEntity<ZoneMap>>,
+use crate::world_link::{WorldCommand, WorldUpdate};
+use crate::zone_art::{self, Figure, Look, View};
+
+const PANEL: u32 = 0x15131be0;
+const LINE: u32 = 0x4a4454;
+const TEXT: u32 = 0xf0f0f0;
+const MUTED: u32 = 0xa8a4b0;
+const GOLD: u32 = 0xffd479;
+
+/// How long one step takes.
+const STEP: Duration = Duration::from_millis(140);
+/// The server hears about a long walk in parts of this many steps, so that
+/// others see the player pass and the player sees who is on the way.
+const PART: usize = 12;
+/// How many steps before the end of a part the next one is sent.
+const AHEAD: usize = 6;
+/// Most steps of a walk. Every place in Gensokyo is nearer.
+const FARTHEST: u32 = 600;
+/// Somebody who moved farther than this between two looks is not shown walking.
+const STRIDE: u32 = 40;
+/// How long the name of a region shows when the player enters it.
+const BANNER_FOR: Duration = Duration::from_millis(2600);
+/// How long a notice stays.
+const NOTICE_FOR: Duration = Duration::from_secs(5);
+
+/// Somebody who stands on a cell or walks along a path.
+struct Walker {
+    /// From where they were to where they are going.
+    path: Vec<Coord>,
+    since: Instant,
 }
 
-impl ZoneMap {
-    pub fn new(travel_tx: mpsc::UnboundedSender<String>) -> Self {
+impl Walker {
+    fn at(cell: Coord, now: Instant) -> Self {
         Self {
-            current: None,
-            travel_tx,
-            this: None,
+            path: vec![cell],
+            since: now,
         }
+    }
+
+    /// The step they are on, and how much of it is done.
+    fn step(&self, now: Instant) -> (usize, f32) {
+        let steps = now.duration_since(self.since).as_secs_f32() / STEP.as_secs_f32();
+        let last = self.path.len() - 1;
+        if steps >= last as f32 {
+            (last, 0.0)
+        } else {
+            (steps as usize, steps.fract())
+        }
+    }
+
+    fn walking(&self, now: Instant) -> bool {
+        self.step(now).0 + 1 < self.path.len()
+    }
+
+    fn position(&self, now: Instant) -> (f32, f32) {
+        let (i, done) = self.step(now);
+        let from = self.path[i];
+        let to = self.path.get(i + 1).copied().unwrap_or(from);
+        let between = |a: i32, b: i32| a as f32 + (b - a) as f32 * done;
+        (between(from.x, to.x), between(from.y, to.y))
+    }
+
+    /// The cell a new path has to start from: they finish the step they are on.
+    fn next_cell(&self, now: Instant) -> Coord {
+        let next = self.step(now).0 + 1;
+        *self.path.get(next).unwrap_or(&self.path[next - 1])
+    }
+
+    fn goal(&self) -> Coord {
+        self.path[self.path.len() - 1]
+    }
+
+    /// Continue along `route`, which starts after `next_cell`.
+    fn walk(&mut self, route: Vec<Coord>, now: Instant) {
+        let (i, done) = self.step(now);
+        let mut path = vec![self.path[i]];
+        path.extend(self.path.get(i + 1));
+        path.extend(route);
+        self.path = path;
+        self.since = now - STEP.mul_f32(done);
     }
 }
 
-impl Render for ZoneMap {
-    fn render(&mut self, _window: &mut gpui::Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        let current = self
-            .current
-            .clone()
-            .unwrap_or_else(|| "hakurei_shrine".into());
-        let this = self.this.clone();
-        let zones: Vec<gpui::AnyElement> =
-            hakurei_content::scenarios::ZONES
-                .iter()
-                .map(|z| {
-                    let this = this.clone();
-                    let travel_tx = self.travel_tx.clone();
-                    let is_here = current == z.id;
-                    let here = hakurei_content::find_zone(&current);
-                    let linked = here.map(|h| h.links.contains(&z.id)).unwrap_or(false);
-                    let travelable = linked && !is_here;
-                    gpui::div()
-                        .id(z.id)
-                        .m_1()
-                        .w(gpui::px(200.0))
-                        .p_3()
-                        .border_1()
-                        .rounded_md()
-                        .border_color(if is_here {
-                            gpui::rgb(0xffd479)
-                        } else if travelable {
-                            gpui::rgb(0x66ccff)
-                        } else {
-                            gpui::rgb(0x555555)
-                        })
-                        .bg(if is_here {
-                            gpui::rgb(0x2a2a30)
-                        } else {
-                            gpui::rgb(0x1d2026)
-                        })
-                        .opacity(if travelable || is_here { 1.0 } else { 0.55 })
-                        .cursor_pointer()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(gpui::div().text_sm().text_color(gpui::rgb(0xf0f0f0)).child(
-                            format!("{}{}", z.name, if is_here { "  (here)" } else { "" }),
-                        ))
-                        .child(gpui::div().text_xs().text_color(gpui::rgb(0x8a8f98)).child(
-                            match z.encounter {
-                                Some(s) => format!("encounter: {s}"),
-                                None => format!("{:?} · no encounter", z.role),
-                            },
-                        ))
-                        .child(if travelable {
-                            gpui::div()
-                                .text_xs()
-                                .text_color(gpui::rgb(0x66ccff))
-                                .child("Travel →")
-                                .into_any_element()
-                        } else {
-                            gpui::div().into_any_element()
-                        })
-                        .on_click(move |_, _, cx| {
-                            if travelable {
-                                let _ = travel_tx.send(z.id.to_string());
-                                if let Some(this) = this.clone() {
-                                    let _ = this.update(cx, |_, cx| cx.notify());
-                                }
-                            }
-                        })
-                        .into_any_element()
-                })
-                .collect();
-        gpui::div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap_3()
-            .bg(gpui::rgb(0x191b1f))
-            .text_color(gpui::rgb(0xf0f0f0))
+/// Where a click on `cell` leads: there, or next to what stands on it.
+fn route(from: Coord, cell: Coord) -> Option<Vec<Coord>> {
+    if land().walkable(cell) {
+        return land().path(from, cell, FARTHEST);
+    }
+    // Only a place can be walked up to, not a tree.
+    zone_art::places().find(|(at, _)| *at == cell)?;
+    (-1..=1)
+        .flat_map(|dx| (-1..=1).map(move |dy| Coord::new(cell.x + dx, cell.y + dy)))
+        .filter_map(|beside| land().path(from, beside, FARTHEST))
+        // In front of the place rather than behind it, if both are as near.
+        .min_by_key(|path| (path.len(), path.last().map(|c| -(c.x + c.y))))
+}
+
+/// The open cell nearest to one the player pointed at on the map of Gensokyo.
+fn open_ground_near(cell: Coord) -> Option<Coord> {
+    (0..12).find_map(|far: i32| {
+        (-far..=far)
+            .flat_map(|dx| (-far..=far).map(move |dy| (dx, dy)))
+            .filter(|(dx, dy)| dx.abs().max(dy.abs()) == far)
+            .map(|(dx, dy)| Coord::new(cell.x + dx, cell.y + dy))
+            .find(|cell| land().walkable(*cell))
+    })
+}
+
+/// The map of Gensokyo, turned like the land on the screen.
+mod atlas {
+    use super::*;
+
+    /// Width in the panel, and while the mouse is over it. It is half as high.
+    pub const SMALL: f32 = 280.0;
+    pub const LARGE: f32 = 700.0;
+    /// Pixels for each cell along a side.
+    const FINE: u32 = 2;
+
+    fn side() -> f32 {
+        let (width, height) = land().size();
+        (width + height) as f32
+    }
+
+    /// Where a position in the land lies on a map of this width.
+    pub fn spot((x, y): (f32, f32), wide: f32) -> (f32, f32) {
+        let height = land().size().1 as f32;
+        (
+            (x - y + height) / side() * wide,
+            (x + y) / side() * wide / 2.0,
+        )
+    }
+
+    /// The cell under a point of a map of this width.
+    pub fn cell((left, top): (f32, f32), wide: f32) -> Coord {
+        let across = left / wide * side() - land().size().1 as f32;
+        let down = top / wide * 2.0 * side();
+        Coord::new(
+            ((down + across) / 2.0).floor() as i32,
+            ((down - across) / 2.0).floor() as i32,
+        )
+    }
+
+    pub fn draw() -> Arc<RenderImage> {
+        let (width, height) = land().size();
+        let (wide, high) = (side() as u32 * FINE, side() as u32 * FINE / 2);
+        let image = image::RgbaImage::from_fn(wide, high, |left, top| {
+            let cell = cell((left as f32 + 0.5, top as f32 + 0.5), wide as f32);
+            if !(0..width).contains(&cell.x) || !(0..height).contains(&cell.y) {
+                return image::Rgba([0; 4]);
+            }
+            let [_, r, g, b] = zone_art::map_color(cell).to_be_bytes();
+            // gpui wants blue first.
+            image::Rgba([b, g, r, 255])
+        });
+        Arc::new(RenderImage::new(vec![image::Frame::new(image)]))
+    }
+}
+
+pub struct ZoneMap {
+    /// Whether the server has said where the player is.
+    arrived: bool,
+    me: Walker,
+    /// How much of `me.path` the server has been told: up to this index.
+    told: usize,
+    look: Look,
+    others: HashMap<String, Walker>,
+    /// Walks the server has not answered. Until it has, a regular look at the
+    /// world may still show the position before them.
+    unanswered: u32,
+    /// The region the player is in, and since when.
+    region: Option<(&'static Zone, Instant)>,
+    hover: Option<Coord>,
+    notice: Option<(String, Instant)>,
+    offline: bool,
+    /// Where the player goes on to when the connection is back.
+    heading: Option<Coord>,
+    /// Where the land was last painted.
+    view: Rc<Cell<Option<View>>>,
+    atlas: Arc<RenderImage>,
+    /// The mouse is over the map of Gensokyo.
+    atlas_large: bool,
+    atlas_at: Rc<Cell<Bounds<Pixels>>>,
+    commands: mpsc::UnboundedSender<WorldCommand>,
+    challenge: mpsc::UnboundedSender<&'static Place>,
+}
+
+impl ZoneMap {
+    pub fn new(
+        commands: mpsc::UnboundedSender<WorldCommand>,
+        challenge: mpsc::UnboundedSender<&'static Place>,
+    ) -> Self {
+        Self {
+            arrived: false,
+            me: Walker::at(SHRINE_CELL, Instant::now()),
+            told: 0,
+            look: Look::of_class(hakurei_core::world::REIMU),
+            others: HashMap::new(),
+            unanswered: 0,
+            region: None,
+            hover: None,
+            notice: None,
+            offline: false,
+            heading: None,
+            view: Rc::default(),
+            atlas: atlas::draw(),
+            atlas_large: false,
+            atlas_at: Rc::default(),
+            commands,
+            challenge,
+        }
+    }
+
+    pub fn set_character(&mut self, class: u32) {
+        self.look = Look::of_class(class);
+    }
+
+    /// Tell the player something.
+    pub fn notify(&mut self, text: String) {
+        self.notice = Some((text, Instant::now()));
+    }
+
+    /// The scenario of the encounter the player stands at.
+    pub fn encounter(&self) -> Option<&'static str> {
+        match land().place_at(self.me.goal())?.kind {
+            PlaceKind::Encounter { scenario } => Some(scenario),
+            _ => None,
+        }
+    }
+
+    pub fn apply(&mut self, update: WorldUpdate) {
+        let now = Instant::now();
+        match update {
+            WorldUpdate::Arrived(there) => {
+                self.unanswered = self.unanswered.saturating_sub(1);
+                self.hear(there, now);
+            }
+            WorldUpdate::Here(here) => self.hear(here, now),
+            WorldUpdate::Others(others) => self.meet(others, now),
+            WorldUpdate::Level(_) => {}
+            WorldUpdate::Refused(why) => {
+                self.unanswered = self.unanswered.saturating_sub(1);
+                self.notice = Some((why, now));
+            }
+            WorldUpdate::Unanswered => self.unanswered = self.unanswered.saturating_sub(1),
+            WorldUpdate::Offline(why) => {
+                if !self.offline && self.me.walking(now) {
+                    // Nobody saves the steps they take now.
+                    self.heading = Some(self.me.goal());
+                    self.me = Walker::at(self.me.next_cell(now), now);
+                    self.told = 0;
+                }
+                self.offline = true;
+                self.notice = Some((why, now));
+            }
+        }
+    }
+
+    /// The server is there and says where the player is.
+    fn hear(&mut self, there: Location, now: Instant) {
+        if self.offline {
+            self.offline = false;
+            self.notice = None;
+        }
+        if self.unanswered > 0 {
+            return;
+        }
+        let fighting = there.battle_id.is_some();
+        self.settle(there, now);
+        if let Some(goal) = self.heading.take().filter(|_| !fighting) {
+            self.walk_to(goal);
+        }
+    }
+
+    /// Put the player where the server says.
+    fn settle(&mut self, there: Location, now: Instant) {
+        let cell = there.cell.unwrap_or_default();
+        let cell = Coord::new(cell.x, cell.y);
+        if self.arrived && self.me.path[self.told] == cell {
+            return;
+        }
+        // Somebody whose walk was cut off has not lost a battle.
+        if self.arrived && cell == SHRINE_CELL && self.heading.is_none() {
+            self.notice = Some(("You wake up at the shrine.".into(), now));
+        }
+        self.arrived = true;
+        self.me = Walker::at(cell, now);
+        self.told = 0;
+        self.hover = None;
+    }
+
+    fn meet(&mut self, others: Vec<Occupant>, now: Instant) {
+        let mut before = std::mem::take(&mut self.others);
+        for other in others {
+            let cell = other.cell.unwrap_or_default();
+            let cell = Coord::new(cell.x, cell.y);
+            let walker = match before.remove(&other.subject) {
+                Some(mut walker) => {
+                    if walker.goal() != cell {
+                        match land().path(walker.next_cell(now), cell, STRIDE) {
+                            Some(route) => walker.walk(route, now),
+                            None => walker = Walker::at(cell, now),
+                        }
+                    }
+                    walker
+                }
+                None => Walker::at(cell, now),
+            };
+            self.others.insert(other.subject, walker);
+        }
+    }
+
+    /// Walk to a cell, or up to the place that covers it.
+    fn walk_to(&mut self, cell: Coord) {
+        let now = Instant::now();
+        if !self.arrived {
+            return;
+        }
+        if self.offline {
+            self.heading = Some(cell);
+            return;
+        }
+        let Some(route) = route(self.me.next_cell(now), cell) else {
+            return;
+        };
+        self.me.walk(route, now);
+        self.told = 0;
+        self.hover = None;
+        self.tell(now);
+    }
+
+    /// Tell the server about the next part of the walk when it is time.
+    fn tell(&mut self, now: Instant) {
+        let last = self.me.path.len() - 1;
+        while self.told < last && self.me.step(now).0 + AHEAD >= self.told {
+            self.told = (self.told + PART).min(last);
+            self.unanswered += 1;
+            let _ = self
+                .commands
+                .send(WorldCommand::Walk(self.me.path[self.told]));
+        }
+    }
+
+    fn cell_under(&self, position: Point<Pixels>) -> Option<Coord> {
+        Some(self.view.get()?.pick(position))
+    }
+
+    fn zone_panel(&self, zone: &'static Zone) -> AnyElement {
+        let company = match self.others.len() {
+            0 => "Nobody else is near.".to_string(),
+            1 => "1 other player is near.".to_string(),
+            n => format!("{n} other players are near."),
+        };
+        panel()
+            .left_4()
+            .top_4()
+            .w(px(290.0))
             .child(
-                gpui::div()
+                div()
                     .text_xl()
-                    .child("Gensokyo — travel to a linked zone, then declare your deck"),
+                    .font_weight(FontWeight::BOLD)
+                    .child(zone.name),
             )
+            .child(div().text_sm().text_color(rgb(MUTED)).child(zone.about))
+            .child(div().text_sm().text_color(rgb(0xa9d4ff)).child(company))
+            .into_any_element()
+    }
+
+    /// The map of Gensokyo. A click walks there.
+    fn world_panel(&self, here: &'static Zone, now: Instant, cx: &mut Context<Self>) -> AnyElement {
+        let large = self.atlas_large;
+        let wide = if large { atlas::LARGE } else { atlas::SMALL };
+        let dot = |at: (f32, f32), size: f32, color: u32| {
+            let (x, y) = atlas::spot(at, wide);
+            div()
+                .absolute()
+                .left(px(x - size / 2.0))
+                .top(px(y - size / 2.0))
+                .size(px(size))
+                .rounded_full()
+                .border_1()
+                .border_color(rgb(0x15131b))
+                .bg(rgb(color))
+        };
+        let others = self.others.values();
+        let others = others.map(|walker| dot(walker.position(now), 6.0, 0xa9d4ff));
+        // The small map has no room for the names.
+        let named = if large { ZONES } else { &[] };
+        let names = named.iter().map(|zone| {
+            let (w, h) = zone.size();
+            let middle = zone.cell((w / 2, h / 2));
+            let (x, y) = atlas::spot((middle.x as f32, middle.y as f32), wide);
+            const LABEL: f32 = 76.0;
+            div()
+                .id(zone.id)
+                .absolute()
+                .left(px(x - LABEL / 2.0))
+                .top(px(y - 6.0))
+                .w(px(LABEL))
+                .text_center()
+                .text_size(px(12.0))
+                .line_height(px(13.0))
+                .text_color(rgb(if zone.id == here.id { GOLD } else { TEXT }))
+                .child(zone.name)
+        });
+        let painted = self.atlas_at.clone();
+        let picture = self.atlas.clone();
+        panel()
+            .right_16()
+            .top_4()
             .child(
-                gpui::div()
-                    .text_sm()
-                    .text_color(gpui::rgb(0x8a8f98))
-                    .child(format!("You are at: {current}")),
+                div()
+                    .id("atlas")
+                    .relative()
+                    .w(px(wide))
+                    .h(px(wide / 2.0))
+                    .cursor_pointer()
+                    .on_hover(cx.listener(|this, over: &bool, _, cx| {
+                        this.atlas_large = *over;
+                        cx.notify();
+                    }))
+                    .child(
+                        gpui::canvas(
+                            move |bounds, _, _| painted.set(bounds),
+                            move |bounds, _, window, _| {
+                                let corners = gpui::Corners::default();
+                                let _ = window.paint_image(bounds, corners, picture, 0, false);
+                            },
+                        )
+                        .absolute()
+                        .size_full(),
+                    )
+                    .children(names)
+                    .children(others)
+                    .child(dot(self.me.position(now), 9.0, GOLD))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
+                            let at = event.position - this.atlas_at.get().origin;
+                            let cell = atlas::cell(
+                                (f32::from(at.x), f32::from(at.y)),
+                                this.atlas_at.get().size.width.into(),
+                            );
+                            if let Some(cell) = open_ground_near(cell) {
+                                this.walk_to(cell);
+                                cx.notify();
+                            }
+                        }),
+                    ),
             )
+            .into_any_element()
+    }
+
+    /// The name of the region the player has just entered.
+    fn banner(&self, now: Instant) -> Option<AnyElement> {
+        let (zone, since) = self.region?;
+        let shown = now.duration_since(since);
+        let left = BANNER_FOR.checked_sub(shown)?.as_secs_f32();
+        let opacity = (shown.as_secs_f32() * 4.0).min(left * 2.0).min(1.0);
+        Some(
+            div()
+                .absolute()
+                .top(gpui::relative(0.2))
+                .left_0()
+                .right_0()
+                .flex()
+                .justify_center()
+                .opacity(opacity)
+                .child(
+                    div()
+                        .px_8()
+                        .py_2()
+                        .rounded_lg()
+                        .bg(rgba(PANEL))
+                        .text_3xl()
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgb(GOLD))
+                        .child(zone.name),
+                )
+                .into_any_element(),
+        )
+    }
+
+    /// The place the player stands at, and what they can do there.
+    fn place_panel(&self, place: &'static Place, cx: &mut Context<Self>) -> AnyElement {
+        let action = match place.kind {
+            PlaceKind::Encounter { .. } => Some("Challenge"),
+            PlaceKind::Person | PlaceKind::Landmark => None,
+        };
+        panel()
+            .left_4()
+            .bottom_4()
+            .w(px(360.0))
+            .border_color(rgb(GOLD))
             .child(
-                gpui::div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .justify_center()
-                    .children(zones),
+                div()
+                    .text_lg()
+                    .font_weight(FontWeight::BOLD)
+                    .child(place.name),
             )
+            .child(div().text_sm().child(place.about))
+            .children(action.map(|label| {
+                div()
+                    .id("place-action")
+                    .mt_1()
+                    .px_4()
+                    .py_2()
+                    .rounded_md()
+                    .bg(rgb(0xb8323a))
+                    .hover(|style| style.bg(rgb(0xd0434b)))
+                    .cursor_pointer()
+                    .text_center()
+                    .child(label)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let _ = this.challenge.send(place);
+                        cx.notify();
+                    }))
+            }))
+            .into_any_element()
+    }
+}
+
+fn panel() -> gpui::Div {
+    div()
+        .absolute()
+        .occlude()
+        .p_3()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .rounded_lg()
+        .border_1()
+        .border_color(rgb(LINE))
+        .bg(rgba(PANEL))
+}
+
+impl Render for ZoneMap {
+    fn render(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let now = Instant::now();
+        self.tell(now);
+        self.notice
+            .take_if(|(_, since)| !self.offline && now.duration_since(*since) > NOTICE_FOR);
+        let screen = div()
+            .size_full()
+            .relative()
+            .bg(rgb(0x17151e))
+            .text_color(rgb(TEXT));
+        if !self.arrived {
+            let status = match &self.notice {
+                Some((why, _)) => format!("Cannot reach Gensokyo: {why}. Trying again…"),
+                None => "Crossing the barrier…".into(),
+            };
+            return screen
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(status)
+                .into_any_element();
+        }
+        let camera = self.me.position(now);
+        let zone = land().zone(Coord::new(camera.0.round() as i32, camera.1.round() as i32));
+        if self.region.is_none_or(|(region, _)| region.id != zone.id) {
+            self.region = Some((zone, now));
+        }
+        let banner = self.banner(now);
+        let walking = self.me.walking(now);
+        if walking || banner.is_some() || self.others.values().any(|w| w.walking(now)) {
+            window.request_animation_frame();
+        }
+
+        let mut figures = vec![Figure {
+            at: self.me.position(now),
+            look: self.look,
+            name: None,
+            own: true,
+        }];
+        figures.extend(self.others.iter().map(|(name, walker)| Figure {
+            at: walker.position(now),
+            look: Look::of_player(name),
+            name: Some(name.clone().into()),
+            own: false,
+        }));
+        // The land moves under the mouse while the player walks.
+        let hover = self.hover.filter(|_| !walking);
+        let painted = self.view.clone();
+        let map = div()
+            .id("land")
+            .absolute()
+            .inset_0()
+            .cursor_pointer()
+            .child(
+                gpui::canvas(
+                    move |bounds, _, _| {
+                        let view = View::around(camera, bounds);
+                        painted.set(Some(view));
+                        view
+                    },
+                    move |bounds, view, window, cx| {
+                        zone_art::paint(bounds, view, figures, hover, window, cx)
+                    },
+                )
+                .size_full(),
+            )
+            .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, _, cx| {
+                if this.me.walking(Instant::now()) {
+                    return;
+                }
+                let from = this.me.goal();
+                let reached =
+                    |cell: &Coord| chebyshev(from, *cell) < STRIDE && route(from, *cell).is_some();
+                let cell = this.cell_under(event.position);
+                let cell = cell.filter(|c| this.hover == Some(*c) || reached(c));
+                if this.hover != cell {
+                    this.hover = cell;
+                    cx.notify();
+                }
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
+                    if let Some(cell) = this.cell_under(event.position) {
+                        this.walk_to(cell);
+                        cx.notify();
+                    }
+                }),
+            );
+        // Not before the server agrees that the player is there.
+        let place = land()
+            .place_at(self.me.goal())
+            .filter(|_| !walking && self.unanswered == 0);
+        let notice = self.notice.as_ref().map(|(text, _)| {
+            let text = match self.offline {
+                true => format!("Connection lost: {text}. Trying again…"),
+                false => text.clone(),
+            };
+            div()
+                .absolute()
+                .top_4()
+                .left_0()
+                .right_0()
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .px_4()
+                        .py_2()
+                        .rounded_md()
+                        .bg(rgba(PANEL))
+                        .text_sm()
+                        .child(text),
+                )
+        });
+        screen
+            .child(map)
+            .children(banner)
+            .child(self.zone_panel(zone))
+            .child(self.world_panel(zone, now, cx))
+            .children(place.map(|place| self.place_panel(place, cx)))
+            .children(notice)
+            .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn map() -> (ZoneMap, mpsc::UnboundedReceiver<WorldCommand>) {
+        let (commands, sent) = mpsc::unbounded_channel();
+        let (challenge, _) = mpsc::unbounded_channel();
+        (ZoneMap::new(commands, challenge), sent)
+    }
+
+    fn here(cell: Coord) -> Location {
+        Location {
+            zone_id: land().zone(cell).id.into(),
+            cell: Some(hakurei_client::world::Coord {
+                x: cell.x,
+                y: cell.y,
+            }),
+            place_id: String::new(),
+            battle_id: None,
+        }
+    }
+
+    fn step(x: i32, y: i32) -> Coord {
+        Coord::new(SHRINE_CELL.x + x, SHRINE_CELL.y + y)
+    }
+
+    #[test]
+    fn walkers_turn_without_leaving_the_grid() {
+        let start = Instant::now();
+        let mut walker = Walker::at(Coord::new(0, 0), start);
+        walker.walk(vec![Coord::new(1, 0), Coord::new(2, 0)], start);
+        let now = start + STEP / 2;
+        assert_eq!(walker.position(now), (0.5, 0.0));
+        assert_eq!(walker.next_cell(now), Coord::new(1, 0));
+        walker.walk(vec![Coord::new(1, 1)], now);
+        let (x, y) = walker.position(now);
+        assert!((x - 0.5).abs() < 0.01 && y == 0.0, "no jump: {x},{y}");
+        let end = now + STEP * 3;
+        assert!(!walker.walking(end));
+        assert_eq!(walker.position(end), (1.0, 1.0));
+    }
+
+    #[test]
+    fn a_click_on_a_person_leads_next_to_them() {
+        let (reimu, _) = zone_art::places()
+            .find(|(_, p)| p.id == "shrine_reimu")
+            .unwrap();
+        let path = route(SHRINE_CELL, reimu).unwrap();
+        let end = *path.last().unwrap();
+        assert_eq!(land().place_at(end).unwrap().id, "shrine_reimu");
+        assert!(route(SHRINE_CELL, Coord::new(0, 0)).is_none());
+    }
+
+    #[test]
+    fn looks_at_the_world_do_not_undo_a_walk() {
+        let (mut map, mut sent) = map();
+        map.apply(WorldUpdate::Here(here(SHRINE_CELL)));
+        map.walk_to(step(0, 2));
+        assert!(matches!(sent.try_recv(), Ok(WorldCommand::Walk(c)) if c == step(0, 2)));
+        // Sent before the server saw the walk.
+        map.apply(WorldUpdate::Here(here(SHRINE_CELL)));
+        assert_eq!(map.me.goal(), step(0, 2));
+        map.apply(WorldUpdate::Refused("no".into()));
+        map.apply(WorldUpdate::Here(here(SHRINE_CELL)));
+        assert_eq!(map.me.goal(), SHRINE_CELL, "the server has the say");
+    }
+
+    #[test]
+    fn a_walk_waits_for_a_lost_connection() {
+        let (mut map, mut sent) = map();
+        map.apply(WorldUpdate::Here(here(SHRINE_CELL)));
+        map.walk_to(step(0, 2));
+        assert!(sent.try_recv().is_ok());
+        map.apply(WorldUpdate::Unanswered);
+        map.apply(WorldUpdate::Offline("gone".into()));
+        assert!(!map.me.walking(Instant::now()), "they stop");
+        map.apply(WorldUpdate::Here(here(SHRINE_CELL)));
+        assert!(map.notice.is_none());
+        assert!(matches!(sent.try_recv(), Ok(WorldCommand::Walk(c)) if c == step(0, 2)));
+        assert_eq!(map.me.goal(), step(0, 2));
+    }
+
+    #[test]
+    fn a_long_walk_is_told_in_parts_on_the_way() {
+        let (mut map, mut sent) = map();
+        let mut told = || {
+            let mut cells = Vec::new();
+            while let Ok(WorldCommand::Walk(cell)) = sent.try_recv() {
+                cells.push(cell);
+            }
+            cells
+        };
+        map.apply(WorldUpdate::Here(here(SHRINE_CELL)));
+        let village = ZONES.iter().find(|z| z.id == "human_village").unwrap();
+        map.walk_to(village.entrance());
+        let path = map.me.path.clone();
+        assert!(path.len() > 3 * PART);
+        assert_eq!(told(), [path[PART]]);
+        map.apply(WorldUpdate::Arrived(here(path[PART])));
+        assert_eq!(map.me.goal(), village.entrance(), "the walk goes on");
+
+        let start = map.me.since;
+        map.tell(start + STEP * (PART - AHEAD - 1) as u32);
+        assert_eq!(told(), []);
+        map.tell(start + STEP * (PART - AHEAD) as u32);
+        assert_eq!(told(), [path[2 * PART]]);
+        // The window was hidden for a while.
+        map.tell(start + STEP * 1000);
+        assert_eq!(told().last(), path.last());
+    }
+
+    #[test]
+    fn a_defeat_shows_the_shrine() {
+        let (mut map, _sent) = map();
+        let lake = ZONES.iter().find(|z| z.id == "misty_lake").unwrap();
+        map.apply(WorldUpdate::Here(here(lake.entrance())));
+        assert!(map.notice.is_none());
+        map.apply(WorldUpdate::Here(here(SHRINE_CELL)));
+        assert_eq!(map.me.goal(), SHRINE_CELL);
+        assert_eq!(map.notice.unwrap().0, "You wake up at the shrine.");
+    }
+
+    #[test]
+    fn the_atlas_shows_a_cell_where_a_click_finds_it() {
+        for zone in ZONES {
+            let gate = zone.entrance();
+            let middle = (gate.x as f32 + 0.5, gate.y as f32 + 0.5);
+            let spot = atlas::spot(middle, atlas::LARGE);
+            assert_eq!(atlas::cell(spot, atlas::LARGE), gate, "{}", zone.id);
+            assert!((0.0..=atlas::LARGE).contains(&spot.0));
+            assert!((0.0..=atlas::LARGE / 2.0).contains(&spot.1));
+        }
     }
 }

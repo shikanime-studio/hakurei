@@ -5,17 +5,13 @@
 //! owns the gRPC connection. The UI communicates via channels.
 //!
 //! Module map (gpui best practice — one view per module):
-//! - `shell` — root view + screen state machine (Login → CharacterSelect →
-//!   World → Battle)
+//! - `shell` — root view + screen state machine (Login → Prelude →
+//!   CharacterSelect → World ⇄ Deck → Battle → World)
 //! - `auth_screen`, `char_select`, `deck`, `battle_view` — the per-screen UIs
-//! - `net` — background gRPC task, framework-agnostic
+//! - `zone_map`, `zone_art` — the open world: walking, and how a zone looks
+//! - `world_link` — background gRPC task for the overworld
+//! - `net` — background gRPC task for battles, framework-agnostic
 //! - `auth`, `session_store`, `config` — session/config plumbing
-//!
-//! Controls (player controls every entity whose faction is not Youkai Mountain;
-//! Mountain entities are driven by the server-side AI):
-//! - Click a board cell: move the active entity there
-//! - "End turn" button: end the active player entity's turn
-//! - "Play again" button: reset the battle
 
 use tokio::sync::mpsc;
 
@@ -31,22 +27,48 @@ mod net;
 mod prelude;
 mod session_store;
 mod shell;
+mod world_link;
+mod zone_art;
 mod zone_map;
+
+use std::sync::{Arc, RwLock};
 
 use auth::{AuthConfig, Session};
 use auth_screen::AuthScreen;
 use battle_view::BattleScreen;
 use char_select::CharSelect;
 use deck::DeckScreen;
-use net::{Command, ProjectionUpdate};
 use prelude::Prelude;
-use shell::{Screen, Shell};
+use shell::{GivingUp, Screen, Shell};
 use zone_map::ZoneMap;
 
 use gpui::{
-    AppContext, Application, Bounds, Context, TitlebarOptions, WeakEntity, WindowBounds,
+    App, AppContext, Application, Bounds, Context, Entity, TitlebarOptions, WindowBounds,
     WindowOptions,
 };
+
+/// Pass everything a channel delivers to the shell.
+fn forward<T: 'static>(
+    shell: &Entity<Shell>,
+    cx: &mut App,
+    mut messages: mpsc::UnboundedReceiver<T>,
+    handle: fn(&mut Shell, T, &mut Context<Shell>),
+) {
+    shell.update(cx, |_, cx| {
+        cx.spawn(async move |shell, cx| {
+            while let Some(message) = messages.recv().await {
+                let handled = shell.update(cx, |shell, cx| {
+                    handle(shell, message, cx);
+                    cx.notify();
+                });
+                if handled.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    });
+}
 
 fn main() {
     // #207 box 5: `HAKUREI_SERVER` still overrides, but an env-free launch
@@ -54,277 +76,97 @@ fn main() {
     // config::startup_server_address).
     let addr = config::startup_server_address();
     let sso = AuthConfig::from_env();
+    // Without SSO_ISSUER_URL, the player is a local guest and skips the login
+    // screen.
     let dev_mode = sso.is_none();
 
     // #207 box 6: the OIDC refresh token persists in the OS keyring so a
     // restart resumes the previous session instead of forcing a re-login.
-    let session_store: std::sync::Arc<dyn session_store::SessionStore> =
-        std::sync::Arc::new(session_store::KeyringStore::default());
+    let session_store: Arc<dyn session_store::SessionStore> =
+        Arc::new(session_store::KeyringStore::default());
 
-    let (cmd_tx, cmd_rx) = mpsc::unbounded_channel::<Command>();
-    let (update_tx, update_rx) = mpsc::unbounded_channel::<ProjectionUpdate>();
-    let (reset_tx, reset_rx) = mpsc::unbounded_channel::<()>();
     let (login_tx, login_rx) = mpsc::unbounded_channel::<Result<Session, String>>();
-    // #430: character select outcome (chosen class id).
-    let (select_tx, select_rx) = mpsc::unbounded_channel::<u32>();
-    // #431: deck declaration outcome (confirmed DeckChoice).
-    let (deck_tx, deck_rx) = mpsc::unbounded_channel::<deck::DeckChoice>();
-    // #401 (UI half): deck (re)declarations for the SelectCharacter join.
-    let (join_tx, join_rx) = mpsc::unbounded_channel::<net::JoinRequest>();
-    // #401: GetProgress level fetch for the deck picker's mastery cap.
-    let (progress_tx, progress_rx) = mpsc::unbounded_channel::<Result<u32, String>>();
-    // Prelude "Begin" advances to character select.
-    let (prelude_tx, prelude_rx) = mpsc::unbounded_channel::<()>();
-    // Exploration: travel commands to the overworld task; location updates flow
-    // back through their own update channel.
-    let (travel_tx, travel_rx) = mpsc::unbounded_channel::<String>();
-    let (ow_tx, ow_rx) = mpsc::unbounded_channel::<ProjectionUpdate>();
-
-    // Dev mode (no SSO_ISSUER_URL): log in as a local guest and skip the
-    // login screen — the offline demo keeps working without an IdP.
-    let guest = dev_mode.then(|| Session {
-        id_token: String::new(),
-        subject: "guest".into(),
-        display_name: "Guest".into(),
-        refresh_token: None,
-        expires_at: None,
-    });
-    let _ = guest;
+    let (prelude_tx, prelude_rx) = mpsc::unbounded_channel();
+    let (select_tx, select_rx) = mpsc::unbounded_channel();
+    let (world_tx, world_rx) = mpsc::unbounded_channel();
+    let (world_update_tx, world_update_rx) = mpsc::unbounded_channel();
+    let (challenge_tx, challenge_rx) = mpsc::unbounded_channel();
+    let (deck_tx, deck_rx) = mpsc::unbounded_channel();
+    let (join_tx, join_rx) = mpsc::unbounded_channel();
+    let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
+    let (again_tx, again_rx) = mpsc::unbounded_channel();
+    let (leave_tx, leave_rx) = mpsc::unbounded_channel();
+    let (update_tx, update_rx) = mpsc::unbounded_channel();
 
     // #207 box 6: resume the saved keyring session in the background; the
-    // login channel routes the outcome (Ok → character select, Err → login).
+    // login channel routes the outcome (Ok → prelude, Err → login).
     if let Some(cfg) = sso.clone() {
         session_store::spawn_restore(cfg, session_store.clone(), login_tx.clone());
     }
 
-    // join retries and the progress channel stay parked until their units.
-    let _pending = (join_tx, progress_tx);
+    // Both connections read the bearer token from here. The world link signs
+    // in and keeps it fresh.
+    let token: net::TokenSlot = Arc::new(RwLock::new(None));
+    net::spawn_net_task(addr.clone(), token.clone(), join_rx, cmd_rx, update_tx);
+    let (store, cfg) = (session_store.clone(), sso.clone());
+    let mut enter_world: Option<Box<dyn FnOnce(Option<Session>)>> =
+        Some(Box::new(move |session| {
+            *token.write().unwrap() = session.as_ref().map(|s| s.id_token.clone());
+            world_link::spawn(addr, token, session, cfg, store, world_rx, world_update_tx);
+        }));
+    if dev_mode && let Some(enter_world) = enter_world.take() {
+        enter_world(None);
+    }
 
     Application::new().run(move |cx| {
-        let bounds = Bounds::centered(None, gpui::size(gpui::px(1280.0), gpui::px(720.0)), cx);
-        let auth_view = cx.new(|_| AuthScreen::new(sso.clone(), login_tx.clone()));
-        let weak_auth = auth_view.downgrade();
-        let _ = auth_view.update(cx, |a, _| a.this = Some(weak_auth));
-        let char_view = cx.new(|_| CharSelect::new(select_tx.clone()));
-        let weak_char = char_view.downgrade();
-        let _ = char_view.update(cx, |c, _| c.this = Some(weak_char));
-        let deck_view = cx.new(|_| DeckScreen::new(1, 1, deck_tx.clone()));
-        let weak_deck = deck_view.downgrade();
-        let _ = deck_view.update(cx, |d, _| d.this = Some(weak_deck));
-        let battle_view = cx.new(|_| BattleScreen::new(cmd_tx.clone(), reset_tx.clone()));
-        let weak_battle = battle_view.downgrade();
-        let _ = battle_view.update(cx, |b, _| b.this = Some(weak_battle));
-        let prelude_view = cx.new(|_| Prelude::new(prelude_tx.clone()));
-        let zone_view = cx.new(|_| ZoneMap::new(travel_tx.clone()));
-        let weak_zone = zone_view.downgrade();
-        let _ = zone_view.update(cx, |z, _| z.this = Some(weak_zone));
-        let shell = cx.new(|_| Shell {
+        let auth_view = cx.new(|_| AuthScreen::new(sso, login_tx));
+        auth_view.update(cx, |v, cx| v.this = Some(cx.weak_entity()));
+        let char_view = cx.new(|_| CharSelect::new(select_tx));
+        char_view.update(cx, |v, cx| v.this = Some(cx.weak_entity()));
+        let deck_view = cx.new(|_| DeckScreen::new(hakurei_core::world::REIMU, 1, deck_tx));
+        deck_view.update(cx, |v, cx| v.this = Some(cx.weak_entity()));
+        let battle_view = cx.new(|_| BattleScreen::new(cmd_tx.clone(), again_tx, leave_tx));
+        battle_view.update(cx, |v, cx| v.this = Some(cx.weak_entity()));
+        let prelude_view = cx.new(|_| Prelude::new(prelude_tx));
+        let zone_view = cx.new(|_| ZoneMap::new(world_tx.clone(), challenge_tx));
+        let shell = cx.new(|cx| Shell {
             screen: if dev_mode {
                 Screen::Prelude
             } else {
                 Screen::Login
             },
-            this: None,
+            this: Some(cx.weak_entity()),
             show_help: false,
             prelude_view,
             zone_view,
-            zone: None,
-            ow_started: false,
-            travel_rx: Some(travel_rx),
-            ow_tx: Some(ow_tx),
             auth_view,
             login_error: None,
             char_view,
-            player_character: None,
             deck_view,
             battle_view,
-            net_started: false,
-            session: None,
-            sso: sso.clone(),
-            session_store: session_store.clone(),
+            class: hakurei_core::world::REIMU,
+            level: 1,
+            scenario: "skirmish",
+            join_error: None,
+            offline: false,
+            giving_up: GivingUp::No,
+            enter_world,
+            session_store,
+            world_tx,
+            join_tx,
             cmd_tx,
-            update_rx: Some(update_rx),
-            reset_tx,
-            join_rx: Some(join_rx),
-            cmd_rx: Some(cmd_rx),
-            reset_rx: Some(reset_rx),
-            update_tx: Some(update_tx),
-            progress_rx,
-            addr,
-            dev_mode,
         });
-        let weak = shell.downgrade();
-        let weak2 = weak.clone();
-        let _ = shell.update(cx, |s, _| s.this = Some(weak));
-        // #429: forward login outcomes (manual sign-in and #207 box 6 session
-        // restore alike) into the shell — Ok advances to character select.
-        let mut login_rx = login_rx;
-        let mut select_rx = select_rx;
-        let mut deck_rx = deck_rx;
-        let mut prelude_rx = prelude_rx;
-        let mut ow_rx = ow_rx;
-        shell.update(cx, |shell, cx| {
-            // #432: take the snapshot channel and battle view out of the shell
-            // for the forwarding task.
-            let mut update_rx = shell.update_rx.take().expect("update_rx");
-            let battle_view = shell.battle_view.clone();
-            // #430: a picked character advances to the world hub and retargets
-            // the deck screen at that class.
-            cx.spawn(async move |this: WeakEntity<Shell>, cx: &mut gpui::AsyncApp| {
-                while let Some(class) = select_rx.recv().await {
-                    let _ = this.update(cx, move |shell: &mut Shell, cx: &mut Context<Shell>| {
-                        shell.player_character = Some(class);
-                        let _ = shell
-                            .deck_view
-                            .update(cx, move |d, _| d.set_class(class, 1));
-                        shell.screen = Screen::World;
-                        cx.notify();
-                    });
-                }
-            })
-            .detach();
-            // #431/#432: a confirmed deck becomes a join request, starts the
-            // net task once, and advances to Battle.
-            cx.spawn(async move |this: WeakEntity<Shell>, cx: &mut gpui::AsyncApp| {
-                while let Some(choice) = deck_rx.recv().await {
-                    let _ = this.update(cx, move |shell: &mut Shell, cx: &mut Context<Shell>| {
-                        // Story beat for the zone we're standing in.
-                        let (intro, scenario) = shell
-                            .zone
-                            .as_deref()
-                            .and_then(hakurei_content::find_zone)
-                            .and_then(|z| z.encounter)
-                            .map(|name| {
-                                let intro = hakurei_content::scenarios::scenario_story(name)
-                                    .map(|(i, _)| i.to_string());
-                                (intro, Some(name.to_string()))
-                            })
-                            .unwrap_or((None, None));
-                        let bv = shell.battle_view.clone();
-                        let _ = bv.update(cx, move |b, _| {
-                            b.intro = intro;
-                            b.scenario = scenario;
-                            b.seen_intro = false;
-                        });
-                        let req = net::JoinRequest {
-                            class: choice.class,
-                            declared_cards: choice.declared_cards,
-                            spell_points: std::collections::HashMap::new(),
-                        };
-                        if !shell.net_started {
-                            shell.net_started = true;
-                            net::spawn_net_task(
-                                shell.addr.clone(),
-                                shell.session.clone(),
-                                shell.sso.clone(),
-                                shell.session_store.clone(),
-                                req,
-                                shell.join_rx.take().expect("join_rx"),
-                                shell.cmd_rx.take().expect("cmd_rx"),
-                                shell.reset_rx.take().expect("reset_rx"),
-                                shell.update_tx.take().expect("update_tx"),
-                            );
-                        }
-                        shell.screen = Screen::Battle;
-                        cx.notify();
-                    });
-                }
-            })
-            .detach();
-            // #432: forward world snapshots from the net task into the battle view.
-            cx.spawn(async move |this: WeakEntity<Shell>, cx: &mut gpui::AsyncApp| {
-                while let Some(upd) = update_rx.recv().await {
-                    let bv = battle_view.clone();
-                    let _ = this.update(cx, move |_shell: &mut Shell, cx: &mut Context<Shell>| {
-                        bv.update(cx, move |b, cx| {
-                            match upd {
-                                ProjectionUpdate::Snapshot(world) => b.set_world(world),
-                                // The server's reason is in the log.
-                                ProjectionUpdate::JoinFailed(_) => b.set_notice(Some(
-                                    "The server refused this battle. Restart the game to try again.".into(),
-                                )),
-                                _ => return,
-                            }
-                            cx.notify();
-                        });
-                    });
-                }
-            })
-            .detach();
-            cx.spawn(async move |this: WeakEntity<Shell>, cx: &mut gpui::AsyncApp| {
-                while let Some(res) = login_rx.recv().await {
-                    let _ = this.update(cx, move |shell: &mut Shell, cx: &mut Context<Shell>| {
-                        match res {
-                            Ok(session) => {
-                                shell.login_error = None;
-                                session_store::persist(&*shell.session_store, &session);
-                                shell.session = Some(session);
-                                // Start the overworld task now that we have a session.
-                                if !shell.ow_started {
-                                    shell.ow_started = true;
-                                    net::spawn_overworld_task(
-                                        shell.addr.clone(),
-                                        shell.session.clone(),
-                                        shell.ow_tx.take().expect("ow_tx"),
-                                        shell.travel_rx.take().expect("travel_rx"),
-                                    );
-                                }
-                                shell.screen = Screen::Prelude;
-                            }
-                            Err(e) => {
-                                shell.login_error = Some(e);
-                            }
-                        }
-                        cx.notify();
-                    });
-                }
-            })
-            .detach();
-        });
-        // Dev mode: no login event fires, so start the overworld task now.
-        if dev_mode {
-            shell.update(cx, |shell, _| {
-                if !shell.ow_started {
-                    shell.ow_started = true;
-                    net::spawn_overworld_task(
-                        shell.addr.clone(),
-                        None,
-                        shell.ow_tx.take().expect("ow_tx"),
-                        shell.travel_rx.take().expect("travel_rx"),
-                    );
-                }
-            });
-        }
-        // Prelude "Begin" → character select.
-        let weak_prelude = weak2.clone();
-        let weak_ow = weak2.clone();
-        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-            let this = weak_prelude;
-            while prelude_rx.recv().await.is_some() {
-                let _ = this.update(cx, move |shell: &mut Shell, cx: &mut Context<Shell>| {
-                    if shell.screen == Screen::Prelude {
-                        shell.screen = Screen::CharacterSelect;
-                    }
-                    cx.notify();
-                });
-            }
-        })
-        .detach();
-        // Overworld location updates → zone map + shell.
-        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-            let this = weak_ow;
-            while let Some(upd) = ow_rx.recv().await {
-                if let ProjectionUpdate::Location(zone) = upd {
-                    let _ = this.update(cx, move |shell: &mut Shell, cx: &mut Context<Shell>| {
-                        shell.zone = Some(zone.clone());
-                        let zv = shell.zone_view.clone();
-                        let _ = zv.update(cx, move |z, _| z.current = Some(zone));
-                        cx.notify();
-                    });
-                }
-            }
-        })
-        .detach();
+        forward(&shell, cx, login_rx, Shell::signed_in);
+        forward(&shell, cx, prelude_rx, Shell::prelude_read);
+        forward(&shell, cx, select_rx, Shell::character_picked);
+        forward(&shell, cx, world_update_rx, Shell::world_changed);
+        forward(&shell, cx, challenge_rx, Shell::challenged);
+        forward(&shell, cx, deck_rx, Shell::deck_declared);
+        forward(&shell, cx, update_rx, Shell::battle_changed);
+        forward(&shell, cx, again_rx, Shell::fight_again);
+        forward(&shell, cx, leave_rx, Shell::battle_left);
+
+        let bounds = Bounds::centered(None, gpui::size(gpui::px(1280.0), gpui::px(720.0)), cx);
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),

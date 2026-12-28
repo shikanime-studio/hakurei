@@ -23,13 +23,15 @@ async fn pool() -> PgPool {
         .expect("set DATABASE_URL to run this test")
 }
 
+fn with_pool(pool: &PgPool, ai_pace: Duration) -> ServerState {
+    let mut server = ServerState::new(Some(pool.clone()), ai_pace, Cluster::alone());
+    server.practice_scenario = Some("skirmish".into());
+    server
+}
+
 /// A server whose enemies take long enough to be interrupted.
 fn slow(pool: &PgPool) -> ServerState {
-    ServerState::new(
-        Some(pool.clone()),
-        Duration::from_millis(200),
-        Cluster::alone(),
-    )
+    with_pool(pool, Duration::from_millis(200))
 }
 
 async fn end_turn(server: &ServerState, subject: &str, battle_id: u64) -> Result<bool, Code> {
@@ -198,7 +200,7 @@ async fn killing_the_server_loses_no_answered_command() {
     assert!(winner.is_some(), "the battle never ended");
     assert!(kills >= 2, "only {kills} kills before the battle ended");
 
-    let state = ServerState::new(Some(pool), Duration::ZERO, Cluster::alone());
+    let state = with_pool(&pool, Duration::ZERO);
     let sheet = state.sheets.load(&player).await.unwrap();
     assert_eq!(sheet.plays["skirmish"], 1, "paid exactly once");
     assert!(sheet.xp > 0);

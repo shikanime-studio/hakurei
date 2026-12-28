@@ -15,14 +15,14 @@ are in ADR-0007.
 
 ## `BattleService`
 
-| RPC             | Request                          | Response       | Caller must own            |
-| --------------- | -------------------------------- | -------------- | -------------------------- |
-| `GetState`      | `battle_id`                      | `World`        | nothing                    |
-| `Subscribe`     | `battle_id`                      | stream `World` | nothing                    |
-| `Move`          | `actor`, `path`                  | `accepted`     | `actor`                    |
-| `CastSpellcard` | `caster`, `card_index`, `target` | `accepted`     | `caster`                   |
-| `EndTurn`       | `battle_id`                      | `accepted`     | the active entity          |
-| `Reset`         | `battle_id`                      | empty          | the battle, as its creator |
+| RPC             | Request                          | Response       | Caller must own                   |
+| --------------- | -------------------------------- | -------------- | --------------------------------- |
+| `GetState`      | `battle_id`                      | `World`        | nothing                           |
+| `Subscribe`     | `battle_id`                      | stream `World` | nothing                           |
+| `Move`          | `actor`, `path`                  | `accepted`     | `actor`                           |
+| `CastSpellcard` | `caster`, `card_index`, `target` | `accepted`     | `caster`                          |
+| `EndTurn`       | `battle_id`                      | `accepted`     | the active entity                 |
+| `Reset`         | `battle_id`                      | empty          | a practice battle, as its creator |
 
 - `accepted = false` means the rules rejected the command. The reason is not
   sent.
@@ -50,22 +50,36 @@ are in ADR-0007.
 | `GetProgress`     | Return the caller's XP and level             |
 
 `SelectCharacter` returns `entity` and `battle_id`. Without a `battle_id` in the
-request it starts a private battle in the caller's zone. With one, it takes a
+request it starts a private battle, the one of the encounter the caller stands
+at; elsewhere it fails with `FAILED_PRECONDITION`, unless the server sets
+`HAKUREI_SCENARIO`. With a `battle_id`, it takes a
 character over in that battle, and fails with `ALREADY_EXISTS` if another player
 picked it or `FAILED_PRECONDITION` if the battle has begun. A deck or build that
 the caller's level does not allow is `INVALID_ARGUMENT`.
 
 ## `OverworldService`
 
-| RPC                | Purpose                                                          |
-| ------------------ | ---------------------------------------------------------------- |
-| `GetLocation`      | Return the caller's zone; new subjects start at `hakurei_shrine` |
-| `Travel`           | Move to an adjacent zone                                         |
-| `EngageEncounter`  | Return the scenario name of the current zone; starts no battle   |
-| `ResolveEncounter` | On defeat, move the caller back to the shrine                    |
-| `GetZoneRoster`    | List up to 200 subjects seen in the caller's zone in 15 minutes  |
+| RPC           | Purpose                                                            |
+| ------------- | ------------------------------------------------------------------ |
+| `GetLocation` | Return the caller's cell, its region and the place they can use    |
+| `Walk`        | Walk to a cell of the land, at most 48 steps away                  |
+| `GiveUp`      | Leave the unfinished battle and return to the shrine               |
+| `LookAround`  | Return the caller's location and up to 200 players within 24 cells |
 
-The desktop client uses only `GetLocation` and `Travel`.
+New players start in the shrine. The server checks each walk against the land
+in `hakurei-content`; the client has the same land, so only positions are on the
+wire. Players see each other across the borders of regions. A walk that is not possible is `FAILED_PRECONDITION`. Others see a
+player for a minute after that player's own last `LookAround`.
+
+A player who starts a battle at an encounter is tied to it: `Location` names it in
+`battle_id`, and walks and new battles are refused until it ends or the
+player gives up, which deletes it. `Reset` is refused too: to fight again, they
+challenge the encounter again. A client that signs in subscribes to that battle again. Practice
+battles, and friends who join a battle, are not tied. Neither is anyone on a
+server without a database.
+
+The server itself brings players back to the shrine when they lose a battle.
+Clients see that in the next answer to `LookAround`.
 
 ## Identity
 

@@ -19,6 +19,7 @@ pub mod cluster;
 pub mod db;
 pub mod economy;
 pub mod lobby;
+pub mod locations;
 pub mod obs;
 pub mod overworld;
 pub mod sheet;

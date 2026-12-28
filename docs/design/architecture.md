@@ -27,7 +27,7 @@ Eight workspace members. Arrows point from a crate to what it depends on.
 flowchart BT
     CORE["hakurei-core<br/>rules, AI policy, progression"]
     PROTO["hakurei-proto<br/>world.proto and its generated types"]
-    CONTENT["hakurei-content<br/>scenarios, zones, campaign, tier scaling"]
+    CONTENT["hakurei-content<br/>scenarios, land, campaign, tier scaling"]
     SERVER["hakurei-server<br/>gRPC, auth, battle actors, persistence"]
     CLIENT["hakurei-client<br/>gRPC client helpers, no UI"]
     APP["hakurei-app<br/>gpui desktop client"]
@@ -49,7 +49,7 @@ flowchart BT
 | Crate              | Kind      | Depends on (runtime)  | Owns                                            |
 | ------------------ | --------- | --------------------- | ----------------------------------------------- |
 | `hakurei-core`     | library   | none in the workspace | `step`, `ai::decide`, XP rules                  |
-| `hakurei-content`  | library   | core                  | Scenarios, zones, story text, boss phases       |
+| `hakurei-content`  | library   | core                  | Scenarios, the land, story text, boss phases    |
 | `hakurei-proto`    | library   | none in the workspace | The wire schema and the types generated from it |
 | `hakurei-server`   | lib + bin | core, content, proto  | gRPC services, OIDC, battle actors, Postgres    |
 | `hakurei-client`   | library   | proto                 | Connection helpers, `WorldProjection`           |
@@ -115,7 +115,7 @@ flowchart LR
         LS -->|create, claim| B
         B -->|ask| A1["BattleActor"]
         B -->|ask| A2["BattleActor"]
-        LS -.->|zone| OS
+        LS -.->|position| OS
     end
     B -->|load| PG[("Postgres<br/>optional")]
     A1 -->|save, credit XP| PG
@@ -131,13 +131,13 @@ database, a battle lives only in its actor.
 
 `battle.rs` holds one actor per battle, the only owner of that battle's state.
 
-| Message      | Effect                                                  | Sent by              |
-| ------------ | ------------------------------------------------------- | -------------------- |
-| `Play`       | Checks the caller's seat, runs `step`, saves, publishes | `BattleService`      |
-| `Claim`      | Gives a character to a subject before the first turn    | `SelectCharacter`    |
-| `Restart`    | Puts the battle back to its start; only the creator may | `Reset` RPC          |
-| `Seats`      | Returns who commands which character                    | `ListCharacters`     |
-| `ServerTurn` | Plays the turn of an AI entity with `ai::play_turn`     | The actor, to itself |
+| Message      | Effect                                                         | Sent by              |
+| ------------ | -------------------------------------------------------------- | -------------------- |
+| `Play`       | Checks the caller's seat, runs `step`, saves, publishes        | `BattleService`      |
+| `Claim`      | Gives a character to a subject before the first turn           | `SelectCharacter`    |
+| `Restart`    | Puts a practice battle back to its start; only the creator may | `Reset` RPC          |
+| `Seats`      | Returns who commands which character                           | `ListCharacters`     |
+| `ServerTurn` | Plays the turn of an AI entity with `ai::play_turn`            | The actor, to itself |
 
 - **Save first.** The actor saves a command before it answers the caller or
   shows subscribers the new world. If the save fails, nothing has changed and
@@ -174,18 +174,27 @@ stateDiagram-v2
     Login --> Prelude: signed in or session restored
     Prelude --> CharacterSelect
     CharacterSelect --> World: pick Reimu or Marisa
-    World --> Battle: confirm deck
+    World --> Deck: challenge an encounter
+    Deck --> World: back
+    Deck --> Battle: declare the deck
     Battle --> Battle: play again
+    Battle --> World: return, or the battle is lost
 ```
 
 The UI thread does no networking. Two OS threads each run their own Tokio
 runtime and talk to the UI through unbounded channels:
 
-- `spawn_net_task` starts on the first battle. It calls `SelectCharacter`, opens
-  `Subscribe`, and forwards commands. It also calls `GetState` every 20 seconds
-  to detect a dead connection.
-- `spawn_overworld_task` starts once a session exists. It reads the current zone
-  and sends `Travel` requests.
+- `net` plays one battle after another. For each it calls `SelectCharacter`,
+  opens `Subscribe`, and forwards commands. It also calls `GetState` every 20
+  seconds to detect a dead connection, and drops clicks made without one.
+- `world_link` runs from sign-in on. It sends walks, asks every
+  second who is near, reads the player's level, and refreshes the sign-in for
+  both.
+
+The world screen (`zone_map`, drawn by `zone_art`) walks ahead of the server's
+answer and takes the server's position when the two disagree. Long ways are sent
+in parts of 12 steps. Only the cells in the window are drawn, around a camera
+that follows the player.
 
 The board is drawn with gpui's own 2D elements in a 2:1 isometric projection.
 The refresh token is stored in the OS keyring, and the server address in
@@ -237,7 +246,7 @@ sequenceDiagram
     C->>L: SelectCharacter(class, deck, spell points, battle_id?)
     L->>L: load the sheet, build the kit
     alt no battle_id
-        L->>B: create the encounter of the caller's zone
+        L->>B: create the battle of the encounter the caller stands at
         B-->>C: entity, new battle_id
     else battle_id of a friend's battle
         L->>B: Claim(subject, class, kit)
@@ -248,7 +257,7 @@ sequenceDiagram
 The creator commands every player character until a friend takes one over.
 Battle ids are random; knowing one is the invitation to watch or to join.
 Enemies scale with the creator's level, and get easier in a scenario they keep
-losing. "Play again" restarts with the same kit and enemy level, so a level
+losing. `Reset` of a practice battle keeps the kit and enemy level, so a level
 gained in a battle applies to the next `SelectCharacter`; losses apply at once.
 
 ### Sign-in
@@ -267,7 +276,7 @@ set and the database cannot be reached, the server does not start.
 | State                   | Lives in         | Survives restart | Table                  |
 | ----------------------- | ---------------- | ---------------- | ---------------------- |
 | Battle: world and seats | `BattleActor`    | Yes              | `battle`               |
-| Zone positions          | database         | Yes              | `location`             |
+| Player positions        | `LocationStore`  | Yes              | `location`             |
 | Live servers            | `Cluster`        | Rebuilt          | `node`                 |
 | XP, level, plays        | `SheetStore`     | Yes              | `character_sheet`      |
 | Spell-point build       | `SheetStore`     | Yes              | `character_sheet`      |
@@ -287,7 +296,7 @@ row that cannot be read is an error for that battle only.
 | `--addr`                      | `0.0.0.0:50051` | Bind address                                  |
 | `--tls-cert`, `--tls-key`     | unset           | Serve TLS; both are required together         |
 | `--allow-insecure`            | off             | Allow a public bind in dev mode               |
-| `HAKUREI_SCENARIO`            | `skirmish`      | Encounter for zones without one of their own  |
+| `HAKUREI_SCENARIO`            | unset           | Battle to practise away from every encounter  |
 | `HAKUREI_AI_PACE_MS`          | `600`           | Pause before each AI turn                     |
 | `HAKUREI_MAX_CONCURRENT`      | `1024`          | See [transport-tls.md](../transport-tls.md)   |
 | `HAKUREI_RATE_PER_SEC`        | `100000`        | Request rate limit for the whole process      |
@@ -369,3 +378,7 @@ are listed so nobody mistakes them for features.
    The deployment also names a different image from the one Skaffold builds.
 5. **Some modules have no caller outside tests.** These are the economy stores,
    campaign progress, encounter templates, Meiling and the vision policy.
+6. **Only the player who starts a battle is tied to it.** Friends who join by its
+   number can walk on, and do not find their way back after a restart.
+7. **Four zones have no fights yet.** These are Youkai Mountain, the Netherworld,
+   Former Hell and Muenzuka.
