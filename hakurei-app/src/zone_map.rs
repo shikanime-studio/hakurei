@@ -22,6 +22,7 @@ use hakurei_core::world::grid::{Coord, chebyshev};
 use tokio::sync::mpsc;
 
 use crate::people::{Facing, Pose};
+use crate::player_menu::Picked;
 use crate::story_view::{StoryAction, StoryView};
 use crate::world_link::{WorldCommand, WorldUpdate};
 use crate::zone_art::{self, Figure, Look, View};
@@ -140,8 +141,14 @@ fn route(from: Coord, cell: Coord) -> Option<Vec<Coord>> {
     }
     // Only a place can be walked up to, not a tree.
     zone_art::places().find(|(at, _)| *at == cell)?;
+    route_beside(from, cell)
+}
+
+/// The way to the nearest cell next to `cell`.
+fn route_beside(from: Coord, cell: Coord) -> Option<Vec<Coord>> {
     (-1..=1)
         .flat_map(|dx| (-1..=1).map(move |dy| Coord::new(cell.x + dx, cell.y + dy)))
+        .filter(|beside| *beside != cell)
         .filter_map(|beside| land().path(from, beside, FARTHEST))
         // In front of the place rather than behind it, if both are as near.
         .min_by_key(|path| (path.len(), path.last().map(|c| -(c.x + c.y))))
@@ -236,12 +243,15 @@ pub struct ZoneMap {
     pub story: Option<Entity<StoryView>>,
     commands: mpsc::UnboundedSender<WorldCommand>,
     challenge: mpsc::UnboundedSender<&'static Place>,
+    /// Other players the player clicks.
+    picked: mpsc::UnboundedSender<Picked>,
 }
 
 impl ZoneMap {
     pub fn new(
         commands: mpsc::UnboundedSender<WorldCommand>,
         challenge: mpsc::UnboundedSender<&'static Place>,
+        picked: mpsc::UnboundedSender<Picked>,
     ) -> Self {
         Self {
             arrived: false,
@@ -261,6 +271,7 @@ impl ZoneMap {
             story: None,
             commands,
             challenge,
+            picked,
         }
     }
 
@@ -369,6 +380,15 @@ impl ZoneMap {
 
     /// Walk to a cell, or up to the place that covers it.
     fn walk_to(&mut self, cell: Coord) {
+        self.set_out(cell, route);
+    }
+
+    /// Walk up to another player.
+    pub fn walk_up_to(&mut self, cell: Coord) {
+        self.set_out(cell, route_beside);
+    }
+
+    fn set_out(&mut self, cell: Coord, route: fn(Coord, Coord) -> Option<Vec<Coord>>) {
         let now = Instant::now();
         if !self.arrived {
             return;
@@ -400,6 +420,28 @@ impl ZoneMap {
 
     fn cell_under(&self, position: Point<Pixels>) -> Option<Coord> {
         Some(self.view.get()?.pick(position))
+    }
+
+    /// The other player drawn at a point of the window, the one in front if
+    /// there are several.
+    fn player_under(&self, position: Point<Pixels>) -> Option<Picked> {
+        let (view, now) = (self.view.get()?, Instant::now());
+        let depth = |walker: &Walker| {
+            let (x, y) = walker.position(now);
+            x + y
+        };
+        let under = self
+            .others
+            .iter()
+            .filter(|(_, (_, walker))| view.covers(walker.position(now), position));
+        let (number, (name, walker)) =
+            under.max_by(|(_, (_, a)), (_, (_, b))| depth(a).total_cmp(&depth(b)))?;
+        Some(Picked {
+            number: *number,
+            name: name.clone(),
+            cell: Some(walker.goal()),
+            at: position,
+        })
     }
 
     /// Mark where the story continues on the map of Gensokyo.
@@ -758,7 +800,9 @@ impl Render for ZoneMap {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
-                    if let Some(cell) = this.cell_under(event.position) {
+                    if let Some(player) = this.player_under(event.position) {
+                        let _ = this.picked.send(player);
+                    } else if let Some(cell) = this.cell_under(event.position) {
                         this.walk_to(cell);
                         cx.notify();
                     }
@@ -803,7 +847,8 @@ mod tests {
     fn map() -> (ZoneMap, mpsc::UnboundedReceiver<WorldCommand>) {
         let (commands, sent) = mpsc::unbounded_channel();
         let (challenge, _) = mpsc::unbounded_channel();
-        (ZoneMap::new(commands, challenge), sent)
+        let (picked, _) = mpsc::unbounded_channel();
+        (ZoneMap::new(commands, challenge, picked), sent)
     }
 
     fn here(cell: Coord) -> Location {

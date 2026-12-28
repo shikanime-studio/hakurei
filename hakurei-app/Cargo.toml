@@ -48,6 +48,9 @@ hakurei-content.workspace = true
 # the desktop is now a true thin client that never compiles server internals.
 hakurei-client.workspace = true
 
+# Moves the cursor of a text field over whole characters.
+unicode-segmentation = "1"
+
 # Draws the SVG artwork at the size it is shown. Same versions as gpui's own.
 resvg = { version = "0.45", default-features = false }
 

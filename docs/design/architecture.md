@@ -371,7 +371,7 @@ desktop client's own tests run only locally (see
 | [0010](../adr/0010-per-battle-actors.md) battle actors         | Holds.                                                                                |
 | [0011](../adr/0011-battle-ownership.md) ownership              | Holds.                                                                                |
 | [0012](../adr/0012-declared-spellcards.md) declared spellcards | Implemented.                                                                          |
-| [0014](../adr/0014-events-between-players.md) player events    | Holds for chat. The desktop client does not show it yet.                              |
+| [0014](../adr/0014-events-between-players.md) player events    | Holds for chat.                                                                       |
 
 ## 11. Known gaps
 

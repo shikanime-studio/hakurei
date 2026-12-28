@@ -287,17 +287,21 @@ impl View {
     /// The cell that a player means with a point of the window: the one of the
     /// place drawn there, which may rise above other cells, or the ground.
     pub fn pick(&self, at: gpui::Point<Pixels>) -> Coord {
-        let x = (f32::from(at.x) - self.origin.0) / self.scale;
-        let y = (f32::from(at.y) - self.origin.1) / self.scale;
         places()
             .map(|(cell, _)| cell)
-            .filter(|cell| {
-                let (cx, cy) = center((cell.x as f32, cell.y as f32));
-                (x - cx).abs() < 16.0 && (-FIGURE_HEIGHT..6.0).contains(&(y - cy))
-            })
+            .filter(|cell| self.covers((cell.x as f32, cell.y as f32), at))
             // The one in front.
             .max_by_key(|cell| cell.x + cell.y)
             .unwrap_or_else(|| self.cell(at))
+    }
+
+    /// Whether somebody who stands at `figure` is drawn under a point of the
+    /// window.
+    pub fn covers(&self, figure: (f32, f32), at: gpui::Point<Pixels>) -> bool {
+        let x = (f32::from(at.x) - self.origin.0) / self.scale;
+        let y = (f32::from(at.y) - self.origin.1) / self.scale;
+        let (cx, cy) = center(figure);
+        (x - cx).abs() < 16.0 && (-FIGURE_HEIGHT..6.0).contains(&(y - cy))
     }
 
     /// The cell under a point of the window.
