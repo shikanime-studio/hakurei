@@ -72,6 +72,9 @@ Each row but the last is a test, in `hakurei-gameserver/tests/crashes.rs`,
 
 ## Consequences
 
+- How long a pause lasts is up to the cluster. On a test cluster of three
+  machines, losing the one with the primary database took it away for 75 to 160
+  seconds. Kubernetes needed about 50 of them to notice.
 - The answered commands are as safe as the database. A second copy of Postgres
   has to be synchronous, or a failover can lose the last seconds. Backups are
   needed for everything else.
