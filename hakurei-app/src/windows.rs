@@ -28,6 +28,7 @@ pub enum Window {
     Map,
     Journal,
     Friends,
+    Guild,
     Help,
     Menu,
 }
@@ -66,6 +67,7 @@ pub const BAR: &[Entry] = &[
     entry(Window::Map, "Map", "m", "M", Icon::Map),
     entry(Window::Journal, "Journal", "j", "J", Icon::Book),
     entry(Window::Friends, "Friends", "o", "O", Icon::Friends),
+    entry(Window::Guild, "Guild", "g", "G", Icon::Guild),
     entry(Window::Help, "How to play", "h", "H", Icon::Help),
     entry(Window::Menu, "Menu", "escape", "Esc", Icon::Menu),
 ];
@@ -115,7 +117,7 @@ const STEPS_TO_PLAY: &[(&str, &str)] = &[
     (
         "Talk",
         "Press Enter to talk to everyone near. Click a player to whisper, or to invite them to \
-         your group or your friends.",
+         your group, your friends or your guild.",
     ),
     (
         "Challenge",
@@ -171,6 +173,7 @@ impl Shell {
         if self.window.take() == Some(Window::Cards) {
             self.remember_decks(cx);
         }
+        self.guild_view.update(cx, |guild, _| guild.sure = None);
         if self.giving_up == GivingUp::Asked {
             self.giving_up = GivingUp::No;
         }
@@ -227,7 +230,7 @@ impl Shell {
             let open = self.window == Some(entry.window);
             div()
                 .id(entry.title)
-                .w(px(76.0))
+                .w(px(66.0))
                 .py_1()
                 .flex()
                 .flex_col()
@@ -239,7 +242,7 @@ impl Shell {
                 .child(
                     div()
                         .relative()
-                        .w(px(72.0))
+                        .w(px(64.0))
                         .flex()
                         .justify_center()
                         .children(entry.icon.image(26.0).map(|i| img(i).size(px(26.0))))
@@ -300,6 +303,7 @@ impl Shell {
             Window::Map => self.zone_view.update(cx, |zone, cx| zone.large_map(cx)),
             Window::Journal => self.journal(cx),
             Window::Friends => self.friends_view.clone().into_any_element(),
+            Window::Guild => self.guild_view.clone().into_any_element(),
             Window::Help => how_to_play(),
             Window::Menu => self.menu(cx),
         }

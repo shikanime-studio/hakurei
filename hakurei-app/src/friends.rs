@@ -14,7 +14,7 @@ use crate::text_input::{InputEvent, TextInput};
 use crate::theme;
 
 /// The longest name is "Traveller" with a number.
-const LONGEST_NAME: usize = 30;
+pub const LONGEST_NAME: usize = 30;
 
 pub struct FriendsWindow {
     /// Not known until the server has told them.
@@ -37,14 +37,90 @@ fn is_here(friend: &Friend) -> bool {
     !friend.zone_id.is_empty()
 }
 
-fn whereabouts(friend: &Friend) -> &'static str {
-    if !is_here(friend) {
-        "away"
-    } else if friend.in_battle {
-        "in a duel"
-    } else {
-        hakurei_content::find_zone(&friend.zone_id).map_or("somewhere", |zone| zone.name)
+fn whereabouts(zone_id: &str, in_battle: bool) -> &'static str {
+    match zone_id {
+        "" => "away",
+        _ if in_battle => "in a duel",
+        id => hakurei_content::find_zone(id).map_or("somewhere", |zone| zone.name),
     }
+}
+
+/// A player in a list, as those who know them well see them.
+pub struct Seen<'a> {
+    pub player: Player,
+    /// What else there is to say, or nothing.
+    pub note: &'static str,
+    pub level: u32,
+    /// Empty while they are away.
+    pub zone_id: &'a str,
+    pub in_battle: bool,
+}
+
+/// The line of a list that shows a player. A click opens their menu, if it is
+/// given where to ask for that.
+pub fn player_row(
+    list: &'static str,
+    seen: Seen,
+    menu: Option<mpsc::UnboundedSender<Picked>>,
+) -> impl IntoElement + use<> {
+    let here = !seen.zone_id.is_empty();
+    let Player { number, name } = seen.player;
+    let muted = |text: &'static str| div().text_sm().text_color(rgb(theme::MUTED)).child(text);
+    let row = div()
+        .id((list, number as usize))
+        .px_2()
+        .py_1()
+        .flex()
+        .items_baseline()
+        .gap_3()
+        .rounded_xs()
+        .text_color(rgb(if here { theme::TEXT } else { theme::MUTED }))
+        .child(theme::title(name.clone()))
+        .child(div().flex_1().child(muted(seen.note)))
+        .child(muted(whereabouts(seen.zone_id, seen.in_battle)))
+        .child(
+            div()
+                .w(px(60.0))
+                .text_sm()
+                .text_right()
+                .text_color(rgb(theme::GOLD))
+                .child(format!("Level {}", seen.level)),
+        );
+    let Some(menu) = menu else {
+        return row;
+    };
+    row.cursor_pointer()
+        .hover(|s| s.bg(rgb(theme::PANEL)))
+        .on_click(move |event: &gpui::ClickEvent, _, _| {
+            let _ = menu.send(Picked {
+                number,
+                name: name.clone().into(),
+                cell: None,
+                here,
+                at: event.position(),
+            });
+        })
+}
+
+/// Where the player writes a name, and the button that sends it.
+pub fn name_field(
+    input: &Entity<TextInput>,
+    button: gpui::Stateful<gpui::Div>,
+) -> impl IntoElement + use<> {
+    let frame = div()
+        .flex_1()
+        .px_2()
+        .py_1()
+        .rounded_xs()
+        .border_1()
+        .border_color(rgb(theme::LINE))
+        .bg(rgb(theme::PANEL));
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(frame.child(input.clone()))
+        .child(button.px_4().py_1())
 }
 
 /// What the chat tells the player when their friends change.
@@ -131,45 +207,15 @@ impl FriendsWindow {
         let _ = self.commands.send(SocialCommand::AskFriend(name));
     }
 
-    fn friend(&self, friend: &Friend, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let here = is_here(friend);
-        let Player { number, name } = player(friend).clone();
-        let shown = name.clone();
-        div()
-            .id(("friend", number as usize))
-            .px_2()
-            .py_1()
-            .flex()
-            .items_baseline()
-            .gap_3()
-            .rounded_xs()
-            .cursor_pointer()
-            .hover(|s| s.bg(rgb(theme::PANEL)))
-            .text_color(rgb(if here { theme::TEXT } else { theme::MUTED }))
-            .child(theme::title(shown).flex_1())
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(rgb(theme::MUTED))
-                    .child(whereabouts(friend)),
-            )
-            .child(
-                div()
-                    .w(px(60.0))
-                    .text_sm()
-                    .text_right()
-                    .text_color(rgb(theme::GOLD))
-                    .child(format!("Level {}", friend.level)),
-            )
-            .on_click(cx.listener(move |window, event: &gpui::ClickEvent, _, _| {
-                let _ = window.picked.send(Picked {
-                    number,
-                    name: name.clone().into(),
-                    cell: None,
-                    here,
-                    at: event.position(),
-                });
-            }))
+    fn friend(&self, friend: &Friend) -> impl IntoElement + use<> {
+        let seen = Seen {
+            player: player(friend).clone(),
+            note: "",
+            level: friend.level,
+            zone_id: &friend.zone_id,
+            in_battle: friend.in_battle,
+        };
+        player_row("friend", seen, Some(self.picked.clone()))
     }
 
     /// Somebody who waits for an answer, or whose answer the player waits for.
@@ -224,7 +270,7 @@ impl Render for FriendsWindow {
             rows.push(self.waiting(player, true, cx).into_any_element());
         }
         for friend in &all.friends {
-            rows.push(self.friend(friend, cx).into_any_element());
+            rows.push(self.friend(friend).into_any_element());
         }
         for player in &all.asked {
             rows.push(self.waiting(player, false, cx).into_any_element());
@@ -254,29 +300,11 @@ impl Render for FriendsWindow {
                     .children(rows)
                     .children(empty),
             )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex_1()
-                            .px_2()
-                            .py_1()
-                            .rounded_xs()
-                            .border_1()
-                            .border_color(rgb(theme::LINE))
-                            .bg(rgb(theme::PANEL))
-                            .child(self.input.clone()),
-                    )
-                    .child(
-                        theme::primary("ask-friend", "Ask")
-                            .px_4()
-                            .py_1()
-                            .on_click(cx.listener(|window, _, _, cx| window.ask(cx))),
-                    ),
-            )
+            .child(name_field(
+                &self.input,
+                theme::primary("ask-friend", "Ask")
+                    .on_click(cx.listener(|window, _, _, cx| window.ask(cx))),
+            ))
     }
 }
 
@@ -319,6 +347,6 @@ mod tests {
         let came = ["Your friend Ann is in Gensokyo now."];
         assert_eq!(news(Some(&away), &here), came);
         assert!(news(Some(&here), &away).is_empty());
-        assert_eq!(whereabouts(&here.friends[0]), "Misty Lake");
+        assert_eq!(whereabouts("misty_lake", false), "Misty Lake");
     }
 }

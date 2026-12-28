@@ -5,8 +5,10 @@ use gpui::{
     AnyElement, Context, InteractiveElement, IntoElement, ParentElement, Pixels, Point,
     SharedString, StatefulInteractiveElement, Styled, anchored, deferred, div, px, rgb,
 };
+use hakurei_client::world::GuildRank;
 use hakurei_core::world::grid::Coord;
 
+use crate::guild::Sure;
 use crate::shell::{Screen, Shell};
 use crate::social_link::SocialCommand;
 use crate::theme;
@@ -24,24 +26,81 @@ pub struct Picked {
     pub at: Point<Pixels>,
 }
 
+fn item(id: &'static str, label: &'static str) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .px_3()
+        .py_1()
+        .rounded_xs()
+        .cursor_pointer()
+        .hover(|s| s.bg(rgb(theme::PANEL)))
+        .child(label)
+}
+
 impl Shell {
-    pub fn player_picked(&mut self, player: Picked, _: &mut Context<Self>) {
+    pub fn player_picked(&mut self, player: Picked, cx: &mut Context<Self>) {
+        self.guild_view.update(cx, |guild, _| guild.sure = None);
         self.picked = Some(player);
+    }
+
+    /// What the player can do with somebody in the guild, or about inviting them.
+    fn guild_menu(&self, player: &Picked, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let guild = self.guild_view.read(cx);
+        let number = player.number;
+        let sure = guild.sure == Some(Sure::HandOver(number));
+        let rank = |rank| SocialCommand::SetGuildRank(number, rank);
+        let mut choices = Vec::new();
+        if guild.can_invite(number) {
+            let invite = SocialCommand::InviteToGuild(player.name.to_string());
+            choices.push(("guild-invite", "Invite to the guild", Some(invite)));
+        }
+        if let Some((own, theirs)) = guild.above(number) {
+            if own == GuildRank::Leader {
+                choices.push(match theirs {
+                    GuildRank::Officer => (
+                        "guild-rank",
+                        "Make a plain member",
+                        Some(rank(GuildRank::Member)),
+                    ),
+                    _ => (
+                        "guild-rank",
+                        "Make an officer",
+                        Some(rank(GuildRank::Officer)),
+                    ),
+                });
+                choices.push(match sure {
+                    true => (
+                        "guild-lead",
+                        "Really hand over?",
+                        Some(rank(GuildRank::Leader)),
+                    ),
+                    false => ("guild-lead", "Hand over the guild", None),
+                });
+            }
+            let remove = SocialCommand::RemoveFromGuild(number);
+            choices.push(("guild-remove", "Remove from the guild", Some(remove)));
+        }
+        let choice = |(id, label, command): (&'static str, &'static str, Option<_>)| {
+            let clicked = cx.listener(move |shell: &mut Self, _, _, cx| {
+                match command.clone() {
+                    Some(command) => {
+                        shell.picked = None;
+                        let _ = shell.social_tx.send(command);
+                    }
+                    None => shell
+                        .guild_view
+                        .update(cx, |guild, _| guild.sure = Some(Sure::HandOver(number))),
+                }
+                cx.notify();
+            });
+            item(id, label).on_click(clicked).into_any_element()
+        };
+        choices.into_iter().map(choice).collect()
     }
 
     /// The open menu, if there is one.
     pub fn player_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let player = self.picked.clone()?;
-        let item = |id: &'static str, label: &'static str| {
-            div()
-                .id(id)
-                .px_3()
-                .py_1()
-                .rounded_xs()
-                .cursor_pointer()
-                .hover(|s| s.bg(rgb(theme::PANEL)))
-                .child(label)
-        };
         let name = player.name.clone();
         let whisper = player.here.then(|| {
             item("whisper", "Whisper").on_click(cx.listener(move |shell, _, window, cx| {
@@ -90,6 +149,7 @@ impl Shell {
                     cx.notify();
                 }))
             });
+        let guild = self.guild_menu(&player, cx);
         let menu = theme::night()
             .id("player-menu")
             .occlude()
@@ -110,6 +170,7 @@ impl Shell {
             .children(invite)
             .children(walk)
             .child(friend)
+            .children(guild)
             .on_mouse_down_out(cx.listener(|shell, _, _, cx| {
                 shell.picked = None;
                 cx.notify();

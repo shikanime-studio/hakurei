@@ -342,7 +342,7 @@ message StoryProgress {
 }
 
 // ---------------------------------------------------------------------------
-// SocialService: names, chat and groups (ADR-0014). Sign-in subjects stay on the server;
+// SocialService: names, chat, groups, friends and guilds (ADR-0014). Sign-in subjects stay on the server;
 // players know each other by number and name.
 // ---------------------------------------------------------------------------
 
@@ -370,6 +370,25 @@ service SocialService {
   rpc AcceptFriend(AcceptFriendRequest) returns (Friends);
   // End a friendship, turn somebody down, or stop asking them.
   rpc RemoveFriend(RemoveFriendRequest) returns (Friends);
+  // The caller's guild, and the guilds that want them. Read it after starting to
+  // listen and after each GuildChanged.
+  rpc GetGuild(GetGuildRequest) returns (GuildView);
+  // Start a guild. Its name has 3 to 24 ASCII letters, digits, dashes,
+  // apostrophes or single spaces, and starts with a letter. ALREADY_EXISTS when
+  // another guild has it, in any case.
+  rpc FoundGuild(FoundGuildRequest) returns (GuildView);
+  // Officers and the leader can invite any player, who does not have to be in
+  // the game.
+  rpc InviteToGuild(InviteToGuildRequest) returns (InviteResponse);
+  rpc AnswerGuild(AnswerGuildRequest) returns (GuildView);
+  // A leader who leaves is followed by the highest rank. The last one ends the
+  // guild.
+  rpc LeaveGuild(LeaveGuildRequest) returns (GuildView);
+  // Officers and the leader can remove those below them.
+  rpc RemoveFromGuild(RemoveFromGuildRequest) returns (GuildView);
+  // Only the leader. Making somebody else the leader makes the caller an
+  // officer.
+  rpc SetGuildRank(SetGuildRankRequest) returns (GuildView);
   // Everything that reaches the caller from now on. Nothing is kept for those
   // who do not listen. When the stream ends, listen again.
   rpc Listen(ListenRequest) returns (stream SocialEvent);
@@ -393,6 +412,7 @@ message SayRequest {
     // The name of a player who is in the game.
     string whisper = 3;
     ToGroup group = 4;
+    ToGuild guild = 5;
   }
 }
 
@@ -400,6 +420,8 @@ message SayRequest {
 message Nearby {}
 
 message ToGroup {}
+
+message ToGuild {}
 
 message SayResponse {}
 
@@ -412,6 +434,7 @@ message SocialEvent {
     GroupChanged group_changed = 2;
     InvitationDeclined invitation_declined = 3;
     FriendsChanged friends_changed = 4;
+    GuildChanged guild_changed = 5;
   }
 }
 
@@ -422,6 +445,7 @@ message ChatMessage {
   // Set for a whisper, which only the two of them receive.
   Player whisper_to = 3;
   bool to_group = 4; // only the sender's group received it
+  bool to_guild = 5; // only the sender's guild received it
 }
 
 // The caller's group or invitations are not what they were.
@@ -462,6 +486,66 @@ message AcceptFriendRequest {
 
 message RemoveFriendRequest {
   uint64 number = 1;
+}
+
+// The caller's guild, or who invites them to one, is not what it was.
+message GuildChanged {}
+
+enum GuildRank {
+  GUILD_RANK_UNSPECIFIED = 0;
+  GUILD_RANK_MEMBER = 1;
+  GUILD_RANK_OFFICER = 2;
+  GUILD_RANK_LEADER = 3;
+}
+
+message GetGuildRequest {}
+
+message GuildView {
+  // Empty without a guild.
+  string name = 1;
+  // In the order they joined, with the caller.
+  repeated GuildMember members = 2;
+  // The oldest first. A player with a guild has to leave it to accept one.
+  repeated GuildInvitation invitations = 3;
+}
+
+message GuildMember {
+  Player player = 1;
+  GuildRank rank = 2;
+  uint32 level = 3;
+  // The region they are in. Empty while they are not in the game.
+  string zone_id = 4;
+  bool in_battle = 5;
+}
+
+message GuildInvitation {
+  uint64 guild = 1;
+  string name = 2;
+  Player host = 3;
+}
+
+message FoundGuildRequest {
+  string name = 1;
+}
+
+message InviteToGuildRequest {
+  string name = 1; // of the player
+}
+
+message AnswerGuildRequest {
+  uint64 guild = 1;
+  bool accept = 2;
+}
+
+message LeaveGuildRequest {}
+
+message RemoveFromGuildRequest {
+  uint64 number = 1; // of the player
+}
+
+message SetGuildRankRequest {
+  uint64 number = 1; // of the player
+  GuildRank rank = 2;
 }
 
 message GetGroupRequest {}

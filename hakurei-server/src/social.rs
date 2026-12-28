@@ -1,4 +1,5 @@
-//! SocialService: names, groups, and what players say to each other (ADR-0014).
+//! SocialService: names, groups, friends, guilds, and what players say to each
+//! other (ADR-0014).
 
 use std::collections::HashMap;
 use std::pin::Pin;
@@ -14,6 +15,7 @@ use crate::battles::Battles;
 use crate::cluster::{Cluster, PEER_TIMEOUT};
 use crate::friends::{Asked, FriendStore, Tie};
 use crate::groups::{GroupError, GroupStore, Refusal};
+use crate::guilds::{self, GuildError, GuildStore, Rank};
 use crate::locations::LocationStore;
 use crate::post::Post;
 use crate::sheet::SheetStore;
@@ -21,11 +23,13 @@ use crate::world::say_request::To;
 use crate::world::social_event::Event;
 use crate::world::social_service_server::SocialService;
 use crate::world::{
-    self, AcceptFriendRequest, AnswerInvitationRequest, AskFriendRequest, BattleCall, ChatMessage,
-    Friend, Friends, FriendsChanged, GetFriendsRequest, GetGroupRequest, GetProfileRequest, Group,
-    GroupChanged, GroupMember, InvitationDeclined, InviteRequest, InviteResponse,
-    LeaveGroupRequest, ListenRequest, Location, RemoveFriendRequest, RenameRequest, SayRequest,
-    SayResponse, SocialEvent,
+    self, AcceptFriendRequest, AnswerGuildRequest, AnswerInvitationRequest, AskFriendRequest,
+    BattleCall, ChatMessage, FoundGuildRequest, Friend, Friends, FriendsChanged, GetFriendsRequest,
+    GetGroupRequest, GetGuildRequest, GetProfileRequest, Group, GroupChanged, GroupMember,
+    GuildChanged, GuildInvitation, GuildMember, GuildRank, GuildView, InvitationDeclined,
+    InviteRequest, InviteResponse, InviteToGuildRequest, LeaveGroupRequest, LeaveGuildRequest,
+    ListenRequest, Location, RemoveFriendRequest, RemoveFromGuildRequest, RenameRequest,
+    SayRequest, SayResponse, SetGuildRankRequest, SocialEvent,
 };
 
 /// Longest message, in characters.
@@ -42,6 +46,7 @@ pub struct SocialServiceImpl {
     pub sheets: SheetStore,
     pub groups: GroupStore,
     pub friends: FriendStore,
+    pub guilds: GuildStore,
     pub battles: Battles,
     pub post: Post,
     pub cluster: Cluster,
@@ -86,6 +91,29 @@ impl From<GroupError> for Status {
             Refusal::Full => Status::failed_precondition("the group is full"),
             Refusal::Grouped => Status::failed_precondition("already in a group"),
             Refusal::NotInvited => Status::not_found("the invitation is over"),
+        }
+    }
+}
+
+impl From<GuildError> for Status {
+    fn from(e: GuildError) -> Self {
+        use guilds::Refusal::*;
+        let refusal = match e {
+            GuildError::Database(e) => return storage_failed(e),
+            GuildError::Refused(refusal) => refusal,
+        };
+        match refusal {
+            BadName => Status::invalid_argument(
+                "the name of a guild has 3 to 24 letters, digits, dashes or spaces, and starts \
+                 with a letter",
+            ),
+            NameTaken => Status::already_exists("another guild has that name"),
+            NoGuild => Status::failed_precondition("you are not in a guild"),
+            InGuild => Status::failed_precondition("you are already in a guild"),
+            Full => Status::failed_precondition("the guild is full"),
+            NotInvited => Status::not_found("the invitation is over"),
+            NotAllowed => Status::permission_denied("your rank in the guild is too low for that"),
+            NoSuchMember => Status::not_found("they are not in your guild"),
         }
     }
 }
@@ -140,6 +168,14 @@ impl SocialServiceImpl {
         Ok(player)
     }
 
+    /// The player called `name`, in the game or not.
+    async fn named(&self, name: &str) -> Result<Player, Status> {
+        let name = name.trim();
+        let found = self.accounts.find(name).await.map_err(storage_failed)?;
+        let nobody = || Status::not_found(format!("nobody is called {name}"));
+        Ok(found.ok_or_else(nobody)?.1)
+    }
+
     /// Tell players about something. Those who miss it lose nothing that they
     /// cannot ask for, so a failure does not undo what has happened.
     async fn tell(&self, to: Vec<i64>, event: Event) {
@@ -174,11 +210,20 @@ impl SocialServiceImpl {
                 Tie::Asked => asked.push(player.into()),
             }
         }
-        let subjects: Vec<_> = friends.iter().map(|(subject, _)| subject.clone()).collect();
-        let mut present = self.locations.present_among(&subjects).await?;
+        Ok(Friends {
+            friends: self.seen(friends).await?,
+            requests,
+            asked,
+        })
+    }
+
+    /// Players as their friends and their guild see them, in the same order.
+    async fn seen(&self, players: Vec<(String, Player)>) -> Result<Vec<Friend>, sqlx::Error> {
+        let subjects: Vec<_> = players.iter().map(|(subject, _)| subject.clone()).collect();
+        let present = self.locations.present_among(&subjects).await?;
         let levels = self.sheets.levels(&subjects).await?;
-        let friend = |(subject, player): (String, Player)| {
-            let standing = present.remove(&subject);
+        let seen = |(subject, player): (String, Player)| {
+            let standing = present.get(&subject);
             Friend {
                 player: Some(player.into()),
                 level: levels.get(&subject).copied().unwrap_or(1),
@@ -186,11 +231,53 @@ impl SocialServiceImpl {
                 in_battle: standing.is_some_and(|s| s.battle.is_some()),
             }
         };
-        Ok(Friends {
-            friends: friends.into_iter().map(friend).collect(),
-            requests,
-            asked,
-        })
+        Ok(players.into_iter().map(seen).collect())
+    }
+
+    /// The player's guild and invitations as they see them.
+    async fn view_guild(&self, player: i64) -> Result<Response<GuildView>, Status> {
+        let view = self.read_guild(player).await.map_err(storage_failed)?;
+        Ok(Response::new(view))
+    }
+
+    async fn read_guild(&self, player: i64) -> Result<GuildView, sqlx::Error> {
+        let mut view = GuildView::default();
+        if let Some(guild) = self.guilds.of(player).await? {
+            let players = self.accounts.by_number(&guild.numbers()).await?;
+            let member = |seen: Friend| {
+                let number = seen.player.as_ref().map_or(0, |player| player.number);
+                let rank = match guild.rank(number as i64) {
+                    Some(Rank::Leader) => GuildRank::Leader,
+                    Some(Rank::Officer) => GuildRank::Officer,
+                    _ => GuildRank::Member,
+                };
+                GuildMember {
+                    player: seen.player,
+                    rank: rank.into(),
+                    level: seen.level,
+                    zone_id: seen.zone_id,
+                    in_battle: seen.in_battle,
+                }
+            };
+            view.members = self.seen(players).await?.into_iter().map(member).collect();
+            view.name = guild.name;
+        }
+        let invitations = self.guilds.invitations(player).await?;
+        let hosts: Vec<_> = invitations.iter().map(|i| i.host).collect();
+        let hosts = self.accounts.by_number(&hosts).await?;
+        let hosts: HashMap<_, _> = hosts.into_iter().map(|(_, h)| (h.number, h)).collect();
+        let invitation = |invitation: guilds::Invitation| GuildInvitation {
+            guild: invitation.guild as u64,
+            name: invitation.name,
+            host: hosts.get(&invitation.host).cloned().map(Into::into),
+        };
+        view.invitations = invitations.into_iter().map(invitation).collect();
+        Ok(view)
+    }
+
+    async fn guild_changed(&self, concerns: Vec<i64>) {
+        self.tell(concerns, Event::GuildChanged(GuildChanged {}))
+            .await;
     }
 
     /// Let both see that they are friends now, or no more. Also the player's
@@ -275,6 +362,7 @@ impl SocialService for SocialServiceImpl {
         let text = clean(&text)?;
         self.patience.spend(player.number, Instant::now())?;
         let to_group = matches!(to, Some(To::Group(_)));
+        let to_guild = matches!(to, Some(To::Guild(_)));
         let (mut hearers, whisper_to) = match to {
             Some(To::Nearby(_)) => {
                 let nearby = self.nearby(&subject).await.map_err(storage_failed)?;
@@ -292,6 +380,12 @@ impl SocialService for SocialServiceImpl {
                 }
                 (members, None)
             }
+            Some(To::Guild(_)) => {
+                let guild = self.guilds.of(player.number).await;
+                let guild = guild.map_err(storage_failed)?;
+                let guild = guild.ok_or(GuildError::Refused(guilds::Refusal::NoGuild))?;
+                (guild.numbers(), None)
+            }
             None => return Err(Status::invalid_argument("who is the message for?")),
         };
         // The sender reads their own message in the same order as the others.
@@ -303,6 +397,7 @@ impl SocialService for SocialServiceImpl {
             text,
             whisper_to,
             to_group,
+            to_guild,
         };
         let event = SocialEvent {
             event: Some(Event::Message(message)),
@@ -395,11 +490,7 @@ impl SocialService for SocialServiceImpl {
     ) -> Result<Response<Friends>, Status> {
         let (_, player) = self.caller(&request).await?;
         self.patience.spend(player.number, Instant::now())?;
-        let name = request.into_inner().name;
-        let name = name.trim();
-        let found = self.accounts.find(name).await.map_err(storage_failed)?;
-        let (_, other) =
-            found.ok_or_else(|| Status::not_found(format!("nobody is called {name}")))?;
+        let other = self.named(&request.into_inner().name).await?;
         if other.number == player.number {
             return Err(Status::invalid_argument("you cannot be your own friend"));
         }
@@ -437,6 +528,103 @@ impl SocialService for SocialServiceImpl {
             self.friends_changed(player.number, other).await;
         }
         self.list_friends(player.number).await
+    }
+
+    async fn get_guild(
+        &self,
+        request: Request<GetGuildRequest>,
+    ) -> Result<Response<GuildView>, Status> {
+        let (_, player) = self.caller(&request).await?;
+        self.view_guild(player.number).await
+    }
+
+    async fn found_guild(
+        &self,
+        request: Request<FoundGuildRequest>,
+    ) -> Result<Response<GuildView>, Status> {
+        let (_, player) = self.caller(&request).await?;
+        self.patience.spend(player.number, Instant::now())?;
+        let name = request.into_inner().name;
+        self.guilds.found(player.number, name.trim()).await?;
+        self.guild_changed(vec![player.number]).await;
+        self.view_guild(player.number).await
+    }
+
+    async fn invite_to_guild(
+        &self,
+        request: Request<InviteToGuildRequest>,
+    ) -> Result<Response<InviteResponse>, Status> {
+        let (_, player) = self.caller(&request).await?;
+        self.patience.spend(player.number, Instant::now())?;
+        let guest = self.named(&request.into_inner().name).await?;
+        match self.guilds.invite(player.number, guest.number).await {
+            Err(GuildError::Refused(guilds::Refusal::InGuild)) => {
+                let why = format!("{} is already in a guild", guest.name);
+                return Err(Status::failed_precondition(why));
+            }
+            invited => invited?,
+        }
+        self.guild_changed(vec![guest.number]).await;
+        Ok(Response::new(InviteResponse {}))
+    }
+
+    async fn answer_guild(
+        &self,
+        request: Request<AnswerGuildRequest>,
+    ) -> Result<Response<GuildView>, Status> {
+        let (_, player) = self.caller(&request).await?;
+        let AnswerGuildRequest { guild, accept } = request.into_inner();
+        let guild = guild as i64;
+        if accept {
+            let members = self.guilds.accept(player.number, guild).await?;
+            self.guild_changed(members).await;
+        } else {
+            let declined = self.guilds.decline(player.number, guild).await;
+            if declined.map_err(storage_failed)? {
+                // The player's other clients.
+                self.guild_changed(vec![player.number]).await;
+            }
+        }
+        self.view_guild(player.number).await
+    }
+
+    async fn leave_guild(
+        &self,
+        request: Request<LeaveGuildRequest>,
+    ) -> Result<Response<GuildView>, Status> {
+        let (_, player) = self.caller(&request).await?;
+        let concerns = self.guilds.leave(player.number).await?;
+        self.guild_changed(concerns).await;
+        self.view_guild(player.number).await
+    }
+
+    async fn remove_from_guild(
+        &self,
+        request: Request<RemoveFromGuildRequest>,
+    ) -> Result<Response<GuildView>, Status> {
+        let (_, player) = self.caller(&request).await?;
+        let who = request.into_inner().number as i64;
+        let concerns = self.guilds.remove(player.number, who).await?;
+        self.guild_changed(concerns).await;
+        self.view_guild(player.number).await
+    }
+
+    async fn set_guild_rank(
+        &self,
+        request: Request<SetGuildRankRequest>,
+    ) -> Result<Response<GuildView>, Status> {
+        let (_, player) = self.caller(&request).await?;
+        let request = request.into_inner();
+        let rank = match request.rank() {
+            GuildRank::Unspecified => return Err(Status::invalid_argument("which rank?")),
+            GuildRank::Member => Rank::Member,
+            GuildRank::Officer => Rank::Officer,
+            GuildRank::Leader => Rank::Leader,
+        };
+        let who = request.number as i64;
+        let concerns = self.guilds.set_rank(player.number, who, rank).await?;
+        self.guild_changed(concerns).await;
+        self.view_guild(player.number).await
     }
 
     type ListenStream = Pin<Box<dyn Stream<Item = Result<SocialEvent, Status>> + Send>>;

@@ -15,10 +15,12 @@ use hakurei_server::world::say_request::To;
 use hakurei_server::world::social_event::Event;
 use hakurei_server::world::social_service_server::SocialService;
 use hakurei_server::world::{
-    AcceptFriendRequest, AnswerInvitationRequest, AskFriendRequest, ChatMessage, Friends,
-    GetFriendsRequest, GetGroupRequest, GetProfileRequest, Group, InviteRequest, LeaveGroupRequest,
-    ListenRequest, LookAroundRequest, Nearby, Player, RemoveFriendRequest, RenameRequest,
-    SayRequest, SocialEvent, ToGroup,
+    AcceptFriendRequest, AnswerGuildRequest, AnswerInvitationRequest, AskFriendRequest,
+    ChatMessage, FoundGuildRequest, Friends, GetFriendsRequest, GetGroupRequest, GetGuildRequest,
+    GetProfileRequest, Group, GuildMember, GuildRank, GuildView, InviteRequest,
+    InviteToGuildRequest, LeaveGroupRequest, LeaveGuildRequest, ListenRequest, LookAroundRequest,
+    Nearby, Player, RemoveFriendRequest, RemoveFromGuildRequest, RenameRequest, SayRequest,
+    SetGuildRankRequest, SocialEvent, ToGroup, ToGuild,
 };
 use tonic::{Code, Status};
 
@@ -313,6 +315,185 @@ async fn friendship(here: ServerState, there: ServerState) {
     }
 }
 
+async fn guild(server: &ServerState, subject: &str) -> GuildView {
+    let request = req(subject, GetGuildRequest {});
+    let guild = server.social_service().get_guild(request).await;
+    guild.unwrap().into_inner()
+}
+
+/// The members' numbers and ranks.
+fn ranks(guild: &GuildView) -> Vec<(u64, GuildRank)> {
+    let member = |m: &GuildMember| (m.player.as_ref().unwrap().number, m.rank());
+    guild.members.iter().map(member).collect()
+}
+
+async fn found(server: &ServerState, subject: &str, name: &str) -> Result<GuildView, Code> {
+    let request = req(subject, FoundGuildRequest { name: name.into() });
+    let founded = server.social_service().found_guild(request).await;
+    founded.map(|r| r.into_inner()).map_err(|e| e.code())
+}
+
+async fn enlist(server: &ServerState, subject: &str, name: &str) -> Result<(), Code> {
+    let request = req(subject, InviteToGuildRequest { name: name.into() });
+    let invited = server.social_service().invite_to_guild(request).await;
+    invited.map(|_| ()).map_err(|e| e.code())
+}
+
+async fn reply(
+    server: &ServerState,
+    subject: &str,
+    guild: u64,
+    accept: bool,
+) -> Result<GuildView, Code> {
+    let request = req(subject, AnswerGuildRequest { guild, accept });
+    let answered = server.social_service().answer_guild(request).await;
+    answered.map(|r| r.into_inner()).map_err(|e| e.code())
+}
+
+/// `here` and `there` may be two servers.
+async fn guilds(here: ServerState, there: ServerState) {
+    use GuildRank::{Leader, Member, Officer};
+    let mut a = Ear::open(&here, "a").await;
+    let mut b = Ear::open(&there, "b").await;
+    let c = Ear::open(&here, "c").await;
+    let (an, bn, cn) = (a.me.number, b.me.number, c.me.number);
+    let to_guild = || To::Guild(ToGuild {});
+    let name = format!("Moriya {}", rand::random::<u32>());
+    let changed = |event: Event| assert!(matches!(event, Event::GuildChanged(_)), "{event:?}");
+
+    assert_eq!(guild(&here, &a.subject).await, GuildView::default());
+    let alone = say(&here, &a.subject, "x", to_guild()).await;
+    assert_eq!(alone, Err(Code::FailedPrecondition));
+    let bad = found(&here, &a.subject, "x").await;
+    assert_eq!(bad, Err(Code::InvalidArgument));
+    let founded = found(&here, &a.subject, &name).await.unwrap();
+    assert_eq!(
+        (&founded.name, ranks(&founded)),
+        (&name, vec![(an, Leader)])
+    );
+    changed(event(&mut a.events).await);
+    let taken = found(&there, &b.subject, &name.to_uppercase()).await;
+    assert_eq!(taken, Err(Code::AlreadyExists));
+
+    enlist(&here, &a.subject, &b.me.name).await.unwrap();
+    changed(event(&mut b.events).await);
+    let asked = guild(&there, &b.subject).await;
+    assert!(asked.members.is_empty() && asked.name.is_empty());
+    let [invitation] = &asked.invitations[..] else {
+        panic!("{asked:?}");
+    };
+    assert_eq!(
+        (&invitation.name, &invitation.host),
+        (&name, &Some(a.me.clone()))
+    );
+    let id = invitation.guild;
+    let uninvited = reply(&here, &c.subject, id, true).await;
+    assert_eq!(uninvited, Err(Code::NotFound));
+    let joined = reply(&there, &b.subject, id, true).await.unwrap();
+    assert_eq!(ranks(&joined), [(an, Leader), (bn, Member)]);
+    assert_eq!(joined.members[0].zone_id, "hakurei_shrine");
+    assert!(joined.invitations.is_empty());
+    changed(event(&mut a.events).await);
+    let second = found(&there, &b.subject, "Another one").await;
+    assert_eq!(second, Err(Code::FailedPrecondition));
+
+    say(&there, &b.subject, "hello all", to_guild())
+        .await
+        .unwrap();
+    let heard = a.hears().await;
+    assert_eq!((&*heard.text, heard.to_guild), ("hello all", true));
+
+    // Members cannot invite; officers can.
+    let low = enlist(&there, &b.subject, &c.me.name).await;
+    assert_eq!(low, Err(Code::PermissionDenied));
+    let promote = |number, rank: GuildRank| SetGuildRankRequest {
+        number,
+        rank: rank.into(),
+    };
+    let social = here.social_service();
+    let promoted = social.set_guild_rank(req(&a.subject, promote(bn, Officer)));
+    let promoted = promoted.await.unwrap().into_inner();
+    assert_eq!(ranks(&promoted), [(an, Leader), (bn, Officer)]);
+    enlist(&there, &b.subject, &c.me.name).await.unwrap();
+    reply(&here, &c.subject, id, true).await.unwrap();
+    let again = enlist(&here, &a.subject, &c.me.name).await;
+    assert_eq!(again, Err(Code::FailedPrecondition), "c is in a guild");
+
+    // Leading passes on by choice, and when the leader leaves.
+    let led = social.set_guild_rank(req(&a.subject, promote(bn, Leader)));
+    let led = led.await.unwrap().into_inner();
+    assert_eq!(ranks(&led), [(an, Officer), (bn, Leader), (cn, Member)]);
+    let left = there.social_service();
+    let left = left
+        .leave_guild(req(&b.subject, LeaveGuildRequest {}))
+        .await;
+    assert_eq!(left.unwrap().into_inner(), GuildView::default());
+    let now = guild(&here, &c.subject).await;
+    assert_eq!(ranks(&now), [(an, Leader), (cn, Member)]);
+    let remove = req(&a.subject, RemoveFromGuildRequest { number: cn });
+    let removed = social.remove_from_guild(remove).await.unwrap();
+    assert_eq!(ranks(&removed.into_inner()), [(an, Leader)]);
+    assert_eq!(guild(&here, &c.subject).await, GuildView::default());
+
+    // The last one ends it, and the name and the invitations with it. The
+    // server has heard a lot from a by now.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    enlist(&here, &a.subject, &c.me.name).await.unwrap();
+    let leave = req(&a.subject, LeaveGuildRequest {});
+    social.leave_guild(leave).await.unwrap();
+    assert_eq!(guild(&here, &c.subject).await, GuildView::default());
+    found(&here, &c.subject, &name).await.unwrap();
+}
+
+/// However joining, leaving and handing over fall together, a guild has one
+/// leader or is gone.
+async fn guilds_change_at_once(server: ServerState) {
+    use hakurei_server::guilds::{GuildError, Rank};
+    for _ in 0..10 {
+        let mut numbers = Vec::new();
+        for name in ["a", "b", "c", "d"] {
+            numbers.push(profile(&server, &player(name)).await.number as i64);
+        }
+        let guilds = &server.guilds;
+        let name = format!("G{}", rand::random::<u32>());
+        guilds.found(numbers[0], &name).await.unwrap();
+        let id = guilds.of(numbers[0]).await.unwrap().unwrap().id;
+        for guest in &numbers[1..] {
+            guilds.invite(numbers[0], *guest).await.unwrap();
+        }
+        let mut doing = tokio::task::JoinSet::new();
+        for (i, me) in numbers.iter().copied().enumerate() {
+            let (guilds, next) = (guilds.clone(), numbers[(i + 1) % 4]);
+            doing.spawn(async move {
+                let done = [
+                    guilds.accept(me, id).await,
+                    guilds.set_rank(me, next, Rank::Leader).await,
+                    guilds.remove(me, next).await,
+                    if i % 2 == 0 {
+                        guilds.leave(me).await
+                    } else {
+                        Ok(Vec::new())
+                    },
+                ];
+                for done in done {
+                    if let Err(GuildError::Database(e)) = done {
+                        panic!("{e}");
+                    }
+                }
+            });
+        }
+        while let Some(done) = doing.join_next().await {
+            done.unwrap();
+        }
+        for number in numbers {
+            if let Some(guild) = guilds.of(number).await.unwrap() {
+                let leaders = guild.members.iter().filter(|(_, r)| *r == Rank::Leader);
+                assert_eq!(leaders.count(), 1, "{guild:?}");
+            }
+        }
+    }
+}
+
 /// However the answers and departures fall together, nobody is in a group that
 /// is too large, or alone in one.
 async fn everyone_answers_at_once(server: ServerState) {
@@ -375,6 +556,17 @@ async fn players_make_friends() {
     friendship(server.clone(), server).await;
 }
 
+#[tokio::test]
+async fn players_have_guilds() {
+    let server = server();
+    guilds(server.clone(), server).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn guilds_keep_a_leader() {
+    guilds_change_at_once(server()).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn groups_stay_whole() {
     everyone_answers_at_once(server()).await;
@@ -404,6 +596,8 @@ async fn the_database_agrees() {
     chat(server(), server()).await;
     groups(server(), server()).await;
     friendship(server(), server()).await;
+    guilds(server(), server()).await;
+    guilds_change_at_once(server()).await;
     everyone_answers_at_once(server()).await;
 }
 
