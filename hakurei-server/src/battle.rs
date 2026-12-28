@@ -5,7 +5,7 @@
 //! therefore stop anywhere and continue from its saved row, on this server or
 //! another one.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
 use crate::battle_store::{BattleStore, StoreError};
+use crate::lobby::seed_world;
 use crate::obs;
 
 /// How long the actor waits before it repeats a server turn it could not save.
@@ -50,6 +51,10 @@ pub struct BattleState {
     pub encounter: bool,
     pub seats: BTreeMap<EntityId, Seat>,
     pub world: World,
+    /// The creator's level when the battle was made, which its enemies match.
+    /// Unknown for battles saved before it was recorded.
+    #[serde(default)]
+    pub level: Option<u32>,
 }
 
 /// A battle with the world it started from.
@@ -91,6 +96,7 @@ impl Battle {
                 encounter: false,
                 seats,
                 world,
+                level: None,
             },
         };
         let entity = battle.claim(creator, class, kit)?;
@@ -123,6 +129,21 @@ impl Battle {
         state.world.equip(entity, kit);
         self.start = state.world.clone();
         Ok(entity)
+    }
+
+    /// Go back to the start, against enemies eased by the creator's recent
+    /// `losses`. The party keeps its kits.
+    fn restart(&mut self, losses: &HashMap<String, u32>) {
+        if let Some(level) = self.state.level {
+            let (_, mut fresh) = seed_world(&self.state.scenario, level, losses);
+            for id in self.state.seats.keys() {
+                if let Some(member) = self.start.entities.get(id) {
+                    fresh.entities.insert(*id, member.clone());
+                }
+            }
+            self.start = fresh;
+        }
+        self.state.world = self.start.clone();
     }
 }
 
@@ -284,14 +305,20 @@ impl BattleActor {
 
     /// Play a practice battle again from its start.
     #[message(derive(Clone))]
-    pub async fn restart(&mut self, subject: String) -> Result<(), BattleError> {
+    pub async fn restart(
+        &mut self,
+        subject: String,
+        losses: HashMap<String, u32>,
+    ) -> Result<(), BattleError> {
         if self.args.battle.state.creator != subject {
             return Err(BattleError::NotYourBattle);
         }
         if self.args.battle.state.encounter {
             return Err(BattleError::NoRestart);
         }
-        self.commit(self.args.battle.start.clone()).await
+        let mut next = self.args.battle.clone();
+        next.restart(&losses);
+        self.save(next, true).await
     }
 
     #[message(derive(Clone))]
@@ -437,6 +464,26 @@ mod tests {
             Err(BattleError::CharacterTaken(MARISA))
         );
         assert_eq!(battle.start, battle.state.world, "a restart keeps the kit");
+        assert_eq!(battle.start.turn_order, vec![0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn restart_eases_the_enemies_and_keeps_the_party() {
+        let hp = |b: &Battle, id: u32| b.state.world.entities[&id].max_hp;
+        let losses = |n| HashMap::from([("skirmish".to_string(), n)]);
+        let mut battle = skirmish();
+        battle.restart(&losses(3));
+        assert_eq!(hp(&battle, 2), 100, "a battle of unknown level stays as is");
+
+        battle.state.level = Some(1);
+        let kit = battle.start.entities[&0].clone();
+        battle.state.world = step(battle.state.world, Command::EndTurn).0;
+        battle.restart(&losses(1));
+        assert_eq!(hp(&battle, 2), 100, "one loss changes nothing");
+        battle.restart(&losses(3));
+        assert_eq!(hp(&battle, 2), 60);
+        assert_eq!(battle.state.world, battle.start);
+        assert_eq!(battle.start.entities[&0], kit);
         assert_eq!(battle.start.turn_order, vec![0, 1, 2, 3]);
     }
 

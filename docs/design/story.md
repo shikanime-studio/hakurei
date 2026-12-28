@@ -72,7 +72,7 @@ at the end.
 | ------------------- | ---------------------------- | ------------------------ |
 | `sdm_front_garden`  | Meiling and a fairy          | 56 of 72                 |
 | `netherworld_steps` | Youmu                        | 64 of 72                 |
-| `netherworld_boss`  | Yuyuko (three hands), Youmu  | 58 of 72                 |
+| `netherworld_boss`  | Yuyuko (three hands), Youmu  | 62 of 72                 |
 
 These are the four play styles at three levels, with six seeds each, of
 `hakurei-core/tests/leveled_balance.rs`.

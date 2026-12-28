@@ -47,7 +47,7 @@ pub(crate) fn declared(card: Spellcard) -> Spellcard {
     }
 }
 
-fn star_of_david() -> Spellcard {
+pub(crate) fn star_of_david() -> Spellcard {
     declared(card(
         "Heaven's Punishment \"Star of David\"",
         4,
@@ -192,11 +192,12 @@ pub fn remilia_sdm_phases(max_hp: u32, phase_count: u32) -> BossPhases {
     let cards = kits[..n].to_vec();
 
     // Threshold fractions per phase count (#141: strictly descending, last > 0).
+    // The first phase starts early, since her declared cards come with it.
     let fracs: &[f64] = match n {
-        2 => &[0.5, 0.25],
-        3 => &[0.5, 0.33, 0.16],
-        4 => &[0.5, 0.375, 0.25, 0.125],
-        _ => &[0.5, 0.25],
+        2 => &[0.8, 0.4],
+        3 => &[0.8, 0.5, 0.25],
+        4 => &[0.6, 0.5, 0.4, 0.3],
+        _ => &[0.8, 0.4],
     };
     let mut hp_thresholds: Vec<u32> = fracs
         .iter()
@@ -252,7 +253,7 @@ mod tests {
         let mut w = find_scenario("scarlet_devil_mansion").build().unwrap();
         attach_boss_phases(&mut w, 2);
         let phases = w.boss_phases.get(&2).expect("Remilia has phases");
-        assert_eq!(phases.hp_thresholds, vec![110, 55]);
+        assert_eq!(phases.hp_thresholds, vec![176, 88]);
         assert_eq!(phases.cards.len(), 2);
         assert_eq!(phases.fired, 0);
         // Base kit unchanged until first threshold.
@@ -268,9 +269,9 @@ mod tests {
     fn phases_fire_in_combat() {
         let mut w2 = find_scenario("scarlet_devil_mansion").build().unwrap();
         attach_boss_phases(&mut w2, 2);
-        w2.entities.get_mut(&2).unwrap().hp = 100;
+        w2.entities.get_mut(&2).unwrap().hp = 180;
         // Cross the threshold via sudden-death chip damage (12+ consecutive
-        // no-damage turns chip everyone by 5): 100 -> below 110 fires P0->P1.
+        // no-damage turns chip everyone by 5): 180 -> below 176 fires P0->P1.
         for _ in 0..14 {
             let (next, ev) = hakurei_core::world::sim::step_end_turn(w2);
             w2 = next;
