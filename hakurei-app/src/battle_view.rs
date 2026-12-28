@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use gpui::StyledImage;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement,
     Path, PathBuilder, Pixels, Point, Render, StatefulInteractiveElement, Styled, WeakEntity, div,
@@ -23,6 +24,7 @@ use crate::char_select::character_name;
 use crate::danmaku::{self, VOLLEY};
 use crate::deck::{aoe_label, effect_label};
 use crate::net::{Command, ProjectionWorld};
+use crate::scenery::mix;
 use crate::theme::{self, ALLY, FOE, GOLD, LINE, MUTED, NIGHT, PANEL, TEXT};
 use hakurei_client::world::{DeclaredCard, EntityState, SpellcardInfo};
 use hakurei_content::{Place, PlaceKind, ZONES};
@@ -538,6 +540,40 @@ fn figure(e: &EntityState, width: f32) -> AnyElement {
     }
 }
 
+/// A class's figure as pixel art, `unit` logical pixels for each of its own.
+fn pixel_figure(e: &EntityState, zone: &'static str, width: f32, unit: f32) -> AnyElement {
+    let image =
+        art::class_name(e.class).and_then(|name| crate::zone_art::pixel_figure(zone, name, 0));
+    let Some(image) = image else {
+        return figure(e, width);
+    };
+    let pad = crate::diorama::PAD as f32 * unit;
+    let (wide, high) = (width, width * 4.0 / 3.0);
+    let shadow = crate::diorama::glow_of(crate::diorama::SHADOW);
+    div()
+        .relative()
+        .w(px(wide))
+        .h(px(high))
+        .children(shadow.map(|image| {
+            gpui::img(image)
+                .absolute()
+                .left(px(wide * 0.12))
+                .top(px(high * 0.8))
+                .w(px(wide * 1.5))
+                .h(px(high * 0.42))
+                .object_fit(gpui::ObjectFit::Fill)
+        }))
+        .child(
+            gpui::img(image)
+                .absolute()
+                .left(px(-pad))
+                .top(px(-pad))
+                .w(px(wide + pad * 2.0))
+                .h(px(high + pad * 2.0)),
+        )
+        .into_any_element()
+}
+
 /// The diamond of one cell, shrunk by `inset` pixels at the sides.
 fn diamond(
     board: &Board,
@@ -566,6 +602,7 @@ fn paint_ground(
     board: &Board,
     origin: Point<Pixels>,
     ground: theme::Ground,
+    zone: &'static str,
 ) {
     let (w, h) = (board.tile_w / 2.0, board.tile_h() / 2.0);
     let corner = |x: i32, y: i32, dx: f32, dy: f32| {
@@ -589,30 +626,66 @@ fn paint_ground(
         ],
         true,
     );
+    let mood = crate::diorama::mood(zone);
+    // The board is a terrace above the land around it, and throws a shadow.
+    let (wide, high) = board.size();
+    crate::diorama::paint_at(
+        window,
+        crate::diorama::glow_of(crate::diorama::SHADOW | 0xd0),
+        (
+            f32::from(origin.x) + wide * 0.54,
+            f32::from(origin.y) + high * 0.6,
+        ),
+        (wide * 1.7, high * 1.75),
+    );
+    let earth = mix(ground.side, mood.shade, 30);
     if let Ok(path) = side.build() {
-        window.paint_path(path, rgb(ground.side));
+        window.paint_path(path, rgb(earth));
     }
-    for y in 0..board.height {
-        for x in 0..board.width {
-            if let Some(path) = diamond(board, origin, (x, y), 0.0) {
-                window.paint_path(path, rgb(ground.tiles[((x + y) % 2) as usize]));
-            }
-            // Tufts, petals or embers on some cells, always the same ones.
-            let seed = (y * board.width + x) as u32;
-            if danmaku::noise(seed, 1) > 0.72 {
-                for i in 0..3 {
-                    let dx = (danmaku::noise(seed, 10 + i) - 0.5) * w * 0.9;
-                    let dy = (danmaku::noise(seed, 20 + i) - 0.5) * h * 0.9;
-                    let mut mark = PathBuilder::fill();
-                    let at = |a: f32, b: f32| corner(x, y, dx + a * w * 0.07, dy + b * w * 0.07);
-                    mark.add_polygon(&[at(-1.0, 0.5), at(0.0, -1.0), at(1.0, 0.5)], true);
-                    if let Ok(path) = mark.build() {
-                        window.paint_path(path, rgba(ground.detail << 8 | 0xb0));
-                    }
-                }
+    // The left side has the light, the right one has none. Both show layers.
+    let down = |p: Point<Pixels>, t: f32| p + point(px(0.0), px(h * 0.9 * t));
+    for (a, b, color) in [
+        (left, bottom, mix(earth, mood.sun, 26)),
+        (bottom, right, mix(earth, mood.shade, 45)),
+    ] {
+        for (from, to, part) in [
+            (0.0, 0.16, 0),
+            (0.24, 0.5, 14),
+            (0.56, 0.74, 30),
+            (0.8, 1.0, 48),
+        ] {
+            let mut layer = PathBuilder::fill();
+            layer.add_polygon(
+                &[down(a, from), down(b, from), down(b, to), down(a, to)],
+                true,
+            );
+            if let Ok(path) = layer.build() {
+                window.paint_path(path, rgb(mix(color, mood.shade, part)));
             }
         }
     }
+    let tiles = ground.tiles.map(|c| mix(c, mood.shade, 38));
+    for y in 0..board.height {
+        for x in 0..board.width {
+            if let Some(path) = diamond(board, origin, (x, y), 0.0) {
+                window.paint_path(path, rgb(tiles[((x + y) % 2) as usize]));
+            }
+            let (cx, cy) = board.center(x, y);
+            let middle = origin + point(px(cx), px(cy));
+            let variant = (danmaku::noise((y * board.width + x) as u32, 1) * 5.0) as u32;
+            crate::zone_art::paint_detail(window, zone, middle, board.tile_w, variant);
+        }
+    }
+    // The light that falls on the duel.
+    crate::diorama::paint_at(
+        window,
+        crate::diorama::glow_of(mood.sun << 8 | 0x70),
+        (
+            f32::from(origin.x) + wide * 0.4,
+            f32::from(origin.y) + high * 0.38,
+        ),
+        (wide * 1.1, high * 1.1),
+    );
 }
 
 /// A cell an announced card will hit: tinted, hatched and outlined, so that it
@@ -670,13 +743,8 @@ impl Render for BattleScreen {
         };
         let turn = Turn::new(world, self.selected);
         let ended = outcome(world.winner, &world.entities);
-        if self
-            .spell
-            .as_ref()
-            .is_some_and(|s| s.started.elapsed() < DECLARATION)
-        {
-            window.request_animation_frame();
-        }
+        // The light and the air are never still.
+        window.request_animation_frame();
         let view = window.viewport_size();
         let figure_room = 44.0;
         let board = Board::fit(
@@ -694,8 +762,8 @@ impl Render for BattleScreen {
             .overflow_hidden()
             .bg(rgb(NIGHT))
             .text_color(rgb(TEXT))
-            .children(art::backdrop_layer(self.zone()))
-            .child(theme::shade(0.0, 0xb0, 0x40))
+            .child(self.stage(board))
+            .child(theme::shade(0.0, 0x58, 0x18))
             .child(self.top_bar(world, &turn))
             .child(
                 div()
@@ -744,6 +812,28 @@ impl BattleScreen {
             .iter()
             .find(|zone| zone.places.iter().any(fought_here))
             .map_or("forest_of_magic", |zone| zone.id)
+    }
+
+    /// The land around the board.
+    fn stage(&self, board: Board) -> impl IntoElement + use<> {
+        let place = hakurei_content::ZONES
+            .iter()
+            .flat_map(|zone| zone.places.iter().map(move |place| (zone, place)))
+            .find(|(_, place)| matches!(place.kind, PlaceKind::Encounter { scenario } if Some(scenario) == self.scenario.as_deref()));
+        let middle = place.map_or(hakurei_content::SHRINE_CELL, |(zone, p)| zone.cell(p.pos));
+        let corner = self.board_origin.clone();
+        gpui::canvas(
+            |_, _, _| (),
+            move |bounds, _, window, cx| {
+                // The land lies lower than the board.
+                let corner = corner.get() + point(px(0.0), px(board.tile_h() * 0.45));
+                crate::zone_art::paint_stage(bounds, board, corner, middle, window, cx);
+            },
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
     }
 
     /// The strip that names a spell card as it is cast.
@@ -851,9 +941,10 @@ impl BattleScreen {
 
     fn board(&self, world: &ProjectionWorld, turn: &Turn, board: Board) -> AnyElement {
         let (tile_w, tile_h) = (board.tile_w, board.tile_h());
-        let ground = theme::ground(self.zone());
+        let zone = self.zone();
+        let ground = theme::ground(zone);
         let tiles = danmaku::layer(move |bounds, window| {
-            paint_ground(window, &board, bounds.origin, ground);
+            paint_ground(window, &board, bounds.origin, ground, zone);
         });
 
         // Highlights, bottom to top.
@@ -965,7 +1056,9 @@ impl BattleScreen {
             .filter_map(|e| Some((e, e.pos?)))
             .collect();
         standing.sort_by_key(|(_, p)| p.x + p.y);
-        let figure_w = tile_w * 0.68;
+        // As large as the pixels of the land around them.
+        let unit = tile_w / 64.0;
+        let figure_w = 62.0 * 0.75 * unit;
         let figure_h = figure_w * 4.0 / 3.0;
         let figures = standing.into_iter().map(move |(e, p)| {
             let (cx, cy) = board.center(p.x, p.y);
@@ -982,7 +1075,7 @@ impl BattleScreen {
                     div()
                         .mt(px(3.0))
                         .opacity(if e.frozen { 0.6 } else { 1.0 })
-                        .child(figure(e, figure_w)),
+                        .child(pixel_figure(e, zone, figure_w, unit)),
                 )
         });
 
@@ -999,6 +1092,13 @@ impl BattleScreen {
             .children(labels)
             .children(figures)
             .children(self.effects(board))
+            .child(danmaku::layer(move |_, window| {
+                // Not over the cards.
+                let mut whole = window.viewport_size();
+                whole.height -= px(HAND_H);
+                let whole = gpui::Bounds::new(Point::default(), whole);
+                crate::diorama::motes(zone, whole, window);
+            }))
             .on_mouse_move(move |event, _, cx| {
                 let position = event.position;
                 if let Some(this) = &this_move {
