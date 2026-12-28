@@ -13,16 +13,17 @@ use tokio::sync::mpsc;
 
 use crate::{art, danmaku, theme};
 
-struct Entry {
-    class: u32,
-    name: &'static str,
+/// A character the player can play as.
+pub struct Entry {
+    pub class: u32,
+    pub name: &'static str,
     kanji: &'static str,
-    title: &'static str,
+    pub title: &'static str,
     style: &'static str,
     wheel: &'static str,
 }
 
-const ROSTER: &[Entry] = &[
+pub const ROSTER: &[Entry] = &[
     Entry {
         class: core::REIMU,
         name: "Reimu Hakurei",

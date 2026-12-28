@@ -119,6 +119,71 @@ pub fn paper() -> Div {
         .shadow_lg()
 }
 
+/// A panel of the interface that stays on screen while the player looks past it.
+pub fn night() -> Div {
+    div()
+        .rounded_sm()
+        .border_1()
+        .border_color(rgb(LINE))
+        .bg(rgba(NIGHT << 8 | 0xee))
+        .text_color(rgb(TEXT))
+}
+
+/// The frame of a window: its title, a button that closes it, and room for the
+/// content.
+pub fn window(name: impl Into<SharedString>, close: Stateful<Div>) -> Div {
+    night()
+        .bg(rgba(NIGHT << 8 | 0xf4))
+        .border_t_4()
+        .border_color(rgb(VERMILION))
+        .occlude()
+        .shadow_lg()
+        .p_5()
+        .flex()
+        .flex_col()
+        .gap_4()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(title(name).text_2xl())
+                .child(close),
+        )
+}
+
+/// The key that does the same as the button it sits on.
+pub fn keycap(key: impl Into<SharedString>) -> Div {
+    div()
+        .flex_none()
+        .px(px(6.0))
+        .rounded_xs()
+        .border_1()
+        .border_color(rgb(LINE))
+        .bg(rgb(NIGHT))
+        .text_color(rgb(MUTED))
+        .text_size(px(11.0))
+        .line_height(px(16.0))
+        .font_weight(gpui::FontWeight::BOLD)
+        .child(key.into())
+}
+
+/// What a card costs: its action points in a vermilion disc.
+pub fn cost(ap: u32) -> Div {
+    div()
+        .flex_none()
+        .size(px(26.0))
+        .rounded_full()
+        .bg(rgb(VERMILION))
+        .text_color(rgb(0xffffff))
+        .text_sm()
+        .font_weight(gpui::FontWeight::BOLD)
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(ap.to_string())
+}
+
 /// Darkens a backdrop from one side (0 = top, 90 = right) so text reads on it.
 pub fn shade(angle: f32, near: u32, far: u32) -> Div {
     div()
@@ -179,20 +244,7 @@ pub fn spell_card(
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(
-                    div()
-                        .flex_none()
-                        .size(px(26.0))
-                        .rounded_full()
-                        .bg(rgb(VERMILION))
-                        .text_color(rgb(0xffffff))
-                        .text_sm()
-                        .font_weight(gpui::FontWeight::BOLD)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(ap_cost.to_string()),
-                )
+                .child(cost(ap_cost))
                 .child(
                     title(name.to_string())
                         .flex_1()

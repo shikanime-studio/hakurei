@@ -1,9 +1,9 @@
-//! The story in the client: the quest line on the world screen, and the dialogue
+//! The story in the client: the goal on the world screen, and the dialogue
 //! box over whatever screen is showing. The text is content; the server says
 //! how far the player is.
 
 use gpui::{
-    AnyElement, App, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
+    AnyElement, Context, InteractiveElement, IntoElement, ParentElement, Render,
     StatefulInteractiveElement, Styled, div, img, px, rgb, rgba,
 };
 use hakurei_client::world::story_service_client::StoryServiceClient;
@@ -20,6 +20,13 @@ use crate::{art, theme};
 
 /// Pause before asking a server again that did not answer.
 const RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// What the story wants the player to do where they stand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StoryAction {
+    Talk,
+    Duel,
+}
 
 #[derive(Clone, Copy)]
 pub enum StoryCommand {
@@ -149,19 +156,14 @@ pub struct StoryView {
     /// The battle on screen has ended and was counted.
     over: bool,
     cmd_tx: mpsc::UnboundedSender<StoryCommand>,
-    challenge: mpsc::UnboundedSender<&'static Place>,
 }
 
 impl StoryView {
-    pub fn new(
-        cmd_tx: mpsc::UnboundedSender<StoryCommand>,
-        challenge: mpsc::UnboundedSender<&'static Place>,
-    ) -> Self {
+    pub fn new(cmd_tx: mpsc::UnboundedSender<StoryCommand>) -> Self {
         Self {
             story: Story::default(),
             over: false,
             cmd_tx,
-            challenge,
         }
     }
 
@@ -179,6 +181,36 @@ impl StoryView {
     /// The place the player stands at.
     pub fn place(&self) -> Option<&'static Place> {
         self.story.place
+    }
+
+    /// What the player can do for the story at the place where they stand.
+    pub fn action(&self) -> Option<StoryAction> {
+        let step = self.story.step().filter(|_| self.story.at_step())?;
+        Some(match step.objective {
+            Objective::Talk => StoryAction::Talk,
+            Objective::Win(_) => StoryAction::Duel,
+        })
+    }
+
+    pub fn open_talk(&mut self, cx: &mut Context<Self>) {
+        self.story.open_talk();
+        cx.notify();
+    }
+
+    /// The last finished step, once the server has answered.
+    pub fn finished(&self) -> Option<Option<&str>> {
+        Some(self.story.finished.as_ref()?.as_deref())
+    }
+
+    /// Somebody is speaking.
+    pub fn speaking(&self) -> bool {
+        self.story.scene.is_some()
+    }
+
+    /// Go on to the next line.
+    pub fn go_on(&mut self, cx: &mut Context<Self>) {
+        let talk = self.story.next();
+        self.finish(talk, cx);
     }
 
     /// The cell of the land where the story continues.
@@ -290,10 +322,8 @@ impl Render for StoryView {
                             .flex()
                             .items_center()
                             .gap_3()
-                            .child(next.on_click(cx.listener(|view, _, _, cx| {
-                                let talk = view.story.next();
-                                view.finish(talk, cx);
-                            })))
+                            .child(next.on_click(cx.listener(|view, _, _, cx| view.go_on(cx))))
+                            .child(theme::keycap("Space"))
                             .children(skip)
                             .child(
                                 div()
@@ -307,68 +337,25 @@ impl Render for StoryView {
     }
 }
 
-/// The quest line of the world screen: the chapter, what to do now, and the way
-/// into the conversation once the player is there.
-pub fn goal_line(view: &Entity<StoryView>, cx: &App) -> AnyElement {
-    let story = &view.read(cx).story;
-    if story.finished.is_none() {
-        return div().into_any_element();
-    }
-    let (title, goal) = match story.step() {
+/// What to do now in the story, under the map of the world screen.
+pub fn goal_panel(view: &StoryView) -> Option<AnyElement> {
+    let (title, goal) = match current_step(view.finished()?) {
         Some(step) => (step.chapter().title, step.goal),
         None => (
             "The story rests here",
             "Every zone stays open for duels. The next chapter is still being written.",
         ),
     };
-    let action = match story.step().map(|s| s.objective) {
-        Some(Objective::Talk) if story.at_step() => {
-            let view = view.clone();
-            theme::primary("story-talk", "Talk")
-                .on_click(move |_, _, cx| {
-                    view.update(cx, |view, cx| {
-                        view.story.open_talk();
-                        cx.notify();
-                    });
-                })
-                .into_any_element()
-        }
-        Some(Objective::Win(_)) if story.at_step() => {
-            let view = view.clone();
-            theme::primary("story-duel", "Duel")
-                .on_click(move |_, _, cx| {
-                    let view = view.read(cx);
-                    if let Some(place) = view.story.place {
-                        let _ = view.challenge.send(place);
-                    }
-                })
-                .into_any_element()
-        }
-        _ => div().into_any_element(),
-    };
-    div()
-        .w_full()
-        .pl_4()
-        // Clear of the help button in the corner.
-        .pr_16()
-        .py_2()
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .gap_4()
-        .bg(rgb(theme::NIGHT))
-        .border_b_2()
-        .border_color(rgb(theme::VERMILION))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .child(theme::title(title).text_color(rgb(theme::GOLD)))
-                .child(div().text_sm().child(goal)),
-        )
-        .child(action)
-        .into_any_element()
+    Some(
+        theme::night()
+            .border_l_4()
+            .border_color(rgb(theme::VERMILION))
+            .px_3()
+            .py_2()
+            .child(theme::title(title).text_color(rgb(theme::GOLD)))
+            .child(div().text_sm().child(goal))
+            .into_any_element(),
+    )
 }
 
 /// Talk to the StoryService on a thread of its own, like the world link.

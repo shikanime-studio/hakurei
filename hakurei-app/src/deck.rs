@@ -23,6 +23,8 @@ use hakurei_core::world::grid::AoeShape;
 pub struct DeckChoice {
     pub class: u32,
     pub declared_cards: Vec<String>,
+    /// Points by place in the deck. Empty: whatever the server has saved.
+    pub spell_points: HashMap<u32, u32>,
 }
 
 /// The card cap the player's level gates (mirrors the server's sheet spawn).
@@ -53,18 +55,6 @@ pub(crate) fn aoe_label(a: &AoeShape) -> String {
         AoeShape::Radius(n) => format!("{n}-cell radius"),
         AoeShape::Beam(n) => format!("{n}-cell beam"),
     }
-}
-
-/// Default declaration: the first `cap` cards in class-table order — the
-/// same fill the server's legacy path performs, so "just confirm" always
-/// produces a deck the server accepts.
-pub fn default_declaration(class: u32, level: u32) -> Vec<String> {
-    let cap = cap_for_level(class, level);
-    spellcards_for_class(class)
-        .into_iter()
-        .take(cap)
-        .map(|c| c.name.to_string())
-        .collect()
 }
 
 /// Client-side mirror of the server's declaration rules. Returns the
@@ -106,6 +96,7 @@ pub fn validate_declaration(
     Ok(DeckChoice {
         class,
         declared_cards: declared,
+        spell_points: HashMap::new(),
     })
 }
 
@@ -128,17 +119,6 @@ pub fn step_points(points: &mut HashMap<String, u32>, name: &str, delta: i32) {
     }
 }
 
-/// The AP tax a card's current investment buys (it33 panel: +1 AP at 4
-/// points, +2 at the cap; Freeze exempt). Pure so the HUD can preview it
-/// before confirm.
-pub fn ap_tax(card: &Spellcard, pts: u32) -> u32 {
-    if pts >= 4 && !matches!(card.effect, SpellEffect::Freeze) {
-        if pts >= 5 { 2 } else { 1 }
-    } else {
-        0
-    }
-}
-
 /// The EFFECTIVE kit the server will spawn for this declaration + build,
 /// computed with the same core functions the server runs at join
 /// (`resolve_declared_kit` + `apply_spell_points`) so what the player sees
@@ -158,19 +138,6 @@ pub fn effective_kit(
         .map_err(|e| format!("spellcard rules: {e}"))?;
     let build = index_build(&deck, level, points)?;
     Ok(apply_spell_points(kit, &build).spellcards)
-}
-
-/// The index-keyed wire build for a validated declaration + draft — the
-/// exact translation `effective_kit` performs, so the HUD cannot send
-/// something it did not preview.
-pub fn wire_build(
-    class: u32,
-    level: u32,
-    chosen: &[String],
-    points: &HashMap<String, u32>,
-) -> Result<HashMap<u32, u32>, String> {
-    let deck = validate_declaration(class, level, chosen)?;
-    index_build(&deck, level, points)
 }
 
 /// Name-keyed UI draft -> index-keyed wire build over a validated
@@ -217,15 +184,15 @@ mod tests {
     }
 
     #[test]
-    fn default_declaration_is_the_legacy_table_order_fill() {
-        let declared = default_declaration(REIMU, 5);
+    fn a_new_deck_is_the_first_cards_of_the_table() {
+        let declared = fitted(REIMU, 5, None);
         assert_eq!(declared.len(), 3);
         let table = spellcards_for_class(REIMU);
         assert_eq!(declared[0], table[0].name);
         assert_eq!(declared[1], table[1].name);
         assert_eq!(declared[2], table[2].name);
         // Level 1 player: first card only.
-        let l1 = default_declaration(REIMU, 1);
+        let l1 = fitted(REIMU, 1, None);
         assert_eq!(l1, vec![table[0].name.to_string()]);
     }
 
@@ -374,7 +341,8 @@ mod tests {
         ];
         let mut pts = HashMap::new();
         pts.insert(table[0].name.to_string(), 5); // investment follows the CARD
-        let build = wire_build(REIMU, 6, &chosen, &pts).expect("valid deck+build");
+        let deck = validate_declaration(REIMU, 6, &chosen).expect("valid deck");
+        let build = index_build(&deck, 6, &pts).expect("valid build");
         // Declared deck normalizes to table order: table[0] is kit index 0,
         // so the 5 points MUST land on key 0 regardless of click order.
         assert_eq!(build.get(&0), Some(&5), "index follows class-table order");
@@ -388,10 +356,11 @@ mod tests {
         let chosen: Vec<String> = table.iter().take(3).map(|c| c.name.to_string()).collect();
         let mut pts = HashMap::new();
         pts.insert(table[0].name.to_string(), 6);
-        let err = wire_build(REIMU, 5, &chosen, &pts).unwrap_err();
+        let deck = validate_declaration(REIMU, 5, &chosen).expect("valid deck");
+        let err = index_build(&deck, 5, &pts).unwrap_err();
         assert!(err.contains("capped at 5"), "over-cap draft: {err}");
         pts.insert(table[0].name.to_string(), 5);
-        let err = wire_build(REIMU, 5, &chosen, &pts).unwrap_err();
+        let err = index_build(&deck, 5, &pts).unwrap_err();
         assert!(err.contains("level 5 has 4"), "too many points: {err}");
     }
 }
@@ -399,59 +368,253 @@ mod tests {
 // ---------- #431: gpui deck declaration screen ----------
 
 use gpui::{
-    Context, FontWeight, IntoElement, ParentElement, Render, SharedString,
-    StatefulInteractiveElement, Styled, WeakEntity, div, img, px, rgb,
+    AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Render,
+    SharedString, StatefulInteractiveElement, Styled, div, img, px, rgb, rgba,
 };
+use hakurei_core::world::character::{ClassId, is_player_faction};
 use tokio::sync::mpsc;
 
 use crate::char_select::character_name;
 use crate::{art, danmaku, theme};
 
-/// gpui view: declare the duel deck — pick exactly `cap` cards from the
-/// class table, then confirm. Confirm sends the validated `DeckChoice`.
+/// gpui view: the player's deck and spell points. It fills the screen before a
+/// duel, and a window while the player walks.
 pub struct DeckScreen {
-    pub class: u32,
-    pub level: u32,
+    class: u32,
+    level: u32,
     chosen: Vec<String>,
+    /// Points by card name, once the server has said what is saved.
+    points: Option<HashMap<String, u32>>,
+    /// Whom the player is about to fight. `None` while they only plan.
+    opponents: Option<Vec<ClassId>>,
+    /// Decks chosen before, by class.
+    decks: HashMap<u32, Vec<String>>,
     confirm_tx: mpsc::UnboundedSender<DeckChoice>,
-    pub(crate) this: Option<WeakEntity<DeckScreen>>,
+}
+
+/// The deck chosen before, fitted to the cards the player may hold now.
+fn fitted(class: u32, level: u32, before: Option<&Vec<String>>) -> Vec<String> {
+    let table = spellcards_for_class(class);
+    let mut deck: Vec<String> = Vec::new();
+    let all = table.iter().map(|c| c.name.to_string());
+    let before = before.into_iter().flatten().cloned();
+    for name in before
+        .filter(|n| table.iter().any(|c| c.name == n.as_str()))
+        .chain(all)
+    {
+        if deck.len() < cap_for_level(class, level) && !deck.contains(&name) {
+            deck.push(name);
+        }
+    }
+    deck
+}
+
+/// Put a card in the deck or take it out. A full deck gives up the card that has
+/// been in it the longest.
+fn toggle(deck: &mut Vec<String>, name: &str, cap: usize) {
+    if let Some(i) = deck.iter().position(|c| c == name) {
+        deck.remove(i);
+        return;
+    }
+    if deck.len() >= cap {
+        deck.remove(0);
+    }
+    deck.push(name.to_string());
 }
 
 impl DeckScreen {
-    pub fn new(class: u32, level: u32, confirm_tx: mpsc::UnboundedSender<DeckChoice>) -> Self {
-        let chosen = default_declaration(class, level);
+    pub fn new(
+        decks: HashMap<u32, Vec<String>>,
+        confirm_tx: mpsc::UnboundedSender<DeckChoice>,
+    ) -> Self {
+        let (class, level) = (hakurei_core::world::REIMU, 1);
         Self {
             class,
             level,
-            chosen,
+            chosen: fitted(class, level, decks.get(&class)),
+            points: None,
+            opponents: None,
+            decks,
             confirm_tx,
-            this: None,
         }
     }
 
-    /// Retarget the picker at another class (character select picked one).
+    /// Show the deck of this character at this level.
     pub fn set_class(&mut self, class: u32, level: u32) {
         self.class = class;
         self.level = level;
-        self.chosen = default_declaration(class, level);
+        self.chosen = fitted(class, level, self.decks.get(&class));
+    }
+
+    /// The builds the server has saved.
+    pub fn set_points(&mut self, points: HashMap<String, u32>) {
+        self.points = Some(points);
+    }
+
+    /// Before a duel in this scenario, or with none to look at the cards.
+    pub fn set_scenario(&mut self, scenario: Option<&str>) {
+        self.opponents = scenario.map(|name| {
+            let spawns = hakurei_content::find_scenario(name).spawns;
+            let foes = spawns.iter().filter(|s| !is_player_faction(s.faction));
+            foes.map(|s| s.class).collect()
+        });
+    }
+
+    /// The decks chosen so far, by class.
+    pub fn decks(&self) -> &HashMap<u32, Vec<String>> {
+        &self.decks
+    }
+
+    /// Points invested in the cards of the deck.
+    fn spent(&self) -> u32 {
+        let of = |name| self.points.as_ref()?.get(name).copied();
+        self.chosen.iter().filter_map(of).sum()
+    }
+
+    /// The deck with its points, if the rules allow it.
+    fn choice(&self) -> Result<DeckChoice, String> {
+        let mut deck = validate_declaration(self.class, self.level, &self.chosen)?;
+        if let Some(points) = &self.points {
+            let mut build = index_build(&deck, self.level, points)?;
+            // A card without points has to say so, or the server keeps the
+            // points saved for it.
+            for i in 0..deck.declared_cards.len() as u32 {
+                build.entry(i).or_insert(0);
+            }
+            deck.spell_points = build;
+        }
+        Ok(deck)
+    }
+
+    fn confirm(&mut self) {
+        if self.opponents.is_none() {
+            return;
+        }
+        if let Ok(choice) = self.choice() {
+            let _ = self.confirm_tx.send(choice);
+        }
+    }
+
+    /// A key the player pressed. Returns whether it meant something here.
+    pub fn key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        match key {
+            "space" | "enter" if self.opponents.is_some() => self.confirm(),
+            _ => {
+                let table = spellcards_for_class(self.class);
+                let card = key
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|n| table.get(n.checked_sub(1)?));
+                let Some(card) = card else { return false };
+                self.toggle(&card.name);
+            }
+        }
+        cx.notify();
+        true
     }
 
     fn toggle(&mut self, name: &str) {
-        if let Some(i) = self.chosen.iter().position(|c| c == name) {
-            self.chosen.remove(i);
-        } else {
-            self.chosen.push(name.to_string());
-        }
+        toggle(
+            &mut self.chosen,
+            name,
+            cap_for_level(self.class, self.level),
+        );
+        self.decks.insert(self.class, self.chosen.clone());
     }
-}
 
-impl DeckScreen {
-    fn card(&self, card: &Spellcard) -> impl IntoElement + use<> {
-        let this = self.this.clone();
+    /// Points in a card, with buttons to put one in or take one out.
+    fn investment(&self, card: &Spellcard, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let allowance = spell_point_allowance(self.level);
+        let points = self.points.as_ref()?;
+        if allowance == 0 {
+            return None;
+        }
+        if !self.chosen.iter().any(|c| *c == card.name) {
+            // Keeps the cards the same height.
+            return Some(div().h(px(26.0)).into_any_element());
+        }
+        if matches!(card.effect, SpellEffect::Freeze) {
+            let text = "Spell points do nothing here";
+            return Some(
+                div()
+                    .text_xs()
+                    .text_color(rgb(theme::MUTED))
+                    .child(text)
+                    .into_any_element(),
+            );
+        }
+        let invested = points.get(card.name.as_ref()).copied().unwrap_or(0);
+        let button = |sign: &'static str, step: i32, works: bool| {
+            let name = card.name.to_string();
+            div()
+                .id(SharedString::from(format!("{sign}{name}")))
+                .size(px(26.0))
+                .rounded_sm()
+                .border_1()
+                .border_color(rgb(theme::LINE))
+                .bg(rgb(theme::PANEL))
+                .flex()
+                .items_center()
+                .justify_center()
+                .opacity(if works { 1.0 } else { 0.35 })
+                .child(theme::title(sign))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    if let Some(points) = view.points.as_mut().filter(|_| works) {
+                        step_points(points, &name, step);
+                        cx.notify();
+                    }
+                }))
+        };
+        let less = button("−", -1, invested > 0);
+        let more = button("+", 1, invested < POINT_CAP && self.spent() < allowance);
+        let pips = (0..POINT_CAP).map(|i| {
+            div()
+                .size(px(9.0))
+                .rounded_full()
+                .border_1()
+                .border_color(rgb(theme::GOLD))
+                .bg(rgba(if i < invested {
+                    theme::GOLD << 8 | 0xff
+                } else {
+                    0
+                }))
+        });
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(less)
+                .child(div().flex().gap_1().children(pips))
+                .child(more)
+                .into_any_element(),
+        )
+    }
+
+    /// A card of the character. `card` has its points worked in, `plain` has not.
+    fn card(
+        &self,
+        i: usize,
+        plain: &Spellcard,
+        card: &Spellcard,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let name = card.name.to_string();
         let chosen = self.chosen.contains(&name);
-        let (desc, quote) = spellcard_flavor(&card.name).unwrap_or(("", ""));
-        theme::spell_card(
+        let quote = spellcard_flavor(&card.name).map_or("", |(_, quote)| quote);
+        let line = |text: String| div().text_sm().line_height(px(19.0)).child(text);
+        let timing = match (card.declared, card.cooldown) {
+            (true, n) => format!("Goes off a turn later. Rests {n} turns."),
+            (_, 0) => "Any number of times a turn.".into(),
+            (_, 1) => "Once per turn.".into(),
+            (_, n) => format!("Rests {n} turns after use."),
+        };
+        let dearer = (card.ap_cost > plain.ap_cost).then(|| {
+            let more = card.ap_cost - plain.ap_cost;
+            line(format!("Costs {more} AP more with this many points."))
+                .text_color(rgb(theme::VERMILION))
+        });
+        let face = theme::spell_card(
             SharedString::from(name.clone()),
             &name,
             card.ap_cost,
@@ -459,15 +622,17 @@ impl DeckScreen {
             danmaku::style(self.class).color,
             chosen,
         )
-        .w(px(204.0))
-        .min_h(px(196.0))
-        .child(
-            div()
-                .text_sm()
-                .font_weight(FontWeight::BOLD)
-                .child(effect_label(&card.effect)),
-        )
-        .child(div().text_sm().line_height(px(19.0)).child(desc))
+        .flex_1()
+        .min_h(px(206.0))
+        .opacity(if chosen { 1.0 } else { 0.72 })
+        .child(line(effect_label(&card.effect)).font_weight(FontWeight::BOLD))
+        .child(line(format!(
+            "Range {}, {}.",
+            card.range,
+            aoe_label(&card.aoe)
+        )))
+        .child(line(timing))
+        .children(dearer)
         .child(
             div()
                 .text_xs()
@@ -491,77 +656,225 @@ impl DeckScreen {
                     "Add to deck"
                 }),
         )
-        .on_click(move |_, _, cx| {
-            if let Some(this) = &this {
-                let _ = this.update(cx, |view, cx| {
-                    view.toggle(&name);
-                    cx.notify();
-                });
+        .on_click(cx.listener(move |view, _, _, cx| {
+            view.toggle(&name);
+            cx.notify();
+        }));
+        div()
+            .relative()
+            .w(px(204.0))
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(face)
+            // Beside the card and not in it, or the card's border crosses it.
+            .child(
+                div()
+                    .absolute()
+                    .top(px(-8.0))
+                    .right(px(-4.0))
+                    .child(theme::keycap((i + 1).to_string())),
+            )
+            .children(self.investment(card, cx))
+    }
+
+    /// Every card of the character, and what the player may still choose.
+    fn table(&self, cx: &mut Context<Self>) -> AnyElement {
+        let table = spellcards_for_class(self.class);
+        let cap = cap_for_level(self.class, self.level);
+        let none = HashMap::new();
+        let points = self.points.as_ref().unwrap_or(&none);
+        let effective = effective_kit(self.class, self.level, &self.chosen, points);
+        let effective = effective.unwrap_or_default();
+        let cards: Vec<_> = table
+            .iter()
+            .enumerate()
+            .map(|(i, plain)| {
+                let card = effective.iter().find(|c| c.name == plain.name);
+                self.card(i, plain, card.unwrap_or(plain), cx)
+            })
+            .collect();
+        let allowance = spell_point_allowance(self.level);
+        let left = allowance.saturating_sub(self.spent());
+        let muted = |text: String| div().text_sm().text_color(rgb(theme::MUTED)).child(text);
+        let next = match self.level {
+            0..=2 => Some("A second card at level 3."),
+            3..=4 => Some("A third card at level 5."),
+            _ => None,
+        };
+        let points = match (allowance, &self.points) {
+            (0, _) => "Spell points start at level 2.".to_string(),
+            (_, None) => "Asking the shrine for your spell points…".to_string(),
+            _ => format!("{left} of {allowance} spell points left."),
+        };
+        let problem = self.choice().err().map(|_| {
+            let text = if self.chosen.len() < cap {
+                format!("Choose {} more.", cap - self.chosen.len())
+            } else {
+                "More points are spent than you have. Take some back.".into()
+            };
+            div().text_sm().text_color(rgb(theme::GOLD)).child(text)
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(
+                div()
+                    .flex()
+                    .gap_4()
+                    .child(muted(format!(
+                        "{} of {cap} chosen for {}.",
+                        self.chosen.len(),
+                        character_name(self.class),
+                    )))
+                    .children(next.map(|text| muted(text.into())))
+                    .child(muted(points))
+                    .children(problem),
+            )
+            .child(div().flex().gap_3().children(cards))
+            .into_any_element()
+    }
+
+    /// Whom the player will fight, with the names of their cards: the rule of a
+    /// duel is that both sides know them.
+    fn foes(&self, foes: &[ClassId]) -> impl IntoElement + use<> {
+        let mut kinds: Vec<(ClassId, usize)> = Vec::new();
+        for class in foes {
+            match kinds.iter_mut().find(|(c, _)| c == class) {
+                Some((_, n)) => *n += 1,
+                None => kinds.push((*class, 1)),
             }
-        })
+        }
+        let foes = kinds.into_iter().map(|(class, n)| {
+            let cards = hakurei_content::kit_for_class(class).spellcards;
+            let cards: Vec<_> = cards.iter().map(|c| c.name.to_string()).collect();
+            let name = match n {
+                1 => character_name(class).to_string(),
+                n => format!("{} ×{n}", character_name(class)),
+            };
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .max_w(px(420.0))
+                .children(
+                    art::class_figure(class, 96.0)
+                        .map(|f| img(f).flex_none().w(px(60.0)).h(px(80.0))),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(theme::title(name).text_lg())
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(rgb(theme::MUTED))
+                                .child(cards.join(", ")),
+                        ),
+                )
+        });
+        theme::night()
+            .border_color(rgb(theme::FOE))
+            .p_3()
+            .flex()
+            .gap_6()
+            .children(foes)
     }
 }
 
 impl Render for DeckScreen {
-    fn render(&mut self, _window: &mut gpui::Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        let table = spellcards_for_class(self.class);
-        let cap = cap_for_level(self.class, self.level);
-        let ready = validate_declaration(self.class, self.level, &self.chosen).is_ok();
-        let this = self.this.clone();
+    fn render(&mut self, _window: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let table = self.table(cx);
+        let Some(foes) = &self.opponents else {
+            return table;
+        };
         let label = "Enter battle";
-        let confirm = if ready {
-            theme::primary("deck-confirm", label).on_click(move |_, _, cx| {
-                if let Some(this) = &this {
-                    let _ = this.update(cx, |view, cx| {
-                        if let Ok(choice) =
-                            validate_declaration(view.class, view.level, &view.chosen)
-                        {
-                            let _ = view.confirm_tx.send(choice);
-                            cx.notify();
-                        }
-                    });
-                }
-            })
-        } else {
-            theme::primary_disabled("deck-confirm", label)
+        let confirm = match self.choice() {
+            Ok(_) => theme::primary("deck-confirm", label)
+                .on_click(cx.listener(|view, _, _, _| view.confirm())),
+            Err(_) => theme::primary_disabled("deck-confirm", label),
         };
         div()
             .size_full()
             .relative()
             .overflow_hidden()
             .flex()
+            .flex_col()
             .items_center()
             .justify_center()
-            .gap_8()
             .bg(rgb(theme::NIGHT))
             .text_color(rgb(theme::TEXT))
             .children(art::backdrop_layer("hakurei_shrine"))
-            .child(theme::shade(0.0, 0xd8, 0x90))
-            .children(
-                art::class_figure(self.class, 260.0)
-                    .map(|f| img(f).flex_none().w(px(195.0)).h(px(260.0))),
-            )
+            .child(theme::shade(0.0, 0xd8, 0xa0))
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap_4()
-                    .child(
-                        div()
-                            .child(theme::title("Declare your spell cards").text_2xl())
-                            .child(div().text_sm().text_color(rgb(theme::MUTED)).child(format!(
-                                "{} of {cap} chosen. {} may bring {cap} into this duel.",
-                                self.chosen.len(),
-                                character_name(self.class),
-                            ))),
-                    )
+                    .gap_5()
+                    .child(theme::title("Declare your spell cards").text_3xl())
+                    .child(self.foes(foes))
+                    .child(table)
                     .child(
                         div()
                             .flex()
+                            .items_center()
                             .gap_3()
-                            .children(table.iter().map(|c| self.card(c))),
-                    )
-                    .child(div().flex().child(confirm)),
+                            .child(confirm)
+                            .child(theme::keycap("Enter")),
+                    ),
             )
+            .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod view_tests {
+    use super::*;
+    use hakurei_core::world::REIMU;
+
+    fn names(cards: &[&str]) -> Vec<String> {
+        cards.iter().map(|c| c.to_string()).collect()
+    }
+
+    fn screen(level: u32) -> DeckScreen {
+        let mut screen = DeckScreen::new(HashMap::new(), mpsc::unbounded_channel().0);
+        screen.set_class(REIMU, level);
+        screen
+    }
+
+    #[test]
+    fn a_full_deck_swaps_its_oldest_card() {
+        let mut deck = names(&["a", "b"]);
+        toggle(&mut deck, "c", 2);
+        assert_eq!(deck, names(&["b", "c"]));
+        toggle(&mut deck, "b", 2);
+        assert_eq!(deck, names(&["c"]));
+    }
+
+    #[test]
+    fn a_deck_is_remembered_and_grows_with_the_level() {
+        let mut deck = screen(1);
+        deck.toggle("Evil-Expelling");
+        deck.set_class(hakurei_core::world::MARISA, 1);
+        deck.set_class(REIMU, 1);
+        assert_eq!(deck.chosen, names(&["Evil-Expelling"]));
+        deck.set_class(REIMU, 3);
+        assert_eq!(deck.chosen, names(&["Evil-Expelling", "Dream Seal"]));
+    }
+
+    #[test]
+    fn points_taken_back_are_sent_as_zero() {
+        let mut deck = screen(3);
+        assert!(
+            deck.choice().unwrap().spell_points.is_empty(),
+            "not known yet"
+        );
+        deck.set_points(HashMap::from([("Dream Seal".to_string(), 2)]));
+        let sent = deck.choice().unwrap().spell_points;
+        assert_eq!(sent, HashMap::from([(0, 2), (1, 0)]));
+        deck.set_points(HashMap::from([("Dream Seal".to_string(), 3)]));
+        assert!(deck.choice().is_err(), "level 3 has two points");
     }
 }

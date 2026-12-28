@@ -317,4 +317,6 @@ message GetProgressRequest {}
 message GetProgressResponse {
   uint64 xp = 1;
   uint32 level = 2;
+  // The saved builds of all characters: card name to points invested.
+  map<string, uint32> spell_points = 3;
 }
