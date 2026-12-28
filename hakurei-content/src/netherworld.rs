@@ -80,7 +80,8 @@ pub fn yuyuko_phases(max_hp: u32) -> BossPhases {
     }
 }
 
-fn duel(
+/// Reimu and Marisa on the left, their opponents on the right.
+pub(crate) fn duel(
     name: &'static str,
     description: &'static str,
     size: (u32, u32),

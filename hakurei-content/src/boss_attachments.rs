@@ -5,6 +5,7 @@
 //! to the built world right after `Scenario::build` — the sim already
 //! consumes them via `ai::decide` + the #94 threshold machinery.
 
+use crate::eientei::{KAGUYA, MOKOU, kaguya_phases, mokou_phases};
 use crate::netherworld::{YUYUKO, yuyuko_phases};
 use hakurei_core::world::REMILIA;
 use hakurei_core::world::character::{SpellEffect, Spellcard};
@@ -237,9 +238,14 @@ pub fn attach_boss_phases(w: &mut World, phase_count: u32) {
         w.boss_phases
             .insert(2, remilia_sdm_phases(max_hp, phase_count));
     }
-    let yuyuko = w.entities.values().find(|e| e.class == YUYUKO);
-    if let Some((id, max_hp)) = yuyuko.map(|e| (e.id, e.max_hp)) {
-        w.boss_phases.insert(id, yuyuko_phases(max_hp));
+    for (id, foe) in &w.entities {
+        let phases = match foe.class {
+            YUYUKO => yuyuko_phases(foe.max_hp),
+            MOKOU => mokou_phases(foe.max_hp),
+            KAGUYA => kaguya_phases(foe.max_hp),
+            _ => continue,
+        };
+        w.boss_phases.insert(*id, phases);
     }
 }
 

@@ -93,7 +93,7 @@ async fn play_the_story(server: ServerState, store: BattleStore) {
             );
         }
         if step.id != STEPS[STEPS.len() - 1].id {
-            let ahead = talk(&server, &me, "shrine_epilogue").await;
+            let ahead = talk(&server, &me, STEPS[STEPS.len() - 1].id).await;
             assert_eq!(ahead, Err(Code::FailedPrecondition));
         }
         walk_to(&server, &me, step.place).await;

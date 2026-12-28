@@ -11,6 +11,7 @@
 
 pub mod boss_attachments;
 pub mod campaign;
+pub mod eientei;
 pub mod land;
 pub mod meiling;
 pub mod netherworld;
@@ -22,6 +23,7 @@ pub mod zones;
 
 pub use boss_attachments::{attach_boss_phases, remilia_sdm_phases};
 pub use campaign::{CHAPTERS, Chapter, Progress, available_chapters, complete, find_chapter};
+pub use eientei::{EIRIN, KAGUYA, MOKOU, REISEN, TEWI};
 pub use land::{Land, land};
 pub use meiling::{MEILING, meiling_kit, meiling_spellcards, sdm_front_garden};
 pub use netherworld::{YOUMU, YUYUKO};
@@ -43,6 +45,11 @@ pub fn kit_for_class(class: ClassId) -> KitSpec {
         MEILING => meiling_kit(),
         YOUMU => netherworld::youmu_kit(),
         YUYUKO => netherworld::yuyuko_kit(),
+        MOKOU => eientei::mokou_kit(),
+        REISEN => eientei::reisen_kit(),
+        TEWI => eientei::tewi_kit(),
+        KAGUYA => eientei::kaguya_kit(),
+        EIRIN => eientei::eirin_kit(),
         _ => KitSpec {
             spellcards: spellcards_for_class(class),
             budgets: budget_for_class(class),
