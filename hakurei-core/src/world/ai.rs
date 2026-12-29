@@ -602,6 +602,41 @@ mod strafe_live_tests {
         }
     }
 
+    #[test]
+    fn boss_uses_a_far_stance_in_the_final_phase() {
+        use crate::world::character::{FACTION_HAKUREI, FACTION_SDM, REIMU, REMILIA};
+        use crate::world::grid::Coord;
+        use crate::world::types::BossPhases;
+        use crate::world::{World, chebyshev};
+
+        let mut w = World::new(16, 16);
+        w.active_entity = 2;
+        w.boss_phases.insert(
+            2,
+            BossPhases {
+                hp_thresholds: vec![],
+                cards: vec![],
+                fired: 3,
+            },
+        );
+        let _boss = w.spawn_entity(2, REMILIA, FACTION_SDM, Coord::new(8, 8));
+        let enemy = w.spawn_entity(0, REIMU, FACTION_HAKUREI, Coord::new(6, 8));
+        let boss = w.entities.get_mut(&2).unwrap();
+        boss.ap = 0;
+        boss.mp = 4;
+        w.tick = 1;
+
+        let command = decide(&w, 2);
+        let Command::Move { path, .. } = command else {
+            panic!("expected a far strafe, got {command:?}");
+        };
+        let destination = path.last().copied().expect("strafe path is empty");
+        assert!(
+            chebyshev(destination, w.entities[&enemy].pos) >= 4,
+            "final-phase strafe stayed in the mid band: {destination:?}"
+        );
+    }
+
     /// #368: a wide card beats a narrow one when it multi-hits enemies.
     #[test]
     fn wide_card_wins_on_multi_hit() {
