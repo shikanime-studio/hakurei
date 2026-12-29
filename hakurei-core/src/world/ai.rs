@@ -488,38 +488,31 @@ fn boss_strafe(world: &World, actor: EntityId, enemies: &[EntityId]) -> Option<C
             .min()
             .unwrap_or(u32::MAX);
         let moved = chebyshev(entity.pos, *cell) as i64;
-        // Tactical score: hold the ideal firing stance (dodge adjacency, avoid
-        // the out-of-range edge), with movement as a *tiebreaker only* so the
-        // boss settles into a stance instead of fleeing in a loop (#143 stall risk).
-        // #295: the preferred band is PHASE-MODULATED. A flat mid-band bonus
-        // concentrated 57% of endgame occupancy into one solved stance (the
-        // Cycle-11 purist finding). Escalated phases pull the boss closer —
-        // phase 0 keeps the classic 2..=3 duel range, later phases press in —
-        // so the boss's movement stays a readable pattern that CHANGES.
         let phase = world
             .boss_phases
             .get(&actor)
             .map(|bp| bp.fired)
             .unwrap_or(0);
-        let (close_lo, close_hi, close_score) = match phase {
-            0 => (2, 3, 20), // opening duel: classic mid range
-            1 => (2, 2, 20), // phase 2: presses to 2
-            _ => (1, 2, 24), // phase 3+: presses adjacent-ish, hunting
+        let preferred = match phase {
+            0 => 2..=3,
+            1 => 2..=2,
+            _ => range..=range,
         };
-        let stance = match nearest {
-            0..=1 => {
-                if nearest >= close_lo {
-                    close_score // phase 3+ deliberately trades adjacency for pressure
-                } else {
-                    -50 // adjacent: dodge (still true before the hunt phase)
-                }
-            }
-            d if (close_lo..=close_hi).contains(&d) => close_score, // preferred band
-            d if d == range => 8,                                   // acceptable, at band edge
-            d if d > range => -100,                                 // out of range: bad
-            _ => 4, // between preferred and range: fine
+        let stance = if nearest <= 1 {
+            -50
+        } else if nearest > range {
+            -100
+        } else {
+            let distance = if preferred.contains(&nearest) {
+                0
+            } else if nearest < *preferred.start() {
+                *preferred.start() - nearest
+            } else {
+                nearest - *preferred.end()
+            };
+            20 - 2 * i64::from(distance)
         };
-        let score = stance * 10 - moved; // stance dominates; small anti-stall pull
+        let score = stance * 10 - moved;
         let candidate = (score, order as u32, *cell);
         if best.is_none_or(|b| candidate > b) {
             best = Some(candidate);
