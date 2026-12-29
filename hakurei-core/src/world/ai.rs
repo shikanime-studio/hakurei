@@ -620,7 +620,7 @@ mod strafe_live_tests {
             },
         );
         let _boss = w.spawn_entity(2, REMILIA, FACTION_SDM, Coord::new(8, 8));
-        let enemy = w.spawn_entity(0, REIMU, FACTION_HAKUREI, Coord::new(6, 8));
+        let enemy_pos = w.spawn_entity(0, REIMU, FACTION_HAKUREI, Coord::new(6, 8)).pos;
         let boss = w.entities.get_mut(&2).unwrap();
         boss.ap = 0;
         boss.mp = 4;
@@ -632,7 +632,7 @@ mod strafe_live_tests {
         };
         let destination = path.last().copied().expect("strafe path is empty");
         assert!(
-            chebyshev(destination, w.entities[&enemy].pos) >= 4,
+            chebyshev(destination, enemy_pos) >= 4,
             "final-phase strafe stayed in the mid band: {destination:?}"
         );
     }
