@@ -8,8 +8,11 @@ license.workspace = true
 # Nothing here may depend on another crate of this workspace: the SDK knows no
 # game (ADR-0015).
 [dependencies]
+async-trait.workspace = true
 base64.workspace = true
 futures.workspace = true
+http = "1"
+http-body = "1"
 # rust_crypto: pure-Rust provider, portable to windows-gnu where the default
 # aws-lc-rs build breaks (jsonwebtoken requires exactly one provider).
 jsonwebtoken = { version = "12", features = ["rust_crypto"] }
@@ -20,7 +23,13 @@ open-feature-flagd = { version = "0.4", default-features = false, features = [
   "tls-ring",
 ] }
 opentelemetry = "0.32.0"
-opentelemetry-otlp = { version = "0.32.0", features = ["metrics"] }
+opentelemetry-appender-tracing = "0.32"
+opentelemetry-http = "0.32"
+# Both transports of the specification: http/protobuf by default, and grpc.
+opentelemetry-otlp = { version = "0.32.0", features = [
+  "grpc-tonic",
+  "tls-ring",
+] }
 opentelemetry_sdk = { version = "0.32.1", features = ["rt-tokio"] }
 prost.workspace = true
 rand = "0.10"
@@ -40,6 +49,8 @@ tokio-stream = { workspace = true, features = ["net", "sync"] }
 # builds cleanly on the windows-gnu cross target).
 tonic = { workspace = true, features = ["tls-ring"] }
 tonic-health.workspace = true
+tower-layer = "0.3"
+tower-service = "0.3"
 tracing = "0.1.44"
 tracing-opentelemetry = "0.33.0"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }

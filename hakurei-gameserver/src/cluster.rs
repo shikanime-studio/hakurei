@@ -311,6 +311,7 @@ pub fn forward_stream<T>(metadata: &tonic::metadata::MetadataMap, message: T) ->
     request
         .metadata_mut()
         .insert(FORWARDED, "1".parse().expect("valid header"));
+    crate::calls::continue_trace(request.metadata_mut());
     request
 }
 

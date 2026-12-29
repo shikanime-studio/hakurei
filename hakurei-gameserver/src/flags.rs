@@ -8,8 +8,17 @@
 use std::sync::Arc;
 
 use open_feature::provider::FeatureProvider;
-use open_feature::{Client, EvaluationContext, EvaluationErrorCode, OpenFeature};
+use open_feature::{
+    Client, EvaluationContext, EvaluationDetails, EvaluationError, EvaluationErrorCode, Hook,
+    HookContext, HookHints, OpenFeature, Value,
+};
 use open_feature_flagd::{FlagdOptions, FlagdProvider};
+use opentelemetry::metrics::Counter;
+use opentelemetry::{KeyValue, global};
+
+/// The `tracing` target of the evaluation events. Traces always have them, logs
+/// only if `RUST_LOG` asks for them.
+pub(crate) const EVALUATIONS: &str = "feature_flag";
 
 /// Answers whether a feature is on. The default has every feature on.
 #[derive(Clone, Default)]
@@ -42,7 +51,9 @@ impl Flags {
         // Not the global instance: two servers in one process keep apart.
         let mut api = OpenFeature::default();
         api.set_provider(provider).await;
-        Self(Some(Arc::new(api.create_client())))
+        Self(Some(Arc::new(
+            api.create_client().with_hook(Telemetry::new()),
+        )))
     }
 
     /// Whether the flag `key` is on for `subject`, who is its targeting key. On,
@@ -61,6 +72,116 @@ impl Flags {
                 true
             }
         }
+    }
+}
+
+/// Reports every evaluation: as counters, named as in OpenFeature's own metrics
+/// hooks, and as the event `feature_flag.evaluation` of OpenTelemetry. The event
+/// leaves out the targeting key, because it identifies a person.
+struct Telemetry {
+    requests: Counter<u64>,
+    successes: Counter<u64>,
+    errors: Counter<u64>,
+}
+
+impl Telemetry {
+    fn new() -> Self {
+        let meter = global::meter("gameserver");
+        let counter = |name| meter.u64_counter(name).build();
+        Self {
+            requests: counter("feature_flag.evaluation_requests_total"),
+            successes: counter("feature_flag.evaluation_success_total"),
+            errors: counter("feature_flag.evaluation_error_total"),
+        }
+    }
+}
+
+/// What every report says about a flag.
+fn labels(context: &HookContext<'_>) -> Vec<KeyValue> {
+    let provider = context.provider_metadata.name.clone();
+    vec![
+        KeyValue::new("feature_flag.key", context.flag_key.to_string()),
+        KeyValue::new("feature_flag.provider.name", provider),
+    ]
+}
+
+#[async_trait::async_trait]
+impl Hook for Telemetry {
+    async fn before<'a>(
+        &self,
+        context: &HookContext<'a>,
+        _hints: Option<&'a HookHints>,
+    ) -> Result<Option<EvaluationContext>, EvaluationError> {
+        self.requests.add(1, &labels(context));
+        Ok(None)
+    }
+
+    async fn after<'a>(
+        &self,
+        context: &HookContext<'a>,
+        details: &EvaluationDetails<Value>,
+        _hints: Option<&'a HookHints>,
+    ) -> Result<(), EvaluationError> {
+        let variant = details.variant.as_deref();
+        // The conventions want the value only from providers without variants.
+        let value = details.value.as_bool().filter(|_| variant.is_none());
+        let reason = details.reason.clone().unwrap_or_default();
+        let reason = reason.to_string().to_lowercase();
+        tracing::debug!(
+            name: "feature_flag.evaluation",
+            target: EVALUATIONS,
+            {
+            feature_flag.key = context.flag_key,
+            feature_flag.provider.name = context.provider_metadata.name,
+            feature_flag.result.variant = variant,
+            feature_flag.result.value = value,
+            feature_flag.result.reason = reason,
+            },
+            "feature_flag.evaluation"
+        );
+        let mut labels = labels(context);
+        if let Some(variant) = variant {
+            let variant = variant.to_string();
+            labels.push(KeyValue::new("feature_flag.result.variant", variant));
+        }
+        labels.push(KeyValue::new("feature_flag.result.reason", reason));
+        self.successes.add(1, &labels);
+        Ok(())
+    }
+
+    async fn error<'a>(
+        &self,
+        context: &HookContext<'a>,
+        error: &EvaluationError,
+        _hints: Option<&'a HookHints>,
+    ) {
+        let kind = match &error.code {
+            EvaluationErrorCode::General(_) => "general".to_string(),
+            code => code.to_string().to_lowercase(),
+        };
+        tracing::debug!(
+            name: "feature_flag.evaluation",
+            target: EVALUATIONS,
+            {
+            feature_flag.key = context.flag_key,
+            feature_flag.provider.name = context.provider_metadata.name,
+            feature_flag.result.reason = "error",
+            error.type = kind,
+            feature_flag.error.message = error.message,
+            },
+            "feature_flag.evaluation"
+        );
+        let mut labels = labels(context);
+        labels.push(KeyValue::new("error.type", kind));
+        self.errors.add(1, &labels);
+    }
+
+    async fn finally<'a>(
+        &self,
+        _context: &HookContext<'a>,
+        _details: &EvaluationDetails<Value>,
+        _hints: Option<&'a HookHints>,
+    ) {
     }
 }
 

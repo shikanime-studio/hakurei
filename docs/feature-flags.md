@@ -91,6 +91,11 @@ possible, and so do the ways out: declining, leaving, cancelling, removing.
 The rules inside a duel, such as declared spell cards, have no switch. Changing
 them is a change of balance, and duels that run would break.
 
+## See what the flags do
+
+The server reports each evaluation through OpenTelemetry, so a trace shows which
+flag refused a request. See [observability.md](design/observability.md).
+
 ## Where the flags come from
 
 | Variable                         | Effect                                        |
@@ -100,6 +105,10 @@ them is a change of balance, and duels that run would break.
 | `FLAGD_HOST`, `FLAGD_SYNC_PORT`  | Where that flagd is; `localhost:8015` if unset |
 
 Give every server the same source.
+
+Next to a Kubernetes Service named `flagd`, Kubernetes sets `FLAGD_PORT` to an
+address that is not a port, and flagd refuses to start. Set
+`enableServiceLinks: false` on the pods of flagd and of the game.
 
 - Without any of them, every feature is on.
 - A server that cannot read its source does not start. Otherwise a feature that was
