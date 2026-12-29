@@ -373,6 +373,12 @@ service SocialService {
   rpc AcceptFriend(AcceptFriendRequest) returns (Friends);
   // End a friendship, turn somebody down, or stop asking them.
   rpc RemoveFriend(RemoveFriendRequest) returns (Friends);
+  // Get nothing from a player any more, and end what the two share, except for a
+  // guild. They are not told.
+  rpc BlockPlayer(BlockPlayerRequest) returns (Friends);
+  rpc UnblockPlayer(UnblockPlayerRequest) returns (Friends);
+  // Tell whoever runs the game about a player. UNIMPLEMENTED without a database.
+  rpc ReportPlayer(ReportPlayerRequest) returns (ReportPlayerResponse);
   // The caller's guild, and the guilds that want them. Read it after starting to
   // listen and after each GuildChanged.
   rpc GetGuild(GetGuildRequest) returns (GuildView);
@@ -472,7 +478,37 @@ message Friends {
   repeated Player requests = 2;
   // Players whose answer the caller waits for.
   repeated Player asked = 3;
+  // Players whom the caller blocks.
+  repeated Player blocked = 4;
 }
+
+message BlockPlayerRequest {
+  uint64 number = 1;
+}
+
+message UnblockPlayerRequest {
+  uint64 number = 1;
+}
+
+enum ReportReason {
+  REPORT_REASON_UNSPECIFIED = 0;
+  REPORT_REASON_HARASSMENT = 1;
+  REPORT_REASON_SPAM = 2;
+  REPORT_REASON_CHEATING = 3;
+  REPORT_REASON_NAME = 4;
+  REPORT_REASON_OTHER = 5;
+}
+
+message ReportPlayerRequest {
+  uint64 number = 1;
+  ReportReason reason = 2;
+  // In the caller's words, at most 200 characters. It can be empty.
+  string note = 3;
+  // The last messages the caller got from that player, 10 at most.
+  repeated string heard = 4;
+}
+
+message ReportPlayerResponse {}
 
 message Friend {
   Player player = 1;
@@ -737,6 +773,10 @@ enum Feature {
   FEATURE_ENEMY_EASING = 16;
   // Making things, and bringing one into a duel.
   FEATURE_CRAFTING = 17;
+  // Blocking somebody. Blocks stay, and can be taken back.
+  FEATURE_BLOCKING = 18;
+  // Reporting somebody to whoever runs the game.
+  FEATURE_REPORTS = 19;
 }
 
 message GetFeaturesRequest {}

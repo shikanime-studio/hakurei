@@ -8,12 +8,13 @@ use hakurei_client::world::social_service_client::SocialServiceClient;
 use hakurei_client::world::trade_service_client::TradeServiceClient;
 use hakurei_client::world::{
     AcceptFriendRequest, AgreeTradeRequest, AnswerGuildRequest, AnswerInvitationRequest,
-    AnswerTradeRequest, AskFriendRequest, AskTradeRequest, Bag, CancelTradeRequest, CraftRequest,
-    FoundGuildRequest, Friends, GetBagRequest, GetFriendsRequest, GetGroupRequest, GetGuildRequest,
-    GetProfileRequest, GetTradeRequest, Group, GuildRank, GuildView, InviteRequest,
-    InviteToGuildRequest, LeaveGroupRequest, LeaveGuildRequest, ListenRequest, OfferTradeRequest,
-    Player, RemoveFriendRequest, RemoveFromGuildRequest, RenameRequest, SayRequest,
-    SetGuildRankRequest, SocialEvent, Stack, TradeView, say_request, social_event::Event,
+    AnswerTradeRequest, AskFriendRequest, AskTradeRequest, Bag, BlockPlayerRequest,
+    CancelTradeRequest, CraftRequest, FoundGuildRequest, Friends, GetBagRequest, GetFriendsRequest,
+    GetGroupRequest, GetGuildRequest, GetProfileRequest, GetTradeRequest, Group, GuildRank,
+    GuildView, InviteRequest, InviteToGuildRequest, LeaveGroupRequest, LeaveGuildRequest,
+    ListenRequest, OfferTradeRequest, Player, RemoveFriendRequest, RemoveFromGuildRequest,
+    RenameRequest, ReportPlayerRequest, SayRequest, SetGuildRankRequest, SocialEvent, Stack,
+    TradeView, UnblockPlayerRequest, say_request, social_event::Event,
 };
 use tokio::sync::mpsc;
 use tokio::time::MissedTickBehavior;
@@ -45,6 +46,10 @@ pub enum SocialCommand {
     /// By number.
     AcceptFriend(u64),
     RemoveFriend(u64),
+    Block(u64),
+    Unblock(u64),
+    /// With the name of the player it is about.
+    Report(String, ReportPlayerRequest),
     /// By name.
     FoundGuild(String),
     InviteToGuild(String),
@@ -90,6 +95,8 @@ pub enum SocialUpdate {
     /// The answer to one `OfferTrade`: the trade with it, or why not.
     Offered(TradeView),
     OfferRefused(String),
+    /// The server has kept a report about this player.
+    Reported(String),
     /// The server has passed on a question to trade.
     AskedTrade(String),
     /// The server has passed on an invitation to this player.
@@ -300,6 +307,20 @@ pub fn spawn(
                             let friends = client.remove_friend(RemoveFriendRequest { number });
                             let friends = friends.await;
                             friends.map(|r| Some(SocialUpdate::Friends(r.into_inner())))
+                        }
+                        SocialCommand::Block(number) => {
+                            let friends = client.block_player(BlockPlayerRequest { number });
+                            let friends = friends.await;
+                            friends.map(|r| Some(SocialUpdate::Friends(r.into_inner())))
+                        }
+                        SocialCommand::Unblock(number) => {
+                            let friends = client.unblock_player(UnblockPlayerRequest { number });
+                            let friends = friends.await;
+                            friends.map(|r| Some(SocialUpdate::Friends(r.into_inner())))
+                        }
+                        SocialCommand::Report(name, report) => {
+                            let sent = client.report_player(report).await;
+                            sent.map(|_| Some(SocialUpdate::Reported(name)))
                         }
                         SocialCommand::FoundGuild(name) => {
                             let guild = client.found_guild(FoundGuildRequest { name }).await;

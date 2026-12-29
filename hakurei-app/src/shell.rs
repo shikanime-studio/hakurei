@@ -17,6 +17,7 @@ use crate::guild::GuildWindow;
 use crate::net::{Command, Join, JoinRequest, ProjectionUpdate};
 use crate::player_menu::Picked;
 use crate::prelude::Prelude;
+use crate::report::ReportWindow;
 use crate::social_link::{SocialCommand, SocialUpdate};
 use crate::story_view::{StoryView, goal_panel};
 use crate::theme;
@@ -102,10 +103,13 @@ pub struct Shell {
     pub friends_view: gpui::Entity<FriendsWindow>,
     pub guild_view: gpui::Entity<GuildWindow>,
     pub bag_view: gpui::Entity<BagWindow>,
+    pub report_view: gpui::Entity<ReportWindow>,
     /// What the server has switched off for this player.
     pub off: Vec<Feature>,
     /// The player whose menu is open.
     pub picked: Option<Picked>,
+    /// The player has pressed "Block" in that menu once.
+    pub sure_block: bool,
     /// The battle of a friend that the player declares their deck for.
     pub friend: Option<u64>,
     pub social_tx: mpsc::UnboundedSender<SocialCommand>,
@@ -244,7 +248,7 @@ impl Shell {
             return;
         }
         if let Some(entry) = BAR.iter().find(|e| e.key == key)
-            && self.can_open(entry.window)
+            && self.can_open(entry.window, cx)
         {
             self.toggle_window(entry.window, cx);
         }
@@ -279,7 +283,7 @@ impl Shell {
             bag.helps()
         });
         self.deck_view.update(cx, |d, _| d.set_helps(helps));
-        if self.window.is_some_and(|window| !self.offers(window)) {
+        if self.window.is_some_and(|window| !self.offers(window, cx)) {
             self.close_window(cx);
         }
         self.chat_view.update(cx, |chat, cx| {
@@ -290,8 +294,8 @@ impl Shell {
     }
 
     /// Whether a window makes sense on this screen.
-    fn can_open(&self, window: Window) -> bool {
-        if !self.offers(window) {
+    fn can_open(&self, window: Window, cx: &gpui::App) -> bool {
+        if !self.offers(window, cx) {
             return false;
         }
         match self.screen {

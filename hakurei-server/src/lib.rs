@@ -29,6 +29,7 @@ pub mod lobby;
 pub mod locations;
 pub mod obs;
 pub mod overworld;
+pub mod safety;
 pub mod sheet;
 pub mod social;
 pub mod story;

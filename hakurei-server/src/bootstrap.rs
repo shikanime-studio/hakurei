@@ -28,6 +28,7 @@ use crate::guilds::GuildStore;
 use crate::lobby::LobbyServiceImpl;
 use crate::locations::LocationStore;
 use crate::overworld::OverworldServiceImpl;
+use crate::safety::{BlockStore, ReportStore};
 use crate::sheet::SheetStore;
 use crate::social::{Patience, Post, SocialServiceImpl};
 use crate::story::{StoryServiceImpl, StoryStore};
@@ -55,6 +56,8 @@ pub struct ServerState {
     pub locations: LocationStore,
     pub groups: GroupStore,
     pub friends: FriendStore,
+    pub blocks: BlockStore,
+    pub reports: ReportStore,
     pub guilds: GuildStore,
     pub bags: BagStore,
     pub trades: TradeStore,
@@ -123,6 +126,8 @@ impl ServerState {
             locations,
             groups: GroupStore::new(pool.clone()),
             friends: FriendStore::new(pool.clone()),
+            blocks: BlockStore::new(pool.clone()),
+            reports: ReportStore::new(pool.clone()),
             guilds: GuildStore::new(pool.clone()),
             bags: BagStore::new(pool.clone()),
             trades: TradeStore::new(pool.clone()),
@@ -183,6 +188,9 @@ impl ServerState {
             sheets: self.sheets.clone(),
             groups: self.groups.clone(),
             friends: self.friends.clone(),
+            blocks: self.blocks.clone(),
+            reports: self.reports.clone(),
+            trades: self.trades.clone(),
             guilds: self.guilds.clone(),
             battles: self.battles.clone(),
             post: self.post.clone(),

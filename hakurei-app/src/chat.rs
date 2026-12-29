@@ -14,6 +14,7 @@ use hakurei_client::world::social_event::Event;
 use hakurei_client::world::{ChatMessage, Nearby, Player, ToGroup, ToGuild};
 use tokio::sync::mpsc;
 
+use crate::player_menu::Picked;
 use crate::social_link::{SocialCommand, SocialUpdate};
 use crate::text_input::{InputEvent, TextInput};
 use crate::theme;
@@ -31,12 +32,17 @@ const HELP: &str = "Type to talk to everyone near. /w Name text whispers to one 
                     /g Text talks to your group. /invite Name asks a player to join it. \
                     /leave leaves it. /gu Text talks to your guild. /friend Name asks to be friends. /name NewName changes your name.";
 
-/// One entry of the log. A click on the name starts a whisper.
+/// Most messages of a player that go along with a report.
+const HEARD: usize = 10;
+
+/// One entry of the log. A click on the name opens the player's menu.
 struct Entry {
     text: SharedString,
     color: u32,
-    /// Where in the text the other player's name is, and the name.
-    name: Option<(Range<usize>, String)>,
+    /// Where in the text the other player's name is, and who they are.
+    name: Option<(Range<usize>, Player)>,
+    /// What the other player said, if it was them.
+    said: Option<String>,
 }
 
 impl Entry {
@@ -45,6 +51,7 @@ impl Entry {
             text: text.into(),
             color: theme::MUTED,
             name: None,
+            said: None,
         }
     }
 
@@ -52,18 +59,20 @@ impl Entry {
         let from = message.from.unwrap_or_default();
         let mine = me == Some(from.number);
         let other = !mine || message.whisper_to.is_some();
-        let (lead, name, color) = match message.whisper_to {
-            Some(to) if mine => ("To ", to.name, WHISPER),
-            Some(_) => ("From ", from.name, WHISPER),
-            None if message.to_group => ("Group, ", from.name, GROUP),
-            None if message.to_guild => ("Guild, ", from.name, GUILD),
-            None => ("", from.name, theme::TEXT),
+        let (lead, who, color) = match message.whisper_to {
+            Some(to) if mine => ("To ", to, WHISPER),
+            Some(_) => ("From ", from, WHISPER),
+            None if message.to_group => ("Group, ", from, GROUP),
+            None if message.to_guild => ("Guild, ", from, GUILD),
+            None => ("", from, theme::TEXT),
         };
+        let name = &who.name;
         let at = lead.len()..lead.len() + name.len();
         Self {
             text: format!("{lead}{name}: {}", message.text).into(),
             color,
-            name: other.then_some((at, name)),
+            name: other.then_some((at, who)),
+            said: (!mine).then_some(message.text),
         }
     }
 }
@@ -128,6 +137,7 @@ pub struct Chat {
     /// Whether a battle needs most of the screen.
     small: bool,
     commands: mpsc::UnboundedSender<SocialCommand>,
+    picked: mpsc::UnboundedSender<Picked>,
     _input_events: Subscription,
 }
 
@@ -138,7 +148,11 @@ impl Focusable for Chat {
 }
 
 impl Chat {
-    pub fn new(commands: mpsc::UnboundedSender<SocialCommand>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        commands: mpsc::UnboundedSender<SocialCommand>,
+        picked: mpsc::UnboundedSender<Picked>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let input = cx.new(|cx| TextInput::new("Press Enter to talk", LONGEST_COMMAND, cx));
         let events = cx.subscribe(&input, |chat, _, InputEvent::Submitted, cx| {
             chat.submit(cx);
@@ -150,8 +164,21 @@ impl Chat {
             me: None,
             small: false,
             commands,
+            picked,
             _input_events: events,
         }
+    }
+
+    /// The last messages from a player, the oldest first.
+    pub fn heard_from(&self, number: u64) -> Vec<String> {
+        let theirs = |entry: &Entry| {
+            let (_, who) = entry.name.as_ref()?;
+            entry.said.clone().filter(|_| who.number == number)
+        };
+        let mut heard: Vec<_> = self.log.iter().rev().filter_map(theirs).collect();
+        heard.truncate(HEARD);
+        heard.reverse();
+        heard
     }
 
     pub fn set_small(&mut self, small: bool) {
@@ -208,6 +235,11 @@ impl Chat {
             }
             SocialUpdate::AskedTrade(name) => {
                 self.add(Entry::note(format!("You asked {name} to trade.")));
+            }
+            SocialUpdate::Reported(name) => {
+                self.add(Entry::note(format!(
+                    "Thank you. Your report about {name} has arrived."
+                )));
             }
             // For their panels.
             SocialUpdate::Group(_)
@@ -286,10 +318,10 @@ impl Chat {
         cx.notify();
     }
 
-    fn entry(&self, index: usize, entry: &Entry, cx: &mut Context<Self>) -> impl IntoElement {
+    fn entry(&self, index: usize, entry: &Entry) -> impl IntoElement {
         let text = StyledText::new(entry.text.clone());
         let row = div().text_color(rgb(entry.color));
-        let Some((at, name)) = entry.name.clone() else {
+        let Some((at, who)) = entry.name.clone() else {
             return row.child(text);
         };
         let bold = HighlightStyle {
@@ -297,14 +329,20 @@ impl Chat {
             font_weight: Some(FontWeight::BOLD),
             ..Default::default()
         };
-        let chat = cx.entity();
+        let picked = self.picked.clone();
         row.child(
             InteractiveText::new(
                 ("chat-entry", index),
                 text.with_highlights([(at.clone(), bold)]),
             )
-            .on_click(vec![at], move |_, window, cx| {
-                chat.update(cx, |chat, cx| chat.whisper_to(&name, window, cx));
+            .on_click(vec![at], move |_, window, _| {
+                let _ = picked.send(Picked {
+                    number: who.number,
+                    name: who.name.clone().into(),
+                    cell: None,
+                    here: true,
+                    at: window.mouse_position(),
+                });
             }),
         )
     }
@@ -322,7 +360,7 @@ impl Render for Chat {
             .log
             .iter()
             .enumerate()
-            .map(|(index, entry)| self.entry(index, entry, cx).into_any_element())
+            .map(|(index, entry)| self.entry(index, entry).into_any_element())
             .collect();
         div()
             .id("chat")
