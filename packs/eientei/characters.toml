@@ -1,0 +1,238 @@
+# Who fights in the duels of this pack. The card names are our own.
+#
+# A hand must cost more AP than a turn has, so that nobody casts all of it at once.
+
+# --- Cards --------------------------------------------------------------------
+# `area` is "single", "cross", { radius = n } or { beam = n }. `rest` is how many
+# of their own turns somebody waits before the next cast; 0 if left out. A
+# `declared` card marks its cells, and goes off when the next turn begins.
+
+[[card]]
+name = "Same Fight Again"
+cost = 3
+range = 3
+effect = { damage = 10 }
+
+[[card]]
+name = "Smoulder"
+cost = 3
+range = 4
+area = { radius = 1 }
+effect = { glyph = { damage = 3, duration = 2 } }
+rest = 2
+
+[[card]]
+name = "Elbow of Flame"
+cost = 4
+range = 1
+area = "cross"
+effect = { damage = 14 }
+rest = 1
+
+[[card]]
+name = "Up From the Ashes"
+cost = 4
+range = 4
+area = { radius = 2 }
+effect = { damage = 18 }
+rest = 3
+declared = true
+
+[[card]]
+name = "Long-Eared Shot"
+cost = 3
+range = 6
+effect = { damage = 8 }
+
+[[card]]
+name = "Red Corridor"
+cost = 4
+range = 6
+area = { beam = 8 }
+effect = { damage = 11 }
+rest = 1
+
+[[card]]
+name = "Look At Me"
+cost = 4
+range = 4
+effect = "freeze"
+rest = 3
+
+[[card]]
+name = "Lucky Kick"
+cost = 3
+range = 1
+effect = { damage = 11 }
+
+[[card]]
+name = "Dug It Earlier"
+cost = 3
+range = 5
+area = { radius = 1 }
+effect = { glyph = { damage = 5, duration = 3 } }
+rest = 2
+
+[[card]]
+name = "This Way, Please"
+cost = 3
+range = 4
+effect = { pull = 2 }
+rest = 2
+
+[[card]]
+name = "A Small Favour"
+cost = 3
+range = 5
+effect = { damage = 7 }
+
+[[card]]
+name = "Five Polite Refusals"
+cost = 5
+range = 6
+area = { radius = 1 }
+effect = { damage = 13 }
+rest = 3
+declared = true
+
+[[card]]
+name = "Stay a Little"
+cost = 4
+range = 4
+effect = "freeze"
+rest = 3
+
+[[card]]
+name = "The Moon Holds Still"
+cost = 4
+range = 6
+area = { radius = 2 }
+effect = { damage = 15 }
+rest = 3
+declared = true
+
+[[card]]
+name = "One More Round"
+cost = 4
+range = 4
+effect = { drain = 4 }
+rest = 1
+
+[[card]]
+name = "The Longest Evening"
+cost = 4
+range = 7
+area = { radius = 3 }
+effect = { damage = 18 }
+rest = 3
+declared = true
+
+[[card]]
+name = "Not Yet"
+cost = 3
+range = 4
+effect = { damage = 9 }
+
+[[card]]
+name = "Measured Dose"
+cost = 3
+range = 5
+effect = { damage = 6 }
+
+[[card]]
+name = "Bitter Tincture"
+cost = 4
+range = 4
+effect = { drain = 3 }
+rest = 1
+
+[[card]]
+name = "Paper Arrow"
+cost = 5
+range = 6
+area = { beam = 8 }
+effect = { damage = 9 }
+rest = 1
+
+# --- Characters ---------------------------------------------------------------
+# `class` is saved with battles and sent to players, so it never changes and is
+# never used again. `bullet` and `color` are what their cards look like. A phase
+# replaces the hand once their HP is down to that percentage. `counter` answers
+# the loss of `after` HP in one round, from level 3 on.
+
+# Walks in and sets the ground on fire. At half of her HP she gets up again,
+# brighter.
+[[character]]
+class = 12
+name = "Mokou"
+figure = "mokou"
+bullet = "flame"
+color = "#f0562a"
+ap = 8
+mp = 5
+hand = ["Same Fight Again", "Smoulder", "Elbow of Flame"]
+phases = [
+  { hp = 50, hand = [
+    "Up From the Ashes",
+    "Same Fight Again",
+    "Smoulder",
+  ] },
+]
+counter = { name = "Ashes Stand Up Angry", after = 45, radius = 2, damage = 28 }
+
+# Keeps her distance and makes the shot harder to dodge.
+[[character]]
+class = 13
+name = "Reisen"
+figure = "reisen"
+bullet = "round"
+color = "#d23a5c"
+ap = 7
+mp = 4
+hand = ["Long-Eared Shot", "Red Corridor", "Look At Me"]
+counter = { name = "Don't Look Now", after = 40, radius = 2, damage = 34 }
+
+# Digs holes, then drags people into them.
+[[character]]
+class = 14
+name = "Tewi"
+figure = "tewi"
+bullet = "clover"
+color = "#6fb84a"
+ap = 7
+mp = 6
+hand = ["Lucky Kick", "Dug It Earlier", "This Way, Please"]
+
+# Stays seated and lets the evening do the work.
+[[character]]
+class = 15
+name = "Kaguya"
+figure = "kaguya"
+bullet = "jewel"
+color = "#c98ae0"
+ap = 8
+mp = 3
+hand = ["A Small Favour", "Five Polite Refusals", "Stay a Little"]
+phases = [
+  { hp = 50, hand = [
+    "The Moon Holds Still",
+    "One More Round",
+    "A Small Favour",
+  ] },
+  { hp = 25, hand = [
+    "The Longest Evening",
+    "Not Yet",
+  ] },
+]
+counter = { name = "A Sixth Request", after = 45, radius = 3, damage = 34 }
+
+# Never wastes a movement.
+[[character]]
+class = 16
+name = "Eirin"
+figure = "eirin"
+bullet = "arrow"
+color = "#5a7fd8"
+ap = 7
+mp = 4
+hand = ["Measured Dose", "Bitter Tincture", "Paper Arrow"]

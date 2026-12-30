@@ -228,8 +228,15 @@
               )
             }:''${LD_LIBRARY_PATH:-}"
             export HAKUREI_CONTENT="${./hakurei-app/assets/content}"
+            export HAKUREI_PACKS="${./packs}"
             exec ${hakurei-app}/bin/hakurei-app "$@"
           '';
+
+          # What the server needs of the content packs: all but the pictures.
+          packs = lib.fileset.toSource {
+            root = ./packs;
+            fileset = lib.fileset.fileFilter (file: !file.hasExt "png") ./packs;
+          };
 
           # Distroless-style OCI image derived from the server's Nix
           # closure: no Dockerfile, no dependency redeclaration. Runs
@@ -257,7 +264,10 @@
                 "--addr"
                 "0.0.0.0:50051"
               ];
-              Env = [ "SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt" ];
+              Env = [
+                "SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
+                "HAKUREI_PACKS=${packs}"
+              ];
               ExposedPorts = {
                 "50051/tcp" = { };
               };

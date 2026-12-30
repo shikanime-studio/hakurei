@@ -314,6 +314,32 @@ async fn a_game_that_can_not_start_says_so() {
     assert!(failed.contains("stopped as soon as it started"), "{failed}");
 }
 
+/// A file that is still open for writing can not be started yet.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_game_that_is_still_being_written_starts_a_moment_later() {
+    use std::os::unix::fs::PermissionsExt;
+    let path = folder("busy").join("game");
+    std::fs::write(&path, "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let writing = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+    let mut game = std::process::Command::new(&path);
+    let busy = game.spawn().unwrap_err();
+    assert_eq!(busy.kind(), std::io::ErrorKind::ExecutableFileBusy);
+    let done = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        drop(writing);
+    });
+    assert!(
+        crate::install::start(&mut game)
+            .unwrap()
+            .wait()
+            .unwrap()
+            .success()
+    );
+    done.join().unwrap();
+}
+
 #[tokio::test]
 async fn only_the_pictures_that_changed_are_downloaded() {
     let folder = folder("content");

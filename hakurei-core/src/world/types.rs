@@ -163,6 +163,9 @@ pub struct Entity {
     /// What this entity does when it is hurt too much in one round.
     #[serde(default)]
     pub counter: Option<Counter>,
+    /// What decides more about this entity's turns than its cards do.
+    #[serde(default)]
+    pub script: Option<crate::world::script::Script>,
     /// HP lost to enemy cards since this entity's last turn started.
     #[serde(default)]
     pub round_damage: u32,

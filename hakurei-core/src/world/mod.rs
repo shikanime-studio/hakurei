@@ -8,12 +8,14 @@
 //! - `grid` — isometric grid coords, Chebyshev/Manhattan range, AoE shapes
 //! - `character` — spellcard, character, faction data layer (#5)
 //! - `ai` — deterministic enemy AI policy
+//! - `script` — what the scripts of content packs may order
 //! - `sim` — the `step` function and turn engine (#2, #3)
 
 pub mod ai;
 pub mod character;
 pub mod grid;
 pub mod scenario;
+pub mod script;
 pub mod sim;
 pub mod types;
 

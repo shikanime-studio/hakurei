@@ -4,6 +4,8 @@
 
 use hakurei_core::world::grid::{Coord, chebyshev};
 
+use crate::catalog::catalog;
+
 /// Role a region plays in the open world.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ZoneRole {
@@ -44,7 +46,7 @@ pub enum Terrain {
 }
 
 impl Terrain {
-    fn from_symbol(symbol: u8) -> Option<Self> {
+    pub(crate) fn from_symbol(symbol: u8) -> Option<Self> {
         Some(match symbol {
             b'.' => Self::Grass,
             b'"' => Self::Flowers,
@@ -77,6 +79,7 @@ pub enum PlaceKind {
 }
 
 /// A named spot in a zone.
+#[derive(Clone, Copy)]
 pub struct Place {
     /// Unique in the whole world, not only in its zone.
     pub id: &'static str,
@@ -97,6 +100,7 @@ pub struct Road {
 
 /// One region of Gensokyo. The land around its ground belongs to it too, up to
 /// where another region is nearer.
+#[derive(Clone)]
 pub struct Zone {
     pub id: &'static str,
     pub name: &'static str,
@@ -157,14 +161,19 @@ pub const ZONE_SHRINE: &str = "hakurei_shrine";
 /// Where in the shrine that is: on the path behind the torii.
 pub const SHRINE_CELL: Coord = Coord { x: 142, y: 76 };
 
+/// Every zone, with what the packs put there.
+pub fn zones() -> &'static [Zone] {
+    &catalog().zones
+}
+
 /// Look up a zone by id.
 pub fn find_zone(id: &str) -> Option<&'static Zone> {
-    ZONES.iter().find(|z| z.id == id)
+    zones().iter().find(|z| z.id == id)
 }
 
 /// Look up a place, and the zone it is in, by the id of the place.
 pub fn find_place(id: &str) -> Option<(&'static Zone, &'static Place)> {
-    ZONES
+    zones()
         .iter()
         .find_map(|z| Some((z, z.places.iter().find(|p| p.id == id)?)))
 }
@@ -172,22 +181,23 @@ pub fn find_place(id: &str) -> Option<(&'static Zone, &'static Place)> {
 /// Where a scenario is fought: its encounter on the map, or else the place of
 /// the story step that it decides.
 pub fn fight_place(scenario: &str) -> Option<(&'static Zone, &'static Place)> {
-    let encounter = ZONES
+    let encounter = zones()
         .iter()
         .flat_map(|zone| zone.places.iter().map(move |place| (zone, place)))
         .find(|(_, place)| {
             matches!(place.kind, PlaceKind::Encounter { scenario: s } if s == scenario)
         });
     encounter.or_else(|| {
-        crate::STEPS
+        crate::steps()
             .iter()
             .find(|step| matches!(step.objective, crate::Objective::Win(s) if s == scenario))
             .map(|step| step.at())
     })
 }
 
-/// Every zone (`lore.md` §2). Descriptions are original writing.
-pub const ZONES: &[Zone] = &[
+/// Every zone (`lore.md` §2), as it is without packs. Descriptions are original
+/// writing.
+pub(crate) const ZONES: &[Zone] = &[
     Zone {
         id: "hakurei_shrine",
         name: "Hakurei Shrine",
@@ -588,12 +598,12 @@ pub const ZONES: &[Zone] = &[
             "B......,.B....B..B",
             ",,,,,,,,......o..B",
             "B..B...,.........B",
-            "B......,...o...B.B",
+            "B......,.......B.B",
             "BB..B..,,,,...BBBB",
-            "B......B..,.=====B",
-            "BB.B......,o=###=B",
-            "BBB..B..B....###oB",
-            "BBBBBBBBBBBBB##BBB",
+            "B......B..,......B",
+            "BB.B......,..B...B",
+            "BBB..B..B....B...B",
+            "BBBBBBBBBBBBBBBBBB",
         ],
         places: &[
             Place {
@@ -611,27 +621,6 @@ pub const ZONES: &[Zone] = &[
                     scenario: "bamboo_forest",
                 },
                 about: "A hunting party from the mansion got lost in here, and it is in a bad mood.",
-            },
-            Place {
-                id: "eientei_gate",
-                name: "Reisen Udongein Inaba",
-                pos: (11, 8),
-                kind: PlaceKind::Person,
-                about: "The gate of Eientei. Its guard has long ears and has already heard you.",
-            },
-            Place {
-                id: "eientei_clinic",
-                name: "Eirin Yagokoro",
-                pos: (11, 11),
-                kind: PlaceKind::Person,
-                about: "The pharmacist of Eientei has a bottle for everything, and a look for people who ask what is in it.",
-            },
-            Place {
-                id: "eientei_moon",
-                name: "Kaguya Houraisan",
-                pos: (16, 12),
-                kind: PlaceKind::Person,
-                about: "The princess of Eientei watches the moon from her veranda. She is in no hurry, and never has been.",
             },
         ],
     },
@@ -802,7 +791,7 @@ mod tests {
 
     #[test]
     fn grounds_are_complete() {
-        for zone in ZONES {
+        for zone in zones() {
             let (width, height) = zone.size();
             for y in 0..height {
                 assert_eq!(zone.ground[y as usize].len() as i32, width, "{}", zone.id);
@@ -822,7 +811,7 @@ mod tests {
 
     #[test]
     fn a_player_is_at_one_place_at_most() {
-        for zone in ZONES {
+        for zone in zones() {
             for (i, a) in zone.places.iter().enumerate() {
                 for b in &zone.places[i + 1..] {
                     assert!(
@@ -838,7 +827,7 @@ mod tests {
 
     #[test]
     fn roads_lead_both_ways() {
-        for zone in ZONES {
+        for zone in zones() {
             for road in zone.roads {
                 let gate = zone.ground_at(zone.cell(road.gate));
                 assert!(
@@ -855,7 +844,11 @@ mod tests {
 
     #[test]
     fn places_have_unique_ids() {
-        let ids: Vec<_> = ZONES.iter().flat_map(|z| z.places).map(|p| p.id).collect();
+        let ids: Vec<_> = zones()
+            .iter()
+            .flat_map(|z| z.places)
+            .map(|p| p.id)
+            .collect();
         assert_eq!(ids.iter().collect::<HashSet<_>>().len(), ids.len());
         let (zone, place) = find_place("mansion_gate").unwrap();
         assert_eq!(
@@ -866,7 +859,7 @@ mod tests {
 
     #[test]
     fn encounters_name_a_scenario_with_a_story() {
-        for zone in ZONES {
+        for zone in zones() {
             for place in zone.places {
                 let PlaceKind::Encounter { scenario } = place.kind else {
                     continue;

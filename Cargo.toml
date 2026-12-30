@@ -12,7 +12,10 @@ members = [
   "hakurei-login",
   "hakurei-playtest",
   "hakurei-proto",
+  "hakurei-script",
+  "hakurei-script-host",
   "hakurei-server",
+  "pack-scripts/*/*",
 ]
 resolver = "3"
 
@@ -48,4 +51,6 @@ hakurei-core = { path = "hakurei-core" }
 hakurei-gameserver = { path = "hakurei-gameserver" }
 hakurei-login = { path = "hakurei-login" }
 hakurei-proto = { path = "hakurei-proto" }
+hakurei-script = { path = "hakurei-script" }
+hakurei-script-host = { path = "hakurei-script-host" }
 hakurei-server = { path = "hakurei-server" }

@@ -35,7 +35,8 @@ once.
 launcher downloads the files whose hash changed and deletes those that are gone.
 A picture that is missing is not drawn, and the game goes on.
 
-**Story, zones, cards and rules stay in the program.** They are less than 0.2
+**Story, zones, cards and rules stay in the program.** (Changed by ADR-0020: a
+content pack brings its own.) They are less than 0.2
 MB, and the server must have the same version of them. Only their text could be
 split off without that problem.
 

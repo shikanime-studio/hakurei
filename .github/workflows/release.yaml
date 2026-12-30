@@ -116,6 +116,7 @@ jobs:
         run: |
           docker buildx build --push --platform linux/amd64,linux/arm64 \
             --build-arg PROGRAMS="$PROGRAMS" \
+            --build-context packs=packs \
             --tag "$IMAGE:latest" --tag "$IMAGE:$GITHUB_SHA" \
             --file hakurei-downloads/Dockerfile hakurei-app/assets
   release:

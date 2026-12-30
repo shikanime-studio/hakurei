@@ -110,7 +110,8 @@ pub fn apply_enemy_scaling(w: &mut World, level: u32, steps: u32, scenario: &str
         }
         ease(&mut foe.max_hp);
         foe.hp = foe.max_hp;
-        for card in &mut foe.spellcard_set {
+        let scripted = foe.script.iter_mut().flat_map(|s| &mut s.cards);
+        for card in foe.spellcard_set.iter_mut().chain(scripted) {
             ease_card(card, ease);
         }
     }
@@ -142,6 +143,7 @@ const GUARD_HP_PCT: u32 = 70;
 /// post-scaling boss max HP (#141), so it must be the LAST word on boss HP.
 pub fn apply_enemy_tier_scaling(w: &mut World, tier: u32, scenario: &str) {
     crate::equip_content_classes(w);
+    crate::attach_scripts(w, scenario);
     // Endgame composition pressure (#368/#364): bamboo's ambush fairy joins
     // the boss pair at the top rung — the grove demands split attention.
     // Authored lower-rung fields are untouched (the intro stays winnable).
@@ -291,8 +293,11 @@ pub fn apply_enemy_tier_scaling(w: &mut World, tier: u32, scenario: &str) {
     let opening = w
         .entities
         .values_mut()
-        .filter(|e| !is_player_team(e.faction))
-        .flat_map(|e| &mut e.spellcard_set);
+        .filter(|e| !is_player_team(e.faction));
+    let opening = opening.flat_map(|e| {
+        let scripted = e.script.iter_mut().flat_map(|s| &mut s.cards);
+        e.spellcard_set.iter_mut().chain(scripted)
+    });
     let phases = w.boss_phases.values_mut().flat_map(|b| &mut b.cards);
     for card in opening.chain(phases.flatten()).filter(|c| c.declared) {
         if let SpellEffect::Damage(damage) = &mut card.effect {

@@ -5,10 +5,10 @@
 //! unlocks the successor. The chapters visit the places of the games and tell
 //! an incident of our own there: `story` holds its steps.
 
-use hakurei_core::world::types::BossPhases;
+use crate::catalog::catalog;
 
 /// One campaign chapter.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Chapter {
     /// Stable id ("ch1_th06").
     pub id: &'static str,
@@ -20,14 +20,10 @@ pub struct Chapter {
     pub zone_path: &'static [&'static str],
     /// Scenario name for the boss duel (must exist in the registry).
     pub boss_encounter: &'static str,
-    /// Phase data for the boss entity inside `boss_encounter`, if any.
-    pub boss_phases: Option<BossPhases>,
-    /// Chapter unlocked by completing this one (None = finale).
-    pub unlocks: Option<&'static str>,
 }
 
-/// The full arc, TH01 spine → TH15 raid (world-map.md overlay).
-pub const CHAPTERS: &[Chapter] = &[
+/// The chapters that this crate tells.
+pub(crate) const CHAPTERS: &[Chapter] = &[
     Chapter {
         id: "ch1_th06",
         title: "The Nameless Cards",
@@ -39,11 +35,6 @@ pub const CHAPTERS: &[Chapter] = &[
             "scarlet_devil_mansion",
         ],
         boss_encounter: "scarlet_devil_mansion",
-        // Remilia's escalation: Fate Steal opener → Needle pressure →
-        // Vampire Bite close. Thresholds on her 220 HP. Data lives in
-        // boss_attachments (#94/#127); attached to the duel world at build.
-        boss_phases: None,
-        unlocks: Some("ch2_th07"),
     },
     Chapter {
         id: "ch2_th07",
@@ -56,28 +47,17 @@ pub const CHAPTERS: &[Chapter] = &[
             "netherworld",
         ],
         boss_encounter: "netherworld_boss",
-        boss_phases: None,
-        unlocks: Some("ch3_th08"),
-    },
-    Chapter {
-        id: "ch3_th08",
-        title: "The Night Without an End",
-        game: "TH08",
-        zone_path: &[
-            "hakurei_shrine",
-            "human_village",
-            "scarlet_devil_mansion",
-            "bamboo_forest",
-        ],
-        boss_encounter: "eientei_moon",
-        boss_phases: None,
-        unlocks: None,
     },
 ];
 
+/// The full arc in order, with the chapters of the packs.
+pub fn chapters() -> &'static [Chapter] {
+    &catalog().chapters
+}
+
 /// Lookup by stable id.
 pub fn find_chapter(id: &str) -> Option<&'static Chapter> {
-    CHAPTERS.iter().find(|c| c.id == id)
+    chapters().iter().find(|c| c.id == id)
 }
 
 /// Progress state for one subject: the set of completed chapter ids.
@@ -91,8 +71,8 @@ pub type Progress<'a> = &'a [&'a str];
 /// the array order).
 pub fn available_chapters(done: Progress) -> Vec<&'static Chapter> {
     let mut avail = Vec::new();
-    for (idx, ch) in CHAPTERS.iter().enumerate() {
-        let unlocked = idx == 0 || done.contains(&CHAPTERS[idx - 1].id);
+    for (idx, ch) in chapters().iter().enumerate() {
+        let unlocked = idx == 0 || done.contains(&chapters()[idx - 1].id);
         if unlocked {
             avail.push(ch.id);
         }
@@ -106,13 +86,14 @@ pub fn complete<'a>(done: &mut Vec<&'a str>, id: &str) -> Option<&'static str> {
         return None;
     }
     done.push(leak_id(id));
-    find_chapter(id).and_then(|c| c.unlocks)
+    let next = chapters().iter().position(|c| c.id == id)? + 1;
+    chapters().get(next).map(|c| c.id)
 }
 
-/// The static strs in CHAPTERS outlive any caller; map an arbitrary &str id
+/// The static strs in chapters() outlive any caller; map an arbitrary &str id
 /// back to its canonical 'static copy so Progress stays lifetime-free.
 fn leak_id(id: &str) -> &'static str {
-    CHAPTERS
+    chapters()
         .iter()
         .map(|c| c.id)
         .find(|cid| *cid == id)
@@ -162,7 +143,7 @@ mod tests {
 
     #[test]
     fn zone_paths_and_bosses_resolve() {
-        for c in CHAPTERS {
+        for c in chapters() {
             assert!(!c.zone_path.is_empty(), "{} empty path", c.id);
             if crate::scenarios::all_scenarios()
                 .iter()

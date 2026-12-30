@@ -42,6 +42,8 @@ DATABASE_URL=postgres://user:pass@localhost:5432/hakurei \
 - `FLAGD_OFFLINE_FLAG_SOURCE_PATH` — a file of feature flags, such as
   `manifests/base/flags.json`. The server follows changes to it
   ([feature-flags.md](feature-flags.md)). Omit it to have every feature on.
+- `HAKUREI_PACKS` — a folder with [content packs](content-packs.md) (default: the
+  one in this repository). The client reads it too.
 
 **Run several servers together (ADR-0011):**
 
@@ -111,6 +113,7 @@ cp target/release/hakurei-app release/linux-x86_64/game
 cp target/release/hakurei release/linux-x86_64/launcher
 cp hakurei-launcher/installer/install.sh release/linux-x86_64/installer
 cp -r hakurei-app/assets/content release/content
+cp -r packs release/content/packs
 echo dev >release/version
 cargo run -p hakurei-downloads -- --release release
 

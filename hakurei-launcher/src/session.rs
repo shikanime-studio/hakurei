@@ -68,9 +68,8 @@ fn restart(launcher: &Launcher) -> Result<(), String> {
     if std::env::var_os(RESTARTED).is_some() {
         return Err("The launcher could not update itself.".into());
     }
-    std::process::Command::new(launcher.home.launcher())
-        .env(RESTARTED, "1")
-        .spawn()
+    let mut next = std::process::Command::new(launcher.home.launcher());
+    crate::install::start(next.env(RESTARTED, "1"))
         .map(drop)
         .map_err(|e| format!("The new launcher does not start ({e})."))
 }

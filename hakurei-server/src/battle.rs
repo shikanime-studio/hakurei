@@ -551,6 +551,7 @@ mod tests {
         let losses = |n| NewDuel {
             losses: [("skirmish".to_string(), n)].into(),
             counters: true,
+            scripts: true,
         };
         let mut battle = skirmish();
         battle.restart(&losses(3));
