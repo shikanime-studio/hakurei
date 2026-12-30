@@ -1,8 +1,9 @@
 # Story
 
-The story is one ordered list of steps in `hakurei-content/src/story.rs`. This
-page says what it is about and which rules it follows. The text itself lives in
-the code only.
+The story is one ordered list of steps. Chapters 1 and 2 are in
+`hakurei-content/src/story.rs`, and chapter 3 in the content pack
+`packs/eientei` ([content-packs.md](../content-packs.md)). This page says what it
+is about and which rules it follows, and leaves the text to those files.
 
 ## Premise
 
@@ -71,8 +72,8 @@ That win counts for XP and not for the story, and neither does a win against the
 same opponents somewhere else.
 
 The server saves the id of the last finished step in the `story` table. **Never
-rename a step that has shipped**: its players would start again. Add new steps
-at the end.
+rename a step that has shipped**: the server would not know where its players
+are, and their story would rest until the id is back. Add new steps at the end.
 
 ## Duels made for the story
 
@@ -84,6 +85,10 @@ at the end.
 | `bamboo_fire`       | Mokou (two hands)            | 66 of 72                 |
 | `eientei_gate`      | Reisen and Tewi              | 62 of 72                 |
 | `eientei_moon`      | Kaguya (three hands), Eirin  | 48 of 72                 |
+
+Kaguya also follows a script: from her eighth turn on, every second turn, she
+declares a card that marks more cells each time. Only slow duels see it, and the
+gate above plays without it.
 
 These are the four play styles at three levels, with six seeds each, of
 `hakurei-core/tests/leveled_balance.rs`.

@@ -95,9 +95,25 @@ impl Home {
                 .env("SSO_CLIENT_ID", &at.client_id)
                 .env("SSO_SCOPES", &at.scope);
         }
-        game.spawn()
-            .map_err(|e| format!("The game does not start ({e})."))
+        start(&mut game).map_err(|e| format!("The game does not start ({e})."))
     }
+}
+
+/// Start a program that may have been written a moment ago.
+///
+/// Another process started during the download holds the file open until it
+/// runs its own program, and Linux refuses to start a file that is still open
+/// for writing. That takes milliseconds, so wait for it instead of giving up.
+pub fn start(program: &mut Command) -> std::io::Result<Child> {
+    for _ in 0..40 {
+        match program.spawn() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            started => return started,
+        }
+    }
+    program.spawn()
 }
 
 /// The hash of a file, or `None` where there is none.

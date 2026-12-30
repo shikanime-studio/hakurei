@@ -114,6 +114,11 @@ fn forward<T: 'static>(
 }
 
 fn main() {
+    // A game with a broken pack is still a game, but its server may refuse it.
+    if let Err(e) = hakurei_content::load() {
+        eprintln!("content packs: {e}");
+        hakurei_content::load_without_packs();
+    }
     // #207 box 5: `HAKUREI_SERVER` still overrides, but an env-free launch
     // reuses the address persisted by the previous launch (see
     // config::startup).
@@ -225,6 +230,7 @@ fn main() {
             picked: None,
             sure_block: false,
             off: Vec::new(),
+            other_content: false,
             company: shell::Company::Own,
             social_tx,
             auth_view,

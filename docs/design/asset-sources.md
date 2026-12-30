@@ -9,9 +9,10 @@ only), so the repo vendors only openly licensed assets and original drawings.
 Everything is original or openly licensed. Nothing comes from the games, their
 music, or other fan artists.
 
-- `hakurei-app/assets/content/people/*.png` and `portraits/*.png`: original pictures of
-  the characters (characters © ZUN / Team Shanghai Alice, used under the fan-work
-  guidelines below). `hakurei-app/art/people.py` models and renders them.
+- `hakurei-app/assets/content/people/*.png` and `portraits/*.png`, also those in
+  `packs/*`: original pictures of the characters (characters © ZUN / Team
+  Shanghai Alice, used under the fan-work guidelines below).
+  `hakurei-app/art/people.py` models and renders them.
 - `hakurei-app/assets/content/plants/*.png`: original plants and rocks, made by
   `hakurei-app/art/plants.py`. Red is the material and green the tone, and the
   client gives them the colours of a region.
@@ -58,7 +59,9 @@ picture reaches players without a new game. `HAKUREI_CONTENT` is another folder.
 1. Draw it, or find a CC0 asset. `art-direction.md` describes the style.
 2. Record the source and license in this file before importing.
 3. For a person, add a function to `hakurei-app/art/people.py`, run it with their
-   name (it needs `numpy` and `pillow`). A class without a picture is drawn as a
+   name (it needs `numpy` and `pillow`). For somebody from a content pack, move the
+   pictures to `people` and `portraits` in the pack; from then on the script writes
+   them there. A class without a picture is drawn as a
    disc in its side's colour.
 4. For a plant, do the same with `plants.py` and `plants.rs`.
 5. For a building or a landmark, do the same with `buildings.py` and

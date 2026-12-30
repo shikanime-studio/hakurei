@@ -22,13 +22,16 @@ owner among them (ADR-0011). Clients connect to any server.
 
 ## 2. Crates
 
-Nine workspace members. Arrows point from a crate to what it depends on.
+The workspace members, without the scripts in `pack-scripts/`. Arrows point from a
+crate to what it depends on.
 
 ```mermaid
 flowchart BT
     CORE["hakurei-core<br/>rules, AI policy, progression"]
     PROTO["hakurei-proto<br/>world.proto and its generated types"]
-    CONTENT["hakurei-content<br/>scenarios, land, campaign, tier scaling"]
+    CONTENT["hakurei-content<br/>scenarios, land, campaign, reads packs/"]
+    SCRIPT["hakurei-script<br/>for authors of scripts"]
+    HOST["hakurei-script-host<br/>runs the scripts of packs"]
     SDK["hakurei-gameserver<br/>rooms, ownership, events, auth"]
     SERVER["hakurei-server<br/>gRPC services, battles, what is saved"]
     CLIENT["hakurei-client<br/>gRPC client helpers, no UI"]
@@ -42,6 +45,9 @@ flowchart BT
     CONTENT --> CORE
     SERVER --> CORE
     SERVER --> CONTENT
+    SERVER --> HOST
+    HOST --> CONTENT
+    HOST --> SCRIPT
     SERVER --> PROTO
     SERVER --> SDK
     CLIENT --> PROTO
@@ -58,10 +64,12 @@ flowchart BT
 | Crate              | Kind      | Depends on (runtime)  | Owns                                            |
 | ------------------ | --------- | --------------------- | ----------------------------------------------- |
 | `hakurei-core`     | library   | none in the workspace | `step`, `ai::decide`, XP rules                  |
-| `hakurei-content`  | library   | core                  | Scenarios, the land, story text, boss phases    |
+| `hakurei-content`  | library   | core                  | Scenarios, the land, story text, content packs  |
+| `hakurei-script`   | library   | none in the workspace | What a script sees and answers (ADR-0020)       |
+| `hakurei-script-host` | library | core, content, script | Runs WebAssembly scripts within limits        |
 | `hakurei-proto`    | library   | none in the workspace | The wire schema and the types generated from it |
 | `hakurei-gameserver` | library | none in the workspace | Room actors, ownership, events, OIDC, telemetry |
-| `hakurei-server`   | lib + bin | core, content, proto, gameserver | gRPC services, battles, players' tables |
+| `hakurei-server`   | lib + bin | core, content, script-host, proto, gameserver | gRPC services, battles, players' tables |
 | `hakurei-client`   | library   | proto                 | Connection helpers, `WorldProjection`           |
 | `hakurei-app`      | binary    | core, content, client, login | Screens, net thread                      |
 | `hakurei-login`    | library   | none in the workspace | OIDC sign-in, and the session in the keyring    |
@@ -70,7 +78,7 @@ flowchart BT
 | `hakurei-agent`    | lib + bin | client                | Policies (scripted, random, LLM), stdio gateway |
 | `hakurei-playtest` | lib + bin | agent                 | Campaign runs against spawned servers           |
 
-Four rules hold in the manifests today (ADR-0009, ADR-0015):
+Five rules hold in the manifests today (ADR-0009, ADR-0015):
 
 - `hakurei-core` depends on no other workspace crate at run time. It uses
   `hakurei-content` as a dev-dependency only, and has no async runtime.
@@ -78,6 +86,8 @@ Four rules hold in the manifests today (ADR-0009, ADR-0015):
   learn a rule of the game.
 - `hakurei-agent` never links the server or the core at run time, so it sees
   only what a player sees.
+- `hakurei-content` needs no pack: the base game stands without `packs/`
+  (ADR-0020).
 - The app uses `hakurei-core` for geometry and card data, not for simulation.
 
 ## 3. Simulation core

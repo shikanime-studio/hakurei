@@ -1,0 +1,32 @@
+# Eientei stands in the south of the Bamboo Forest of the Lost.
+
+# Laid over the ground of a zone. A space leaves the cell as it was; the other
+# signs are those of `Terrain` in hakurei-content/src/zones.rs, and `o` is a place.
+[[ground]]
+zone = "bamboo_forest"
+at = [10, 8]
+rows = [" o      ", "        ", "  =====B", ",o=###=B", "   ###oB", "   ##BBB"]
+
+[[place]]
+id = "eientei_gate"
+zone = "bamboo_forest"
+at = [11, 8]
+name = "Reisen Udongein Inaba"
+figure = "reisen"
+about = "The gate of Eientei. Its guard has long ears and has already heard you."
+
+[[place]]
+id = "eientei_clinic"
+zone = "bamboo_forest"
+at = [11, 11]
+name = "Eirin Yagokoro"
+figure = "eirin"
+about = "The pharmacist of Eientei has a bottle for everything, and a look for people who ask what is in it."
+
+[[place]]
+id = "eientei_moon"
+zone = "bamboo_forest"
+at = [16, 12]
+name = "Kaguya Houraisan"
+figure = "kaguya"
+about = "The princess of Eientei watches the moon from her veranda. She is in no hurry, and never has been."

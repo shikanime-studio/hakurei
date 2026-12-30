@@ -89,8 +89,8 @@ are pinned by commit, and Renovate bumps the pins.
 - **App** and **Test** are specific to Hakurei. App builds the client and its
   launcher on Windows, macOS and Linux, and packs them with the installers. Test
   runs `cargo test` against Postgres.
-- On `main` and tags, Release puts App's builds and `hakurei-app/assets/content`
-  on top of the download server's image, as
+- On `main` and tags, Release puts App's builds, `packs` and
+  `hakurei-app/assets/content` on top of the download server's image, as
   `ghcr.io/shikanime-studio/hakurei/hakurei-downloads`. It skips App while the
   sources of the client have not changed since a build (ADR-0018).
 

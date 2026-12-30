@@ -9,6 +9,7 @@ use hakurei_gameserver::serve::Gate;
 use hakurei_gameserver::transport::{
     DEFAULT_MAX_CONCURRENT, DEFAULT_RATE_PER_SEC, MESSAGE_SIZE_BOUNDS, TransportGuard,
 };
+use hakurei_script_host::Scripts;
 use sqlx::PgPool;
 use tokio::net::TcpListener;
 use tonic::service::Routes;
@@ -83,6 +84,9 @@ impl ServerState {
             ),
             Err(_) => DEFAULT_AI_PACE,
         };
+        let packs = hakurei_content::load().map_err(|e| format!("content packs: {e}"))?;
+        Scripts::new(packs)?;
+        tracing::info!(version = packs.version(), "content packs are ready");
         let pool = crate::db::connect().await?;
         let cluster = match (std::env::var("HAKUREI_NODE_URL"), &pool) {
             (Ok(url), Some(pool)) => Cluster::new(pool, &url)?,
@@ -106,7 +110,7 @@ impl ServerState {
     }
 
     /// Must run inside a Tokio runtime. Without a pool, nothing outlives the
-    /// process.
+    /// process. Panics if a content pack is wrong.
     pub fn with_features(
         pool: Option<PgPool>,
         ai_pace: Duration,
@@ -122,6 +126,7 @@ impl ServerState {
             story: story.clone(),
             locations: locations.clone(),
             features: features.clone(),
+            scripts: Scripts::new(hakurei_content::catalog()).unwrap_or_else(|e| panic!("{e}")),
         };
         Self {
             battles: Battles::new(rules, pool.clone(), cluster.clone()),

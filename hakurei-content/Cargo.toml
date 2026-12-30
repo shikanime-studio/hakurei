@@ -7,3 +7,6 @@ license.workspace = true
 
 [dependencies]
 hakurei-core.workspace = true
+serde.workspace = true
+sha2 = "0.10"
+toml = "1"

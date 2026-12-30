@@ -17,7 +17,7 @@ use gpui::{
     Styled, div, px, rgb, rgba,
 };
 use hakurei_client::world::{Location, Occupant};
-use hakurei_content::{DONATION_BOX, Place, PlaceKind, SHRINE_CELL, ZONES, Zone, land};
+use hakurei_content::{DONATION_BOX, Place, PlaceKind, SHRINE_CELL, Zone, land, zones};
 use hakurei_core::world::grid::{Coord, chebyshev};
 use tokio::sync::mpsc;
 
@@ -316,7 +316,7 @@ impl ZoneMap {
             }
             WorldUpdate::Here(here) => self.hear(here, now),
             WorldUpdate::Others(others) => self.meet(others, now),
-            WorldUpdate::Sheet(_) | WorldUpdate::Off(_) => {}
+            WorldUpdate::Sheet(_) | WorldUpdate::Off(_) | WorldUpdate::Content(_) => {}
             WorldUpdate::Refused(why) => {
                 self.unanswered = self.unanswered.saturating_sub(1);
                 self.notice = Some((why, now));
@@ -498,7 +498,7 @@ impl ZoneMap {
             .goal
             .map(|cell| dot((cell.x as f32, cell.y as f32), 11.0, theme::VERMILION));
         // The small map has no room for the names.
-        let named = if large { ZONES } else { &[] };
+        let named = if large { zones() } else { &[] };
         let names = named.iter().map(|zone| {
             let (w, h) = zone.size();
             let middle = zone.cell((w / 2, h / 2));
@@ -974,7 +974,7 @@ mod tests {
             cells
         };
         map.apply(WorldUpdate::Here(here(SHRINE_CELL)));
-        let village = ZONES.iter().find(|z| z.id == "human_village").unwrap();
+        let village = zones().iter().find(|z| z.id == "human_village").unwrap();
         map.walk_to(village.entrance());
         let path = map.me.path.clone();
         assert!(path.len() > 3 * PART);
@@ -995,7 +995,7 @@ mod tests {
     #[test]
     fn a_defeat_shows_the_shrine() {
         let (mut map, _sent) = map();
-        let lake = ZONES.iter().find(|z| z.id == "misty_lake").unwrap();
+        let lake = zones().iter().find(|z| z.id == "misty_lake").unwrap();
         map.apply(WorldUpdate::Here(here(lake.entrance())));
         assert!(map.notice.is_none());
         map.apply(WorldUpdate::Here(here(SHRINE_CELL)));
@@ -1005,7 +1005,7 @@ mod tests {
 
     #[test]
     fn the_atlas_shows_a_cell_where_a_click_finds_it() {
-        for zone in ZONES {
+        for zone in zones() {
             let gate = zone.entrance();
             let middle = (gate.x as f32 + 0.5, gate.y as f32 + 0.5);
             let spot = atlas::spot(middle, atlas::LARGE);

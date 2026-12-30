@@ -6,9 +6,11 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use common::*;
+use hakurei_content::{Objective, Step, catalog, steps};
 use hakurei_core::progression::{BattleOutcome, Outcome};
 use hakurei_core::world::sim::kit_for_tier;
 use hakurei_gameserver::Game as _;
+use hakurei_script_host::Scripts;
 use hakurei_server::ServerState;
 use hakurei_server::battle::Battle;
 use hakurei_server::battles::{BattleRules, Effect};
@@ -81,6 +83,11 @@ async fn players_are_told_what_is_off() {
     assert_eq!(off().await, [Feature::Chat, Feature::Trading]);
     switches.set(Feature::Chat, true);
     assert_eq!(off().await, [Feature::Trading]);
+
+    let ask = req("a", GetFeaturesRequest {});
+    let told = server.feature_service().get_features(ask).await.unwrap();
+    let version = hakurei_content::catalog().version();
+    assert_eq!(told.into_inner().content_version, version);
 }
 
 #[tokio::test]
@@ -240,6 +247,54 @@ async fn the_story_waits_and_its_places_stay_open() {
 }
 
 #[tokio::test]
+async fn content_packs_wait_and_the_old_game_goes_on() {
+    let (mut server, switches) = operated().await;
+    server.practice_scenario = Some("eientei_moon".into());
+    let scripted = async || {
+        let id = start(&server, "a", REIMU).await;
+        let view = server.battles.view(id).await.unwrap().state;
+        let entities = view.borrow().world.entities.clone();
+        entities.values().any(|e| e.script.is_some())
+    };
+    assert!(scripted().await);
+    switches.set(Feature::BossScripts, false);
+    assert!(!scripted().await);
+
+    switches.set(Feature::ContentPacks, false);
+    let duel = req("a", fight(&[], None));
+    let refused = server.lobby_service().select_character(duel).await;
+    is_off(refused, "content packs");
+    server.practice_scenario = Some("bamboo_forest".into());
+    start(&server, "a", REIMU).await;
+
+    // The story stops where the pack takes over.
+    let story = server.story_service();
+    let talk = |step: &Step| {
+        req(
+            "b",
+            FinishTalkRequest {
+                step: step.id.into(),
+            },
+        )
+    };
+    for step in steps() {
+        let Objective::Talk = step.objective else {
+            server.story.credit_in_memory("b", step.id);
+            continue;
+        };
+        walk_to(&server, "b", step.place).await;
+        if catalog().is_packed(step.id) {
+            is_off(story.finish_talk(talk(step)).await, "content packs");
+            switches.set(Feature::ContentPacks, true);
+            story.finish_talk(talk(step)).await.unwrap();
+            return;
+        }
+        story.finish_talk(talk(step)).await.unwrap();
+    }
+    panic!("no pack has a story");
+}
+
+#[tokio::test]
 async fn new_duels_leave_out_what_is_off() {
     let (mut server, switches) = operated().await;
     server.practice_scenario = Some("scarlet_devil_mansion".into());
@@ -309,6 +364,7 @@ async fn trades_freeze_and_wins_bring_nothing() {
         story: server.story.clone(),
         locations: server.locations.clone(),
         features: server.features.clone(),
+        scripts: Scripts::default(),
     };
     let world = hakurei_content::find_scenario("misty_lake")
         .build()

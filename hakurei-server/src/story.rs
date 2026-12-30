@@ -8,6 +8,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use hakurei_content::catalog;
 use hakurei_content::story::{Objective, Step, current_step, find_step, step_won};
 use sqlx::{PgConnection, PgPool};
 use tonic::{Request, Response, Status};
@@ -98,7 +99,8 @@ impl StoryStore {
         Ok(())
     }
 
-    pub(crate) fn credit_in_memory(&self, subject: &str, step: &str) {
+    /// The same without a database.
+    pub fn credit_in_memory(&self, subject: &str, step: &str) {
         let mut mem = self.mem.lock().unwrap();
         let finished = mem.get(subject).map(String::as_str);
         if let Some(step) = step_won(finished, step) {
@@ -145,6 +147,11 @@ impl StoryService for StoryServiceImpl {
         let id = request.into_inner().step;
         let step = find_step(&id)
             .ok_or_else(|| Status::invalid_argument(format!("unknown story step {id:?}")))?;
+        if catalog().is_packed(step.id) {
+            self.features
+                .require(Feature::ContentPacks, &subject)
+                .await?;
+        }
         let before = self
             .story
             .finished(&subject)

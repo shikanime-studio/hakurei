@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 
 use hakurei_core::world::grid::Coord;
 
-use crate::zones::{Place, SHRINE_CELL, Terrain, ZONES, Zone, find_zone};
+use crate::zones::{Place, SHRINE_CELL, Terrain, Zone, find_zone, zones};
 
 const WIDTH: i32 = 190;
 const HEIGHT: i32 = 160;
@@ -68,7 +68,7 @@ fn wilds(zone: &str) -> Wilds {
 /// Every cell of Gensokyo.
 pub struct Land {
     terrain: Vec<Terrain>,
-    /// Index into [`ZONES`].
+    /// Index into [`zones`].
     zone: Vec<u8>,
 }
 
@@ -97,7 +97,7 @@ impl Land {
     pub fn zone(&self, cell: Coord) -> &'static Zone {
         let inside = Coord::new(cell.x.clamp(0, WIDTH - 1), cell.y.clamp(0, HEIGHT - 1));
         let i = index(inside).expect("the cell is inside");
-        &ZONES[self.zone[i] as usize]
+        &zones()[self.zone[i] as usize]
     }
 
     pub fn walkable(&self, cell: Coord) -> bool {
@@ -130,10 +130,10 @@ impl Land {
         let zone: Vec<u8> = cells().map(nearest).collect();
         let terrain = cells()
             .zip(&zone)
-            .map(|(cell, zone)| cover(&ZONES[*zone as usize], cell))
+            .map(|(cell, zone)| cover(&zones()[*zone as usize], cell))
             .collect();
         let mut land = Self { terrain, zone };
-        for zone in ZONES {
+        for zone in zones() {
             // Each road once.
             for road in zone.roads.iter().filter(|road| road.to > zone.id) {
                 land.build_road(zone, road.gate, road.to);
@@ -155,7 +155,7 @@ impl Land {
             if cell == end {
                 return Some(1);
             }
-            if edge(cell) <= BARRIER + 1 || ZONES.iter().any(|z| z.ground_at(cell).is_some()) {
+            if edge(cell) <= BARRIER + 1 || zones().iter().any(|z| z.ground_at(cell).is_some()) {
                 return None;
             }
             // Bends come from the noise. Roads that meet share their way.
@@ -170,7 +170,7 @@ impl Land {
             // Wide enough that a diagonal part has no gaps.
             let beside = [(0, 0), (1, 0), (0, 1)];
             for cell in beside.map(|(x, y)| Coord::new(cell.x + x, cell.y + y)) {
-                if ZONES.iter().any(|z| z.ground_at(cell).is_some()) {
+                if zones().iter().any(|z| z.ground_at(cell).is_some()) {
                     continue;
                 }
                 let i = index(cell).expect("roads stay inside");
@@ -196,7 +196,7 @@ impl Land {
         }
         for (i, reached) in reached.into_iter().enumerate() {
             if self.terrain[i].walkable() && !reached {
-                self.terrain[i] = wilds(ZONES[self.zone[i] as usize].id).solid;
+                self.terrain[i] = wilds(zones()[self.zone[i] as usize].id).solid;
             }
         }
     }
@@ -232,14 +232,14 @@ fn distance(zone: &Zone, cell: Coord) -> (i32, i32) {
 /// The zone with the nearest ground. The noise makes the borders wind.
 fn nearest(cell: Coord) -> u8 {
     let far = |i: &usize| {
-        let (x, y) = distance(&ZONES[*i], cell);
+        let (x, y) = distance(&zones()[*i], cell);
         if (x, y) == (0, 0) {
             return -1;
         }
         let bend = noise(cell, 13, 100 + *i as u32) - 128;
         ((x * x + y * y) * 16).isqrt() * 10 + bend * 3
     };
-    (0..ZONES.len()).min_by_key(far).expect("there are zones") as u8
+    (0..zones().len()).min_by_key(far).expect("there are zones") as u8
 }
 
 /// What covers a cell before the roads are built.
@@ -363,7 +363,7 @@ mod tests {
         let land = land();
         assert_eq!(land.zone(SHRINE_CELL).id, crate::ZONE_SHRINE);
         assert!(land.walkable(SHRINE_CELL));
-        for zone in ZONES {
+        for zone in zones() {
             assert!(land.walkable(zone.entrance()), "{}", zone.id);
             for place in zone.places {
                 let at = zone.cell(place.pos);
@@ -379,7 +379,7 @@ mod tests {
 
     #[test]
     fn open_ground_stays_as_it_was_drawn() {
-        for zone in ZONES {
+        for zone in zones() {
             for cell in cells() {
                 if let Some(ground) = zone.ground_at(cell).filter(|t| t.walkable()) {
                     assert_eq!(land().terrain(cell), ground, "{} {cell:?}", zone.id);

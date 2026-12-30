@@ -4,6 +4,7 @@
 //! (seed validation lives with the type in core). `zones` says where in
 //! Gensokyo each one is fought.
 
+use crate::catalog::catalog;
 use hakurei_core::world::scenario::{Scenario, Spawn};
 use hakurei_core::world::{
     CIRNO, FACTION_FOREST, FACTION_HAKUREI, FACTION_SDM, FACTION_UNALIGNED, MARISA, REIMU, REMILIA,
@@ -181,8 +182,13 @@ pub fn scarlet_devil_mansion() -> Scenario {
     }
 }
 
-/// Registry: every shippable scenario, in roster order.
+/// Registry: every shippable scenario, those of the packs last.
 pub fn all_scenarios() -> Vec<Scenario> {
+    catalog().scenarios()
+}
+
+/// The scenarios of this crate, in roster order.
+pub(crate) fn built_in() -> Vec<Scenario> {
     vec![
         skirmish(),
         misty_lake(),
@@ -191,9 +197,6 @@ pub fn all_scenarios() -> Vec<Scenario> {
         crate::meiling::sdm_front_garden(),
         crate::netherworld::netherworld_steps(),
         crate::netherworld::netherworld_boss(),
-        crate::eientei::bamboo_fire(),
-        crate::eientei::eientei_gate(),
-        crate::eientei::eientei_moon(),
         crate::residents::mountain_patrol(),
         crate::residents::former_hell(),
         crate::residents::muenzuka(),
@@ -214,7 +217,11 @@ pub fn find_scenario(name: &str) -> Scenario {
 /// it resolves (epilogue): `(intro, epilogue)`. Original writing in Touhou's
 /// spirit — no verbatim ZUN text (licensing).
 pub fn scenario_story(name: &str) -> Option<(&'static str, &'static str)> {
-    Some(match name.trim().to_ascii_lowercase().as_str() {
+    let name = name.trim().to_ascii_lowercase();
+    if let Some(duel) = catalog().duel(&name) {
+        return Some((duel.opening, duel.ending));
+    }
+    Some(match name.as_str() {
         "skirmish" => (
             "A skirmish in the Forest of Magic — two intruders, two guardians. No one leaves until the barrier settles.",
             "The forest exhales. The incident is recorded at the shrine.",
@@ -242,18 +249,6 @@ pub fn scenario_story(name: &str) -> Option<(&'static str, &'static str)> {
         "netherworld_boss" => (
             "Lanterns sway under a cherry tree that never blooms. Its mistress has saved you a seat.",
             "The lanterns burn low. The mistress of the tree asks whether you will stay for supper.",
-        ),
-        "bamboo_fire" => (
-            "Firelight moves between the stalks. Whoever is burning seems to be enjoying the company.",
-            "The fire goes out with a sigh, and somebody lies down in the moss.",
-        ),
-        "eientei_gate" => (
-            "A pair of long ears turns towards you before you have said a word. Somewhere in the grass, somebody giggles.",
-            "The gate stands open. The grass around it is mostly holes.",
-        ),
-        "eientei_moon" => (
-            "The moon hangs over the veranda as if it had been asked to stay.",
-            "The moon moves on. So, a little later, does everyone else.",
         ),
         "mountain_patrol" => (
             "A wolf tengu and a kappa look up from a very long game of shogi. Visitors need a permit, and neither of them has seen yours.",
