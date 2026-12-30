@@ -13,6 +13,7 @@ use crate::deck::{DeckChoice, DeckScreen};
 use crate::friends::FriendsWindow;
 use crate::group::{GroupPanel, Joining};
 use crate::guild::GuildWindow;
+use crate::market::MarketWindow;
 use crate::net::{Command, Join, JoinRequest, ProjectionUpdate};
 use crate::player_menu::Picked;
 use crate::prelude::Prelude;
@@ -103,6 +104,7 @@ pub struct Shell {
     pub friends_view: gpui::Entity<FriendsWindow>,
     pub guild_view: gpui::Entity<GuildWindow>,
     pub bag_view: gpui::Entity<BagWindow>,
+    pub market_view: gpui::Entity<MarketWindow>,
     pub report_view: gpui::Entity<ReportWindow>,
     /// What the server has switched off for this player.
     pub off: Vec<Feature>,
@@ -283,6 +285,8 @@ impl Shell {
             bag.helps()
         });
         self.deck_view.update(cx, |d, _| d.set_helps(helps));
+        let market = self.has(Feature::Market);
+        self.market_view.update(cx, |m, _| m.market_on = market);
         if self.window.is_some_and(|window| !self.offers(window, cx)) {
             self.close_window(cx);
         }
@@ -353,6 +357,8 @@ impl Shell {
             self.story_view.update(cx, |s, cx| s.moved_to(place, cx));
             let zone = hakurei_content::find_zone(&at.zone_id).map(|zone| zone.id);
             self.bag_view.update(cx, |bag, cx| bag.set_zone(zone, cx));
+            self.market_view
+                .update(cx, |market, cx| market.set_zone(zone, cx));
         }
         self.zone_view.update(cx, |z, cx| {
             z.apply(update);
@@ -418,6 +424,10 @@ impl Shell {
             cx.notify();
             bag.apply(&update)
         }));
+        self.market_view.update(cx, |market, cx| {
+            cx.notify();
+            market.apply(&update, cx);
+        });
         if matches!(update, SocialUpdate::Bag(_)) {
             let helps = self.bag_view.read(cx).helps();
             self.deck_view.update(cx, |deck, _| deck.set_helps(helps));

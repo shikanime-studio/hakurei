@@ -241,6 +241,9 @@ async fn winners_find_the_material_of_the_region() {
         .settle(1, &battle, &ended, Some(&mut db))
         .await
         .unwrap();
-    assert_eq!(bag(&server, &won).await, [stack("lake_ice", 2)]);
+    assert_eq!(
+        bag(&server, &won).await,
+        [stack("lake_ice", 2), stack("offering", 10)]
+    );
     assert_eq!(bag(&server, &lost).await, []);
 }

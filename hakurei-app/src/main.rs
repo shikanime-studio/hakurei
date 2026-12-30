@@ -43,6 +43,7 @@ mod ground;
 mod group;
 mod guild;
 mod icons;
+mod market;
 mod net;
 mod people;
 mod plants;
@@ -75,6 +76,7 @@ use deck::DeckScreen;
 use friends::FriendsWindow;
 use group::GroupPanel;
 use guild::GuildWindow;
+use market::MarketWindow;
 use prelude::Prelude;
 use report::ReportWindow;
 use shell::{GivingUp, Screen, Shell};
@@ -187,6 +189,7 @@ fn main() {
         let guild_view = cx.new(|cx| GuildWindow::new(social_tx.clone(), picked_tx.clone(), cx));
         let report_view = cx.new(|cx| ReportWindow::new(social_tx.clone(), reported_tx, cx));
         let bag_view = cx.new(|_| BagWindow::new(social_tx.clone()));
+        let market_view = cx.new(|cx| MarketWindow::new(social_tx.clone(), cx));
         let group_view = cx.new(|_| GroupPanel::new(social_tx.clone(), picked_tx, joining_tx));
         let shell = cx.new(|cx| Shell {
             screen: if dev_mode {
@@ -206,6 +209,7 @@ fn main() {
             friends_view,
             guild_view,
             bag_view,
+            market_view,
             report_view,
             picked: None,
             sure_block: false,
