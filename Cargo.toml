@@ -6,6 +6,7 @@ members = [
   "hakurei-content",
   "hakurei-core",
   "hakurei-gameserver",
+  "hakurei-gameserver-operator",
   "hakurei-playtest",
   "hakurei-proto",
   "hakurei-server",

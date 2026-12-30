@@ -9,6 +9,11 @@ license.workspace = true
 # game (ADR-0015).
 [dependencies]
 async-trait.workspace = true
+axum = { version = "0.8", default-features = false, features = [
+  "http1",
+  "json",
+  "tokio",
+] }
 base64.workspace = true
 futures.workspace = true
 http = "1"

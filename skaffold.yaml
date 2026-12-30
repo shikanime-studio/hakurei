@@ -9,6 +9,11 @@ build:
           .#hakurei-server-oci-image --option accept-flake-config=true
       # wharf resolves the attr from --flake: packages.<system>.hakurei-server-oci-image.
       image: ghcr.io/shikanime-studio/hakurei/hakurei-server
+    - custom:
+        buildCommand: wharf skaffold build --flake
+          .#hakurei-gameserver-operator-oci-image --option
+          accept-flake-config=true
+      image: ghcr.io/shikanime-studio/hakurei/hakurei-gameserver-operator
   tagPolicy:
     customTemplate:
       template: latest

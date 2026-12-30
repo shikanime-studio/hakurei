@@ -85,6 +85,11 @@ impl<G: Game> Rooms<G> {
             running: Mutex::default(),
         });
         let weak = Arc::downgrade(&inner);
+        cluster.count_rooms(move || {
+            let inner = weak.upgrade();
+            inner.map_or(0, |inner| inner.running.lock().unwrap().len())
+        });
+        let weak = Arc::downgrade(&inner);
         let idle = Duty::new("unload idle rooms", move || {
             let weak = weak.clone();
             async move {
@@ -408,12 +413,15 @@ mod tests {
 
     #[tokio::test]
     async fn idle_rooms_leave_memory_and_watched_ones_stay() {
-        let rooms = Rooms::new(Counting, None, Cluster::alone());
+        let cluster = Cluster::alone();
+        let rooms = Rooms::new(Counting, None, cluster.clone());
         let watched = rooms.create(Counter(0), None).await.unwrap();
         let idle = rooms.create(Counter(0), None).await.unwrap();
         let view = rooms.view(watched).await.unwrap();
         assert!(rooms.view(watched ^ idle).await.is_err());
         assert_eq!(rooms.in_memory(), 2, "a failed lookup leaves nothing");
+
+        assert_eq!(cluster.status().rooms, 2);
 
         rooms.unload_all().await;
         assert_eq!(rooms.in_memory(), 1);

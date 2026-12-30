@@ -99,11 +99,12 @@
           ];
 
           # nixpkgs classifies BSL-1.1 as unfree; the workspace's own member
-          # builds evaluate under a predicate scoped to those three names so
+          # builds evaluate under a predicate scoped to those names so
           # the strict unfree refusal keeps covering everything else (#396).
           workspaceMembers = [
             "hakurei-agent"
             "hakurei-app"
+            "hakurei-gameserver-operator"
             "hakurei-server"
           ];
           workspacePkgs = import pkgs.path {
@@ -150,6 +151,20 @@
                 description = "Pluggable-brain battle agent runner for hakurei";
                 license = lib.licenses.bsl11;
                 mainProgram = "hakurei-agent";
+              };
+            }
+          );
+
+          hakurei-gameserver-operator = workspacePkgs.rustPlatform.buildRustPackage (
+            commonRustArgs
+            // {
+              pname = "hakurei-gameserver-operator";
+              version = "0.1.0";
+              buildAndTestSubdir = "hakurei-gameserver-operator";
+              meta = {
+                description = "Kubernetes operator for clusters of game servers";
+                license = lib.licenses.bsl11;
+                mainProgram = "hakurei-gameserver-operator";
               };
             }
           );
@@ -229,6 +244,26 @@
               };
             };
           };
+
+          # cacert covers an OTLP endpoint over TLS.
+          hakurei-gameserver-operator-oci-image = pkgs.dockerTools.buildImage {
+            name = "hakurei-gameserver-operator";
+            copyToRoot = pkgs.buildEnv {
+              name = "hakurei-gameserver-operator-image-root";
+              paths = [
+                hakurei-gameserver-operator
+                pkgs.cacert
+              ];
+              pathsToLink = [
+                "/bin"
+                "/etc"
+              ];
+            };
+            config = {
+              Entrypoint = [ "/bin/hakurei-gameserver-operator" ];
+              Env = [ "SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt" ];
+            };
+          };
         in
         {
           packages = {
@@ -237,6 +272,8 @@
               hakurei-agent
               hakurei-app
               hakurei-app-wrapped
+              hakurei-gameserver-operator
+              hakurei-gameserver-operator-oci-image
               hakurei-server-oci-image
               ;
           };

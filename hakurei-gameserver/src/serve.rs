@@ -15,6 +15,7 @@ use crate::auth::Auth;
 use crate::calls::Observe;
 use crate::cluster::Cluster;
 use crate::duty::Duty;
+use crate::status;
 use crate::transport::TransportGuard;
 
 /// Checks every request before it reaches a service: first the load, then who
@@ -93,8 +94,11 @@ pub async fn serve(
     let mut serving = pin!(serving);
     // The listener already accepts, so requests from other servers just wait.
     cluster.join().await?;
+    // It goes on until the end, so that a server that stops is still counted.
+    let mut telling = pin!(status::serve(cluster));
     tokio::select! {
         ended = &mut serving => return ended.map_err(|e| e.to_string()),
+        Err(e) = &mut telling => return Err(e),
         () = stop => {}
     }
     tracing::info!("stopping");
@@ -105,6 +109,7 @@ pub async fn serve(
     };
     tokio::select! {
         ended = serving => ended.map_err(|e| e.to_string()),
+        Err(e) = telling => Err(e),
         () = leave => Ok(()),
     }
 }

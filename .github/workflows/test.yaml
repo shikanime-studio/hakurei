@@ -26,7 +26,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Install protoc
         run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
-      # The ignored tests are the ones that need the database above.
+      - name: Start a Kubernetes cluster for the operator
+        run: kind create cluster --wait 2m
+      # The ignored tests are the ones that need the database or the cluster.
       - name: Test every crate except the desktop client
         run: cargo test --workspace --exclude hakurei-app --locked --
           --include-ignored
