@@ -115,9 +115,8 @@
           # tonic-build's codegen (same reason it sits on the devenv PATH);
           # the lockfile pins every workspace member to identical dep
           # versions, so building one member still resolves through the
-          # shared closure. Tests are skipped here because several of them
-          # bind loopback sockets (gRPC harnesses), which the build sandbox
-          # denies; the CI Checks pipeline remains the test authority.
+          # shared closure. Tests are skipped here because hakurei-tests runs
+          # those of every crate at once.
           commonRustArgs = {
             src = lib.cleanSource ./.;
             cargoLock.lockFile = ./Cargo.lock;
@@ -153,6 +152,59 @@
               };
             }
           );
+
+          # Every crate's tests except the desktop client's, with the ignored
+          # ones that need a database.
+          hakurei-tests = workspacePkgs.rustPlatform.buildRustPackage (
+            commonRustArgs
+            // {
+              pname = "hakurei-tests";
+              version = "0.1.0";
+              nativeCheckInputs = [
+                workspacePkgs.postgresql_16
+                workspacePkgs.postgresqlTestHook
+              ];
+              dontBuild = true;
+              doCheck = true;
+              checkType = "debug";
+              cargoTestFlags = [
+                "--workspace"
+                "--exclude=hakurei-app"
+              ];
+              checkFlags = [ "--include-ignored" ];
+              # postgresqlTestHook listens on a socket in this directory only.
+              preCheck = ''
+                export DATABASE_URL="postgres://test_user@localhost/test_db?host=$NIX_BUILD_TOP/run/postgresql"
+              '';
+              installPhase = "touch $out";
+            }
+          );
+
+          # #434: the desktop client must cross-build for the shipped Windows
+          # target.
+          hakurei-app-windows =
+            let
+              windowsPkgs = workspacePkgs.pkgsCross.mingw-msvcrt-x86_64;
+              inherit (windowsPkgs.stdenv) cc;
+              # The build script calls windres without its target prefix.
+              windres = workspacePkgs.writeShellScriptBin "windres" ''
+                exec ${cc.bintools.bintools}/bin/${cc.targetPrefix}windres "$@"
+              '';
+            in
+            windowsPkgs.rustPlatform.buildRustPackage (
+              commonRustArgs
+              // {
+                pname = "hakurei-app-windows";
+                version = "0.1.0";
+                nativeBuildInputs = commonRustArgs.nativeBuildInputs ++ [ windres ];
+                buildPhase = ''
+                  runHook preBuild
+                  cargo check --package hakurei-app --target x86_64-pc-windows-gnu --offline
+                  runHook postBuild
+                '';
+                installPhase = "touch $out";
+              }
+            );
 
           # #209/#207: the Bevy client as a package + installable desktop
           # artifact. wgpu/winit dlopen graphics libs at runtime, so the bin
@@ -231,6 +283,11 @@
           };
         in
         {
+          # postgresqlTestHook supports Linux only.
+          checks =
+            lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux { inherit hakurei-tests; }
+            // lib.optionalAttrs (system == "x86_64-linux") { inherit hakurei-app-windows; };
+
           packages = {
             inherit
               hakurei-server

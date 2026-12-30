@@ -123,7 +123,12 @@ DATABASE_URL=postgres://user:pass@localhost:5432/hakurei_test \
   cargo test -p hakurei-server -- --include-ignored
 ```
 
-CI runs both for every crate except the desktop client.
+CI runs both for every crate except the desktop client, as the `hakurei-tests`
+flake check. It starts its own Postgres, so this needs no database:
+
+```sh
+nix build -L .#checks.x86_64-linux.hakurei-tests
+```
 
 ## Full stack — quick start
 

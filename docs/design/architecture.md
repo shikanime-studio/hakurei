@@ -382,11 +382,11 @@ follows that tag from
 [shikanime-labs/manifests](https://github.com/shikanime-labs/manifests/tree/main/apps/hakurei),
 which holds the manifests that are deployed.
 
-CI runs `nix flake check` (pre-commit hooks and formatting), builds the Nix
-packages, runs `cargo check` on the app for Windows, and runs `cargo test`
-against Postgres for every other crate (`.github/workflows/test.yaml`). The
-desktop client's own tests run only locally (see
-[getting-started.md](../getting-started.md)).
+CI runs `nix flake check` and builds the Nix packages. The flake checks cover the
+pre-commit hooks, the formatting, every other crate's tests against Postgres
+(`hakurei-tests`), and `cargo check` on the app for Windows
+(`hakurei-app-windows`, on x86_64 Linux only). The desktop client's own tests run
+only locally (see [getting-started.md](../getting-started.md)).
 
 ## 10. ADRs compared with the code
 

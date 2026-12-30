@@ -2,11 +2,6 @@ name: Integration
 permissions:
   contents: read
 jobs:
-  app:
-    if: ${{ github.event_name == 'workflow_call' || github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false }}
-    permissions:
-      contents: read
-    uses: $/.github/workflows/app.yaml
   nix:
     if: ${{ github.event_name == 'workflow_call' || github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false }}
     permissions:
@@ -33,11 +28,6 @@ jobs:
     uses: $/.github/workflows/skaffold.yaml
     with:
       push: false
-  test:
-    if: ${{ github.event_name == 'workflow_call' || github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false }}
-    permissions:
-      contents: read
-    uses: $/.github/workflows/test.yaml
 "on":
   merge_group:
     types:
