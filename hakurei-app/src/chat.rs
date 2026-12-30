@@ -216,6 +216,15 @@ impl Chat {
                     let by = declined.by.unwrap_or_default().name;
                     self.add(Entry::note(format!("{by} does not want to trade.")));
                 }
+                Some(Event::LotSold(sold)) => {
+                    let items = sold.lot.and_then(|lot| lot.items).unwrap_or_default();
+                    if let Some(item) = hakurei_content::find_item(&items.item) {
+                        self.add(Entry::note(format!(
+                            "Somebody bought your {} × {}.",
+                            items.count, item.name
+                        )));
+                    }
+                }
                 // The link asks for what has changed instead, and `None` is from a
                 // newer server.
                 Some(
@@ -246,6 +255,7 @@ impl Chat {
             | SocialUpdate::Guild(_)
             | SocialUpdate::Friends(_)
             | SocialUpdate::AskedFriend(..) => {}
+            SocialUpdate::Market(_) | SocialUpdate::Listed => {}
             SocialUpdate::Bag(_) | SocialUpdate::Trade(_) | SocialUpdate::Offered(_) => {}
             SocialUpdate::Refused(why) | SocialUpdate::OfferRefused(why) => {
                 self.add(Entry::note(why))

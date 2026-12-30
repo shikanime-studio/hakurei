@@ -447,6 +447,7 @@ message SocialEvent {
     TradeChanged trade_changed = 6;
     TradeDeclined trade_declined = 7;
     BagChanged bag_changed = 8;
+    LotSold lot_sold = 9;
   }
 }
 
@@ -661,6 +662,16 @@ service TradeService {
   // bags and the trade is over. ABORTED when the offers are different by now.
   rpc AgreeTrade(AgreeTradeRequest) returns (TradeView);
   rpc CancelTrade(CancelTradeRequest) returns (TradeView);
+  // What players sell, from anywhere. Read it while the player looks at it and
+  // after each LotSold; no other event tells of changes.
+  rpc GetMarket(GetMarketRequest) returns (MarketView);
+  // Move items from the caller's bag into a new lot. The caller must stand in the
+  // region of the market, here and for BuyLot.
+  rpc SellLot(SellLotRequest) returns (MarketView);
+  // Pay for a whole lot. ABORTED when somebody else was faster.
+  rpc BuyLot(BuyLotRequest) returns (MarketView);
+  // Put a lot that nobody has bought back into the caller's bag.
+  rpc TakeLotBack(TakeLotBackRequest) returns (MarketView);
 }
 
 // The caller's trade, or who asks for one, is not what it was.
@@ -725,6 +736,55 @@ message AgreeTradeRequest {
 
 message CancelTradeRequest {}
 
+// Several of one item, sold together. Clients skip an item that they do not know.
+message Lot {
+  uint64 id = 1;
+  Stack items = 2;
+  uint32 price = 3; // for all of them, in offerings
+}
+
+message OwnLot {
+  Lot lot = 1;
+  LotState state = 2;
+}
+
+enum LotState {
+  LOT_STATE_UNSPECIFIED = 0;
+  LOT_STATE_WAITING = 1;
+  // The seller has the price, without the fee of the market.
+  LOT_STATE_SOLD = 2;
+  // Nobody bought it in time. It waits for the seller to take it back.
+  LOT_STATE_EXPIRED = 3;
+}
+
+message GetMarketRequest {}
+
+message MarketView {
+  // Of others: the cheapest lots of every item. Those of one item stand together,
+  // the lowest price for one piece first. Nobody learns who sells them.
+  repeated Lot lots = 1;
+  // The caller's, the newest first.
+  repeated OwnLot own = 2;
+}
+
+message SellLotRequest {
+  Stack items = 1;
+  uint32 price = 2; // for all of them, in offerings
+}
+
+message BuyLotRequest {
+  uint64 id = 1;
+}
+
+message TakeLotBackRequest {
+  uint64 id = 1;
+}
+
+// Somebody bought a lot of the caller, who has the price without the fee now.
+message LotSold {
+  Lot lot = 1;
+}
+
 // ---------------------------------------------------------------------------
 // FeatureService: what whoever runs the game has switched off (ADR-0016). The
 // server refuses it with FAILED_PRECONDITION either way; clients ask now and then
@@ -753,7 +813,7 @@ enum Feature {
   FEATURE_GUILDS = 6;
   // Beginning, changing and closing a trade. Cancelling one always works.
   FEATURE_TRADING = 7;
-  // Finding materials when a duel is won.
+  // Finding materials and offerings when a duel is won.
   FEATURE_MATERIALS = 8;
   // Going on with the story. Its places have their usual duels meanwhile.
   FEATURE_STORY = 9;
@@ -777,6 +837,8 @@ enum Feature {
   FEATURE_BLOCKING = 18;
   // Reporting somebody to whoever runs the game.
   FEATURE_REPORTS = 19;
+  // Selling and buying on the market. Taking lots back always works.
+  FEATURE_MARKET = 20;
 }
 
 message GetFeaturesRequest {}

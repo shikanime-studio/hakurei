@@ -129,7 +129,7 @@ The grants above come from `hakurei_core::progression`, the only XP rules.
 erDiagram
     account ||--o| character_sheet : "subject"
     account ||--o{ inventory : "subject"
-    account ||--o{ market_order : "subject"
+    account ||--o{ lot : "number"
     account {
         text subject PK
         bigint number UK "what others see"
@@ -262,14 +262,14 @@ erDiagram
         text profession
         bigint skill_req
     }
-    market_order {
-        bigserial order_id PK
-        text subject FK
+    lot {
+        bigint id PK
+        bigint seller FK
         text item_id
-        text side
-        bigint price
-        bigint qty
-        timestamptz created
+        bigint count
+        bigint price "for all of them, in offerings"
+        timestamptz listed
+        timestamptz sold "null until somebody buys it"
     }
 ```
 
@@ -297,4 +297,7 @@ erDiagram
   when it ends.
 - `inventory` rows are changed in the order of subject and item, so that two
   transactions never wait for each other. A row can reach 0 and stays.
-- No RPC reads or writes `recipe` or `market_order`.
+- The items of a `lot` are not in `inventory`. The row of a sold one stays for a
+  week, so that the seller sees it. Whoever buys changes the `lot` row first and
+  then the bags.
+- No RPC reads or writes `recipe`.
