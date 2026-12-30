@@ -61,7 +61,8 @@ jobs:
         if: ${{ inputs.push == false }}
         run: |
           skaffold config set --global collect-metrics false
-          manifest="$(skaffold render)"
+          # By tag: an image that this change adds has no digest to look up yet.
+          manifest="$(skaffold render --digest-source=tag)"
           {
             echo 'manifest<<EOF'
             echo "$manifest"
