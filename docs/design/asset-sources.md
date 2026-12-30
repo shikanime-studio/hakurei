@@ -10,8 +10,9 @@ Everything is original or openly licensed. Nothing comes from the games, their
 music, or other fan artists.
 
 - `hakurei-app/assets/content/people/*.png` and `portraits/*.png`, also those in
-  `packs/*`: original pictures of the characters (characters © ZUN / Team Shanghai Alice, used under the fan-work
-  guidelines below). `hakurei-app/art/people.py` models and renders them.
+  `packs/*`: original pictures of the characters (characters © ZUN / Team
+  Shanghai Alice, used under the fan-work guidelines below).
+  `hakurei-app/art/people.py` models and renders them.
 - `hakurei-app/assets/content/plants/*.png`: original plants and rocks, made by
   `hakurei-app/art/plants.py`. Red is the material and green the tone, and the
   client gives them the colours of a region.
