@@ -51,17 +51,14 @@ pub fn character_name(class: u32) -> &'static str {
         hakurei_content::MEILING => "Meiling",
         hakurei_content::YOUMU => "Youmu",
         hakurei_content::YUYUKO => "Yuyuko",
-        hakurei_content::MOKOU => "Mokou",
-        hakurei_content::REISEN => "Reisen",
-        hakurei_content::TEWI => "Tewi",
-        hakurei_content::KAGUYA => "Kaguya",
-        hakurei_content::EIRIN => "Eirin",
         hakurei_content::MOMIJI => "Momiji",
         hakurei_content::NITORI => "Nitori",
         hakurei_content::YUUGI => "Yuugi",
         hakurei_content::PARSEE => "Parsee",
         hakurei_content::KOMACHI => "Komachi",
-        _ => "Unknown",
+        _ => hakurei_content::catalog()
+            .character(class)
+            .map_or("Unknown", |character| character.name),
     }
 }
 

@@ -12,6 +12,7 @@ use hakurei_core::world::character::ClassId;
 use hakurei_core::world::types::{EntityId, KitSpec};
 use hakurei_core::world::{self, Event, ai, step};
 use hakurei_gameserver::{Command, Game, Rooms, Step, StoreError};
+use hakurei_script_host::Scripts;
 use sqlx::PgConnection;
 
 use crate::accounts::Player;
@@ -36,6 +37,7 @@ pub struct BattleRules {
     pub story: StoryStore,
     pub locations: LocationStore,
     pub features: Features,
+    pub scripts: Scripts,
 }
 
 /// What a battle changes in the world around it.
@@ -203,7 +205,7 @@ impl Game for BattleRules {
 
     fn on_timer(&self, battle: &mut Battle) -> Option<Effect> {
         if battle.state.server_acts() {
-            let world = ai::play_turn(battle.state.world.clone());
+            let world = ai::play_turn(self.scripts.begin_turn(battle.state.world.clone()));
             return battle.advance(world, true, false).map(Effect::Ended);
         }
         if battle.state.waiting {
@@ -361,6 +363,7 @@ mod tests {
             story: StoryStore::default(),
             locations: LocationStore::default(),
             features: Features::default(),
+            scripts: Scripts::default(),
         };
         let battles = Battles::new(rules, None, Cluster::alone());
         let id = battles.create(battle, None).await.unwrap();

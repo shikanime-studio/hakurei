@@ -8,10 +8,10 @@ use gpui::{
 };
 use hakurei_client::world::story_service_client::StoryServiceClient;
 use hakurei_client::world::{FinishTalkRequest, GetStoryRequest};
-use hakurei_content::Place;
 use hakurei_content::story::{
     DRAWN, LOST, Line, Objective, Step, current_step, find_step, story_fight,
 };
+use hakurei_content::{Place, catalog};
 use hakurei_core::world::Coord;
 use tokio::sync::mpsc;
 
@@ -62,6 +62,8 @@ struct Story {
     finished: Option<Option<String>>,
     /// Switched off by the server. The duels that run still end like before.
     off: bool,
+    /// The parts of the story from content packs are switched off.
+    packs_off: bool,
     /// The place the player can use.
     place: Option<&'static Place>,
     scene: Option<Scene>,
@@ -70,8 +72,17 @@ struct Story {
 }
 
 impl Story {
+    /// Whether the server does not tell the current step now.
+    fn rests(&self) -> bool {
+        let step = self
+            .finished
+            .as_ref()
+            .and_then(|f| current_step(f.as_deref()));
+        self.off || self.packs_off && step.is_some_and(|s| catalog().is_packed(s.id))
+    }
+
     fn step(&self) -> Option<&'static Step> {
-        if self.off {
+        if self.rests() {
             return None;
         }
         current_step(self.finished.as_ref()?.as_deref())
@@ -121,7 +132,7 @@ impl Story {
 
     /// Start that duel, with the dialogue before it.
     fn open_duel(&mut self) -> Option<&'static str> {
-        if self.off {
+        if self.rests() {
             self.duel = None;
             return None;
         }
@@ -181,8 +192,10 @@ impl StoryView {
         cx.notify();
     }
 
-    pub fn set_on(&mut self, on: bool, cx: &mut Context<Self>) {
+    /// Whether the server tells the story, and the parts of it from packs.
+    pub fn set_on(&mut self, on: bool, packs: bool, cx: &mut Context<Self>) {
         self.story.off = !on;
+        self.story.packs_off = !packs;
         cx.notify();
     }
 
@@ -235,7 +248,11 @@ impl StoryView {
 
     /// The scenario of the current step, if its duel is fought at `place`.
     pub fn duel_at(&self, place: &Place) -> Option<&'static str> {
-        let finished = self.story.finished.as_ref().filter(|_| !self.story.off)?;
+        let finished = self
+            .story
+            .finished
+            .as_ref()
+            .filter(|_| !self.story.rests())?;
         story_fight(finished.as_deref(), place.id)
     }
 
@@ -354,7 +371,7 @@ impl Render for StoryView {
 
 /// What to do now in the story, under the map of the world screen.
 pub fn goal_panel(view: &StoryView) -> Option<AnyElement> {
-    if view.story.off {
+    if view.story.rests() {
         return None;
     }
     let (title, goal) = match current_step(view.finished()?) {
@@ -441,7 +458,7 @@ mod tests {
 
     #[test]
     fn every_speaker_has_a_figure() {
-        let steps = hakurei_content::story::STEPS.iter();
+        let steps = hakurei_content::steps().iter();
         let lines = steps.flat_map(|step| step.lines.iter().chain(step.after));
         for line in lines.chain(LOST).chain(DRAWN) {
             assert!(
@@ -507,6 +524,15 @@ mod tests {
         assert_eq!(story.scene, None);
         story.off = false;
         assert_eq!(story.open_duel(), Some("skirmish"));
+    }
+
+    #[test]
+    fn a_chapter_from_a_pack_rests_while_packs_are_off() {
+        let mut story = at(Some("night_clock"), "bamboo_guide");
+        story.packs_off = true;
+        assert_eq!((story.step(), story.open_duel()), (None, None));
+        story.finished = Some(Some("village_archive".into()));
+        assert_eq!(story.open_duel(), Some("bamboo_forest"));
     }
 
     #[test]

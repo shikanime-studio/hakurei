@@ -1,0 +1,10 @@
+[package]
+name = "hakurei-script"
+description = "What a script of a content pack sees and may answer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

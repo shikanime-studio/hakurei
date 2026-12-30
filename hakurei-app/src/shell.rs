@@ -110,6 +110,8 @@ pub struct Shell {
     pub report_view: gpui::Entity<ReportWindow>,
     /// What the server has switched off for this player.
     pub off: Vec<Feature>,
+    /// The server has other content packs than this program.
+    pub other_content: bool,
     /// The player whose menu is open.
     pub picked: Option<Picked>,
     /// The player has pressed "Block" in that menu once.
@@ -272,7 +274,9 @@ impl Shell {
         let news = switched(&self.off, &off);
         self.off = off;
         let story = self.has(Feature::Story);
-        self.story_view.update(cx, |s, cx| s.set_on(story, cx));
+        let packs = self.has(Feature::ContentPacks);
+        self.story_view
+            .update(cx, |s, cx| s.set_on(story, packs, cx));
         let goal = self.story_view.read(cx).goal();
         let walking = self.has(Feature::Walking);
         let donations = self.has(Feature::Donations);
@@ -301,6 +305,18 @@ impl Shell {
                 chat.note(text, cx);
             }
         });
+    }
+
+    /// Tell the player once when the server has other packs than this program.
+    fn compare_content(&mut self, version: &str, cx: &mut Context<Self>) {
+        // An older server does not say.
+        let other = !version.is_empty() && version != hakurei_content::catalog().version();
+        if other && !self.other_content {
+            let text = "The server has other content than your game. Restart the game \
+                        to update it, or duels and story may look wrong.";
+            self.chat_view.update(cx, |chat, cx| chat.note(text, cx));
+        }
+        self.other_content = other;
     }
 
     /// Whether a window makes sense on this screen.
@@ -344,6 +360,7 @@ impl Shell {
                 self.xp = sheet.xp;
             }
             WorldUpdate::Off(off) => self.features_changed(off.clone(), cx),
+            WorldUpdate::Content(version) => self.compare_content(version, cx),
             WorldUpdate::Offline(_) => self.offline = true,
             WorldUpdate::Arrived(_) | WorldUpdate::Refused(_) | WorldUpdate::Unanswered
                 if self.giving_up == GivingUp::Sent =>

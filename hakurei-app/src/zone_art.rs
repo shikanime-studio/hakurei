@@ -10,7 +10,7 @@ use gpui::{
     App, Bounds, ContentMask, IntoElement, Pixels, RenderImage, SharedString, Styled, TextRun,
     Window, point, px, rgb,
 };
-use hakurei_content::{Place, PlaceKind, SHRINE_CELL, Terrain, ZONES, land};
+use hakurei_content::{Place, PlaceKind, SHRINE_CELL, Terrain, land, zones};
 use hakurei_core::world::grid::Coord;
 
 use crate::board::Board;
@@ -222,16 +222,15 @@ impl Look {
             "mountain_nitori" => "nitori",
             "mountain_patrol" => "momiji",
             "bamboo_guide" => "mokou",
-            "eientei_gate" => "reisen",
-            "eientei_clinic" => "eirin",
-            "eientei_moon" => "kaguya",
             "netherworld_steps" => "youmu",
             "hell_yuugi" => "yuugi",
             "hell_parsee" => "parsee",
             "hell_satori" => "satori",
             "muenzuka_ferry" => "komachi",
             "lake_ice" => "cirno",
-            _ => "fairy",
+            _ => hakurei_content::catalog()
+                .figure_at(place)
+                .unwrap_or("fairy"),
         })
     }
 }
@@ -353,7 +352,7 @@ impl View {
 
 /// Every place and its cell in the land.
 pub fn places() -> impl Iterator<Item = (Coord, &'static Place)> {
-    ZONES
+    zones()
         .iter()
         .flat_map(|zone| zone.places.iter().map(|p| (zone.cell(p.pos), p)))
 }

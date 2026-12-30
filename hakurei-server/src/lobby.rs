@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use hakurei_content::story::{current_step, story_fight};
-use hakurei_content::{ItemKind, PlaceKind, find_item};
+use hakurei_content::{ItemKind, PlaceKind, catalog, find_item};
 use hakurei_core::progression::{
     apply_spell_points, easing_steps, milestone_budget_bonus, resolve_declared_kit,
     spell_point_allowance,
@@ -225,9 +225,11 @@ impl LobbyService for LobbyServiceImpl {
                     .map_err(storage_failed)?;
                 let place = standing.spot.place();
                 let tells = self.features.is_on(Feature::Story, &subject).await;
+                let packs = self.features.is_on(Feature::ContentPacks, &subject).await;
                 let story_duel = place
                     .filter(|_| tells)
-                    .and_then(|p| story_fight(finished.as_deref(), p.id));
+                    .and_then(|p| story_fight(finished.as_deref(), p.id))
+                    .filter(|duel| packs || !catalog().is_packed(duel));
                 let (scenario, at) = match (story_duel, place.map(|p| p.kind)) {
                     (Some(scenario), _) | (_, Some(PlaceKind::Encounter { scenario })) => {
                         (scenario, Some(standing.spot))
@@ -239,6 +241,11 @@ impl LobbyService for LobbyServiceImpl {
                         (practice, None)
                     }
                 };
+                if catalog().is_packed(scenario) {
+                    self.features
+                        .require(Feature::ContentPacks, &subject)
+                        .await?;
+                }
                 let losses = std::mem::take(&mut sheet.losses);
                 let rules = NewDuel::read(&self.features, &subject, losses).await;
                 let (scenario, mut world) = seed_world(scenario, sheet.level, &rules);
@@ -385,6 +392,8 @@ pub struct NewDuel {
     pub losses: HashMap<String, u32>,
     /// Whether bosses answer heavy damage with a card.
     pub counters: bool,
+    /// Whether opponents follow the scripts of their pack.
+    pub scripts: bool,
 }
 
 impl NewDuel {
@@ -394,6 +403,7 @@ impl NewDuel {
         Self {
             losses: if eased { losses } else { HashMap::new() },
             counters: features.is_on(Feature::BossCounters, subject).await,
+            scripts: features.is_on(Feature::BossScripts, subject).await,
         }
     }
 }
@@ -409,9 +419,12 @@ pub(crate) fn seed_world(name: &str, level: u32, rules: &NewDuel) -> (&'static s
     let losses = rules.losses.get(scenario.name).copied().unwrap_or(0);
     let steps = easing_steps(losses);
     hakurei_content::apply_enemy_scaling(&mut world, level, steps, scenario.name);
-    if !rules.counters {
-        for entity in world.entities.values_mut() {
+    for entity in world.entities.values_mut() {
+        if !rules.counters {
             entity.counter = None;
+        }
+        if !rules.scripts {
+            entity.script = None;
         }
     }
     (scenario.name, world)

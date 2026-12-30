@@ -122,6 +122,7 @@ async fn duels_are_counted_once_and_the_first_winner_stays() {
         story: server.story.clone(),
         locations: server.locations.clone(),
         features: server.features.clone(),
+        scripts: hakurei_script_host::Scripts::default(),
     };
     let world = hakurei_content::find_scenario("misty_lake")
         .build()

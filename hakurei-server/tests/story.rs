@@ -3,7 +3,7 @@
 mod common;
 
 use common::{REIMU, player, req, server, start, walk_to};
-use hakurei_content::story::{Objective, STEPS, current_step, story_fight};
+use hakurei_content::story::{Objective, current_step, steps, story_fight};
 use hakurei_core::progression::{BattleOutcome, Outcome};
 use hakurei_gameserver::store::Store;
 use hakurei_server::ServerState;
@@ -91,6 +91,7 @@ fn store(server: &ServerState, pool: Option<sqlx::PgPool>) -> Store<BattleRules>
         story: server.story.clone(),
         locations: server.locations.clone(),
         features: server.features.clone(),
+        scripts: hakurei_script_host::Scripts::default(),
     };
     Store::new(rules, pool)
 }
@@ -101,7 +102,7 @@ async fn play_the_story(server: ServerState, store: Store<BattleRules>) {
     server.accounts.get_or_create(&me).await.unwrap();
     assert_eq!(finished(&server, &me).await, None);
     let mut last = None;
-    for step in STEPS {
+    for step in steps() {
         // Being elsewhere, or skipping ahead, does not work.
         if step.objective == Objective::Talk && place(&server, &me).await != Some(step.place) {
             assert_eq!(
@@ -109,8 +110,8 @@ async fn play_the_story(server: ServerState, store: Store<BattleRules>) {
                 Err(Code::FailedPrecondition)
             );
         }
-        if step.id != STEPS[STEPS.len() - 1].id {
-            let ahead = talk(&server, &me, STEPS[STEPS.len() - 1].id).await;
+        if step.id != steps().last().unwrap().id {
+            let ahead = talk(&server, &me, steps().last().unwrap().id).await;
             assert_eq!(ahead, Err(Code::FailedPrecondition));
         }
         walk_to(&server, &me, step.place).await;

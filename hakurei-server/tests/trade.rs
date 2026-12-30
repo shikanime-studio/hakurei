@@ -215,6 +215,7 @@ async fn winners_find_the_material_of_the_region() {
         story: server.story.clone(),
         locations: server.locations.clone(),
         features: server.features.clone(),
+        scripts: hakurei_script_host::Scripts::default(),
     };
     let world = hakurei_content::find_scenario("misty_lake")
         .build()

@@ -48,7 +48,10 @@ impl FeatureService for FeatureServiceImpl {
         request: Request<GetFeaturesRequest>,
     ) -> Result<Response<GetFeaturesResponse>, Status> {
         let subject = auth::require_subject(&request)?;
-        let mut answer = GetFeaturesResponse::default();
+        let mut answer = GetFeaturesResponse {
+            content_version: hakurei_content::catalog().version().to_owned(),
+            ..Default::default()
+        };
         for feature in Feature::all() {
             if !self.features.is_on(feature, &subject).await {
                 answer.off.push(feature.into());

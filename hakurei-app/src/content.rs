@@ -2,6 +2,8 @@
 //! that new ones need no new program (ADR-0018). The launcher keeps the folder
 //! up to date, and checks each file.
 //!
+//! A content pack brings the pictures of its own people (ADR-0020).
+//!
 //! What is missing is said once and then not drawn: a player with an incomplete
 //! folder still has a game.
 
@@ -28,6 +30,11 @@ fn folder() -> &'static PathBuf {
     })
 }
 
+/// The folder of the game and those of the content packs.
+fn folders() -> impl Iterator<Item = &'static PathBuf> {
+    std::iter::once(folder()).chain(hakurei_content::catalog().folders())
+}
+
 /// The file at `path`, such as `plants/pine.png`. It is read once and kept.
 pub fn read(path: &str) -> Option<Found> {
     static KEPT: Mutex<Option<HashMap<&'static str, Option<Found>>>> = Mutex::new(None);
@@ -37,22 +44,21 @@ pub fn read(path: &str) -> Option<Found> {
         return *found;
     }
     let path: &'static str = path.to_owned().leak();
-    let found = match std::fs::read(folder().join(path)) {
-        Ok(bytes) => Some((path, &*bytes.leak())),
-        Err(e) => {
-            eprintln!("content: {path}: {e}");
-            None
-        }
-    };
+    let bytes = folders().find_map(|folder| std::fs::read(folder.join(path)).ok());
+    if bytes.is_none() {
+        eprintln!("content: {path} cannot be read");
+    }
+    let found = bytes.map(|bytes| (path, &*bytes.leak()));
     kept.insert(path, found);
     found
 }
 
-/// The names of the pictures in a folder, to check them all.
+/// The names of the pictures in these folders, to check them all.
 #[cfg(test)]
 pub fn names(of: &str) -> Vec<String> {
-    let mut names: Vec<_> = std::fs::read_dir(folder().join(of))
-        .expect(of)
+    let mut names: Vec<_> = folders()
+        .filter_map(|folder| std::fs::read_dir(folder.join(of)).ok())
+        .flatten()
         .filter_map(|entry| {
             let name = entry.ok()?.file_name().into_string().ok()?;
             Some(name.strip_suffix(".png")?.to_owned())

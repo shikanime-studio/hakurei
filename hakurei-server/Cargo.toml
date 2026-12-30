@@ -13,6 +13,7 @@ hakurei-content.workspace = true
 hakurei-core.workspace = true
 hakurei-gameserver.workspace = true
 hakurei-proto.workspace = true
+hakurei-script-host.workspace = true
 opentelemetry = "0.32.0"
 rand = "0.10"
 serde.workspace = true

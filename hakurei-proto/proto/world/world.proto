@@ -897,6 +897,10 @@ enum Feature {
   FEATURE_NEWSPAPER = 21;
   // Giving offerings to the shrine.
   FEATURE_DONATIONS = 22;
+  // The story and the new duels that content packs add.
+  FEATURE_CONTENT_PACKS = 23;
+  // Opponents who follow a script, in new duels.
+  FEATURE_BOSS_SCRIPTS = 24;
 }
 
 message GetFeaturesRequest {}
@@ -904,4 +908,7 @@ message GetFeaturesRequest {}
 message GetFeaturesResponse {
   // What the caller cannot use now. Clients skip a feature that they do not know.
   repeated Feature off = 1;
+  // What the server's content packs hold, to compare with one's own. Players
+  // with other packs see another land or story than the server plays.
+  string content_version = 2;
 }

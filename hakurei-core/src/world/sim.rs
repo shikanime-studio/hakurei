@@ -23,6 +23,11 @@ pub const MAX_GRAZE: u32 = 3;
 /// Share of its max HP a caster must lose before its declared card breaks.
 const DECLARED_GUARD_PCT: u32 = 20;
 
+/// The damage that breaks a card declared by somebody with this `max_hp`.
+pub(crate) fn declared_guard(max_hp: u32) -> u32 {
+    (max_hp * DECLARED_GUARD_PCT).div_ceil(100).max(1)
+}
+
 /// Progression-gated kit (#79 slice 3): `tier` 1..=3 keeps the first N
 /// cards of the class table. Tier 3 == full class kit; tiers never exceed
 /// the table length. Efficiency gating for unlocks — balance stays
@@ -112,6 +117,7 @@ impl World {
             graze: 0,
             budget: Some(kit.budgets),
             counter: None,
+            script: None,
             round_damage: 0,
             damage_dealt: 0,
             damage_taken: 0,
@@ -564,7 +570,7 @@ fn step_spellcard(
     if card.cooldown > 0 {
         entity.cooldowns.insert(card_index, card.cooldown);
     }
-    let guard = (entity.max_hp * DECLARED_GUARD_PCT).div_ceil(100).max(1);
+    let guard = declared_guard(entity.max_hp);
 
     // #227 positional staleness: track consecutive casts from the same tile.
     let entry = world.cast_streaks.entry(caster).or_insert((caster_pos, 0));
