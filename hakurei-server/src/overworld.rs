@@ -123,7 +123,10 @@ impl OverworldService for OverworldServiceImpl {
         let standing = self.locations.load(&subject).await;
         if let Some(battle) = standing.map_err(storage_failed)?.battle {
             let shared = self.locations.is_shared(battle, &subject).await;
-            if shared.map_err(storage_failed)? {
+            // Who spars may still wait alone, and loses nothing by stopping.
+            let state = self.battles.peek(battle).await.ok().flatten();
+            let spars = state.is_some_and(|state| state.sparring.is_some());
+            if spars || shared.map_err(storage_failed)? {
                 if let Some(peer) = self.cluster.peer_for(battle, &request)? {
                     let mut owner = OverworldServiceClient::new(peer.channel());
                     let left = owner.give_up(cluster::forward(request)).await;

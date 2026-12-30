@@ -4,17 +4,18 @@
 use std::cell::RefCell;
 use std::time::Duration;
 
+use hakurei_client::world::lobby_service_client::LobbyServiceClient;
 use hakurei_client::world::news_service_client::NewsServiceClient;
 use hakurei_client::world::social_service_client::SocialServiceClient;
 use hakurei_client::world::trade_service_client::TradeServiceClient;
 use hakurei_client::world::{
     AcceptFriendRequest, AgreeTradeRequest, AnswerGuildRequest, AnswerInvitationRequest,
     AnswerTradeRequest, AskFriendRequest, AskTradeRequest, Bag, BlockPlayerRequest, BuyLotRequest,
-    CancelTradeRequest, CraftRequest, DonateRequest, FoundGuildRequest, Friends, GetBagRequest,
-    GetFriendsRequest, GetGroupRequest, GetGuildRequest, GetMarketRequest, GetNewspaperRequest,
-    GetProfileRequest, GetTradeRequest, Group, GuildRank, GuildView, InviteRequest,
-    InviteToGuildRequest, LeaveGroupRequest, LeaveGuildRequest, ListenRequest, MarketView,
-    Newspaper, OfferTradeRequest, Player, RemoveFriendRequest, RemoveFromGuildRequest,
+    CancelTradeRequest, CraftRequest, DeclineSparRequest, DonateRequest, FoundGuildRequest,
+    Friends, GetBagRequest, GetFriendsRequest, GetGroupRequest, GetGuildRequest, GetMarketRequest,
+    GetNewspaperRequest, GetProfileRequest, GetTradeRequest, Group, GuildRank, GuildView,
+    InviteRequest, InviteToGuildRequest, LeaveGroupRequest, LeaveGuildRequest, ListenRequest,
+    MarketView, Newspaper, OfferTradeRequest, Player, RemoveFriendRequest, RemoveFromGuildRequest,
     RenameRequest, ReportPlayerRequest, SayRequest, SellLotRequest, SetGuildRankRequest,
     SocialEvent, Stack, TakeLotBackRequest, TradeView, UnblockPlayerRequest, say_request,
     social_event::Event,
@@ -69,6 +70,8 @@ pub enum SocialCommand {
     ReadNewspaper(u32),
     /// Offerings for the shrine.
     Donate(u32),
+    /// Say no in this battle, which waits for the player.
+    DeclineSpar(u64),
     /// With the price for all of them.
     SellLot(Stack, u32),
     BuyLot(u64),
@@ -154,6 +157,10 @@ pub fn spawn(
             let reporter = || {
                 let interceptor = auth_interceptor(token.clone());
                 NewsServiceClient::with_interceptor(channel.borrow().clone(), interceptor)
+            };
+            let lobby = || {
+                let interceptor = auth_interceptor(token.clone());
+                LobbyServiceClient::with_interceptor(channel.borrow().clone(), interceptor)
             };
             let client = || {
                 let interceptor = auth_interceptor(token.clone());
@@ -397,6 +404,10 @@ pub fn spawn(
                         SocialCommand::Donate(offerings) => {
                             let given = reporter().donate(DonateRequest { offerings }).await;
                             given.map(|r| Some(SocialUpdate::Donated(r.into_inner().this_week)))
+                        }
+                        SocialCommand::DeclineSpar(battle_id) => {
+                            let request = DeclineSparRequest { battle_id };
+                            lobby().decline_spar(request).await.map(|_| None)
                         }
                         SocialCommand::ReadMarket => {
                             let market = trader.get_market(GetMarketRequest {}).await;

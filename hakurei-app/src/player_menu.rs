@@ -162,6 +162,16 @@ impl Shell {
                 cx.notify();
             }))
         });
+        let name = player.name.to_string();
+        // Only somebody on the map is near enough.
+        let near = player.cell.is_some() && player.here;
+        let can_spar = near && self.has(Feature::Sparring) && self.screen == Screen::World;
+        let spar = can_spar.then(|| {
+            item("spar", "Ask to spar").on_click(cx.listener(move |shell, _, _, cx| {
+                shell.spar(number, &name, cx);
+                cx.notify();
+            }))
+        });
         let guild = match self.has(Feature::Guilds) {
             true => self.guild_menu(&player, cx),
             false => Vec::new(),
@@ -216,6 +226,7 @@ impl Shell {
             .children(reach(invite))
             .children(walk)
             .children(reach(trade))
+            .children(reach(spar))
             .children(reach(friend))
             .children(guild)
             .children(block)

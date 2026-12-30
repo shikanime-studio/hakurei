@@ -148,6 +148,8 @@ mod tests {
             glyphs: Vec::new(),
             progression: None,
             waiting: false,
+            sparring: false,
+            called_off: false,
             ends_at: None,
             server_version: String::new(),
         }

@@ -221,7 +221,7 @@ fn main() {
             picked: None,
             sure_block: false,
             off: Vec::new(),
-            friend: None,
+            company: shell::Company::Own,
             social_tx,
             auth_view,
             login_error: None,

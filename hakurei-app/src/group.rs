@@ -1,11 +1,14 @@
 //! The player's group: who is in it and where they are, and who asks the player
 //! to join theirs.
 
+use std::time::{Duration, Instant};
+
 use gpui::{
     Context, InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement,
     Styled, Window, div, px, rgb,
 };
-use hakurei_client::world::{BattleCall, Group, GroupMember, Location, Player};
+use hakurei_client::world::social_event::Event;
+use hakurei_client::world::{BattleCall, Group, GroupMember, Location, Player, SocialEvent};
 use hakurei_core::world::grid::Coord;
 use tokio::sync::mpsc;
 
@@ -23,7 +26,12 @@ pub struct Joining {
     /// Where the friend stands.
     pub cell: Option<Coord>,
     pub battle: BattleCall,
+    /// They want to fight the player, not to be helped.
+    pub spar: bool,
 }
+
+/// How long somebody waits for an answer whether to spar.
+const SPAR_WAITS: Duration = Duration::from_secs(60);
 
 pub struct GroupPanel {
     /// Not known until the server has told it.
@@ -33,6 +41,8 @@ pub struct GroupPanel {
     commands: mpsc::UnboundedSender<SocialCommand>,
     picked: mpsc::UnboundedSender<Picked>,
     joining: mpsc::UnboundedSender<Joining>,
+    /// Who asks to spar, in which battle, and since when.
+    rival: Option<(Player, u64, Instant)>,
 }
 
 fn number(member: &GroupMember) -> u64 {
@@ -105,6 +115,7 @@ impl GroupPanel {
             commands,
             picked,
             joining,
+            rival: None,
         }
     }
 
@@ -122,6 +133,14 @@ impl GroupPanel {
                 let news = news(self.group.as_ref(), group, self.me);
                 self.group = Some(group.clone());
                 return news;
+            }
+            SocialUpdate::Event(SocialEvent {
+                event: Some(Event::SparAsked(asked)),
+            }) => {
+                let by = asked.by.clone().unwrap_or_default();
+                let news = format!("{} asks you to spar.", by.name);
+                self.rival = Some((by, asked.battle_id, Instant::now()));
+                return vec![news];
             }
             _ => {}
         }
@@ -180,6 +199,7 @@ impl GroupPanel {
             name: name(member).into(),
             cell: at.map(|cell| Coord::new(cell.x, cell.y)),
             battle: member.call.clone()?,
+            spar: false,
         };
         Some(
             theme::night()
@@ -198,6 +218,51 @@ impl GroupPanel {
                         .on_click(cx.listener(move |panel, _, _, _| {
                             let _ = panel.joining.send(joining.clone());
                         })),
+                ),
+        )
+    }
+
+    /// Whoever asks the player to spar, while they still wait.
+    fn challenge(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let (by, battle_id, since) = self.rival.clone()?;
+        let left = SPAR_WAITS.checked_sub(since.elapsed())?.as_secs();
+        let joining = Joining {
+            name: by.name.clone(),
+            cell: None,
+            battle: BattleCall {
+                battle_id,
+                ..Default::default()
+            },
+            spar: true,
+        };
+        let accept = cx.listener(move |panel, _: &gpui::ClickEvent, _, _| {
+            panel.rival = None;
+            let _ = panel.joining.send(joining.clone());
+        });
+        let decline = cx.listener(move |panel, _: &gpui::ClickEvent, _, cx| {
+            panel.rival = None;
+            let _ = panel.commands.send(SocialCommand::DeclineSpar(battle_id));
+            cx.notify();
+        });
+        let button = |button: gpui::Stateful<gpui::Div>| button.flex_1().px_2().py_1();
+        Some(
+            theme::night()
+                .occlude()
+                .border_color(rgb(theme::GOLD))
+                .p_2()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .text_sm()
+                .child(format!("{} asks you to spar. ({left} s)", by.name))
+                .child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .child(button(theme::primary("spar", "Accept")).on_click(accept))
+                        .child(
+                            button(theme::secondary("decline-spar", "Decline")).on_click(decline),
+                        ),
                 ),
         )
     }
@@ -261,6 +326,7 @@ impl Render for GroupPanel {
             .iter()
             .map(|host| self.invitation(host, cx).into_any_element())
             .collect();
+        let challenge = self.challenge(cx);
         let leave = div()
             .id("leave-group")
             .text_xs()
@@ -299,6 +365,7 @@ impl Render for GroupPanel {
             .min_w(px(0.0))
             .children(members)
             .children(calls)
+            .children(challenge)
             .children(invitations)
     }
 }
