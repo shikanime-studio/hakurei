@@ -79,6 +79,10 @@ pub const OFFERINGS_PER_WIN: u32 = 10;
 /// The region where players buy and sell.
 pub const MARKET_ZONE: &str = "human_village";
 
+/// The place where players give offerings away, and its region.
+pub const DONATION_BOX: &str = "shrine_donation_box";
+pub const DONATION_ZONE: &str = "hakurei_shrine";
+
 /// How long a lot waits for a buyer.
 pub const MARKET_DAYS: i32 = 7;
 
@@ -242,6 +246,8 @@ mod tests {
         let fees = [1, 20, 21, 40, 1000].map(market_fee);
         assert_eq!(fees, [1, 1, 2, 2, 50]);
         assert!(find_zone(MARKET_ZONE).is_some());
+        let (zone, _) = crate::find_place(DONATION_BOX).unwrap();
+        assert_eq!(zone.id, DONATION_ZONE);
         assert_eq!(find_item(OFFERING).unwrap().kind, ItemKind::Money);
     }
 
