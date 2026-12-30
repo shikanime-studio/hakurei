@@ -20,6 +20,7 @@ use crate::battle::{Battle, BattleError};
 use crate::features::Features;
 use crate::lobby::NewDuel;
 use crate::locations::{LocationStore, Spot};
+use crate::news::{self, NewsStore};
 use crate::obs;
 use crate::sheet::SheetStore;
 use crate::story::StoryStore;
@@ -69,6 +70,18 @@ fn spoils(battle: &Battle, outcome: &BattleOutcome) -> Option<[(&'static str, u3
     ];
     found.sort();
     Some(found)
+}
+
+/// Who won a duel that the newspaper counts, or nobody if it was lost. Practice
+/// and a draw are no news.
+fn told<'a>(battle: &Battle, results: &'a BTreeMap<String, BattleOutcome>) -> Option<Vec<&'a str>> {
+    let with = |wanted: Outcome| {
+        let those = results.iter().filter(move |(_, r)| r.outcome == wanted);
+        those.map(|(subject, _)| subject.as_str())
+    };
+    let winners: Vec<_> = with(Outcome::Win).collect();
+    let decided = !winners.is_empty() || with(Outcome::Loss).next().is_some();
+    (battle.state.encounter && decided).then_some(winners)
 }
 
 /// Take the item a player brings out of their bag.
@@ -159,6 +172,11 @@ impl Game for BattleRules {
                     }
                     let lost = outcome.outcome == Outcome::Loss;
                     LocationStore::release(db, subject, id, lost).await?;
+                }
+                // Last, because all duels of a kind share these rows.
+                if let Some(winners) = told(battle, results) {
+                    let scenario = &battle.state.scenario;
+                    NewsStore::note_duel(db, news::this_week(), scenario, &winners).await?;
                 }
             }
         }

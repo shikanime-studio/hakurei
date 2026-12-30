@@ -4,18 +4,20 @@
 use std::cell::RefCell;
 use std::time::Duration;
 
+use hakurei_client::world::news_service_client::NewsServiceClient;
 use hakurei_client::world::social_service_client::SocialServiceClient;
 use hakurei_client::world::trade_service_client::TradeServiceClient;
 use hakurei_client::world::{
     AcceptFriendRequest, AgreeTradeRequest, AnswerGuildRequest, AnswerInvitationRequest,
     AnswerTradeRequest, AskFriendRequest, AskTradeRequest, Bag, BlockPlayerRequest, BuyLotRequest,
-    CancelTradeRequest, CraftRequest, FoundGuildRequest, Friends, GetBagRequest, GetFriendsRequest,
-    GetGroupRequest, GetGuildRequest, GetMarketRequest, GetProfileRequest, GetTradeRequest, Group,
-    GuildRank, GuildView, InviteRequest, InviteToGuildRequest, LeaveGroupRequest,
-    LeaveGuildRequest, ListenRequest, MarketView, OfferTradeRequest, Player, RemoveFriendRequest,
-    RemoveFromGuildRequest, RenameRequest, ReportPlayerRequest, SayRequest, SellLotRequest,
-    SetGuildRankRequest, SocialEvent, Stack, TakeLotBackRequest, TradeView, UnblockPlayerRequest,
-    say_request, social_event::Event,
+    CancelTradeRequest, CraftRequest, DonateRequest, FoundGuildRequest, Friends, GetBagRequest,
+    GetFriendsRequest, GetGroupRequest, GetGuildRequest, GetMarketRequest, GetNewspaperRequest,
+    GetProfileRequest, GetTradeRequest, Group, GuildRank, GuildView, InviteRequest,
+    InviteToGuildRequest, LeaveGroupRequest, LeaveGuildRequest, ListenRequest, MarketView,
+    Newspaper, OfferTradeRequest, Player, RemoveFriendRequest, RemoveFromGuildRequest,
+    RenameRequest, ReportPlayerRequest, SayRequest, SellLotRequest, SetGuildRankRequest,
+    SocialEvent, Stack, TakeLotBackRequest, TradeView, UnblockPlayerRequest, say_request,
+    social_event::Event,
 };
 use tokio::sync::mpsc;
 use tokio::time::MissedTickBehavior;
@@ -63,6 +65,10 @@ pub enum SocialCommand {
     /// Look again at what the player carries.
     ReadBag,
     ReadMarket,
+    /// An issue, or the latest with 0.
+    ReadNewspaper(u32),
+    /// Offerings for the shrine.
+    Donate(u32),
     /// With the price for all of them.
     SellLot(Stack, u32),
     BuyLot(u64),
@@ -97,6 +103,9 @@ pub enum SocialUpdate {
     /// What the player carries, whenever it may have changed.
     Bag(Bag),
     Market(MarketView),
+    Newspaper(Newspaper),
+    /// The shrine has the offerings. With all that the player gave this week.
+    Donated(u64),
     /// The market has taken what the player wants to sell.
     Listed,
     /// The player's trade and who asks for one, whenever they may have changed.
@@ -142,6 +151,10 @@ pub fn spawn(
                 let interceptor = auth_interceptor(token.clone());
                 TradeServiceClient::with_interceptor(channel.borrow().clone(), interceptor)
             };
+            let reporter = || {
+                let interceptor = auth_interceptor(token.clone());
+                NewsServiceClient::with_interceptor(channel.borrow().clone(), interceptor)
+            };
             let client = || {
                 let interceptor = auth_interceptor(token.clone());
                 SocialServiceClient::with_interceptor(channel.borrow().clone(), interceptor)
@@ -176,6 +189,11 @@ pub fn spawn(
                             let _ = updates.send(SocialUpdate::Bag(bag));
                             let mut dealing = is_dealing(&trade);
                             let _ = updates.send(SocialUpdate::Trade(trade));
+                            // Refused while there is no newspaper.
+                            let latest = GetNewspaperRequest { issue: 0 };
+                            if let Ok(paper) = reporter().get_newspaper(latest).await {
+                                let _ = updates.send(SocialUpdate::Newspaper(paper.into_inner()));
+                            }
                             let mut greet = tokio::time::interval(FRIENDS_EVERY);
                             greet.set_missed_tick_behavior(MissedTickBehavior::Delay);
                             let mut look = tokio::time::interval(GROUP_EVERY);
@@ -288,6 +306,7 @@ pub fn spawn(
                         SocialCommand::SellLot(..)
                             | SocialCommand::BuyLot(_)
                             | SocialCommand::TakeLotBack(_)
+                            | SocialCommand::Donate(_)
                     );
                     let answer = match command {
                         SocialCommand::Say { text, to } => {
@@ -369,6 +388,15 @@ pub fn spawn(
                         SocialCommand::ReadBag => {
                             let bag = trader.get_bag(GetBagRequest {}).await;
                             bag.map(|r| Some(SocialUpdate::Bag(r.into_inner())))
+                        }
+                        SocialCommand::ReadNewspaper(issue) => {
+                            let request = GetNewspaperRequest { issue };
+                            let paper = reporter().get_newspaper(request).await;
+                            paper.map(|r| Some(SocialUpdate::Newspaper(r.into_inner())))
+                        }
+                        SocialCommand::Donate(offerings) => {
+                            let given = reporter().donate(DonateRequest { offerings }).await;
+                            given.map(|r| Some(SocialUpdate::Donated(r.into_inner().this_week)))
                         }
                         SocialCommand::ReadMarket => {
                             let market = trader.get_market(GetMarketRequest {}).await;

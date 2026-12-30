@@ -17,12 +17,13 @@ use gpui::{
     Styled, div, px, rgb, rgba,
 };
 use hakurei_client::world::{Location, Occupant};
-use hakurei_content::{Place, PlaceKind, SHRINE_CELL, ZONES, Zone, land};
+use hakurei_content::{DONATION_BOX, Place, PlaceKind, SHRINE_CELL, ZONES, Zone, land};
 use hakurei_core::world::grid::{Coord, chebyshev};
 use tokio::sync::mpsc;
 
 use crate::people::{Facing, Pose};
 use crate::player_menu::Picked;
+use crate::social_link::SocialCommand;
 use crate::story_view::{StoryAction, StoryView};
 use crate::world_link::{WorldCommand, WorldUpdate};
 use crate::zone_art::{self, Figure, Look, View};
@@ -30,6 +31,9 @@ use crate::{art, theme};
 
 /// How long one step takes.
 const STEP: Duration = Duration::from_millis(140);
+/// How many offerings the player gives at once.
+const GIFT: u32 = 10;
+
 /// The server hears about a long walk in parts of this many steps, so that
 /// others see the player pass and the player sees who is on the way.
 const PART: usize = 12;
@@ -249,6 +253,9 @@ pub struct ZoneMap {
     challenge: mpsc::UnboundedSender<&'static Place>,
     /// Other players the player clicks.
     picked: mpsc::UnboundedSender<Picked>,
+    /// The donation box.
+    social: mpsc::UnboundedSender<SocialCommand>,
+    pub donations_on: bool,
 }
 
 impl ZoneMap {
@@ -256,6 +263,7 @@ impl ZoneMap {
         commands: mpsc::UnboundedSender<WorldCommand>,
         challenge: mpsc::UnboundedSender<&'static Place>,
         picked: mpsc::UnboundedSender<Picked>,
+        social: mpsc::UnboundedSender<SocialCommand>,
     ) -> Self {
         Self {
             arrived: false,
@@ -277,6 +285,8 @@ impl ZoneMap {
             commands,
             challenge,
             picked,
+            social,
+            donations_on: true,
         }
     }
 
@@ -657,6 +667,10 @@ impl ZoneMap {
         self.story.as_ref()?.read(cx).action()
     }
 
+    fn takes_offerings(&self, place: &Place) -> bool {
+        self.donations_on && place.id == DONATION_BOX
+    }
+
     /// Do what the place where the player stands is for: the story first.
     pub fn act(&mut self, cx: &mut Context<Self>) {
         let Some(place) = self.place() else { return };
@@ -669,6 +683,9 @@ impl ZoneMap {
             (Some(StoryAction::Duel), _) | (None, PlaceKind::Encounter { .. }) => {
                 let _ = self.challenge.send(place);
             }
+            (None, _) if self.takes_offerings(place) => {
+                let _ = self.social.send(SocialCommand::Donate(GIFT));
+            }
             _ => {}
         }
         cx.notify();
@@ -680,6 +697,7 @@ impl ZoneMap {
             (Some(StoryAction::Talk), _) => Some("Talk"),
             (Some(StoryAction::Duel), _) => Some("Duel"),
             (None, PlaceKind::Encounter { .. }) => Some("Challenge"),
+            (None, _) if self.takes_offerings(place) => Some("Give 10"),
             _ => None,
         };
         div()
@@ -863,7 +881,10 @@ mod tests {
         let (commands, sent) = mpsc::unbounded_channel();
         let (challenge, _) = mpsc::unbounded_channel();
         let (picked, _) = mpsc::unbounded_channel();
-        (ZoneMap::new(commands, challenge, picked), sent)
+        (
+            ZoneMap::new(commands, challenge, picked, mpsc::unbounded_channel().0),
+            sent,
+        )
     }
 
     fn here(cell: Coord) -> Location {

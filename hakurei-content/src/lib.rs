@@ -27,8 +27,9 @@ pub use boss_attachments::{attach_boss_phases, remilia_sdm_phases};
 pub use campaign::{CHAPTERS, Chapter, Progress, available_chapters, complete, find_chapter};
 pub use eientei::{EIRIN, KAGUYA, MOKOU, REISEN, TEWI};
 pub use items::{
-    Help, ITEMS, Item, ItemKind, LOT_COUNT_MAX, LOT_PRICE_MAX, MARKET_DAYS, MARKET_ZONE,
-    MATERIALS_PER_WIN, OFFERING, OFFERINGS_PER_WIN, crafts, find_item, market_fee, material_of,
+    DONATION_BOX, DONATION_ZONE, Help, ITEMS, Item, ItemKind, LOT_COUNT_MAX, LOT_PRICE_MAX,
+    MARKET_DAYS, MARKET_ZONE, MATERIALS_PER_WIN, OFFERING, OFFERINGS_PER_WIN, crafts, find_item,
+    market_fee, material_of,
 };
 pub use land::{Land, land};
 pub use meiling::{MEILING, meiling_kit, meiling_spellcards, sdm_front_garden};
