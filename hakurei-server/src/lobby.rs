@@ -5,36 +5,38 @@
 //! battle with the caller's own level, deck and build.
 
 use std::collections::HashMap;
+use std::time::Instant;
 
 use hakurei_content::story::{current_step, story_fight};
-use hakurei_content::{ItemKind, PlaceKind, catalog, find_item};
+use hakurei_content::{ItemKind, PlaceKind, SPAR_HOST, ZoneRole, catalog, find_item};
 use hakurei_core::progression::{
     apply_spell_points, easing_steps, milestone_budget_bonus, resolve_declared_kit,
     spell_point_allowance,
 };
 use hakurei_core::world::character::{ClassId, is_player_faction, spellcards_for_class};
 use hakurei_core::world::types::KitSpec;
-use hakurei_core::world::{MARISA, REIMU, World};
+use hakurei_core::world::{MARISA, REIMU, World, chebyshev};
 use tonic::{Request, Response, Status};
 
-use crate::accounts::AccountStore;
+use crate::accounts::{AccountStore, Player};
 use crate::auth;
 use crate::battle::{Battle, BattleError};
-use crate::battles::{Battles, Claim, Effect};
+use crate::battles::{Battles, Claim, Decline, Effect};
 use crate::cluster::{self, Cluster};
 use crate::features::Features;
 use crate::groups::GroupStore;
-use crate::locations::LocationStore;
+use crate::locations::{LocationStore, SIGHT, Spot, Standing};
 use crate::sheet::{CharacterSheet, SheetStore};
-use crate::social::Post;
+use crate::social::{Post, SocialServiceImpl};
 use crate::story::StoryStore;
 use crate::world::lobby_service_client::LobbyServiceClient;
 use crate::world::lobby_service_server::LobbyService;
 use crate::world::social_event::Event;
 use crate::world::{
-    CharacterInfo, Feature, GetProgressRequest, GetProgressResponse, GetSessionRequest,
-    GetSessionResponse, GroupChanged, ListCharactersRequest, ListCharactersResponse,
-    SelectCharacterRequest, SelectCharacterResponse, SocialEvent,
+    CharacterInfo, DeclineSparRequest, DeclineSparResponse, Feature, GetProgressRequest,
+    GetProgressResponse, GetSessionRequest, GetSessionResponse, GroupChanged,
+    ListCharactersRequest, ListCharactersResponse, SelectCharacterRequest, SelectCharacterResponse,
+    SocialEvent, SparAsked,
 };
 
 /// The playable roster the server advertises.
@@ -59,6 +61,8 @@ pub struct LobbyServiceImpl {
     pub groups: GroupStore,
     pub post: Post,
     pub features: Features,
+    /// Who may reach whom.
+    pub social: SocialServiceImpl,
 }
 
 impl LobbyServiceImpl {
@@ -77,6 +81,67 @@ impl LobbyServiceImpl {
             }
         }
         Ok(free)
+    }
+
+    /// Whom `player` asks to spar, if the two may do that here and now.
+    async fn opponent(
+        &self,
+        host: &Player,
+        at: &Standing,
+        number: u64,
+    ) -> Result<(String, Player), Status> {
+        let refused = |why: String| Err(Status::failed_precondition(why));
+        if !self.locations.knows_battles() {
+            return refused("this server has no duels between players".into());
+        }
+        if number as i64 == host.number {
+            return Err(Status::invalid_argument("you cannot spar with yourself"));
+        }
+        let found = self.accounts.by_number(&[number as i64]).await;
+        let (subject, guest) = found
+            .map_err(storage_failed)?
+            .pop()
+            .ok_or_else(|| Status::not_found("there is no such player"))?;
+        let there = self.locations.present_among(std::slice::from_ref(&subject));
+        let there = there.await.map_err(storage_failed)?.remove(&subject);
+        let near = there.filter(|t| chebyshev(t.spot.cell, at.spot.cell) <= SIGHT as u32);
+        let Some(near) = near else {
+            return refused(format!("{} is too far away", guest.name));
+        };
+        if near.battle.is_some() {
+            return refused(format!("{} is in a duel already", guest.name));
+        }
+        let peaceful = |spot: &Spot| spot.zone.role == ZoneRole::Hub;
+        if peaceful(&at.spot) || peaceful(&near.spot) {
+            return refused("nobody fights at the shrine or in the village".into());
+        }
+        Ok((subject, guest))
+    }
+
+    /// Ask a player to spar, and wait for them in a new battle.
+    async fn ask_to_spar(
+        &self,
+        (subject, host): (&str, &Player),
+        at: Standing,
+        guest: u64,
+        class: ClassId,
+        kit: KitSpec,
+    ) -> Result<(u32, u64), Status> {
+        self.social.patience.spend(host.number, Instant::now())?;
+        let (guest_subject, guest) = self.opponent(host, &at, guest).await?;
+        let reaches = self.social.reaches(host, &guest).await?;
+        let battle = Battle::spar((subject, host), (&guest_subject, &guest), class, kit);
+        let started = Effect::Started(at.spot, None);
+        let id = self.battles.create(battle, Some(started)).await?;
+        // Otherwise nobody answers, like somebody who is not looking.
+        if reaches {
+            let asked = Event::SparAsked(SparAsked {
+                by: Some(host.clone().into()),
+                battle_id: id,
+            });
+            self.social.tell(vec![guest.number], asked).await;
+        }
+        Ok((SPAR_HOST, id))
     }
 
     /// Let players look at their group, where they see the battle that waits
@@ -152,11 +217,6 @@ impl LobbyService for LobbyServiceImpl {
         request: Request<SelectCharacterRequest>,
     ) -> Result<Response<SelectCharacterResponse>, Status> {
         let subject = auth::require_subject(&request)?;
-        let feature = match request.get_ref().battle_id {
-            Some(_) => Feature::SharedDuels,
-            None => Feature::Duels,
-        };
-        self.features.require(feature, &subject).await?;
         if let Some(id) = request.get_ref().battle_id
             && let Some(peer) = self.cluster.peer_for(id, &request)?
         {
@@ -167,6 +227,15 @@ impl LobbyService for LobbyServiceImpl {
             );
         }
         let req = request.into_inner();
+        let feature = match (req.battle_id, req.spar_with) {
+            (Some(id), _) => match self.battles.view(id).await?.state.borrow().sparring {
+                Some(_) => Feature::Sparring,
+                None => Feature::SharedDuels,
+            },
+            (None, Some(_)) => Feature::Sparring,
+            (None, None) => Feature::Duels,
+        };
+        self.features.require(feature, &subject).await?;
         // The sheet, and the XP this battle will earn, need the account.
         let player = self
             .accounts
@@ -217,6 +286,15 @@ impl LobbyService for LobbyServiceImpl {
                     .map_err(storage_failed)?;
                 if standing.battle.is_some() {
                     return Err(Status::failed_precondition("finish your battle first"));
+                }
+                if let Some(guest) = req.spar_with {
+                    if item.is_some() {
+                        return Err(BattleError::ItemRefused.into());
+                    }
+                    let host = (subject.as_str(), &player);
+                    let asked = self.ask_to_spar(host, standing, guest, req.class, kit);
+                    let (entity, battle_id) = asked.await?;
+                    return Ok(Response::new(SelectCharacterResponse { entity, battle_id }));
                 }
                 let finished = self
                     .story
@@ -272,7 +350,7 @@ impl LobbyService for LobbyServiceImpl {
                     Vec::new()
                 };
                 if !called.is_empty() {
-                    battle.state.wait_for_group();
+                    battle.state.wait();
                 }
                 let id = self
                     .battles
@@ -289,6 +367,23 @@ impl LobbyService for LobbyServiceImpl {
                 .map_err(storage_failed)?;
         }
         Ok(Response::new(SelectCharacterResponse { entity, battle_id }))
+    }
+
+    async fn decline_spar(
+        &self,
+        request: Request<DeclineSparRequest>,
+    ) -> Result<Response<DeclineSparResponse>, Status> {
+        let subject = auth::require_subject(&request)?;
+        let battle_id = request.get_ref().battle_id;
+        if let Some(peer) = self.cluster.peer_for(battle_id, &request)? {
+            return cluster::answer(
+                LobbyServiceClient::new(peer.channel())
+                    .decline_spar(cluster::forward(request))
+                    .await,
+            );
+        }
+        self.battles.ask(battle_id, Decline { subject }).await?;
+        Ok(Response::new(DeclineSparResponse {}))
     }
 
     async fn get_progress(

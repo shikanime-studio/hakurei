@@ -388,7 +388,7 @@ impl SocialServiceImpl {
     async fn battle_call(&self, battle_id: u64) -> Option<BattleCall> {
         // Without an answer, the player's client asks again.
         let state = self.battles.peek(battle_id).await.ok()??;
-        if !state.waiting {
+        if !state.waiting || state.sparring.is_some() {
             return None;
         }
         let (entity, _) = state.seats.iter().find(|(_, seat)| !seat.picked)?;

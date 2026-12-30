@@ -202,7 +202,8 @@ impl Catalog {
         }
 
         let scenarios = self.scenarios();
-        let mut names = BTreeSet::new();
+        // Duels between players have a name too.
+        let mut names = BTreeSet::from([crate::SPARRING]);
         for scenario in &scenarios {
             if !names.insert(scenario.name) {
                 return Err(format!("two duels have the id {:?}", scenario.name));

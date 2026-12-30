@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use hakurei_content::{Item, ItemKind};
+use hakurei_content::{Item, ItemKind, SPAR_GUEST, SPAR_HOST, SPARRING, sparring_ground};
 use hakurei_core::progression::{BattleOutcome, Outcome};
 use hakurei_core::world::World;
 use hakurei_core::world::character::{ClassId, is_player_faction};
@@ -15,7 +15,8 @@ use serde::{Deserialize, Serialize};
 use crate::accounts::Player;
 use crate::lobby::{NewDuel, seed_world};
 
-/// How long a battle waits for the group of its creator.
+/// How long a battle waits for the group of its creator, or for the player they
+/// want to spar with.
 const WAIT_LIMIT: Duration = Duration::from_secs(60);
 /// How long a turn may take while another player waits for it, and how long once
 /// its player has let one pass without doing anything.
@@ -62,6 +63,13 @@ pub struct BattleState {
     /// and fights again by challenging again.
     #[serde(default)]
     pub encounter: bool,
+    /// The subject whom the creator asked to spar, if this is such a duel. Then
+    /// the two are on opposite sides, and nothing is at stake.
+    #[serde(default)]
+    pub sparring: Option<String>,
+    /// Whether it is over because the other never came.
+    #[serde(default)]
+    pub called_off: bool,
     pub seats: BTreeMap<EntityId, Seat>,
     pub world: World,
     /// The creator's level when the battle was made, which its enemies match.
@@ -135,6 +143,8 @@ impl Battle {
                 creator: creator.to_string(),
                 story_step: None,
                 encounter: false,
+                sparring: None,
+                called_off: false,
                 seats,
                 world,
                 level: None,
@@ -146,6 +156,86 @@ impl Battle {
         Ok((battle, entity))
     }
 
+    /// A duel between `host` and `guest`, which waits for the guest to declare a
+    /// deck. Until then the character of the guest is only a place.
+    pub fn spar(
+        (host, host_seen): (&str, &Player),
+        (guest, guest_seen): (&str, &Player),
+        class: ClassId,
+        kit: KitSpec,
+    ) -> Self {
+        let mut world = sparring_ground(class, class);
+        world.equip(SPAR_HOST, kit);
+        let seat = |subject: &str, player: &Player, picked| Seat {
+            subject: subject.to_string(),
+            picked,
+            player: Some(player.clone()),
+            absent: false,
+            item: None,
+        };
+        let mut state = BattleState {
+            scenario: SPARRING.into(),
+            creator: host.to_string(),
+            story_step: None,
+            encounter: false,
+            sparring: Some(guest.to_string()),
+            called_off: false,
+            seats: [
+                (SPAR_HOST, seat(host, host_seen, true)),
+                (SPAR_GUEST, seat(guest, guest_seen, false)),
+            ]
+            .into(),
+            world: world.clone(),
+            level: None,
+            waiting: false,
+            deadline: None,
+        };
+        state.wait();
+        Self {
+            start: world,
+            state,
+        }
+    }
+
+    /// The player who was asked to spar comes, with a character of their choice.
+    fn accept(
+        &mut self,
+        subject: &str,
+        class: ClassId,
+        kit: KitSpec,
+    ) -> Result<EntityId, BattleError> {
+        let state = &mut self.state;
+        if state.sparring.as_deref() != Some(subject) {
+            return Err(BattleError::NotAsked);
+        }
+        if state.called_off {
+            return Err(BattleError::CalledOff);
+        }
+        if !state.waiting {
+            return Err(BattleError::AlreadyStarted);
+        }
+        let host = state.world.entities[&SPAR_HOST].clone();
+        state.world = sparring_ground(host.class, class);
+        state.world.entities.insert(SPAR_HOST, host);
+        state.world.equip(SPAR_GUEST, kit);
+        self.start = state.world.clone();
+        if let Some(seat) = state.seats.get_mut(&SPAR_GUEST) {
+            seat.picked = true;
+        }
+        self.stop_waiting();
+        Ok(SPAR_GUEST)
+    }
+
+    /// End a duel whose second player never came, without a result.
+    pub fn call_off(&mut self) {
+        let state = &mut self.state;
+        state.called_off = true;
+        state.waiting = false;
+        state.deadline = None;
+        // A draw to everybody who only knows results.
+        state.world.mutual_elimination = true;
+    }
+
     /// Give `subject` the character of `class`, carrying `kit`.
     pub fn claim(
         &mut self,
@@ -153,6 +243,9 @@ impl Battle {
         class: ClassId,
         kit: KitSpec,
     ) -> Result<EntityId, BattleError> {
+        if self.state.sparring.is_some() {
+            return self.accept(subject, class, kit);
+        }
         let state = &mut self.state;
         if state.world != self.start {
             return Err(BattleError::AlreadyStarted);
@@ -220,7 +313,7 @@ impl BattleState {
     }
 
     /// Hold the first turn back until somebody joins, for a while.
-    pub fn wait_for_group(&mut self) {
+    pub fn wait(&mut self) {
         self.waiting = true;
         self.deadline = Some(unix_ms() + WAIT_LIMIT.as_millis() as u64);
     }
@@ -235,7 +328,8 @@ impl BattleState {
     /// Give the turn that begins its time. Practice takes as long as it likes:
     /// an agent may think for minutes.
     pub fn time_turn(&mut self) {
-        let timed = self.encounter && self.is_shared() && !self.world.is_over();
+        let tied = self.encounter || self.sparring.is_some();
+        let timed = tied && self.is_shared() && !self.world.is_over();
         let seat = self.seats.get(&self.world.active_entity);
         let seat = seat.filter(|_| timed && !self.server_acts());
         self.deadline = seat.map(|seat| {
@@ -252,6 +346,14 @@ impl BattleState {
     pub fn time_left(&self) -> Option<Duration> {
         let deadline = self.deadline?;
         Some(Duration::from_millis(deadline.saturating_sub(unix_ms())))
+    }
+
+    /// Let the opponent of `subject` win a duel between two players.
+    pub fn concede(&mut self, subject: &str) {
+        let mut winners = self.seats.iter().filter(|(_, s)| s.subject != subject);
+        let winner = winners.find_map(|(id, _)| self.world.entities.get(id));
+        self.world.winner = winner.map(|e| e.faction);
+        self.deadline = None;
     }
 
     /// Hand the characters of `subject` to another player. False if there is
@@ -292,19 +394,23 @@ impl BattleState {
     /// How a finished battle ended for each player in it, ordered by subject.
     /// The player factions fight as one alliance, so they win and lose together.
     pub fn results(&self) -> BTreeMap<String, BattleOutcome> {
-        let outcome = match self.world.winner {
-            Some(winner) if is_player_faction(winner) => Outcome::Win,
-            Some(_) => Outcome::Loss,
-            None => Outcome::Draw,
+        let party = |entity: &EntityId| {
+            let entity = self.world.entities.get(entity);
+            entity.is_none_or(|e| is_player_faction(e.faction))
         };
-        let result = |seat: &Seat| {
+        let result = |(entity, seat): (&EntityId, &Seat)| {
+            let outcome = match self.world.winner {
+                Some(winner) if is_player_faction(winner) == party(entity) => Outcome::Win,
+                Some(_) => Outcome::Loss,
+                None => Outcome::Draw,
+            };
             let outcome = BattleOutcome {
                 outcome,
                 scenario: self.scenario.clone(),
             };
             (seat.subject.clone(), outcome)
         };
-        self.seats.values().map(result).collect()
+        self.seats.iter().map(result).collect()
     }
 }
 
@@ -315,8 +421,12 @@ pub enum BattleError {
     NoSuchCharacter(ClassId),
     CharacterTaken(ClassId),
     AlreadyStarted,
-    /// The battle waits for the group.
+    /// The battle waits for another player.
     Waiting,
+    /// Somebody else was asked to spar.
+    NotAsked,
+    /// The one who asked to spar does not wait any more.
+    CalledOff,
     /// The player is too far from the one they want to join, or in a battle.
     TooFar,
     /// The player left, or started another battle, at the same moment.
@@ -340,7 +450,9 @@ impl std::fmt::Display for BattleError {
                 write!(f, "character class {c} already claimed by another player")
             }
             Self::AlreadyStarted => write!(f, "the battle has already started"),
-            Self::Waiting => write!(f, "the battle waits for the group"),
+            Self::Waiting => write!(f, "the battle waits for another player"),
+            Self::NotAsked => write!(f, "somebody else was asked to this duel"),
+            Self::CalledOff => write!(f, "they do not wait for you any more"),
             Self::TooFar => write!(f, "you are too far away, or in another battle"),
             Self::Engaged => write!(f, "you are not at the encounter any more"),
             Self::NoRestart => write!(f, "challenge the encounter again instead"),
@@ -358,15 +470,16 @@ impl From<BattleError> for tonic::Status {
         let message = e.to_string();
         match e {
             BattleError::NoSuchCharacter(_) => Self::not_found(message),
-            BattleError::NotYourCharacter(_) | BattleError::NotYourBattle => {
-                Self::permission_denied(message)
-            }
+            BattleError::NotYourCharacter(_)
+            | BattleError::NotYourBattle
+            | BattleError::NotAsked => Self::permission_denied(message),
             BattleError::CharacterTaken(_) => Self::already_exists(message),
             BattleError::AlreadyStarted
             | BattleError::NoItem
             | BattleError::ItemRefused
             | BattleError::ItemUsed
             | BattleError::Waiting
+            | BattleError::CalledOff
             | BattleError::TooFar
             | BattleError::Engaged
             | BattleError::NoRestart => Self::failed_precondition(message),
@@ -496,7 +609,7 @@ mod tests {
     fn together() -> Battle {
         let mut battle = skirmish();
         battle.state.encounter = true;
-        battle.state.wait_for_group();
+        battle.state.wait();
         assert!(battle.state.waiting && !battle.state.server_acts());
         battle.claim("b", MARISA, kit_for_tier(MARISA, 1)).unwrap();
         assert!(!battle.state.waiting, "nobody else can come");
@@ -515,6 +628,43 @@ mod tests {
         battle.state.world.active_entity = 2;
         battle.state.time_turn();
         assert_eq!(left(&battle), None, "the server needs no limit");
+    }
+
+    #[test]
+    fn two_players_spar_on_opposite_sides() {
+        let seen = |number| Player {
+            number,
+            name: "x".into(),
+        };
+        let (a, b) = (seen(1), seen(2));
+        let kit = || kit_for_tier(MARISA, 3);
+        let mut battle = Battle::spar(("a", &a), ("b", &b), MARISA, kit());
+        assert!(battle.state.waiting && !battle.state.server_acts());
+        let mut declined = battle.clone();
+        declined.call_off();
+        assert!(declined.state.world.is_over());
+        assert_eq!(
+            declined.claim("b", REIMU, kit()),
+            Err(BattleError::CalledOff)
+        );
+
+        assert_eq!(battle.claim("c", REIMU, kit()), Err(BattleError::NotAsked));
+        assert_eq!(battle.claim("a", REIMU, kit()), Err(BattleError::NotAsked));
+        // Both may play the same character.
+        assert_eq!(battle.claim("b", MARISA, kit()), Ok(SPAR_GUEST));
+        assert_eq!(
+            battle.claim("b", REIMU, kit()),
+            Err(BattleError::AlreadyStarted)
+        );
+        let state = &mut battle.state;
+        assert!(state.commands("b", state.world.active_entity));
+        assert!(state.time_left() > Some(ABSENT_LIMIT) && !state.server_acts());
+
+        state.concede("a");
+        assert!(state.world.is_over());
+        let results = state.results();
+        assert_eq!(results["a"].outcome, Outcome::Loss);
+        assert_eq!(results["b"].outcome, Outcome::Win);
     }
 
     #[test]

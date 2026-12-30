@@ -231,7 +231,7 @@ fn main() {
             sure_block: false,
             off: Vec::new(),
             other_content: false,
-            friend: None,
+            company: shell::Company::Own,
             social_tx,
             auth_view,
             login_error: None,

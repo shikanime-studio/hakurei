@@ -156,6 +156,10 @@ const STEPS_TO_PLAY: &[(&str, &str)] = &[
         "Bring every opponent to 0 HP, and find offerings and materials of the region, to trade with others or on the market. If you lose or give up, you wake up at the shrine. If you \
          close the game, the battle waits for you.",
     ),
+    (
+        "Spar",
+        "Click another player outside the shrine and the village to ask for a duel. It is practice: nobody wins or loses anything.",
+    ),
 ];
 
 impl Shell {

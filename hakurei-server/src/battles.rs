@@ -46,6 +46,8 @@ pub enum Effect {
     Started(Spot, Option<&'static Item>),
     /// This subject joins its creator, and is tied to it from now on.
     Joined(String, Option<&'static Item>),
+    /// Nobody came to spar with its creator.
+    CalledOff,
     /// This subject gives up, and the others play on.
     Left(String),
     /// It is over, and this is how for each player.
@@ -156,6 +158,15 @@ impl Game for BattleRules {
             Effect::Left(subject) => {
                 LocationStore::release(db, subject, id, true).await?;
             }
+            Effect::CalledOff => {
+                LocationStore::release(db, creator, id, false).await?;
+            }
+            Effect::Ended(results) if battle.state.sparring.is_some() => {
+                // Nothing was at stake, so everybody stays where they are.
+                for subject in results.keys() {
+                    LocationStore::release(db, subject, id, false).await?;
+                }
+            }
             Effect::Ended(results) => {
                 // Ordered by subject, so two battles that end together lock the
                 // rows they share in the same order.
@@ -209,6 +220,10 @@ impl Game for BattleRules {
             return battle.advance(world, true, false).map(Effect::Ended);
         }
         if battle.state.waiting {
+            if battle.state.sparring.is_some() {
+                battle.call_off();
+                return Some(Effect::CalledOff);
+            }
             battle.stop_waiting();
             return None;
         }
@@ -267,8 +282,9 @@ impl Command<BattleRules> for Claim {
     fn apply(self, _: &BattleRules, battle: &mut Battle) -> StepOf<EntityId> {
         let mut seats = battle.state.seats.values();
         let new = seats.all(|seat| seat.subject != self.subject);
-        let joins = new && battle.state.encounter;
-        if self.item.is_some() && !joins {
+        let spars = battle.state.sparring.is_some();
+        let joins = spars || new && battle.state.encounter;
+        if self.item.is_some() && (spars || !joins) {
             return Err(BattleError::ItemRefused);
         }
         let entity = battle.claim(&self.subject, self.class, self.kit)?;
@@ -297,13 +313,38 @@ impl Command<BattleRules> for Begin {
         if !battle.state.waiting {
             return Ok(Step::Unchanged(()));
         }
+        if battle.state.sparring.is_some() {
+            return Err(BattleError::Waiting);
+        }
         battle.stop_waiting();
         Ok(Step::Changed((), None))
     }
 }
 
+/// Say no to the player who asks to spar. It does nothing once that is over.
+#[derive(Clone)]
+pub struct Decline {
+    pub subject: String,
+}
+
+impl Command<BattleRules> for Decline {
+    type Reply = ();
+
+    fn apply(self, _: &BattleRules, battle: &mut Battle) -> StepOf<()> {
+        if battle.state.sparring != Some(self.subject) {
+            return Err(BattleError::NotAsked);
+        }
+        if !battle.state.waiting {
+            return Ok(Step::Unchanged(()));
+        }
+        battle.call_off();
+        Ok(Step::Changed((), Some(Effect::CalledOff)))
+    }
+}
+
 /// Take a player out of a battle that others play on. Replies false if nobody
-/// else plays, or it is over. Then nothing changes.
+/// else plays, or it is over. Then nothing changes. Who gives up while sparring
+/// loses to the other.
 #[derive(Clone)]
 pub struct Leave {
     pub subject: String,
@@ -313,6 +354,15 @@ impl Command<BattleRules> for Leave {
     type Reply = bool;
 
     fn apply(self, _: &BattleRules, battle: &mut Battle) -> StepOf<bool> {
+        if battle.state.sparring.is_some() && !battle.state.world.is_over() {
+            if battle.state.waiting {
+                battle.call_off();
+                return Ok(Step::Changed(true, Some(Effect::CalledOff)));
+            }
+            battle.state.concede(&self.subject);
+            let results = battle.state.results();
+            return Ok(Step::Changed(true, Some(Effect::Ended(results))));
+        }
         if battle.state.world.is_over() || !battle.state.leave(&self.subject) {
             return Ok(Step::Unchanged(false));
         }
@@ -334,7 +384,7 @@ impl Command<BattleRules> for Restart {
         if battle.state.creator != self.subject {
             return Err(BattleError::NotYourBattle);
         }
-        if battle.state.encounter {
+        if battle.state.encounter || battle.state.sparring.is_some() {
             return Err(BattleError::NoRestart);
         }
         battle.restart(&self.rules);
