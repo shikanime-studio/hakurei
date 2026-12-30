@@ -9,7 +9,7 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window, div, px, rgb,
 };
 use hakurei_client::world::{Player, Stack, TradeView};
-use hakurei_content::{Item, ItemKind, crafts, find_item, find_zone};
+use hakurei_content::{Item, ItemKind, OFFERING, crafts, find_item, find_zone};
 use tokio::sync::mpsc;
 
 use crate::social_link::{SocialCommand, SocialUpdate};
@@ -158,16 +158,17 @@ impl BagWindow {
         news
     }
 
-    /// Give one more of an item, or one less.
+    /// Give one more of an item, or one less. Of money it is ten.
     fn change(&mut self, item: &'static str, more: bool, cx: &mut Context<Self>) {
         if !self.trading_on {
             return;
         }
         let has = self.bag.as_ref().and_then(|bag| bag.get(item)).copied();
+        let step = if item == OFFERING { 10 } else { 1 };
         let count = self.offer.entry(item.into()).or_insert(0);
         *count = match more {
-            true => (*count + 1).min(has.unwrap_or(0)),
-            false => count.saturating_sub(1),
+            true => (*count + step).min(has.unwrap_or(0)),
+            false => count.saturating_sub(step),
         };
         self.offer.retain(|_, count| *count > 0);
         let stack = |(item, count): (&String, &u32)| Stack {
@@ -362,6 +363,7 @@ impl BagWindow {
         let place = match item.kind {
             ItemKind::Material => find_zone(item.zone).map_or("", |zone| zone.name),
             ItemKind::Craft { .. } => "For a duel",
+            ItemKind::Money => "Money",
         };
         let given = self.offer.get(item.id).copied().unwrap_or(0);
         let left = count.saturating_sub(given);
@@ -404,7 +406,7 @@ impl BagWindow {
 }
 
 /// The one character that stands for an item, as a stamp.
-fn seal(item: &Item) -> gpui::Div {
+pub fn seal(item: &Item) -> gpui::Div {
     div()
         .size(px(28.0))
         .flex_none()
@@ -417,7 +419,7 @@ fn seal(item: &Item) -> gpui::Div {
         .child(theme::title(item.sign))
 }
 
-fn line(item: &Item, count: u32) -> gpui::Div {
+pub fn line(item: &Item, count: u32) -> gpui::Div {
     div()
         .px_1()
         .flex()
@@ -446,7 +448,7 @@ impl Render for BagWindow {
         }
         let empty = rows.is_empty().then(|| {
             let text = match self.bag {
-                Some(_) => "Your bag is empty. Win duels to find the materials of each region.",
+                Some(_) => "Your bag is empty. Win duels to find offerings and the materials of each region.",
                 None => "The server has not answered yet.",
             };
             div().px_2().text_color(rgb(theme::MUTED)).child(text)

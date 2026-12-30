@@ -335,9 +335,9 @@ async fn trades_freeze_and_wins_bring_nothing() {
     switches.set(Feature::Materials, false);
     assert_eq!(won().await, (0, 0));
     switches.set(Feature::Materials, true);
-    assert_eq!(won().await, (0, 2));
+    assert_eq!(won().await, (0, 12));
     switches.set(Feature::Experience, true);
-    assert_eq!(won().await, (100, 4), "as much as for the first win");
+    assert_eq!(won().await, (100, 24), "as much as for the first win");
 
     let trade = server.trade_service();
     let ask = |name: &str| AskTradeRequest { name: name.into() };
@@ -369,5 +369,5 @@ async fn trades_freeze_and_wins_bring_nothing() {
     let over = trade.cancel_trade(cancel).await.unwrap().into_inner();
     assert_eq!(over.with, None);
     let kept: u32 = server.bags.load(&a).await.unwrap().values().sum();
-    assert_eq!(kept, 4, "nothing changed hands");
+    assert_eq!(kept, 24, "nothing changed hands");
 }

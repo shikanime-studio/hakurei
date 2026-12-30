@@ -324,7 +324,7 @@ set and the database cannot be reached, the server does not start.
 | Bags | `BagStore` | Needs Postgres | `inventory` |
 | Trades | `TradeStore` | Needs Postgres | `trade`, `trade_side` |
 | Recipes | `InventoryStore` | Not wired | `recipe` |
-| Market orders           | `MarketStore`    | No               | `market_order`, unused  |
+| Market | `MarketStore` | Needs Postgres | `lot` |
 
 A `battle` row holds the complete state and the world the battle started from. A
 row that cannot be read is an error for that battle only.

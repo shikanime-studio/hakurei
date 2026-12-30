@@ -20,6 +20,8 @@ pub struct Item {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ItemKind {
+    /// What players pay with on the market.
+    Money,
     Material,
     /// Players make it, and use it up by taking it to a duel.
     Craft {
@@ -68,7 +70,37 @@ impl Help {
 /// How many of the region's material each winner of a duel finds.
 pub const MATERIALS_PER_WIN: u32 = 2;
 
+/// The money of the game, by its item id.
+pub const OFFERING: &str = "offering";
+
+/// How many of them each winner of a duel finds.
+pub const OFFERINGS_PER_WIN: u32 = 10;
+
+/// The region where players buy and sell.
+pub const MARKET_ZONE: &str = "human_village";
+
+/// How long a lot waits for a buyer.
+pub const MARKET_DAYS: i32 = 7;
+
+/// The most of an item in one lot, and its highest price.
+pub const LOT_COUNT_MAX: u32 = 999;
+pub const LOT_PRICE_MAX: u32 = 1_000_000;
+
+/// What the market keeps of a price: one offering of every 20, rounded up. It
+/// takes money out of the game, which duels bring in.
+pub const fn market_fee(price: u32) -> u32 {
+    price.div_ceil(20)
+}
+
 pub const ITEMS: &[Item] = &[
+    Item {
+        id: OFFERING,
+        name: "Offering",
+        sign: "銭",
+        zone: "hakurei_shrine",
+        kind: ItemKind::Money,
+        about: "A coin for the donation box, or for the market.",
+    },
     Item {
         id: "forest_mushroom",
         name: "Forest mushroom",
@@ -203,6 +235,14 @@ mod tests {
             assert!(find_zone(item.zone).is_some(), "{}", item.id);
             assert_eq!(find_item(item.id), Some(item), "ids are unique");
         }
+    }
+
+    #[test]
+    fn the_market_keeps_a_twentieth() {
+        let fees = [1, 20, 21, 40, 1000].map(market_fee);
+        assert_eq!(fees, [1, 1, 2, 2, 50]);
+        assert!(find_zone(MARKET_ZONE).is_some());
+        assert_eq!(find_item(OFFERING).unwrap().kind, ItemKind::Money);
     }
 
     #[test]
