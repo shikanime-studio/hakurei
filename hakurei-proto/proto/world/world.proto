@@ -786,6 +786,60 @@ message LotSold {
 }
 
 // ---------------------------------------------------------------------------
+// NewsService: the newspaper, and the donation box it reports on. Issue n is
+// about the nth week, and comes out on the Monday after it. Without a database,
+// every issue is empty.
+// ---------------------------------------------------------------------------
+
+service NewsService {
+  rpc GetNewspaper(GetNewspaperRequest) returns (Newspaper);
+  // Give offerings to the shrine. The caller must stand in its region.
+  rpc Donate(DonateRequest) returns (DonateResponse);
+}
+
+message GetNewspaperRequest {
+  uint32 issue = 1; // 0 for the latest
+}
+
+message Newspaper {
+  // Both are 0 before the first issue.
+  uint32 latest = 1;
+  uint32 issue = 2;
+  repeated FirstWin first_wins = 3;
+  // The duels that were lost most often, the hardest first.
+  repeated DuelCount hardest = 4;
+  uint64 duels = 5; // in all of Gensokyo
+  // Who gave most to the shrine, the most generous first.
+  repeated Donor donors = 6;
+  uint64 offerings = 7; // from everybody
+}
+
+// Nobody had won this duel before.
+message FirstWin {
+  string scenario = 1;
+  repeated Player winners = 2;
+}
+
+message DuelCount {
+  string scenario = 1;
+  uint64 won = 2;
+  uint64 lost = 3;
+}
+
+message Donor {
+  Player player = 1;
+  uint64 offerings = 2;
+}
+
+message DonateRequest {
+  uint32 offerings = 1;
+}
+
+message DonateResponse {
+  uint64 this_week = 1; // what the caller has given
+}
+
+// ---------------------------------------------------------------------------
 // FeatureService: what whoever runs the game has switched off (ADR-0016). The
 // server refuses it with FAILED_PRECONDITION either way; clients ask now and then
 // to hide it.
@@ -839,6 +893,10 @@ enum Feature {
   FEATURE_REPORTS = 19;
   // Selling and buying on the market. Taking lots back always works.
   FEATURE_MARKET = 20;
+  // Reading the newspaper. Its events are noted meanwhile.
+  FEATURE_NEWSPAPER = 21;
+  // Giving offerings to the shrine.
+  FEATURE_DONATIONS = 22;
 }
 
 message GetFeaturesRequest {}

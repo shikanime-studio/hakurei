@@ -120,6 +120,7 @@ flowchart LR
         INT --> SS["StoryService<br/>story.rs"]
         INT --> SO["SocialService<br/>social.rs"]
         INT --> TR["TradeService<br/>trade_service.rs"]
+        INT --> NE["NewsService<br/>news_service.rs"]
         INT --> FE["FeatureService<br/>features.rs"]
         SO --> PO["Post<br/>SDK"]
         BS --> B["Battles<br/>Rooms of the SDK"]
@@ -325,6 +326,7 @@ set and the database cannot be reached, the server does not start.
 | Trades | `TradeStore` | Needs Postgres | `trade`, `trade_side` |
 | Recipes | `InventoryStore` | Not wired | `recipe` |
 | Market | `MarketStore` | Needs Postgres | `lot` |
+| Newspaper and donations | `NewsStore` | Needs Postgres | `first_win`, `duel_count`, `donation` |
 
 A `battle` row holds the complete state and the world the battle started from. A
 row that cannot be read is an error for that battle only.

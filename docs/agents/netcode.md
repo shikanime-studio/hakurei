@@ -203,6 +203,20 @@ Without a database, bags are empty and trades are `UNIMPLEMENTED`.
 Story duels have no RPC. `SelectCharacter` starts them, and winning the battle
 finishes their step ([story.md](../design/story.md)).
 
+## `NewsService`
+
+| RPC | Purpose |
+| --- | --- |
+| `GetNewspaper` | Return an issue of the weekly newspaper, or the latest with 0 |
+| `Donate` | Give offerings to the shrine; the caller must stand in its region |
+
+Weeks begin on Monday at midnight UTC. Issue n is about week n and can be read
+when that week is over; before that it is `NOT_FOUND`. The first week began on 28
+December 2026. An issue names the players who won a duel before anybody else did,
+and the three who gave most, without those whom the reader blocks. It says which
+duels were lost most often, but not by whom. Only duels at encounters count, and
+one that two players fight counts once. No event tells of a new issue.
+
 ## `FeatureService`
 
 | RPC           | Purpose                                       |

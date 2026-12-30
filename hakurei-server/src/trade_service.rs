@@ -2,13 +2,10 @@
 
 use std::time::Instant;
 
-use hakurei_content::{
-    ItemKind, LOT_COUNT_MAX, LOT_PRICE_MAX, MARKET_ZONE, find_item, find_zone, market_fee,
-};
+use hakurei_content::{ItemKind, LOT_COUNT_MAX, LOT_PRICE_MAX, MARKET_ZONE, find_item, market_fee};
 use tonic::{Request, Response, Status};
 
 use crate::bags::{BagStore, Items};
-use crate::locations::LocationStore;
 use crate::market::{self, MarketError, MarketStore};
 use crate::social::{SocialServiceImpl, storage_failed};
 use crate::trades::{Refusal, TradeError, TradeStore};
@@ -28,8 +25,6 @@ pub struct TradeServiceImpl {
     pub bags: BagStore,
     pub trades: TradeStore,
     pub market: MarketStore,
-    /// Items are made in their region, and sold in one.
-    pub locations: LocationStore,
 }
 
 impl From<TradeError> for Status {
@@ -157,19 +152,9 @@ impl TradeServiceImpl {
         let social = &self.social;
         social.features.require(Feature::Market, subject).await?;
         social.patience.spend(player, Instant::now())?;
-        self.require_zone(subject, MARKET_ZONE, "the market is")
+        self.social
+            .require_zone(subject, MARKET_ZONE, "the market is")
             .await
-    }
-
-    /// Refuse what the player can only do in another region.
-    async fn require_zone(&self, subject: &str, zone: &str, what: &str) -> Result<(), Status> {
-        let standing = self.locations.load(subject).await;
-        if standing.map_err(storage_failed)?.spot.zone.id == zone {
-            return Ok(());
-        }
-        let place = find_zone(zone).map_or(zone, |zone| zone.name);
-        let why = format!("{what} in this region: {place}");
-        Err(Status::failed_precondition(why))
     }
 
     async fn trade_changed(&self, players: [i64; 2]) {
@@ -198,7 +183,7 @@ impl TradeService for TradeServiceImpl {
             .filter(|item| matches!(item.kind, ItemKind::Craft { .. }))
             .ok_or_else(|| Status::invalid_argument("nobody can make that"))?;
         let what = format!("{} is made", item.name);
-        self.require_zone(&subject, item.zone, &what).await?;
+        self.social.require_zone(&subject, item.zone, &what).await?;
         if !self
             .bags
             .craft(&subject, item)

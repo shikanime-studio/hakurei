@@ -28,6 +28,8 @@ pub mod guilds;
 pub mod lobby;
 pub mod locations;
 pub mod market;
+pub mod news;
+pub mod news_service;
 pub mod obs;
 pub mod overworld;
 pub mod safety;

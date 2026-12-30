@@ -27,6 +27,8 @@ pub(crate) struct AppConfig {
     pub(crate) full_screen: bool,
     /// The cards the player last chose for each character.
     pub(crate) decks: HashMap<u32, Vec<String>>,
+    /// The last issue of the newspaper that the player has heard of.
+    pub(crate) issue: u32,
 }
 
 /// How large the interface writes.
@@ -62,6 +64,7 @@ impl Default for AppConfig {
             text_size: TextSize::default(),
             full_screen: false,
             decks: HashMap::new(),
+            issue: 0,
         }
     }
 }
