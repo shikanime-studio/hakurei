@@ -3,7 +3,7 @@
 Runs clusters of servers made with the
 [hakurei-gameserver](../hakurei-gameserver) SDK on Kubernetes. It is part of the
 SDK's offer and knows no more about Hakurei than the SDK does: any game built on
-it can be run this way. ADR-0018 records why it exists and what it leaves to
+it can be run this way. ADR-0019 records why it exists and what it leaves to
 others.
 
 You describe a `GameCluster`, and the operator keeps it so:

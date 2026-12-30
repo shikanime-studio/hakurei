@@ -359,7 +359,7 @@ one its own `HAKUREI_NODE_URL`, such as `http://10.0.0.7:50051`. A server with a
 database but without a node URL believes that it is alone. The connections of
 all servers together must stay below the limit of Postgres, which is 100 by
 default. On Kubernetes, the
-[operator](../../hakurei-gameserver-operator/README.md) sets this up (ADR-0018).
+[operator](../../hakurei-gameserver-operator/README.md) sets this up (ADR-0019).
 
 For any server that others can reach, set `SSO_ISSUER_URL`, `SSO_CLIENT_ID` and
 `SSO_FAIL_CLOSED=1` together.
@@ -412,7 +412,7 @@ desktop client's own tests run only locally (see
 | [0015](../adr/0015-game-server-sdk.md) game server SDK         | Holds. Names, groups and the shared world are not in the SDK.                         |
 | [0016](../adr/0016-feature-flags.md) feature flags | Holds. |
 | [0017](../adr/0017-fault-tolerance.md) fault tolerance         | Implemented.                                                                          |
-| [0018](../adr/0018-game-server-operator.md) operator            | Implemented, not deployed yet.                                                        |
+| [0019](../adr/0019-game-server-operator.md) operator            | Implemented, not deployed yet.                                                        |
 
 ## 11. Known gaps
 
