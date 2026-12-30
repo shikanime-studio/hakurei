@@ -89,7 +89,7 @@ possible, and so do the ways out: declining, leaving, cancelling, removing.
 | `spell-points`   | Saved points have no effect in new duels, and come back later      |
 | `boss-counters`  | Bosses in new duels do not answer heavy damage with a card         |
 | `boss-scripts`   | Opponents in new duels follow no script of their content pack       |
-| `content-packs`  | No new duels or story steps from [content packs](content-packs.md) |
+| `content-packs`  | No new duels or story steps from [content packs](content-packs.md), so the story waits |
 | `enemy-easing`   | Enemies in new duels do not get weaker after losses                |
 
 `experience` and `materials` count when a duel ends, not when it begins.

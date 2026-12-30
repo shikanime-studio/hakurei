@@ -8,14 +8,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use hakurei_core::world::Spellcard;
 use hakurei_core::world::character::ClassId;
 use hakurei_core::world::scenario::Scenario;
-use hakurei_core::world::{FACTION_UNALIGNED, Spellcard};
 use sha2::{Digest, Sha256};
 
-use crate::campaign::{CHAPTERS, Chapter};
+use crate::campaign::Chapter;
 use crate::pack::{Character, Duel, Ground, Pack, Placed, keep, keep_all};
-use crate::story::{Objective, STEPS, Step};
+use crate::story::{Objective, Step};
 use crate::zones::{Place, PlaceKind, Terrain, ZONES, Zone};
 
 /// Everything there is in Gensokyo.
@@ -31,6 +31,14 @@ pub struct Catalog {
     packed: BTreeSet<&'static str>,
     folders: Vec<PathBuf>,
     version: String,
+}
+
+/// A chapter from a pack, on its way into the story.
+struct Told {
+    pack: String,
+    after: Option<String>,
+    chapter: Chapter,
+    steps: Vec<Step>,
 }
 
 static CATALOG: OnceLock<Catalog> = OnceLock::new();
@@ -95,8 +103,8 @@ impl Catalog {
     fn join(packs: Vec<Pack>) -> Result<Self, String> {
         let mut all = Self {
             zones: ZONES.to_vec(),
-            chapters: CHAPTERS.to_vec(),
-            steps: STEPS.to_vec(),
+            chapters: Vec::new(),
+            steps: Vec::new(),
             characters: BTreeMap::new(),
             duels: Vec::new(),
             figures: BTreeMap::new(),
@@ -106,12 +114,22 @@ impl Catalog {
             version: String::new(),
         };
         let mut digest = Sha256::new();
-        for pack in packs {
+        let mut chapters = Vec::new();
+        for mut pack in packs {
+            if let Some((after, chapter)) = pack.chapter.take() {
+                chapters.push(Told {
+                    pack: pack.id.clone(),
+                    after,
+                    chapter,
+                    steps: std::mem::take(&mut pack.steps),
+                });
+            }
             digest.update(pack.id.as_bytes());
             digest.update(pack.digest);
             let id = pack.id.clone();
             all.add(pack).map_err(|e| format!("{id}: {e}"))?;
         }
+        all.tell(chapters)?;
         all.version = digest.finalize()[..8]
             .iter()
             .map(|byte| format!("{byte:02x}"))
@@ -133,20 +151,54 @@ impl Catalog {
             self.lay(ground)?;
         }
         self.settle(pack.places)?;
-        if let Some((after, chapter)) = pack.chapter {
-            let known = self.chapters.iter().position(|c| c.id == after);
-            let at =
-                known.ok_or_else(|| format!("there is no chapter {after:?} before its own"))?;
-            // Its steps come after all of that chapter's.
-            let end = self.steps.iter().rposition(|s| s.chapter == after);
-            let end = end.map_or(self.steps.len(), |i| i + 1);
-            self.chapters.insert(at + 1, chapter);
-            self.packed.extend(pack.steps.iter().map(|s| s.id));
-            self.steps.splice(end..end, pack.steps);
-        }
         self.packed.extend(pack.duels.iter().map(|d| d.id));
         self.duels.extend(pack.duels);
         self.scripts.extend(pack.scripts);
+        Ok(())
+    }
+
+    /// Put the chapters in order, whatever the order of the packs is.
+    fn tell(&mut self, mut chapters: Vec<Told>) -> Result<(), String> {
+        while !chapters.is_empty() {
+            let known = |after: &str| self.chapters.iter().position(|c| c.id == after);
+            let next = chapters.iter().enumerate().find_map(|(i, told)| {
+                let at = match &told.after {
+                    None => 0,
+                    Some(after) => known(after)? + 1,
+                };
+                Some((i, at))
+            });
+            let Some((next, at)) = next else {
+                // Name the one that nobody brings, not those that wait for it.
+                let lost = |told: &&Told| {
+                    let after = told.after.as_deref();
+                    chapters.iter().all(|c| Some(c.chapter.id) != after)
+                };
+                let Told { pack, after, .. } = chapters.iter().find(lost).unwrap_or(&chapters[0]);
+                let after = after.as_deref().unwrap_or_default();
+                return Err(format!(
+                    "{pack}: there is no chapter {after:?} before its own"
+                ));
+            };
+            let told = chapters.remove(next);
+            let start = match &told.after {
+                None if !self.chapters.is_empty() => {
+                    return Err(format!(
+                        "{}: the story has a first chapter, so this one needs `after`",
+                        told.pack
+                    ));
+                }
+                None => 0,
+                // Its steps come after all of that chapter's.
+                Some(after) => {
+                    let end = self.steps.iter().rposition(|s| s.chapter == after);
+                    end.map_or(self.steps.len(), |i| i + 1)
+                }
+            };
+            self.chapters.insert(at, told.chapter);
+            self.packed.extend(told.steps.iter().map(|s| s.id));
+            self.steps.splice(start..start, told.steps);
+        }
         Ok(())
     }
 
@@ -272,7 +324,7 @@ impl Catalog {
         let mut all = crate::scenarios::built_in();
         all.extend(self.duels.iter().map(|duel| {
             let foes: Vec<_> = duel.foes.iter().map(|f| (f.class, f.at, f.hp)).collect();
-            crate::netherworld::duel(duel.id, duel.about, duel.size, FACTION_UNALIGNED, &foes)
+            crate::scenarios::duel(duel.id, duel.about, duel.size, duel.party, duel.side, &foes)
         }));
         all
     }
@@ -376,19 +428,30 @@ mod tests {
     fn changed(test: &str, change: impl Fn(&Path)) -> Result<Catalog, String> {
         let name = format!("hakurei-packs-{test}-{}", std::process::id());
         let folder = std::env::temp_dir().join(name);
-        let pack = folder.join("eientei");
         let _ = std::fs::remove_dir_all(&folder);
-        std::fs::create_dir_all(pack.join("scripts")).unwrap();
         for file in [
-            "pack.toml",
-            "characters.toml",
-            "duels.toml",
-            "places.toml",
-            "story.toml",
-            "scripts/night.wasm",
+            "eientei/pack.toml",
+            "eientei/characters.toml",
+            "eientei/duels.toml",
+            "eientei/places.toml",
+            "eientei/story.toml",
+            "eientei/scripts/night.wasm",
+            "mansion/pack.toml",
+            "mansion/characters.toml",
+            "mansion/duels.toml",
+            "mansion/places.toml",
+            "mansion/story.toml",
+            "netherworld/pack.toml",
+            "netherworld/characters.toml",
+            "netherworld/duels.toml",
+            "netherworld/places.toml",
+            "netherworld/story.toml",
         ] {
-            std::fs::copy(shipped().join("eientei").join(file), pack.join(file)).unwrap();
+            let to = folder.join(file);
+            std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+            std::fs::copy(shipped().join(file), to).unwrap();
         }
+        let pack = folder.join("eientei");
         change(&pack);
         let read = Catalog::read(&folder);
         std::fs::remove_dir_all(&folder).unwrap();
@@ -408,12 +471,24 @@ mod tests {
     fn the_game_stands_without_packs() {
         let alone = Catalog::join(Vec::new()).unwrap();
         let whole = Catalog::read(&shipped()).unwrap();
-        assert_eq!(alone.chapters.len(), 2);
-        assert!(whole.steps.starts_with(&alone.steps));
-        assert!(whole.chapters.starts_with(&alone.chapters));
+        assert!(alone.chapters.is_empty() && alone.steps.is_empty());
         assert!(alone.scenarios().iter().all(|s| s.name != "eientei_moon"));
         assert!(alone.zones.iter().any(|z| z.id == ZONE_SHRINE));
         assert_ne!(alone.version(), whole.version());
+    }
+
+    #[test]
+    fn chapters_follow_each_other_whatever_the_folders_are_called() {
+        let whole = Catalog::read(&shipped()).unwrap();
+        let order: Vec<_> = whole.chapters.iter().map(|c| c.id).collect();
+        assert_eq!(order, ["ch1_th06", "ch2_th07", "ch3_th08"]);
+        let gone = changed("gone", |pack| {
+            std::fs::remove_dir_all(pack.with_file_name("mansion")).unwrap();
+        });
+        let error = gone.err().expect("chapter 2 needs chapter 1");
+        assert!(error.contains("no chapter \"ch1_th06\""), "{error}");
+        let error = replaced("first", "story.toml", "after = \"ch2_th07\"\n", "");
+        assert!(error.contains("needs `after`"), "{error}");
     }
 
     #[test]
@@ -450,8 +525,8 @@ mod tests {
             (
                 "characters.toml",
                 "class = 12",
-                "class = 5",
-                "class 5 is taken",
+                "class = 7",
+                "class 7 is taken",
             ),
             (
                 "characters.toml",

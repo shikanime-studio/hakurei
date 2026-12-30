@@ -1,0 +1,25 @@
+# One swordswoman against two duelists, so she needs the extra HP.
+[[duel]]
+id = "netherworld_steps"
+about = "Stairs duel: Hakurei + Forest of Magic vs Youmu"
+size = [12, 8]
+opening = "Petals drift up the endless stairs. Halfway along them, someone is sweeping with one hand on her sword."
+ending = "The sweeping starts again behind you, a little faster than before."
+foes = [{ who = "Youmu", at = [9, 3], hp = 170 }]
+
+[[duel]]
+id = "netherworld_boss"
+about = "Chapter 2 finale: Hakurei + Forest of Magic vs Yuyuko and Youmu"
+size = [12, 12]
+opening = "Lanterns sway under a cherry tree that never blooms. Its mistress has saved you a seat."
+ending = "The lanterns burn low. The mistress of the tree asks whether you will stay for supper."
+foes = [
+  { who = "Yuyuko", at = [
+    10,
+    5,
+  ], hp = 130 },
+  { who = "Youmu", at = [
+    8,
+    7,
+  ], hp = 55 },
+]

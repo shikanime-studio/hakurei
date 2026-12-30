@@ -22,35 +22,7 @@ pub struct Chapter {
     pub boss_encounter: &'static str,
 }
 
-/// The chapters that this crate tells.
-pub(crate) const CHAPTERS: &[Chapter] = &[
-    Chapter {
-        id: "ch1_th06",
-        title: "The Nameless Cards",
-        game: "TH06",
-        zone_path: &[
-            "hakurei_shrine",
-            "forest_of_magic",
-            "misty_lake",
-            "scarlet_devil_mansion",
-        ],
-        boss_encounter: "scarlet_devil_mansion",
-    },
-    Chapter {
-        id: "ch2_th07",
-        title: "The Borrowed Names",
-        game: "TH07",
-        zone_path: &[
-            "hakurei_shrine",
-            "human_village",
-            "bamboo_forest",
-            "netherworld",
-        ],
-        boss_encounter: "netherworld_boss",
-    },
-];
-
-/// The full arc in order, with the chapters of the packs.
+/// The full arc in order. Every chapter comes with a content pack.
 pub fn chapters() -> &'static [Chapter] {
     &catalog().chapters
 }

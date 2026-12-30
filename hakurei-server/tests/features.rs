@@ -267,7 +267,7 @@ async fn content_packs_wait_and_the_old_game_goes_on() {
     server.practice_scenario = Some("bamboo_forest".into());
     start(&server, "a", REIMU).await;
 
-    // The story stops where the pack takes over.
+    // Every chapter is in a pack, so the story waits.
     let story = server.story_service();
     let talk = |step: &Step| {
         req(
@@ -283,15 +283,12 @@ async fn content_packs_wait_and_the_old_game_goes_on() {
             continue;
         };
         walk_to(&server, "b", step.place).await;
-        if catalog().is_packed(step.id) {
-            is_off(story.finish_talk(talk(step)).await, "content packs");
-            switches.set(Feature::ContentPacks, true);
-            story.finish_talk(talk(step)).await.unwrap();
-            return;
-        }
+        assert!(catalog().is_packed(step.id));
+        is_off(story.finish_talk(talk(step)).await, "content packs");
+        switches.set(Feature::ContentPacks, true);
         story.finish_talk(talk(step)).await.unwrap();
+        switches.set(Feature::ContentPacks, false);
     }
-    panic!("no pack has a story");
 }
 
 #[tokio::test]

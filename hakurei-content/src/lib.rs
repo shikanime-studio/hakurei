@@ -17,8 +17,6 @@ pub mod campaign;
 mod catalog;
 pub mod items;
 pub mod land;
-pub mod meiling;
-pub mod netherworld;
 mod pack;
 pub mod residents;
 pub mod scenarios;
@@ -37,8 +35,6 @@ pub use items::{
     market_fee, material_of,
 };
 pub use land::{Land, land};
-pub use meiling::{MEILING, meiling_kit, meiling_spellcards, sdm_front_garden};
-pub use netherworld::{YOUMU, YUYUKO};
 pub use pack::{Character, Duel, Foe};
 pub use residents::{KOMACHI, MOMIJI, NITORI, PARSEE, YUUGI};
 pub use scenarios::{all_scenarios, find_scenario, scenario_story};
@@ -66,9 +62,6 @@ pub fn kit_for_class(class: ClassId) -> KitSpec {
 /// The kit of a class that comes with the program, or an empty one.
 pub(crate) fn built_in_kit(class: ClassId) -> KitSpec {
     match class {
-        MEILING => meiling_kit(),
-        YOUMU => netherworld::youmu_kit(),
-        YUYUKO => netherworld::yuyuko_kit(),
         MOMIJI => residents::momiji_kit(),
         NITORI => residents::nitori_kit(),
         YUUGI => residents::yuugi_kit(),
