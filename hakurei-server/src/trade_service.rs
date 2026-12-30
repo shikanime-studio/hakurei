@@ -1,20 +1,24 @@
-//! TradeService: what players carry, and what they give each other.
+//! TradeService: what players carry, what they give each other, and what they sell.
 
 use std::time::Instant;
 
-use hakurei_content::{ItemKind, find_item, find_zone};
+use hakurei_content::{
+    ItemKind, LOT_COUNT_MAX, LOT_PRICE_MAX, MARKET_ZONE, find_item, find_zone, market_fee,
+};
 use tonic::{Request, Response, Status};
 
 use crate::bags::{BagStore, Items};
 use crate::locations::LocationStore;
+use crate::market::{self, MarketError, MarketStore};
 use crate::social::{SocialServiceImpl, storage_failed};
 use crate::trades::{Refusal, TradeError, TradeStore};
 use crate::world::social_event::Event;
 use crate::world::trade_service_server::TradeService;
 use crate::world::{
     AgreeTradeRequest, AnswerTradeRequest, AskTradeRequest, AskTradeResponse, Bag, BagChanged,
-    CancelTradeRequest, CraftRequest, Feature, GetBagRequest, GetTradeRequest, OfferTradeRequest,
-    Stack, TradeChanged, TradeDeclined, TradeView,
+    BuyLotRequest, CancelTradeRequest, CraftRequest, Feature, GetBagRequest, GetMarketRequest,
+    GetTradeRequest, Lot, LotSold, LotState, MarketView, OfferTradeRequest, OwnLot, SellLotRequest,
+    Stack, TakeLotBackRequest, TradeChanged, TradeDeclined, TradeView,
 };
 
 #[derive(Clone)]
@@ -23,7 +27,8 @@ pub struct TradeServiceImpl {
     pub social: SocialServiceImpl,
     pub bags: BagStore,
     pub trades: TradeStore,
-    /// Items are made in their region.
+    pub market: MarketStore,
+    /// Items are made in their region, and sold in one.
     pub locations: LocationStore,
 }
 
@@ -43,6 +48,40 @@ impl From<TradeError> for Status {
             Refusal::NoTrade => Status::failed_precondition("the trade is over"),
             Refusal::Missing => Status::failed_precondition("somebody has less than they offer"),
             Refusal::Changed => Status::aborted("the offer has changed, look at it again"),
+        }
+    }
+}
+
+impl From<MarketError> for Status {
+    fn from(e: MarketError) -> Self {
+        use market::Refusal;
+        let refusal = match e {
+            MarketError::Database(e) => return storage_failed(e),
+            MarketError::Refused(refusal) => refusal,
+        };
+        match refusal {
+            Refusal::NoDatabase => Status::unimplemented("this server has no market"),
+            Refusal::TooMany => Status::failed_precondition(
+                "you sell as many lots as you can, so take one back or wait for a buyer",
+            ),
+            Refusal::NoItems => Status::failed_precondition("you do not have that many"),
+            Refusal::NoMoney => Status::failed_precondition("you do not have enough offerings"),
+            Refusal::Gone => Status::aborted("that is not for sale any more"),
+        }
+    }
+}
+
+impl From<market::Lot> for Lot {
+    fn from(lot: market::Lot) -> Self {
+        // The table holds no more than SellLot accepts.
+        let small = |n| u32::try_from(n).unwrap_or(u32::MAX);
+        Self {
+            id: lot.id as u64,
+            items: Some(Stack {
+                item: lot.item_id,
+                count: small(lot.count),
+            }),
+            price: small(lot.price),
         }
     }
 }
@@ -95,6 +134,44 @@ impl TradeServiceImpl {
         Ok(view)
     }
 
+    async fn read_market(&self, player: i64) -> Result<Response<MarketView>, Status> {
+        let lots = self.market.open(player).await.map_err(storage_failed)?;
+        let own = self.market.own(player).await.map_err(storage_failed)?;
+        let own = own.into_iter().map(|own| OwnLot {
+            state: match (own.sold, own.expired) {
+                (true, _) => LotState::Sold,
+                (false, true) => LotState::Expired,
+                (false, false) => LotState::Waiting,
+            }
+            .into(),
+            lot: Some(own.lot.into()),
+        });
+        Ok(Response::new(MarketView {
+            lots: lots.into_iter().map(Lot::from).collect(),
+            own: own.collect(),
+        }))
+    }
+
+    /// Whether the player may sell and buy, here and now.
+    async fn at_market(&self, subject: &str, player: i64) -> Result<(), Status> {
+        let social = &self.social;
+        social.features.require(Feature::Market, subject).await?;
+        social.patience.spend(player, Instant::now())?;
+        self.require_zone(subject, MARKET_ZONE, "the market is")
+            .await
+    }
+
+    /// Refuse what the player can only do in another region.
+    async fn require_zone(&self, subject: &str, zone: &str, what: &str) -> Result<(), Status> {
+        let standing = self.locations.load(subject).await;
+        if standing.map_err(storage_failed)?.spot.zone.id == zone {
+            return Ok(());
+        }
+        let place = find_zone(zone).map_or(zone, |zone| zone.name);
+        let why = format!("{what} in this region: {place}");
+        Err(Status::failed_precondition(why))
+    }
+
     async fn trade_changed(&self, players: [i64; 2]) {
         let changed = Event::TradeChanged(TradeChanged {});
         self.social.tell(players.to_vec(), changed).await;
@@ -120,12 +197,8 @@ impl TradeService for TradeServiceImpl {
         let item = find_item(&request.get_ref().item)
             .filter(|item| matches!(item.kind, ItemKind::Craft { .. }))
             .ok_or_else(|| Status::invalid_argument("nobody can make that"))?;
-        let standing = self.locations.load(&subject).await;
-        if standing.map_err(storage_failed)?.spot.zone.id != item.zone {
-            let place = find_zone(item.zone).map_or(item.zone, |zone| zone.name);
-            let why = format!("{} is made in this region: {place}", item.name);
-            return Err(Status::failed_precondition(why));
-        }
+        let what = format!("{} is made", item.name);
+        self.require_zone(&subject, item.zone, &what).await?;
         if !self
             .bags
             .craft(&subject, item)
@@ -235,5 +308,64 @@ impl TradeService for TradeServiceImpl {
         let other = self.trades.cancel(player.number).await?;
         self.trade_changed([player.number, other]).await;
         self.view(player.number).await
+    }
+
+    async fn get_market(
+        &self,
+        request: Request<GetMarketRequest>,
+    ) -> Result<Response<MarketView>, Status> {
+        let (_, player) = self.social.caller(&request).await?;
+        self.read_market(player.number).await
+    }
+
+    async fn sell_lot(
+        &self,
+        request: Request<SellLotRequest>,
+    ) -> Result<Response<MarketView>, Status> {
+        let (subject, player) = self.social.caller(&request).await?;
+        self.at_market(&subject, player.number).await?;
+        let SellLotRequest { items, price } = request.into_inner();
+        let Stack { item, count } = items.unwrap_or_default();
+        let item = find_item(&item)
+            .filter(|item| item.kind != ItemKind::Money)
+            .ok_or_else(|| Status::invalid_argument("nobody can sell that"))?;
+        if !(1..=LOT_COUNT_MAX).contains(&count) {
+            let why = format!("a lot has 1 to {LOT_COUNT_MAX} pieces");
+            return Err(Status::invalid_argument(why));
+        }
+        // The seller always gets something.
+        if price <= market_fee(price) || price > LOT_PRICE_MAX {
+            let why = format!("a price is 2 to {LOT_PRICE_MAX} offerings");
+            return Err(Status::invalid_argument(why));
+        }
+        let sold = self.market.sell(player.number, item.id, count, price);
+        sold.await?;
+        self.read_market(player.number).await
+    }
+
+    async fn buy_lot(
+        &self,
+        request: Request<BuyLotRequest>,
+    ) -> Result<Response<MarketView>, Status> {
+        let (subject, player) = self.social.caller(&request).await?;
+        self.at_market(&subject, player.number).await?;
+        let id = request.into_inner().id as i64;
+        let sale = self.market.buy(player.number, id).await?;
+        let lot = Some(sale.lot.into());
+        let sold = Event::LotSold(LotSold { lot });
+        self.social.tell(vec![sale.seller], sold).await;
+        let changed = Event::BagChanged(BagChanged {});
+        self.social.tell(vec![sale.seller], changed).await;
+        self.read_market(player.number).await
+    }
+
+    async fn take_lot_back(
+        &self,
+        request: Request<TakeLotBackRequest>,
+    ) -> Result<Response<MarketView>, Status> {
+        let (_, player) = self.social.caller(&request).await?;
+        let id = request.into_inner().id as i64;
+        self.market.take_back(player.number, id).await?;
+        self.read_market(player.number).await
     }
 }

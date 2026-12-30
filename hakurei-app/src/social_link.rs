@@ -8,13 +8,14 @@ use hakurei_client::world::social_service_client::SocialServiceClient;
 use hakurei_client::world::trade_service_client::TradeServiceClient;
 use hakurei_client::world::{
     AcceptFriendRequest, AgreeTradeRequest, AnswerGuildRequest, AnswerInvitationRequest,
-    AnswerTradeRequest, AskFriendRequest, AskTradeRequest, Bag, BlockPlayerRequest,
+    AnswerTradeRequest, AskFriendRequest, AskTradeRequest, Bag, BlockPlayerRequest, BuyLotRequest,
     CancelTradeRequest, CraftRequest, FoundGuildRequest, Friends, GetBagRequest, GetFriendsRequest,
-    GetGroupRequest, GetGuildRequest, GetProfileRequest, GetTradeRequest, Group, GuildRank,
-    GuildView, InviteRequest, InviteToGuildRequest, LeaveGroupRequest, LeaveGuildRequest,
-    ListenRequest, OfferTradeRequest, Player, RemoveFriendRequest, RemoveFromGuildRequest,
-    RenameRequest, ReportPlayerRequest, SayRequest, SetGuildRankRequest, SocialEvent, Stack,
-    TradeView, UnblockPlayerRequest, say_request, social_event::Event,
+    GetGroupRequest, GetGuildRequest, GetMarketRequest, GetProfileRequest, GetTradeRequest, Group,
+    GuildRank, GuildView, InviteRequest, InviteToGuildRequest, LeaveGroupRequest,
+    LeaveGuildRequest, ListenRequest, MarketView, OfferTradeRequest, Player, RemoveFriendRequest,
+    RemoveFromGuildRequest, RenameRequest, ReportPlayerRequest, SayRequest, SellLotRequest,
+    SetGuildRankRequest, SocialEvent, Stack, TakeLotBackRequest, TradeView, UnblockPlayerRequest,
+    say_request, social_event::Event,
 };
 use tokio::sync::mpsc;
 use tokio::time::MissedTickBehavior;
@@ -61,6 +62,11 @@ pub enum SocialCommand {
     SetGuildRank(u64, GuildRank),
     /// Look again at what the player carries.
     ReadBag,
+    ReadMarket,
+    /// With the price for all of them.
+    SellLot(Stack, u32),
+    BuyLot(u64),
+    TakeLotBack(u64),
     /// Make an item, by id.
     Craft(String),
     /// By name.
@@ -90,6 +96,9 @@ pub enum SocialUpdate {
     InvitedToGuild(String),
     /// What the player carries, whenever it may have changed.
     Bag(Bag),
+    Market(MarketView),
+    /// The market has taken what the player wants to sell.
+    Listed,
     /// The player's trade and who asks for one, whenever they may have changed.
     Trade(TradeView),
     /// The answer to one `OfferTrade`: the trade with it, or why not.
@@ -274,6 +283,12 @@ pub fn spawn(
                 while let Some(command) = commands.recv().await {
                     let mut client = client();
                     let mut trader = trader();
+                    let deals = matches!(
+                        command,
+                        SocialCommand::SellLot(..)
+                            | SocialCommand::BuyLot(_)
+                            | SocialCommand::TakeLotBack(_)
+                    );
                     let answer = match command {
                         SocialCommand::Say { text, to } => {
                             let request = SayRequest { text, to: Some(to) };
@@ -355,6 +370,26 @@ pub fn spawn(
                             let bag = trader.get_bag(GetBagRequest {}).await;
                             bag.map(|r| Some(SocialUpdate::Bag(r.into_inner())))
                         }
+                        SocialCommand::ReadMarket => {
+                            let market = trader.get_market(GetMarketRequest {}).await;
+                            market.map(|r| Some(SocialUpdate::Market(r.into_inner())))
+                        }
+                        SocialCommand::SellLot(items, price) => {
+                            let items = Some(items);
+                            let market = trader.sell_lot(SellLotRequest { items, price }).await;
+                            if market.is_ok() {
+                                let _ = updates.send(SocialUpdate::Listed);
+                            }
+                            market.map(|r| Some(SocialUpdate::Market(r.into_inner())))
+                        }
+                        SocialCommand::BuyLot(id) => {
+                            let market = trader.buy_lot(BuyLotRequest { id }).await;
+                            market.map(|r| Some(SocialUpdate::Market(r.into_inner())))
+                        }
+                        SocialCommand::TakeLotBack(id) => {
+                            let market = trader.take_lot_back(TakeLotBackRequest { id }).await;
+                            market.map(|r| Some(SocialUpdate::Market(r.into_inner())))
+                        }
                         SocialCommand::Craft(item) => {
                             let bag = trader.craft(CraftRequest { item }).await;
                             bag.map(|r| Some(SocialUpdate::Bag(r.into_inner())))
@@ -393,8 +428,19 @@ pub fn spawn(
                         Ok(update) => update,
                         Err(e) => Some(SocialUpdate::Refused(reason(&e))),
                     };
+                    let refused = matches!(update, Some(SocialUpdate::Refused(_)));
                     if let Some(update) = update {
                         let _ = updates.send(update);
+                    }
+                    if deals && let Ok(bag) = trader.get_bag(GetBagRequest {}).await {
+                        let _ = updates.send(SocialUpdate::Bag(bag.into_inner()));
+                    }
+                    // Somebody else may have been faster.
+                    if deals
+                        && refused
+                        && let Ok(market) = trader.get_market(GetMarketRequest {}).await
+                    {
+                        let _ = updates.send(SocialUpdate::Market(market.into_inner()));
                     }
                 }
             };

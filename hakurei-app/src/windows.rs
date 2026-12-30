@@ -27,6 +27,7 @@ pub enum Window {
     Character,
     Cards,
     Bag,
+    Market,
     Map,
     Journal,
     Friends,
@@ -69,6 +70,7 @@ pub const BAR: &[Entry] = &[
     entry(Window::Character, "Character", "c", "C", Icon::Person),
     entry(Window::Cards, "Spell cards", "k", "K", Icon::Cards),
     entry(Window::Bag, "Bag", "b", "B", Icon::Bag),
+    entry(Window::Market, "Market", "t", "T", Icon::Market),
     entry(Window::Map, "Map", "m", "M", Icon::Map),
     entry(Window::Journal, "Journal", "j", "J", Icon::Book),
     entry(Window::Friends, "Friends", "o", "O", Icon::Friends),
@@ -150,7 +152,7 @@ const STEPS_TO_PLAY: &[(&str, &str)] = &[
     ),
     (
         "Win",
-        "Bring every opponent to 0 HP, and find materials of the region to trade with others. If you lose or give up, you wake up at the shrine. If you \
+        "Bring every opponent to 0 HP, and find offerings and materials of the region, to trade with others or on the market. If you lose or give up, you wake up at the shrine. If you \
          close the game, the battle waits for you.",
     ),
 ];
@@ -164,6 +166,9 @@ impl Shell {
                 self.has(Feature::Friends) || self.friends_view.read(cx).blocks_anybody()
             }
             Window::Guild => self.has(Feature::Guilds),
+            Window::Market => {
+                self.has(Feature::Market) || self.market_view.read(cx).holds_anything()
+            }
             Window::Report => self.has(Feature::Reports),
             _ => true,
         }
@@ -197,6 +202,10 @@ impl Shell {
                 .social_tx
                 .send(crate::social_link::SocialCommand::ReadBag);
         }
+        if window == Window::Market {
+            self.market_view
+                .update(cx, |market, _| market.set_open(true));
+        }
         self.picked = None;
         self.window = Some(window);
         cx.notify();
@@ -207,6 +216,8 @@ impl Shell {
             self.remember_decks(cx);
         }
         self.guild_view.update(cx, |guild, _| guild.sure = None);
+        self.market_view
+            .update(cx, |market, _| market.set_open(false));
         if self.giving_up == GivingUp::Asked {
             self.giving_up = GivingUp::No;
         }
@@ -264,7 +275,9 @@ impl Shell {
             let open = self.window == Some(entry.window);
             div()
                 .id(entry.title)
-                .w(px(60.0))
+                // With the chat beside it, the bar just fits into 1280 pixels.
+                .min_w(px(52.0))
+                .px(px(3.0))
                 .py_1()
                 .flex()
                 .flex_col()
@@ -276,7 +289,7 @@ impl Shell {
                 .child(
                     div()
                         .relative()
-                        .w(px(58.0))
+                        .w(px(50.0))
                         .flex()
                         .justify_center()
                         .children(entry.icon.image(26.0).map(|i| img(i).size(px(26.0))))
@@ -298,14 +311,7 @@ impl Shell {
             .right_0()
             .flex()
             .justify_center()
-            .child(
-                theme::night()
-                    .occlude()
-                    .p_1()
-                    .flex()
-                    .gap_1()
-                    .children(buttons),
-            )
+            .child(theme::night().occlude().p_1().flex().children(buttons))
             .into_any_element()
     }
 
@@ -340,6 +346,7 @@ impl Shell {
             Window::Friends => self.friends_view.clone().into_any_element(),
             Window::Guild => self.guild_view.clone().into_any_element(),
             Window::Bag => self.bag_view.clone().into_any_element(),
+            Window::Market => self.market_view.clone().into_any_element(),
             Window::Help => how_to_play(),
             Window::Menu => self.menu(cx),
             Window::Report => self.report_view.clone().into_any_element(),

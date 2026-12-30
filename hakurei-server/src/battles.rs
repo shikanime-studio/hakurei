@@ -4,7 +4,9 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use hakurei_content::{Item, MATERIALS_PER_WIN, fight_place, material_of};
+use hakurei_content::{
+    Item, MATERIALS_PER_WIN, OFFERING, OFFERINGS_PER_WIN, fight_place, material_of,
+};
 use hakurei_core::progression::{BattleOutcome, Outcome};
 use hakurei_core::world::character::ClassId;
 use hakurei_core::world::types::{EntityId, KitSpec};
@@ -56,11 +58,17 @@ fn won_step<'a>(battle: &'a Battle, outcome: &BattleOutcome) -> Option<&'a str> 
     (outcome.outcome == Outcome::Win).then_some(step)
 }
 
-/// What a winner finds: the material of the region. Practice gives nothing.
-fn spoils(battle: &Battle, outcome: &BattleOutcome) -> Option<&'static str> {
+/// What a winner finds: the material of the region, and offerings. Practice gives
+/// nothing. Ordered by item, like everything that changes a bag.
+fn spoils(battle: &Battle, outcome: &BattleOutcome) -> Option<[(&'static str, u32); 2]> {
     let won = battle.state.encounter && outcome.outcome == Outcome::Win;
     let (zone, _) = fight_place(&battle.state.scenario).filter(|_| won)?;
-    Some(material_of(zone.id)?.id)
+    let mut found = [
+        (material_of(zone.id)?.id, MATERIALS_PER_WIN),
+        (OFFERING, OFFERINGS_PER_WIN),
+    ];
+    found.sort();
+    Some(found)
 }
 
 /// Take the item a player brings out of their bag.
@@ -142,10 +150,12 @@ impl Game for BattleRules {
                     if let Some(step) = won_step(battle, outcome) {
                         StoryStore::credit(db, subject, step).await?;
                     }
-                    if let Some(item) = spoils(battle, outcome)
+                    if let Some(found) = spoils(battle, outcome)
                         && self.features.is_on(Feature::Materials, subject).await
                     {
-                        BagStore::put(db, subject, item, MATERIALS_PER_WIN).await?;
+                        for (item, count) in found {
+                            BagStore::put(db, subject, item, count).await?;
+                        }
                     }
                     let lost = outcome.outcome == Outcome::Loss;
                     LocationStore::release(db, subject, id, lost).await?;

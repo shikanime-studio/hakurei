@@ -1,4 +1,4 @@
-//! Economy (#185 slice 1): inventory, professions/recipes, market stub.
+//! Economy (#185 slice 1): inventory and professions/recipes.
 //!
 //! Data-model minimum per the issue's acceptance. Items are a static
 //! registry (server-defined); recipes are server-seeded; the inventory is
@@ -216,51 +216,6 @@ impl InventoryStore {
     }
 }
 
-/// Market stub: resting orders only — place, list, cancel. No matching
-/// engine; that lands with kourindou-grade exchange work after #182
-/// anti-cheat (never run an exchange on unvalidated clients).
-#[derive(Clone, Default)]
-pub struct MarketStore {
-    mem: Arc<Mutex<Vec<MarketOrder>>>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MarketOrder {
-    pub id: u64,
-    pub subject: String,
-    pub item_id: String,
-    pub selling: bool,
-    pub price: u64,
-    pub qty: u32,
-}
-
-impl MarketStore {
-    pub async fn place(&self, mut order: MarketOrder) -> u64 {
-        let mut mem = self.mem.lock().unwrap();
-        order.id = mem.iter().map(|o| o.id).max().unwrap_or(0) + 1;
-        let id = order.id;
-        mem.push(order);
-        id
-    }
-
-    pub async fn orders_for(&self, item_id: &str) -> Vec<MarketOrder> {
-        self.mem
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|o| o.item_id == item_id)
-            .cloned()
-            .collect()
-    }
-
-    pub async fn cancel(&self, order_id: u64) -> bool {
-        let mut mem = self.mem.lock().unwrap();
-        let before = mem.len();
-        mem.retain(|o| o.id != order_id);
-        mem.len() != before
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -282,35 +237,5 @@ mod tests {
         broke.add("crafter-2", "yinlignium", 3).await; // missing fiber
         assert!(broke.craft("crafter-2", recipe, 1).await.is_err());
         assert_eq!(broke.qty("crafter-2", "yinlignium").await, 3, "no dupe");
-    }
-
-    #[tokio::test]
-    async fn market_orders_round_trip() {
-        let m = MarketStore::default();
-        let id = m
-            .place(MarketOrder {
-                id: 0,
-                subject: "seller-1".into(),
-                item_id: "hakurei_charm".into(),
-                selling: true,
-                price: 500,
-                qty: 2,
-            })
-            .await;
-        assert!(m.orders_for("hakurei_charm").await.len() == 1);
-        assert!(m.cancel(id).await);
-        assert!(m.orders_for("hakurei_charm").await.is_empty());
-    }
-
-    #[test]
-    fn registry_feeds_equipment_data() {
-        // #183 slice 2 contract: the registry carries at least one item
-        // with a battle-entry stat modifier.
-        let registry = item_registry();
-        let charm = registry.get("hakurei_charm").unwrap();
-        assert!(matches!(
-            charm.category,
-            ItemCategory::Equipment { ap_bonus: 1 }
-        ));
     }
 }

@@ -161,9 +161,13 @@ again (ADR-0014).
 | `OfferTrade`  | Replace what the caller would give                                |
 | `AgreeTrade`  | Agree to a revision; `ABORTED` if the offers have changed since   |
 | `CancelTrade` | End the trade; nobody gives anything                              |
+| `GetMarket` | Return the cheapest lots of each item, and the caller's own |
+| `SellLot` | Move items from the bag into a lot with one price |
+| `BuyLot` | Pay for a whole lot; `ABORTED` if it is gone |
+| `TakeLotBack` | Put an unsold lot back into the bag |
 
-Whoever wins a duel at an encounter gets two of the region's material
-(`hakurei-content/src/items.rs`), saved together with the XP. Practice gives
+Whoever wins a duel at an encounter gets two of the region's material and ten
+offerings (`hakurei-content/src/items.rs`), saved together with the XP. Practice gives
 nothing.
 
 Three items are made of materials, each in its own region. `SelectCharacter`
@@ -177,6 +181,15 @@ items change bags in one transaction; if somebody no longer has what they offer,
 nothing moves. `TradeChanged`, `TradeDeclined` and `BagChanged` come through
 `SocialService.Listen`: read `GetTrade` or `GetBag` after them. Read `GetBag`
 after a duel as well, because no event tells of its materials.
+
+Offerings are the money, and an item like any other: they lie in the bag and can
+be traded. On the market they are the price of a lot, which is up to 999 of one
+item. Selling and buying need the caller to stand in the Human Village; looking
+and taking back do not. The items leave the bag when the lot is made, and the
+seller gets the price without a fee of a twentieth, rounded up, when somebody
+buys it. A player has ten open lots at most. After seven days a lot is hidden
+from the others until its seller takes it back. `LotSold` tells the seller about a
+sale; nothing tells of new lots, so clients read `GetMarket` again now and then.
 
 Without a database, bags are empty and trades are `UNIMPLEMENTED`.
 

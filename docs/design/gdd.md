@@ -337,8 +337,8 @@ game's incident is exactly that: a rival shrine after everyone's faith.
 
 Trade should give players reasons to visit places and need each other. It never
 sells power. All of this section is **Proposed** and comes after the first two
-chapters. Materials from duels, trades between two players and one item of each
-craft are in the game already.
+chapters. Materials and offerings from duels, trades between two players, one item of each
+craft and the market are in the game already.
 
 - **Offerings** are the everyday currency, earned from duels and errands. The
   shrine's donation box is a running joke and the main way to spend them.
@@ -347,7 +347,9 @@ craft are in the game already.
 - **Three crafts** cover the start: talismans at the shrine, potions in the
   forest, and tools from the kappa. Each changes a duel in a small way, with one
   item per duel.
-- **Market** in the Human Village, run by players, with a small fee.
+- **Market** in the Human Village, run by players, with a small fee. Players sell
+  in lots for a fixed price, look from anywhere, and buy in the village. The fee
+  is a twentieth of the price and leaves the game. Nobody learns who sells.
 - **The newspaper.** The tengu print a weekly paper of real events: first
   clears, faction results, famous losses.
 - **Clubs and rooms** come last.

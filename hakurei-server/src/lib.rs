@@ -27,6 +27,7 @@ pub mod groups;
 pub mod guilds;
 pub mod lobby;
 pub mod locations;
+pub mod market;
 pub mod obs;
 pub mod overworld;
 pub mod safety;
