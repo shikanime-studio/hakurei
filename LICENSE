@@ -4,7 +4,8 @@ Licensor: Shikanime Deva <deva@shikanime.studio>
 Licensed Work: hakurei — an unofficial Touhou Project fan work (world-sim
 battle engine, server, client, and tooling), comprising the hakurei-app,
 hakurei-server, hakurei-core, hakurei-content, hakurei-agent,
-hakurei-playtest, and hakurei-client packages and associated assets.
+hakurei-playtest, hakurei-client, hakurei-login, hakurei-launcher, and
+hakurei-downloads packages and associated assets.
 Additional Use Grant: None
 
 Change Date: 2030-10-18

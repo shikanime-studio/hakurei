@@ -1,0 +1,31 @@
+[package]
+name = "hakurei-login"
+description = "OpenID Connect sign-in for the game and its launcher"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+base64.workspace = true
+# #207 box 6: the OIDC refresh token persists in the store of the system. On
+# Linux that is the Secret Service of the desktop, which GNOME Keyring and
+# KWallet offer. Without one, players sign in again at each launch.
+keyring = { version = "4", default-features = false, features = [
+  "v1",
+  "windows-native-keyring-store",
+  "apple-native-keyring-store",
+] }
+open = "5"
+rand = "0.8"
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+tokio = { workspace = true, features = [
+  "macros",
+  "rt-multi-thread",
+  "sync",
+  "io-util",
+  "net",
+] }
+url = "2"

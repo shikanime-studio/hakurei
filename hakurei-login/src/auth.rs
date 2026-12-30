@@ -1,4 +1,4 @@
-//! OIDC authorization-code + PKCE login for the thin client (issue #9).
+//! OIDC authorization-code + PKCE login for native apps (issue #9).
 //!
 //! The client is deliberately thin: it completes the code flow and keeps the
 //! ID token; the *server* verifies the token's signature against the IdP's
@@ -33,6 +33,9 @@ pub struct AuthConfig {
     pub scopes: String,
 }
 
+/// Where the browser comes back to after signing in.
+pub const REDIRECT_PORT: u16 = 48211;
+
 impl AuthConfig {
     pub fn from_env() -> Option<Self> {
         let issuer = std::env::var("SSO_ISSUER_URL").ok()?;
@@ -45,7 +48,7 @@ impl AuthConfig {
         let redirect_port = std::env::var("SSO_REDIRECT_PORT")
             .ok()
             .and_then(|p| p.parse().ok())
-            .unwrap_or(48211);
+            .unwrap_or(REDIRECT_PORT);
         let scopes =
             std::env::var("SSO_SCOPES").unwrap_or_else(|_| "openid profile email".to_string());
         Some(Self {
@@ -54,6 +57,35 @@ impl AuthConfig {
             redirect_port,
             scopes,
         })
+    }
+
+    async fn discover(&self) -> Result<Discovery, String> {
+        let issuer = self.issuer.trim_end_matches('/');
+        reqwest::get(format!("{issuer}/.well-known/openid-configuration"))
+            .await
+            .map_err(|e| format!("discovery request: {e}"))?
+            .json()
+            .await
+            .map_err(|e| format!("discovery parse: {e}"))
+    }
+
+    /// Ask for tokens with this grant.
+    async fn tokens(
+        &self,
+        token_endpoint: &str,
+        grant: &[(&str, &str)],
+    ) -> Result<TokenResponse, String> {
+        let mut form = vec![("client_id", self.client_id.as_str())];
+        form.extend(grant);
+        reqwest::Client::new()
+            .post(token_endpoint)
+            .form(&form)
+            .send()
+            .await
+            .map_err(|e| format!("token request: {e}"))?
+            .json()
+            .await
+            .map_err(|e| format!("token parse: {e}"))
     }
 }
 
@@ -110,13 +142,7 @@ pub async fn login(cfg: &AuthConfig) -> Result<Session, String> {
 
 /// `login` with an injectable browser opener (tests use a no-op).
 pub async fn login_with_opener(cfg: &AuthConfig, opener: impl Fn(&str)) -> Result<Session, String> {
-    let discovery: Discovery =
-        reqwest::get(format!("{}/.well-known/openid-configuration", cfg.issuer))
-            .await
-            .map_err(|e| format!("discovery request: {e}"))?
-            .json()
-            .await
-            .map_err(|e| format!("discovery parse: {e}"))?;
+    let discovery = cfg.discover().await?;
 
     // PKCE: S256 challenge over a random 32-byte verifier.
     let verifier = random_b64url(32);
@@ -157,25 +183,18 @@ pub async fn login_with_opener(cfg: &AuthConfig, opener: impl Fn(&str)) -> Resul
         return Err("callback state mismatch (CSRF)".into());
     }
 
-    let client = reqwest::Client::new();
-    let token: TokenResponse = client
-        .post(&discovery.token_endpoint)
-        .form(&[
-            ("grant_type", "authorization_code"),
-            ("code", &code),
-            (
-                "redirect_uri",
-                &format!("http://127.0.0.1:{}/callback", cfg.redirect_port),
-            ),
-            ("client_id", &cfg.client_id),
-            ("code_verifier", &verifier),
-        ])
-        .send()
-        .await
-        .map_err(|e| format!("token request: {e}"))?
-        .json()
-        .await
-        .map_err(|e| format!("token parse: {e}"))?;
+    let redirect_uri = format!("http://127.0.0.1:{}/callback", cfg.redirect_port);
+    let token = cfg
+        .tokens(
+            &discovery.token_endpoint,
+            &[
+                ("grant_type", "authorization_code"),
+                ("code", &code),
+                ("redirect_uri", &redirect_uri),
+                ("code_verifier", &verifier),
+            ],
+        )
+        .await?;
 
     // Display-only claims: the server verifies the signature (JWKS).
     let payload = decode_id_token_payload(&token.id_token)
@@ -249,7 +268,7 @@ async fn wait_for_callback(listener: TcpListener) -> Result<(String, String), St
         .ok_or_else(|| "callback missing state".to_string())?
         .clone();
 
-    let body = "<!doctype html><html lang=\"en\"><body><main><h1>Login complete</h1>\
+    let body = "<!doctype html><html lang=\"en\"><body><main><h1>Signed in</h1>\
                 <p>You can close this window and return to Hakurei.</p></main></body></html>";
     let response = format!(
         "HTTP/1.1 200 OK\r\ncontent-type: text/html; charset=utf-8\r\n\
@@ -306,20 +325,16 @@ pub async fn refresh(cfg: &AuthConfig, session: &Session) -> Result<Session, Str
         .refresh_token
         .clone()
         .ok_or_else(|| "session has no refresh token".to_string())?;
-    let client = reqwest::Client::new();
-    let token: TokenResponse = client
-        .post(format!("{}/token", cfg.issuer.trim_end_matches('/')))
-        .form(&[
-            ("grant_type", "refresh_token"),
-            ("refresh_token", &refresh_token),
-            ("client_id", &cfg.client_id),
-        ])
-        .send()
-        .await
-        .map_err(|e| format!("refresh request: {e}"))?
-        .json()
-        .await
-        .map_err(|e| format!("refresh parse: {e}"))?;
+    let discovery = cfg.discover().await?;
+    let token = cfg
+        .tokens(
+            &discovery.token_endpoint,
+            &[
+                ("grant_type", "refresh_token"),
+                ("refresh_token", &refresh_token),
+            ],
+        )
+        .await?;
 
     let payload = decode_id_token_payload(&token.id_token)
         .ok_or_else(|| "refreshed id_token has no readable payload".to_string())?;

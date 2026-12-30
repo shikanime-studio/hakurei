@@ -170,19 +170,19 @@ pub(crate) type TokenSlot = Arc<std::sync::RwLock<Option<String>>>;
 /// Rotate the shared token slot when the session is within `skew` of expiry
 /// (issue #28). Returns the new session when rotated. Dev mode is a no-op.
 pub(crate) async fn refresh_if_due(
-    auth_cfg: Option<&crate::auth::AuthConfig>,
-    session: Option<&crate::auth::Session>,
+    auth_cfg: Option<&hakurei_login::AuthConfig>,
+    session: Option<&hakurei_login::Session>,
     slot: &TokenSlot,
-) -> Option<crate::auth::Session> {
+) -> Option<hakurei_login::Session> {
     let (cfg, sess) = match (auth_cfg, session) {
         (Some(cfg), Some(sess))
-            if crate::auth::needs_refresh(sess, std::time::Duration::from_secs(60)) =>
+            if hakurei_login::needs_refresh(sess, std::time::Duration::from_secs(60)) =>
         {
             (cfg, sess)
         }
         _ => return None,
     };
-    match crate::auth::refresh(cfg, sess).await {
+    match hakurei_login::refresh(cfg, sess).await {
         Ok(new) => {
             if let Ok(mut guard) = slot.write() {
                 *guard = Some(new.id_token.clone());

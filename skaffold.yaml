@@ -9,6 +9,11 @@ build:
           .#hakurei-server-oci-image --option accept-flake-config=true
       # wharf resolves the attr from --flake: packages.<system>.hakurei-server-oci-image.
       image: ghcr.io/shikanime-studio/hakurei/hakurei-server
+    # The release workflow puts the builds of the game on top of this one.
+    - custom:
+        buildCommand: wharf skaffold build --flake
+          .#hakurei-downloads-oci-image --option accept-flake-config=true
+      image: ghcr.io/shikanime-studio/hakurei/hakurei-downloads-server
   tagPolicy:
     customTemplate:
       template: latest

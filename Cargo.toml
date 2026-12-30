@@ -5,7 +5,10 @@ members = [
   "hakurei-client",
   "hakurei-content",
   "hakurei-core",
+  "hakurei-downloads",
   "hakurei-gameserver",
+  "hakurei-launcher",
+  "hakurei-login",
   "hakurei-playtest",
   "hakurei-proto",
   "hakurei-server",
@@ -42,5 +45,6 @@ hakurei-client = { path = "hakurei-client" }
 hakurei-content = { path = "hakurei-content" }
 hakurei-core = { path = "hakurei-core" }
 hakurei-gameserver = { path = "hakurei-gameserver" }
+hakurei-login = { path = "hakurei-login" }
 hakurei-proto = { path = "hakurei-proto" }
 hakurei-server = { path = "hakurei-server" }

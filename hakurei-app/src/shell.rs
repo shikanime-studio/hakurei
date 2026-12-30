@@ -3,7 +3,6 @@
 
 use tokio::sync::mpsc;
 
-use crate::auth::Session;
 use crate::auth_screen::AuthScreen;
 use crate::bag::BagWindow;
 use crate::battle_view::BattleScreen;
@@ -24,6 +23,7 @@ use crate::theme;
 use crate::windows::{BAR, Window};
 use crate::world_link::{WorldCommand, WorldUpdate};
 use crate::zone_map::ZoneMap;
+use hakurei_login::Session;
 
 use gpui::{
     Context, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
@@ -133,7 +133,7 @@ pub struct Shell {
     pub giving_up: GivingUp,
     /// Connects to the overworld. Taken once the player is signed in.
     pub enter_world: Option<Box<dyn FnOnce(Option<Session>)>>,
-    pub session_store: std::sync::Arc<dyn crate::session_store::SessionStore>,
+    pub session_store: std::sync::Arc<dyn hakurei_login::session_store::SessionStore>,
     pub world_tx: mpsc::UnboundedSender<WorldCommand>,
     pub join_tx: mpsc::UnboundedSender<Join>,
     pub cmd_tx: mpsc::UnboundedSender<Command>,
@@ -145,7 +145,7 @@ impl Shell {
             Ok(session) => {
                 self.login_error = None;
                 self.signed_in = true;
-                crate::session_store::persist(&*self.session_store, &session);
+                hakurei_login::session_store::persist(&*self.session_store, &session);
                 if let Some(enter_world) = self.enter_world.take() {
                     enter_world(Some(session));
                 }

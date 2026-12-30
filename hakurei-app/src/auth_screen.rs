@@ -10,7 +10,8 @@ use gpui::{
 };
 use tokio::sync::mpsc;
 
-use crate::auth::{self, AuthConfig, Session};
+use hakurei_login::{AuthConfig, Session};
+
 use crate::{art, theme};
 
 pub struct AuthScreen {
@@ -65,7 +66,7 @@ impl AuthScreen {
         let tx = self.login_tx.clone();
         cx.spawn(
             async move |this: WeakEntity<AuthScreen>, cx: &mut gpui::AsyncApp| {
-                let res = auth::login_with_opener(&cfg, |url| {
+                let res = hakurei_login::login_with_opener(&cfg, |url| {
                     let _ = open::that(url);
                 })
                 .await;

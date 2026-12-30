@@ -99,11 +99,12 @@
           ];
 
           # nixpkgs classifies BSL-1.1 as unfree; the workspace's own member
-          # builds evaluate under a predicate scoped to those three names so
+          # builds evaluate under a predicate scoped to those names so
           # the strict unfree refusal keeps covering everything else (#396).
           workspaceMembers = [
             "hakurei-agent"
             "hakurei-app"
+            "hakurei-downloads"
             "hakurei-server"
           ];
           workspacePkgs = import pkgs.path {
@@ -154,6 +155,20 @@
             }
           );
 
+          hakurei-downloads = workspacePkgs.rustPlatform.buildRustPackage (
+            commonRustArgs
+            // {
+              pname = "hakurei-downloads";
+              version = "0.1.0";
+              buildAndTestSubdir = "hakurei-downloads";
+              meta = {
+                description = "Download server for the Hakurei launcher and game";
+                license = lib.licenses.bsl11;
+                mainProgram = "hakurei-downloads";
+              };
+            }
+          );
+
           # #209/#207: the Bevy client as a package + installable desktop
           # artifact. wgpu/winit dlopen graphics libs at runtime, so the bin
           # is wrapped with an LD_LIBRARY_PATH pointing at the same closure
@@ -194,6 +209,7 @@
                 ]
               )
             }:''${LD_LIBRARY_PATH:-}"
+            export HAKUREI_CONTENT="${./hakurei-app/assets/content}"
             exec ${hakurei-app}/bin/hakurei-app "$@"
           '';
 
@@ -229,6 +245,39 @@
               };
             };
           };
+
+          # The download server without a release. The release workflow puts the
+          # client's builds on top, as Nix can't build them for Windows and
+          # macOS (ADR-0018).
+          hakurei-downloads-oci-image = pkgs.dockerTools.buildImage {
+            name = "hakurei-downloads-server";
+            copyToRoot = pkgs.buildEnv {
+              name = "hakurei-downloads-image-root";
+              paths = [
+                hakurei-downloads
+                pkgs.cacert
+              ];
+              pathsToLink = [
+                "/bin"
+                "/etc"
+              ];
+            };
+            config = {
+              Cmd = [
+                "/bin/hakurei-downloads"
+                "--addr"
+                "0.0.0.0:8080"
+              ];
+              Env = [
+                "SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
+                "HAKUREI_RELEASE=/release"
+              ];
+              ExposedPorts = {
+                "8080/tcp" = { };
+              };
+              User = "65532:65532";
+            };
+          };
         in
         {
           packages = {
@@ -237,6 +286,8 @@
               hakurei-agent
               hakurei-app
               hakurei-app-wrapped
+              hakurei-downloads
+              hakurei-downloads-oci-image
               hakurei-server-oci-image
               ;
           };

@@ -12,30 +12,8 @@ use gpui::RenderImage;
 use image::RgbaImage;
 use image::imageops;
 
+use crate::content::{self, Found};
 use crate::diorama::{self, FINE};
-
-macro_rules! pngs {
-    ($dir:literal: $($name:literal),* $(,)?) => {
-        &[$(($name, include_bytes!(concat!("../assets/", $dir, "/", $name, ".png")))),*]
-    };
-}
-
-type Pictures = &'static [(&'static str, &'static [u8])];
-
-const SHEETS: Pictures = pngs!("people":
-    "akyuu", "alice", "aya", "cirno", "eirin", "fairy", "kaguya", "keine",
-    "komachi", "marisa", "meiling", "mokou", "momiji", "nitori", "parsee", "patchouli", "reimu",
-    "reisen", "remilia", "sakuya", "sanae", "satori", "tane", "tewi",
-    "traveller0", "traveller1", "traveller2", "traveller3", "traveller4",
-    "traveller5", "youmu", "yuugi", "yuyuko",
-);
-
-const PORTRAITS: Pictures = pngs!("portraits":
-    "akyuu", "alice", "aya", "cirno", "eirin", "fairy", "kaguya", "keine",
-    "komachi", "marisa", "meiling", "mokou", "momiji", "nitori", "parsee", "patchouli", "reimu",
-    "reisen", "remilia", "sakuya", "sanae", "satori", "tane", "tewi", "youmu",
-    "yuugi", "yuyuko",
-);
 
 /// Other players, each in a robe of another colour.
 pub const TRAVELLERS: [&str; 6] = [
@@ -123,8 +101,8 @@ impl Pose {
     }
 }
 
-fn find(all: Pictures, name: &str) -> Option<(&'static str, &'static [u8])> {
-    all.iter().find(|(n, _)| *n == name).copied()
+fn find(folder: &str, name: &str) -> Option<Found> {
+    content::read(&format!("{folder}/{name}.png"))
 }
 
 /// The pixels of a picture, blue first as gpui wants.
@@ -142,7 +120,7 @@ pub fn sprite(region: &'static str, name: &str, pose: Pose, blur: u8) -> Option<
     thread_local! {
         static OPEN: RefCell<HashMap<&'static str, Option<RgbaImage>>> = RefCell::default();
     }
-    let (name, png) = find(SHEETS, name)?;
+    let (name, png) = find("people", name)?;
     let (column, row) = (u32::from(pose.stride), pose.facing as u32);
     diorama::person(region, name, column + row * 3, blur, || {
         OPEN.with_borrow_mut(|open| {
@@ -159,7 +137,7 @@ pub fn tall(name: &str) -> u32 {
     thread_local! {
         static KNOWN: RefCell<HashMap<&'static str, u32>> = RefCell::default();
     }
-    let Some((name, png)) = find(SHEETS, name) else {
+    let Some((name, png)) = find("people", name) else {
         return TALL;
     };
     KNOWN.with_borrow_mut(|known| {
@@ -179,7 +157,7 @@ pub fn portrait(name: &str, height: u32) -> Option<Arc<RenderImage>> {
         static DRAWN: RefCell<HashMap<(&'static str, u32), Arc<RenderImage>>> =
             RefCell::default();
     }
-    let (name, png) = find(PORTRAITS, name)?;
+    let (name, png) = find("portraits", name)?;
     DRAWN.with_borrow_mut(|drawn| {
         if let Some(image) = drawn.get(&(name, height)) {
             return Some(image.clone());
@@ -198,7 +176,7 @@ pub fn portrait(name: &str, height: u32) -> Option<Arc<RenderImage>> {
 /// Whether there are pictures of somebody.
 #[cfg(test)]
 pub fn known(name: &str) -> bool {
-    find(SHEETS, name).is_some()
+    find("people", name).is_some()
 }
 
 #[cfg(test)]
@@ -207,11 +185,13 @@ mod tests {
 
     #[test]
     fn every_picture_opens_in_its_size() {
-        for (name, png) in SHEETS {
+        for name in &content::names("people") {
+            let (_, png) = find("people", name).expect(name);
             let size = pixels(png).expect(name).dimensions();
             assert_eq!(size, (WIDE * 3 * FINE, HIGH * 8 * FINE), "{name}");
         }
-        for (name, png) in PORTRAITS {
+        for name in &content::names("portraits") {
+            let (_, png) = find("portraits", name).expect(name);
             assert_eq!(pixels(png).expect(name).dimensions(), (396, 528), "{name}");
             assert!(known(name), "{name}");
         }
@@ -234,7 +214,7 @@ mod tests {
     #[test]
     fn colours_reach_gpui_as_bgra() {
         // Reimu wears red.
-        let (_, png) = find(PORTRAITS, "reimu").expect("drawn");
+        let (_, png) = find("portraits", "reimu").expect("drawn");
         let image = pixels(png).expect("opens");
         let sum = |i: usize| image.pixels().map(|p| u64::from(p.0[i])).sum::<u64>();
         assert!(sum(2) > sum(0));

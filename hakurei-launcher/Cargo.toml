@@ -1,0 +1,35 @@
+[package]
+name = "hakurei-launcher"
+description = "Installs the game, keeps it up to date, and starts it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "hakurei"
+path = "src/main.rs"
+
+[features]
+# What players get. Without it, the launcher writes to the terminal, and builds
+# without the graphics libraries.
+window = ["dep:gpui"]
+
+[dependencies]
+gpui = { version = "0.2.2", optional = true }
+hakurei-login.workspace = true
+reqwest = { workspace = true, features = ["zstd"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+tokio = { workspace = true, features = [
+  "macros",
+  "rt-multi-thread",
+  "sync",
+  "time",
+] }
+
+[build-dependencies]
+winresource = "0.1"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["net", "io-util"] }

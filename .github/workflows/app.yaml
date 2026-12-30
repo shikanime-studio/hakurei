@@ -5,18 +5,93 @@ name: App
 permissions:
   contents: read
 jobs:
-  # #434: the gpui client (hakurei-app) must cross-build for the shipped
-  # Windows target. protoc is needed by hakurei-client's build script.
-  app-windows-gnu:
+  # What players run. gpui compiles its shaders with the tools of Windows and
+  # macOS, so each is built on its own system.
+  build:
+    name: Build (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            # The oldest one, as a build needs the C library it was made with.
+            runner: ubuntu-24.04
+          - platform: macos-aarch64
+            runner: macos-latest
+          - platform: windows-x86_64
+            runner: windows-latest
     env:
-      CARGO_TARGET_DIR: /tmp/htarget
-    runs-on: ubuntu-latest
+      # Where the launcher looks for the game. Without this variable of the
+      # repository, it is the address in hakurei-launcher/src/downloads.rs.
+      HAKUREI_SITE: ${{ vars.HAKUREI_SITE }}
+      # A third less for players to download.
+      CARGO_PROFILE_RELEASE_STRIP: symbols
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: dtolnay/rust-toolchain@stable
+      - name: Install protoc and the graphics libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y protobuf-compiler libfontconfig-dev \
+            libx11-xcb-dev libxkbcommon-x11-dev
+      - name: Install protoc
+        if: runner.os == 'macOS'
+        run: brew install protobuf
+      - name: Install protoc
+        if: runner.os == 'Windows'
+        run: choco install protoc --no-progress -y
+      - name: Build the game and its launcher
+        run: cargo build --release --locked -p hakurei-app -p hakurei-launcher
+          --features hakurei-launcher/window
+      - name: Test signing in and the launcher
+        run: cargo test --locked -p hakurei-login -p hakurei-launcher
+      - name: Collect the files
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          suffix=""
+          if [ "$RUNNER_OS" = Windows ]; then suffix=.exe; fi
+          mkdir -p "dist/$PLATFORM"
+          cp "target/release/hakurei-app$suffix" "dist/$PLATFORM/game"
+          cp "target/release/hakurei$suffix" "dist/$PLATFORM/launcher"
+          if [ "$RUNNER_OS" != Windows ]; then
+            cp hakurei-launcher/installer/install.sh "dist/$PLATFORM/installer"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          targets: x86_64-pc-windows-gnu
-      - name: Install protoc and the mingw cross compiler
-        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 && sudo ln -sf /usr/bin/x86_64-w64-mingw32-windres /usr/local/bin/windres
-      - name: Check hakurei-app (gpui client) for windows-gnu
-        run: cargo check -p hakurei-app --target x86_64-pc-windows-gnu
+          name: build-${{ matrix.platform }}
+          path: dist
+  package:
+    name: Package
+    needs:
+      - build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: build-*
+          path: dist
+          merge-multiple: true
+      - name: Name the version
+        run: |
+          case "$GITHUB_REF" in
+          refs/tags/*) version="${GITHUB_REF_NAME#v}" ;;
+          *) version="0.1.0+${GITHUB_SHA::7}" ;;
+          esac
+          echo "$version" >dist/version
+      - name: Build the Windows installer
+        run: |
+          sudo apt-get update && sudo apt-get install -y nsis
+          makensis -DVERSION="$(cat dist/version)" \
+            -DLAUNCHER="$PWD/dist/windows-x86_64/launcher" \
+            hakurei-launcher/installer/hakurei.nsi
+          mv hakurei-launcher/installer/hakurei-setup.exe \
+            dist/windows-x86_64/installer
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release
+          path: dist

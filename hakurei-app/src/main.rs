@@ -17,12 +17,15 @@
 //! - `world_link` — background gRPC task for the overworld
 //! - `social_link` — background gRPC task for names, chat and groups
 //! - `net` — background gRPC task for battles, framework-agnostic
-//! - `auth`, `session_store`, `config` — session/config plumbing
+//! - `content` — the pictures and fonts, which are files beside the program
+//! - `config` — what the client remembers. Signing in is in `hakurei-login`
+
+// A double click opens no terminal behind the window.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use tokio::sync::mpsc;
 
 mod art;
-mod auth;
 mod auth_screen;
 mod bag;
 mod battle_view;
@@ -31,6 +34,7 @@ mod buildings;
 mod char_select;
 mod chat;
 mod config;
+mod content;
 mod danmaku;
 mod deck;
 mod diorama;
@@ -47,7 +51,6 @@ mod prelude;
 mod relief;
 mod report;
 mod scenery;
-mod session_store;
 mod shell;
 mod social_link;
 mod stances;
@@ -61,7 +64,8 @@ mod zone_map;
 
 use std::sync::{Arc, RwLock};
 
-use auth::{AuthConfig, Session};
+use hakurei_login::{AuthConfig, Session, session_store};
+
 use auth_screen::AuthScreen;
 use bag::BagWindow;
 use battle_view::BattleScreen;
