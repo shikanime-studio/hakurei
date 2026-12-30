@@ -20,6 +20,51 @@ permissions:
         description: Tag or branch to release
         required: true
 jobs:
+  # The programs change less often than their art and the rest of the repository.
+  # While they don't, their last builds are used again, so that players download
+  # only what is new (ADR-0018).
+  programs:
+    name: Find the programs
+    if: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
+    permissions:
+      contents: read
+      packages: read
+    runs-on: ubuntu-24.04
+    outputs:
+      built: ${{ steps.find.outputs.built }}
+      image: ${{ steps.find.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f
+        with:
+          password: ${{ secrets.GITHUB_TOKEN }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+      - id: find
+        env:
+          SITE: ${{ vars.HAKUREI_SITE }}
+        # A tag is the version that the programs show, so it has its own.
+        run: |
+          key="$({
+            echo "$SITE"
+            case "$GITHUB_REF" in refs/tags/*) echo "$GITHUB_REF" ;; esac
+            git ls-files --stage Cargo.toml Cargo.lock hakurei-app \
+              hakurei-client hakurei-content hakurei-core hakurei-launcher \
+              hakurei-login hakurei-proto .github/workflows/app.yaml \
+              ':!hakurei-app/art' ':!hakurei-app/assets/content/*.png'
+          } | sha256sum | cut -c 1-32)"
+          image="ghcr.io/shikanime-studio/hakurei/hakurei-programs:$key"
+          echo "image=$image" >>"$GITHUB_OUTPUT"
+          if docker manifest inspect "$image" >/dev/null 2>&1; then
+            echo "built=true" >>"$GITHUB_OUTPUT"
+          fi
+  app:
+    needs:
+      - programs
+    if: ${{ !cancelled() && !failure() && needs.programs.outputs.built != 'true' }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/app.yaml
   nix:
     permissions:
       contents: read
@@ -30,6 +75,49 @@ jobs:
     uses: $/.github/workflows/nix.yaml
     with:
       cachix-name: shikanime-studio
+  # The download server with the programs and the content in it.
+  downloads:
+    name: Downloads
+    if: ${{ !cancelled() && !failure() && needs.programs.result == 'success' }}
+    needs:
+      - app
+      - programs
+      - skaffold
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-24.04
+    env:
+      PROGRAMS: ${{ needs.programs.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f
+        with:
+          password: ${{ secrets.GITHUB_TOKEN }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+      - run: docker buildx create --use
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: needs.programs.outputs.built != 'true'
+        with:
+          name: release
+          path: programs
+      - name: Keep the programs
+        if: needs.programs.outputs.built != 'true'
+        run: |
+          docker buildx build --push --platform linux/amd64 --provenance=false \
+            --tag "$PROGRAMS" --file - programs <<'EOF'
+          FROM scratch
+          COPY . /
+          EOF
+      - name: Build and push the image
+        env:
+          IMAGE: ghcr.io/shikanime-studio/hakurei/hakurei-downloads
+        run: |
+          docker buildx build --push --platform linux/amd64,linux/arm64 \
+            --build-arg PROGRAMS="$PROGRAMS" \
+            --tag "$IMAGE:latest" --tag "$IMAGE:$GITHUB_SHA" \
+            --file hakurei-downloads/Dockerfile hakurei-app/assets
   release:
     if: (startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && startsWith(github.event.inputs.ref_name, 'v'))
     needs:

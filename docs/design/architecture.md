@@ -33,6 +33,9 @@ flowchart BT
     SERVER["hakurei-server<br/>gRPC services, battles, what is saved"]
     CLIENT["hakurei-client<br/>gRPC client helpers, no UI"]
     APP["hakurei-app<br/>gpui desktop client"]
+    LAUNCHER["hakurei-launcher<br/>installs the app"]
+    DOWNLOADS["hakurei-downloads<br/>download server"]
+    LOGIN["hakurei-login<br/>OIDC sign-in"]
     AGENT["hakurei-agent<br/>autonomous player, JSON gateway"]
     PLAY["hakurei-playtest<br/>match runner and critique"]
 
@@ -45,6 +48,9 @@ flowchart BT
     APP --> CORE
     APP --> CONTENT
     APP --> CLIENT
+    APP --> LOGIN
+    LAUNCHER --> LOGIN
+    DOWNLOADS --> SDK
     AGENT --> CLIENT
     PLAY --> AGENT
 ```
@@ -57,7 +63,10 @@ flowchart BT
 | `hakurei-gameserver` | library | none in the workspace | Room actors, ownership, events, OIDC, telemetry |
 | `hakurei-server`   | lib + bin | core, content, proto, gameserver | gRPC services, battles, players' tables |
 | `hakurei-client`   | library   | proto                 | Connection helpers, `WorldProjection`           |
-| `hakurei-app`      | binary    | core, content, client | Screens, sign-in, keyring session, net thread   |
+| `hakurei-app`      | binary    | core, content, client, login | Screens, net thread                      |
+| `hakurei-login`    | library   | none in the workspace | OIDC sign-in, and the session in the keyring    |
+| `hakurei-launcher` | binary    | login                 | Installs, updates and starts the app            |
+| `hakurei-downloads` | lib + bin | gameserver           | Gives out the launcher and the app              |
 | `hakurei-agent`    | lib + bin | client                | Policies (scripted, random, LLM), stdio gateway |
 | `hakurei-playtest` | lib + bin | agent                 | Campaign runs against spawned servers           |
 
@@ -203,6 +212,9 @@ stateDiagram-v2
     Battle --> Battle: play again
     Battle --> World: return, or the battle is lost
 ```
+
+Pictures and fonts are files beside the program, which `content.rs` reads
+(ADR-0018).
 
 The UI thread does no networking. Two OS threads each run their own Tokio
 runtime and talk to the UI through unbounded channels:
@@ -384,8 +396,11 @@ follows that tag from
 [shikanime-labs/manifests](https://github.com/shikanime-labs/manifests/tree/main/apps/hakurei),
 which holds the manifests that are deployed.
 
+The same push builds the image of the download server, with the client for
+Windows, macOS and Linux and its art inside (ADR-0018).
+
 CI runs `nix flake check` (pre-commit hooks and formatting), builds the Nix
-packages, runs `cargo check` on the app for Windows, and runs `cargo test`
+packages, builds the app on Windows, macOS and Linux, and runs `cargo test`
 against Postgres for every other crate (`.github/workflows/test.yaml`). The
 desktop client's own tests run only locally (see
 [getting-started.md](../getting-started.md)).
@@ -410,6 +425,7 @@ desktop client's own tests run only locally (see
 | [0015](../adr/0015-game-server-sdk.md) game server SDK         | Holds. Names, groups and the shared world are not in the SDK.                         |
 | [0016](../adr/0016-feature-flags.md) feature flags | Holds. |
 | [0017](../adr/0017-fault-tolerance.md) fault tolerance         | Implemented.                                                                          |
+| [0018](../adr/0018-downloads.md) downloads                      | Implemented, not on the cluster yet.                                                  |
 
 ## 11. Known gaps
 

@@ -1,0 +1,38 @@
+[package]
+name = "hakurei-downloads"
+description = "Download server: gives players the launcher, and the game to who signs in"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = [
+  "http1",
+  "json",
+  "tokio",
+] }
+clap = { workspace = true, features = ["env"] }
+hakurei-gameserver.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+tokio = { workspace = true, features = [
+  "macros",
+  "net",
+  "rt-multi-thread",
+  "signal",
+] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["compression-zstd", "fs"] }
+
+[dev-dependencies]
+axum = { version = "0.8", default-features = false, features = [
+  "form",
+  "query",
+] }
+base64.workspace = true
+hakurei-login.workspace = true
+jsonwebtoken = { version = "12", features = ["rust_crypto"] }
+rand = "0.10"
+reqwest.workspace = true
+rsa = "0.10"

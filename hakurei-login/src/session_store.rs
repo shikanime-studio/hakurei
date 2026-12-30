@@ -3,7 +3,7 @@
 //! RFC 8252 native apps must not store secrets in plaintext config files.
 //! This module persists the minimal resumable session — subject, display
 //! name, and the opaque refresh token — in the OS credential store
-//! (Windows Credential Manager, macOS Keychain, Linux kernel keyring) and
+//! (Windows Credential Manager, macOS Keychain, the Secret Service of a Linux desktop) and
 //! restores it on the next launch by running the RFC 6749 refresh grant
 //! against the issuer before showing the login screen.
 //!
@@ -17,7 +17,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::auth::{AuthConfig, Session};
+use crate::{AuthConfig, Session};
 
 /// The resumable core of a session, stored as JSON in the keyring.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -53,8 +53,8 @@ pub trait SessionStore: Send + Sync {
 }
 
 /// Real store: the OS keyring via the `keyring` crate. Platform stores are
-/// selected per-OS in Cargo.toml (windows-native / apple-native /
-/// linux-keyutils); unsupported platforms surface an error, which the
+/// selected by the crate; where there is none, such as a Linux without a
+/// desktop, it surfaces an error, which the
 /// callers downgrade to a re-login.
 #[derive(Default)]
 pub struct KeyringStore;
@@ -130,13 +130,13 @@ pub async fn restore_session(
         refresh_token: Some(stored.refresh_token),
         expires_at: Some(std::time::SystemTime::UNIX_EPOCH),
     };
-    let fresh = crate::auth::refresh(cfg, &stale).await?;
+    let fresh = crate::refresh(cfg, &stale).await?;
     persist(store, &fresh);
     Ok(fresh)
 }
 
 /// Run [`restore_session`] on a background thread (own tokio runtime, same
-/// pattern as `auth_screen::start_login`) and deliver the outcome on the
+/// pattern as the login screen) and deliver the outcome on the
 /// login channel so `drain_login` routes it: Ok → lobby, Err → login screen
 /// with a "resume failed" status.
 pub fn spawn_restore(
@@ -295,10 +295,12 @@ mod tests {
         base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
     }
 
-    /// Minimal mock issuer: POST /token honors the refresh grant. Tokens
+    /// Minimal mock issuer: discovery names an endpoint of its own choosing, as
+    /// Authelia and Better Auth do, which honors the refresh grant. Tokens
     /// starting with "bad" are rejected (missing id_token → parse error);
     /// success returns a JWT-shaped id_token and a ROTATED refresh token.
     async fn mock_token_issuer(listener: TcpListener) {
+        let issuer = format!("http://{}", listener.local_addr().unwrap());
         loop {
             let (mut socket, _) = match listener.accept().await {
                 Ok(s) => s,
@@ -316,7 +318,14 @@ mod tests {
                 .and_then(|rest| rest.split('&').next())
                 .unwrap_or("")
                 .to_string();
-            let body = if requested_token.starts_with("bad") {
+            let body = if head.starts_with("GET /.well-known/openid-configuration ") {
+                serde_json::json!({
+                    "authorization_endpoint": format!("{issuer}/oauth2/authorize"),
+                    "token_endpoint": format!("{issuer}/oauth2/token"),
+                })
+                .to_string()
+            } else if !head.starts_with("POST /oauth2/token ") || requested_token.starts_with("bad")
+            {
                 serde_json::json!({"error": "invalid_grant"}).to_string()
             } else {
                 let header = b64url(br#"{"alg":"RS256","typ":"JWT"}"#);

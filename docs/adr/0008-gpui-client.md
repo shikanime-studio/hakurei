@@ -57,5 +57,7 @@ decoupled from the render rate (#428).
   Bevy (#435).
 - CI cross-builds gpui for windows-gnu and the nix dev shell gains gpui's
   Linux system deps (#434).
+- Since ADR-0018, the client for Windows and macOS is built on those systems, as
+  gpui compiles its shaders with their tools.
 - ADR-0005 is superseded; the transport crates (Tonic server,
   `hakurei-client`) are unaffected.
