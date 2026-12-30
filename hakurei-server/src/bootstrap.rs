@@ -22,6 +22,8 @@ use crate::bags::BagStore;
 use crate::battle_service::BattleServiceImpl;
 use crate::battles::{BattleRules, Battles};
 use crate::cluster::Cluster;
+use crate::contest_service::ContestServiceImpl;
+use crate::contests::ContestStore;
 use crate::features::{FeatureServiceImpl, Features};
 use crate::friends::FriendStore;
 use crate::groups::GroupStore;
@@ -39,6 +41,7 @@ use crate::story::{StoryServiceImpl, StoryStore};
 use crate::trade_service::TradeServiceImpl;
 use crate::trades::TradeStore;
 use crate::world::battle_service_server::BattleServiceServer;
+use crate::world::contest_service_server::ContestServiceServer;
 use crate::world::feature_service_server::FeatureServiceServer;
 use crate::world::lobby_service_server::LobbyServiceServer;
 use crate::world::news_service_server::NewsServiceServer;
@@ -68,6 +71,7 @@ pub struct ServerState {
     pub trades: TradeStore,
     pub market: MarketStore,
     pub news: NewsStore,
+    pub contests: ContestStore,
     pub post: Post,
     pub patience: Patience,
     pub practice_scenario: Option<String>,
@@ -144,6 +148,7 @@ impl ServerState {
             trades: TradeStore::new(pool.clone()),
             market: MarketStore::new(pool.clone()),
             news: NewsStore::new(pool.clone()),
+            contests: ContestStore::new(pool.clone()),
             post: Post::new(pool, "social"),
             patience: Patience::default(),
             practice_scenario: None,
@@ -220,6 +225,7 @@ impl ServerState {
             bags: self.bags.clone(),
             market: self.market.clone(),
             trades: self.trades.clone(),
+            contests: self.contests.clone(),
         }
     }
 
@@ -235,6 +241,14 @@ impl ServerState {
         NewsServiceImpl {
             social: self.social_service(),
             news: self.news.clone(),
+            contests: self.contests.clone(),
+        }
+    }
+
+    pub fn contest_service(&self) -> ContestServiceImpl {
+        ContestServiceImpl {
+            social: self.social_service(),
+            contests: self.contests.clone(),
         }
     }
 
@@ -256,6 +270,7 @@ pub struct Services {
     pub story: Guarded<StoryServiceServer<StoryServiceImpl>>,
     pub trade: Guarded<TradeServiceServer<TradeServiceImpl>>,
     pub news: Guarded<NewsServiceServer<NewsServiceImpl>>,
+    pub contest: Guarded<ContestServiceServer<ContestServiceImpl>>,
     pub feature: Guarded<FeatureServiceServer<FeatureServiceImpl>>,
 }
 
@@ -316,6 +331,12 @@ pub async fn services(state: &ServerState) -> Result<Services, String> {
                 .max_encoding_message_size(encode),
             gate.clone(),
         ),
+        contest: InterceptedService::new(
+            ContestServiceServer::new(state.contest_service())
+                .max_decoding_message_size(decode)
+                .max_encoding_message_size(encode),
+            gate.clone(),
+        ),
         news: InterceptedService::new(
             NewsServiceServer::new(state.news_service())
                 .max_decoding_message_size(decode)
@@ -347,6 +368,7 @@ pub async fn serve(
         .add_service(services.story)
         .add_service(services.trade)
         .add_service(services.news)
+        .add_service(services.contest)
         .add_service(services.feature);
     hakurei_gameserver::serve::serve(&state.cluster, routes, server, listener, stop).await
 }

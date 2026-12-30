@@ -10,7 +10,7 @@ use gpui::{
     App, Bounds, ContentMask, IntoElement, Pixels, RenderImage, SharedString, Styled, TextRun,
     Window, point, px, rgb,
 };
-use hakurei_content::{Place, PlaceKind, SHRINE_CELL, Terrain, land, zones};
+use hakurei_content::{Place, PlaceKind, SHRINE_CELL, SIDES, Side, Terrain, land, zones};
 use hakurei_core::world::grid::Coord;
 
 use crate::board::Board;
@@ -386,6 +386,19 @@ struct Tile {
     hall: Option<(Coord, Coord)>,
     /// A number that is always the same for a cell and tells it from others.
     dice: u32,
+}
+
+thread_local! {
+    static LEADERS: RefCell<Vec<(&'static str, &'static Side)>> = RefCell::default();
+}
+
+/// Who leads which region. Its banners stand at every lantern and place there.
+pub fn set_leaders(leaders: Vec<(&'static str, &'static Side)>) {
+    LEADERS.set(leaders);
+}
+
+pub fn leader(region: &str) -> Option<&'static Side> {
+    LEADERS.with_borrow(|all| Some(all.iter().find(|(zone, _)| *zone == region)?.1))
 }
 
 thread_local! {
@@ -1122,6 +1135,16 @@ impl Pen<'_> {
         Some((image, at, (wide as f32, high as f32), below as f32))
     }
 
+    /// The banner of the side that leads the region, if one does.
+    fn banner(&mut self, region: &'static str, at: (f32, f32)) {
+        let Some(side) = leader(region) else {
+            return;
+        };
+        let number = SIDES.iter().position(|s| s == side).unwrap_or_default();
+        let image = scenery::banner(region, number as u32, side.color, self.blur(at));
+        self.upright(image, at, (scenery::WIDE, scenery::HIGH), scenery::FOOT);
+    }
+
     /// What rises from a cell.
     ///
     /// `seen` is where the player and the places near them stand. What would hide
@@ -1166,6 +1189,9 @@ impl Pen<'_> {
         };
         let foot = (at.0, at.1 + below);
         self.sprite(image.clone(), foot, size);
+        if tile.grows == Some(Kind::Lantern) {
+            self.banner(tile.region, (at.0 + 21.0, at.1 + 5.0));
+        }
         if !faint && tile.grows != Some(Kind::Lantern) {
             self.lamplight(image.as_ref(), (cell.x as f32, cell.y as f32), foot, size);
         }
@@ -1350,10 +1376,14 @@ impl Pen<'_> {
             let at = self.view.middle(*cell);
             if tile.grows == Some(Kind::Lantern) {
                 let flicker = (diorama::clock() * 2.3 + tile.dice as f32 % 7.0).sin() * 6.0;
+                let light = match leader(tile.region) {
+                    Some(side) => mix(0xffb04a, mix(side.color, 0xffffff, 30), 70),
+                    None => 0xffb04a,
+                };
                 self.glow(
                     (at.0, at.1 - FLAME),
                     (118.0 + flicker, 118.0 + flicker),
-                    0xffb0_4ad8,
+                    light << 8 | 0xd8,
                 );
                 self.glow((at.0, at.1 - FLAME), (34.0, 34.0), 0xfff0_c0ff);
             }
@@ -1567,6 +1597,8 @@ fn paint_land(
         }
         pen.scenery(*cell, tile, &seen);
         if let Some(place) = place_on(*cell) {
+            let at = view.middle(*cell);
+            pen.banner(tile.region, (at.0 - 38.0, at.1 - 5.0));
             pen.place(*cell, place, &tile.colors, player, &seen);
         }
     }

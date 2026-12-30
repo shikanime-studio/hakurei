@@ -15,6 +15,7 @@
 pub mod boss_attachments;
 pub mod campaign;
 mod catalog;
+pub mod contest;
 pub mod items;
 pub mod land;
 pub mod meiling;
@@ -31,6 +32,9 @@ pub mod zones;
 pub use boss_attachments::{attach_boss_phases, remilia_sdm_phases};
 pub use campaign::{Chapter, Progress, available_chapters, chapters, complete, find_chapter};
 pub use catalog::{Catalog, catalog, load, load_without_packs, packs_folder};
+pub use contest::{
+    FAITH_PER_WIN, FAITH_PER_WIN_BEHIND, SIDES, Side, contested, contested_by, find_side,
+};
 pub use items::{
     DONATION_BOX, DONATION_ZONE, Help, ITEMS, Item, ItemKind, LOT_COUNT_MAX, LOT_PRICE_MAX,
     MARKET_DAYS, MARKET_ZONE, MATERIALS_PER_WIN, OFFERING, OFFERINGS_PER_WIN, crafts, find_item,

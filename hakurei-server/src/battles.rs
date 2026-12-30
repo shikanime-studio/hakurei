@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use hakurei_content::{
-    Item, MATERIALS_PER_WIN, OFFERING, OFFERINGS_PER_WIN, fight_place, material_of,
+    Item, MATERIALS_PER_WIN, OFFERING, OFFERINGS_PER_WIN, contested_by, fight_place, material_of,
 };
 use hakurei_core::progression::{BattleOutcome, Outcome};
 use hakurei_core::world::character::ClassId;
@@ -18,6 +18,7 @@ use sqlx::PgConnection;
 use crate::accounts::Player;
 use crate::bags::BagStore;
 use crate::battle::{Battle, BattleError};
+use crate::contests::ContestStore;
 use crate::features::Features;
 use crate::lobby::NewDuel;
 use crate::locations::{LocationStore, Spot};
@@ -189,7 +190,18 @@ impl Game for BattleRules {
                 // Last, because all duels of a kind share these rows.
                 if let Some(winners) = told(battle, results) {
                     let scenario = &battle.state.scenario;
-                    NewsStore::note_duel(db, news::this_week(), scenario, &winners).await?;
+                    let week = news::this_week();
+                    NewsStore::note_duel(db, week, scenario, &winners).await?;
+                    if let Some(zone) = contested_by(scenario) {
+                        let mut faithful = Vec::new();
+                        for subject in winners {
+                            let on = self.features.is_on(Feature::FactionContests, subject);
+                            if on.await {
+                                faithful.push(subject);
+                            }
+                        }
+                        ContestStore::credit(db, week, zone.id, &faithful).await?;
+                    }
                 }
             }
         }

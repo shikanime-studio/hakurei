@@ -9,6 +9,7 @@ use crate::battle_view::BattleScreen;
 use crate::char_select::CharSelect;
 use crate::chat::Chat;
 use crate::config::AppConfig;
+use crate::contests::{ContestWindow, leaders};
 use crate::deck::{DeckChoice, DeckScreen};
 use crate::friends::FriendsWindow;
 use crate::group::{GroupPanel, Joining};
@@ -118,7 +119,10 @@ pub struct Shell {
     pub bag_view: gpui::Entity<BagWindow>,
     pub market_view: gpui::Entity<MarketWindow>,
     pub newspaper_view: gpui::Entity<NewspaperWindow>,
+    pub contest_view: gpui::Entity<ContestWindow>,
     pub report_view: gpui::Entity<ReportWindow>,
+    /// Who leads which contested region this week.
+    pub leaders: Vec<(&'static str, &'static hakurei_content::Side)>,
     /// What the server has switched off for this player.
     pub off: Vec<Feature>,
     /// The server has other content packs than this program.
@@ -266,6 +270,7 @@ impl Shell {
         }
         let window = match key {
             "n" => Some(Window::Newspaper),
+            "v" => Some(Window::Contests),
             _ => BAR.iter().find(|e| e.key == key).map(|e| e.window),
         };
         if let Some(window) = window.filter(|window| self.can_open(*window, cx)) {
@@ -308,6 +313,7 @@ impl Shell {
         self.deck_view.update(cx, |d, _| d.set_helps(helps));
         let market = self.has(Feature::Market);
         self.market_view.update(cx, |m, _| m.market_on = market);
+        self.decorate(cx);
         if self.window.is_some_and(|window| !self.offers(window, cx)) {
             self.close_window(cx);
         }
@@ -315,6 +321,17 @@ impl Shell {
             for text in news {
                 chat.note(text, cx);
             }
+        });
+    }
+
+    /// Show who leads the contested regions, and open the markets of their
+    /// festivals.
+    fn decorate(&mut self, cx: &mut Context<Self>) {
+        let on = self.has(Feature::FactionContests);
+        let leaders = if on { self.leaders.clone() } else { Vec::new() };
+        crate::zone_art::set_leaders(leaders.clone());
+        self.market_view.update(cx, |market, cx| {
+            market.set_festivals(leaders.into_iter().map(|(zone, _)| zone).collect(), cx);
         });
     }
 
@@ -356,6 +373,9 @@ impl Shell {
                 let gained = sheet.xp.saturating_sub(self.xp);
                 if gained > 0 {
                     let _ = self.social_tx.send(SocialCommand::ReadBag);
+                    if self.has(Feature::FactionContests) {
+                        let _ = self.social_tx.send(SocialCommand::ReadContests);
+                    }
                 }
                 if self.screen == Screen::Battle && gained > 0 {
                     let level = (sheet.level > self.level).then_some(sheet.level);
@@ -465,6 +485,14 @@ impl Shell {
         if matches!(update, SocialUpdate::Bag(_)) {
             let helps = self.bag_view.read(cx).helps();
             self.deck_view.update(cx, |deck, _| deck.set_helps(helps));
+        }
+        self.contest_view.update(cx, |contests, cx| {
+            cx.notify();
+            contests.apply(&update);
+        });
+        if let SocialUpdate::Contests(contests) = &update {
+            self.leaders = leaders(contests).collect();
+            self.decorate(cx);
         }
         self.newspaper_view.update(cx, |paper, cx| {
             cx.notify();

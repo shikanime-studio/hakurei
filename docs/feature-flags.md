@@ -80,6 +80,7 @@ possible, and so do the ways out: declining, leaving, cancelling, removing.
 | `crafting`       | Nobody makes things or brings one to a new duel. Bags keep them    |
 | `newspaper` | Nobody reads the newspaper. Its events are noted meanwhile |
 | `donations` | The donation box takes nothing |
+| `faction-contests` | No sides, no faith, and no festivals. Sides are kept |
 | `sparring` | Nobody asks another player for a duel, or accepts one |
 | `story`          | The story waits. Its places have their usual duels                 |
 | `duels`          | No new duels, no practice. Running ones go on to their end         |

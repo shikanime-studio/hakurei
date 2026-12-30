@@ -257,7 +257,10 @@ impl Chat {
             | SocialUpdate::Guild(_)
             | SocialUpdate::Friends(_)
             | SocialUpdate::AskedFriend(..) => {}
-            SocialUpdate::Market(_) | SocialUpdate::Listed | SocialUpdate::Newspaper(_) => {}
+            SocialUpdate::Market(_)
+            | SocialUpdate::Listed
+            | SocialUpdate::Newspaper(_)
+            | SocialUpdate::Contests(_) => {}
             SocialUpdate::Donated(this_week) => self.add(Entry::note(format!(
                 "The coins fall into the box, and Reimu looks up from her tea. You have given \
                  {this_week} this week."
