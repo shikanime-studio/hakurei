@@ -161,6 +161,9 @@
               pname = "hakurei-downloads";
               version = "0.1.0";
               buildAndTestSubdir = "hakurei-downloads";
+              # nixpkgs links zstd-sys to its own zstd.
+              nativeBuildInputs = commonRustArgs.nativeBuildInputs ++ [ workspacePkgs.pkg-config ];
+              buildInputs = [ workspacePkgs.zstd ];
               meta = {
                 description = "Download server for the Hakurei launcher and game";
                 license = lib.licenses.bsl11;
