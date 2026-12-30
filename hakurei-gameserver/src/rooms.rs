@@ -4,8 +4,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::pg::Pool;
 use kameo::error::SendError;
-use sqlx::PgPool;
 use tokio::sync::{OnceCell, watch};
 use tokio::time::Instant;
 use tokio_stream::StreamExt as _;
@@ -78,7 +78,7 @@ type Result<T, G> = std::result::Result<T, RoomError<<G as Game>::Error>>;
 impl<G: Game> Rooms<G> {
     /// Must run inside a Tokio runtime. Without a pool, a room is gone once it
     /// leaves memory.
-    pub fn new(game: G, pool: Option<PgPool>, cluster: Cluster) -> Self {
+    pub fn new(game: G, pool: Option<Pool>, cluster: Cluster) -> Self {
         let inner = Arc::new(Inner {
             store: Store::new(game, pool),
             cluster: cluster.clone(),

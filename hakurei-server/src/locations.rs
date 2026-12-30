@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 
 use hakurei_content::{Place, SHRINE_CELL, Zone, find_zone, land};
 use hakurei_core::world::grid::{Coord, chebyshev};
-use sqlx::{PgConnection, PgPool};
+use hakurei_gameserver::pg::Pool;
+use sqlx::PgConnection;
 
 /// A player who asked for nothing in the overworld for this long is no longer
 /// shown in their zone. They still stand there when they return.
@@ -92,13 +93,13 @@ impl From<Spot> for Standing {
 pub struct LocationStore {
     /// Subject to position and last seen.
     mem: Arc<Mutex<HashMap<String, (Spot, Instant)>>>,
-    pool: Option<PgPool>,
+    pool: Option<Pool>,
 }
 
 type Row = (String, i32, i32, Option<i64>);
 
 impl LocationStore {
-    pub fn new(pool: Option<PgPool>) -> Self {
+    pub fn new(pool: Option<Pool>) -> Self {
         Self {
             mem: Arc::default(),
             pool,

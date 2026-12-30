@@ -5,11 +5,11 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use hakurei_gameserver::flags::Flags;
+use hakurei_gameserver::pg::Pool;
 use hakurei_gameserver::serve::Gate;
 use hakurei_gameserver::transport::{
     DEFAULT_MAX_CONCURRENT, DEFAULT_RATE_PER_SEC, MESSAGE_SIZE_BOUNDS, TransportGuard,
 };
-use sqlx::PgPool;
 use tokio::net::TcpListener;
 use tonic::service::Routes;
 use tonic::service::interceptor::InterceptedService;
@@ -101,14 +101,14 @@ impl ServerState {
     }
 
     /// A server with every feature on.
-    pub fn new(pool: Option<PgPool>, ai_pace: Duration, cluster: Cluster) -> Self {
+    pub fn new(pool: Option<Pool>, ai_pace: Duration, cluster: Cluster) -> Self {
         Self::with_features(pool, ai_pace, cluster, Features::default())
     }
 
     /// Must run inside a Tokio runtime. Without a pool, nothing outlives the
     /// process.
     pub fn with_features(
-        pool: Option<PgPool>,
+        pool: Option<Pool>,
         ai_pace: Duration,
         cluster: Cluster,
         features: Features,

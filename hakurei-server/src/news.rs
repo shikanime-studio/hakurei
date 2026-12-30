@@ -8,7 +8,8 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use hakurei_content::OFFERING;
-use sqlx::{PgConnection, PgPool};
+use hakurei_gameserver::pg::Pool;
+use sqlx::PgConnection;
 
 use crate::bags::BagStore;
 
@@ -52,11 +53,11 @@ pub struct Issue {
 
 #[derive(Clone, Default)]
 pub struct NewsStore {
-    pool: Option<PgPool>,
+    pool: Option<Pool>,
 }
 
 impl NewsStore {
-    pub fn new(pool: Option<PgPool>) -> Self {
+    pub fn new(pool: Option<Pool>) -> Self {
         Self { pool }
     }
 

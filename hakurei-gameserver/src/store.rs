@@ -5,7 +5,7 @@ use std::fmt::{Debug, Display};
 use std::sync::Arc;
 use std::time::Duration;
 
-use sqlx::PgPool;
+use crate::pg::Pool;
 use sqlx::types::Json;
 
 use crate::pg::within;
@@ -48,7 +48,7 @@ type Result<T, G> = std::result::Result<T, StoreError<<G as Game>::Error>>;
 /// Without a pool, rooms live only in memory, and only effects reach the game.
 pub struct Store<G: Game> {
     pub(crate) game: Arc<G>,
-    pool: Option<PgPool>,
+    pool: Option<Pool>,
 }
 
 impl<G: Game> Clone for Store<G> {
@@ -61,7 +61,7 @@ impl<G: Game> Clone for Store<G> {
 }
 
 impl<G: Game> Store<G> {
-    pub fn new(game: G, pool: Option<PgPool>) -> Self {
+    pub fn new(game: G, pool: Option<Pool>) -> Self {
         Self {
             game: Arc::new(game),
             pool,

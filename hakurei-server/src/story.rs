@@ -9,7 +9,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use hakurei_content::story::{Objective, Step, current_step, find_step, step_won};
-use sqlx::{PgConnection, PgPool};
+use hakurei_gameserver::pg::Pool;
+use sqlx::PgConnection;
 use tonic::{Request, Response, Status};
 
 use crate::auth;
@@ -22,11 +23,11 @@ use crate::world::{Feature, FinishTalkRequest, GetStoryRequest, StoryProgress};
 #[derive(Clone, Default)]
 pub struct StoryStore {
     mem: Arc<Mutex<HashMap<String, String>>>,
-    pool: Option<PgPool>,
+    pool: Option<Pool>,
 }
 
 impl StoryStore {
-    pub fn new(pool: Option<PgPool>) -> Self {
+    pub fn new(pool: Option<Pool>) -> Self {
         Self {
             mem: Arc::default(),
             pool,

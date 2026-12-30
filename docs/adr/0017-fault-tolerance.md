@@ -35,7 +35,9 @@ panic, one second later.
 
 **Every wait for the database ends.** Connections, tests of connections,
 statements and saves have limits of a few seconds. A listening connection is
-tested when it is quiet. A server that starts waits a minute for its database.
+tested when it is quiet. The servers use sqlx's pool through `pg::Pool`, because
+sqlx alone waits forever for a silent database when a connection comes back. A
+server that starts waits a minute for its database.
 
 **Between servers, Postgres still decides.** Supervision works inside one
 process. When a whole server is lost, its supervisors are lost too, and ADR-0011

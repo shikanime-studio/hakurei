@@ -7,7 +7,8 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use sqlx::{PgConnection, PgPool};
+use hakurei_gameserver::pg::Pool;
+use sqlx::PgConnection;
 
 /// Most members of a guild.
 pub const GUILD_LIMIT: usize = 50;
@@ -192,11 +193,11 @@ pub struct Invitation {
 #[derive(Clone, Default)]
 pub struct GuildStore {
     mem: Arc<Mutex<Memory>>,
-    pool: Option<PgPool>,
+    pool: Option<Pool>,
 }
 
 impl GuildStore {
-    pub fn new(pool: Option<PgPool>) -> Self {
+    pub fn new(pool: Option<Pool>) -> Self {
         Self {
             mem: Arc::default(),
             pool,

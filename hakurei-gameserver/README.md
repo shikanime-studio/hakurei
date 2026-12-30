@@ -92,7 +92,7 @@ async fn main() {
 - **Bugs** in a room crash that room alone. It starts again from its last saved
   state, and who asked for the impossible gets `RoomError::Crashed`.
 - **Tables** are in [schema.sql](schema.sql). Copy them into your migrations.
-- **Pools** should come from `pg::pool_options`, which limits every wait.
+- **Pools** should come from `pg::Pool`, which limits every wait.
 - **Several servers** need `Cluster::new` instead of `Cluster::alone`, and a
   service that passes a request on when `Cluster::peer_for` names another owner.
 

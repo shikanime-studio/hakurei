@@ -5,8 +5,9 @@
 use std::time::Duration;
 
 use hakurei_gameserver::cluster::Cluster;
+use hakurei_gameserver::pg::Pool;
 use hakurei_gameserver::{Command, Game, Room, RoomError, Rooms, Step, StoreError};
-use sqlx::{PgConnection, PgPool};
+use sqlx::PgConnection;
 
 /// A number that goes up, by itself as well.
 #[derive(Clone)]
@@ -76,21 +77,21 @@ impl Command<Counting> for Add {
 }
 
 /// Tables of their own for one test.
-async fn database() -> PgPool {
+async fn database() -> Pool {
     let url = std::env::var("DATABASE_URL").expect("set DATABASE_URL to run this test");
     let schema = format!("crashes_{}", rand::random::<u32>());
-    let admin = PgPool::connect(&url).await.expect("database");
+    let admin = Pool::connect(&url).await.expect("database");
     let create = format!("CREATE SCHEMA {schema}");
     sqlx::query(&create).execute(&admin).await.unwrap();
     let separator = if url.contains('?') { '&' } else { '?' };
     let url = format!("{url}{separator}options=-csearch_path%3D{schema}");
-    let pool = PgPool::connect(&url).await.unwrap();
+    let pool = Pool::connect(&url).await.unwrap();
     let tables = include_str!("../schema.sql");
     sqlx::raw_sql(tables).execute(&pool).await.unwrap();
     pool
 }
 
-async fn a_command_that_panics_costs_nothing(pool: Option<PgPool>) {
+async fn a_command_that_panics_costs_nothing(pool: Option<Pool>) {
     let rooms = Rooms::new(Counting { every: None }, pool, Cluster::alone());
     let id = rooms.create(Counter(1), None).await.unwrap();
     let mut watched = rooms.view(id).await.unwrap().state;

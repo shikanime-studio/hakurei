@@ -180,7 +180,7 @@ async fn who_is_blocked_is_not_heard() {
     blocking(server.clone(), server).await;
 }
 
-async fn on_database() -> (sqlx::PgPool, ServerState) {
+async fn on_database() -> (hakurei_gameserver::pg::Pool, ServerState) {
     let pool = hakurei_server::db::connect().await.unwrap();
     let pool = pool.expect("DATABASE_URL is not set");
     let server = ServerState::new(Some(pool.clone()), Duration::ZERO, Cluster::alone());

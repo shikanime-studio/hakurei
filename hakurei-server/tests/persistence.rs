@@ -9,28 +9,28 @@ use std::time::Duration;
 use common::process::{Process, free_addr};
 use common::{REIMU, player, req, start, state};
 use hakurei_agent::{AgentMode, BattleClient, ScriptedPolicy, run_agent};
+use hakurei_gameserver::pg::Pool;
 use hakurei_server::ServerState;
 use hakurei_server::cluster::Cluster;
 use hakurei_server::world::battle_service_server::BattleService;
 use hakurei_server::world::{Coord, EndTurnRequest, GetStateRequest, MoveRequest};
-use sqlx::PgPool;
 use tonic::Code;
 
-async fn pool() -> PgPool {
+async fn pool() -> Pool {
     hakurei_server::db::connect()
         .await
         .expect("database")
         .expect("set DATABASE_URL to run this test")
 }
 
-fn with_pool(pool: &PgPool, ai_pace: Duration) -> ServerState {
+fn with_pool(pool: &Pool, ai_pace: Duration) -> ServerState {
     let mut server = ServerState::new(Some(pool.clone()), ai_pace, Cluster::alone());
     server.practice_scenario = Some("skirmish".into());
     server
 }
 
 /// A server whose enemies take long enough to be interrupted.
-fn slow(pool: &PgPool) -> ServerState {
+fn slow(pool: &Pool) -> ServerState {
     with_pool(pool, Duration::from_millis(200))
 }
 

@@ -7,7 +7,7 @@
 //! thing twice. Without a database there is no market, like there are no bags.
 
 use hakurei_content::{ITEMS, ItemKind, MARKET_DAYS, OFFERING, market_fee};
-use sqlx::PgPool;
+use hakurei_gameserver::pg::Pool;
 
 use crate::bags::BagStore;
 
@@ -76,15 +76,15 @@ pub struct Sale {
 
 #[derive(Clone, Default)]
 pub struct MarketStore {
-    pool: Option<PgPool>,
+    pool: Option<Pool>,
 }
 
 impl MarketStore {
-    pub fn new(pool: Option<PgPool>) -> Self {
+    pub fn new(pool: Option<Pool>) -> Self {
         Self { pool }
     }
 
-    fn pool(&self) -> Result<&PgPool, MarketError> {
+    fn pool(&self) -> Result<&Pool, MarketError> {
         self.pool.as_ref().ok_or(Refusal::NoDatabase.into())
     }
 

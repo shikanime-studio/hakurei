@@ -12,13 +12,13 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
+use crate::pg::Pool;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use futures::Stream;
 use prost::Message;
 use serde::{Deserialize, Serialize};
 use sqlx::Executor as _;
-use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgListener};
 use tokio::sync::{mpsc, watch};
 
@@ -34,6 +34,8 @@ const RETRY: Duration = Duration::from_secs(1);
 /// After this long without an event, ask the database whether it is still there.
 const QUIET_FOR: Duration = Duration::from_secs(3);
 const ANSWER_FOR: Duration = Duration::from_secs(2);
+/// Longest time to connect and to start hearing the other servers.
+const CONNECT_FOR: Duration = Duration::from_secs(5);
 
 struct Listeners<E> {
     next_id: u64,
@@ -83,7 +85,7 @@ impl<E> Clone for Post<E> {
 
 /// The connection to the other servers.
 struct Line {
-    pool: PgPool,
+    pool: Pool,
     topic: &'static str,
     /// The notification channel, once this server hears it.
     channel: watch::Receiver<Option<String>>,
@@ -102,7 +104,7 @@ struct Letter {
 impl<E: Event> Post<E> {
     /// Events of different types need different topics. Must run inside a Tokio
     /// runtime. Without a pool, only players of this server hear each other.
-    pub fn new(pool: Option<PgPool>, topic: &'static str) -> Self {
+    pub fn new(pool: Option<Pool>, topic: &'static str) -> Self {
         let listeners = Shared::<E>::default();
         let line = pool.map(|pool| {
             let (heard, channel) = watch::channel(None);
@@ -195,12 +197,16 @@ async fn receive_until_failure<E: Event>(
         .connect_lazy_with(database.clone());
     // Notifications reach the whole database, so servers with tables in
     // different schemas need different channels.
-    let channel: String = sqlx::query_scalar("SELECT $1 || '_' || current_schema()")
-        .bind(topic)
-        .fetch_one(&pool)
-        .await?;
-    let mut line = PgListener::connect_with(&pool).await?;
-    line.listen(&channel).await?;
+    let connect = async {
+        let channel: String = sqlx::query_scalar("SELECT $1 || '_' || current_schema()")
+            .bind(topic)
+            .fetch_one(&pool)
+            .await?;
+        let mut line = PgListener::connect_with(&pool).await?;
+        line.listen(&channel).await?;
+        Ok::<_, sqlx::Error>((channel, line))
+    };
+    let (channel, mut line) = within(CONNECT_FOR, connect).await?;
     heard.send_replace(Some(channel));
     loop {
         let notification = match tokio::time::timeout(QUIET_FOR, line.try_recv()).await {
