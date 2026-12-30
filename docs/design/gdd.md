@@ -314,8 +314,9 @@ world: the sky changes for all, and everyone's duels count toward ending it.
   take one unit, and a player alone controls both.
 - **Nobody gets stuck (Proposed).** Turns last 60 seconds. After two missed
   turns the server plays the absent partner, who can return at any time.
-- **Sparring.** Any two players outside a hub can agree to a duel. Both decks
-  and the stake are shown first, and nothing is lost.
+- **Sparring.** Any two players outside a hub can agree to a duel. Both see each
+  other's cards, and nothing is won or lost. Whoever is asked has the first turn,
+  and the other 5 more health for it. This is in the game.
 - **Ranked duels.** One against one, then three against three, with levels
   evened out.
 - **Raids.** Four players, and only once pairs feel good.
@@ -338,7 +339,7 @@ game's incident is exactly that: a rival shrine after everyone's faith.
 Trade should give players reasons to visit places and need each other. It never
 sells power. All of this section is **Proposed** and comes after the first two
 chapters. Materials and offerings from duels, trades between two players, one item of each
-craft and the market are in the game already.
+craft, the market, the donation box and the newspaper are in the game already.
 
 - **Offerings** are the everyday currency, earned from duels and errands. The
   shrine's donation box is a running joke and the main way to spend them.
@@ -351,7 +352,8 @@ craft and the market are in the game already.
   in lots for a fixed price, look from anywhere, and buy in the village. The fee
   is a twentieth of the price and leaves the game. Nobody learns who sells.
 - **The newspaper.** The tengu print a weekly paper of real events: first
-  clears, faction results, famous losses.
+  clears, faction results, famous losses. Of losses it says which duels are the
+  hardest, never who lost. It also names who gave most to the shrine.
 - **Clubs and rooms** come last.
 
 ## Look, sound and feel

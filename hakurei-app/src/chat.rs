@@ -232,7 +232,9 @@ impl Chat {
                     | Event::FriendsChanged(_)
                     | Event::GuildChanged(_)
                     | Event::BagChanged(_)
-                    | Event::TradeChanged(_),
+                    | Event::TradeChanged(_)
+                    // The panel at the group says it.
+                    | Event::SparAsked(_),
                 )
                 | None => {}
             },
@@ -255,7 +257,11 @@ impl Chat {
             | SocialUpdate::Guild(_)
             | SocialUpdate::Friends(_)
             | SocialUpdate::AskedFriend(..) => {}
-            SocialUpdate::Market(_) | SocialUpdate::Listed => {}
+            SocialUpdate::Market(_) | SocialUpdate::Listed | SocialUpdate::Newspaper(_) => {}
+            SocialUpdate::Donated(this_week) => self.add(Entry::note(format!(
+                "The coins fall into the box, and Reimu looks up from her tea. You have given \
+                 {this_week} this week."
+            ))),
             SocialUpdate::Bag(_) | SocialUpdate::Trade(_) | SocialUpdate::Offered(_) => {}
             SocialUpdate::Refused(why) | SocialUpdate::OfferRefused(why) => {
                 self.add(Entry::note(why))

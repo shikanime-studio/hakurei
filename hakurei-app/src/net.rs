@@ -20,7 +20,11 @@ use hakurei_client::world::{
     MoveRequest, SubscribeRequest, World, battle_service_client::BattleServiceClient,
     lobby_service_client::LobbyServiceClient,
 };
+use hakurei_core::world::character::is_player_faction;
+use hakurei_core::world::{FACTION_HAKUREI, FACTION_MOUNTAIN};
 use tokio::sync::mpsc;
+
+use crate::char_select::character_name;
 
 /// #401 (UI half): the declared-deck join request. The net task performs the
 /// `SelectCharacter` handshake before subscribing, which starts a private
@@ -34,6 +38,8 @@ pub struct JoinRequest {
     pub spell_points: std::collections::HashMap<u32, u32>,
     /// The battle of a friend to join, instead of starting one.
     pub friend: Option<u64>,
+    /// The number of a player to ask for a duel, instead of fighting here.
+    pub spar_with: Option<u64>,
     /// The id of an item to use up for this duel, or empty.
     pub item: String,
 }
@@ -110,12 +116,51 @@ pub struct ProjectionWorld {
     pub glyphs: Vec<Glyph>,
     /// The battle waits for the group, and nobody can act yet.
     pub waiting: bool,
+    /// Two players fight each other for nothing.
+    pub sparring: bool,
+    /// It ended before it began.
+    pub called_off: bool,
     /// When the wait or the turn ends by itself.
     pub ends_at: Option<std::time::Instant>,
     /// #229: account progression for the authenticated subject.
     pub progression: Option<ProgressionInfo>,
     /// #208: server build version from the snapshot (negotiation check).
     pub server_version: String,
+}
+
+impl ProjectionWorld {
+    /// The board as the player with this number sees it. The screen draws the
+    /// player's own side as Hakurei's, so whoever was asked to spar, and stands on
+    /// the other one, sees the sides exchanged.
+    pub fn seen_by(mut self, me: Option<u64>) -> Self {
+        let mut units = self.entities.iter();
+        let own = units.find(|e| me.is_some() && e.player.as_ref().map(|p| p.number) == me);
+        if !self.sparring || own.is_none_or(|e| is_player_faction(e.faction)) {
+            return self;
+        }
+        let other = |side: u32| match is_player_faction(side) {
+            true => FACTION_MOUNTAIN,
+            false => FACTION_HAKUREI,
+        };
+        for unit in &mut self.entities {
+            unit.faction = other(unit.faction);
+        }
+        for glyph in &mut self.glyphs {
+            glyph.owner = other(glyph.owner);
+        }
+        self.winner = self.winner.map(other);
+        self
+    }
+
+    /// What to call a unit: its character, or its player when two players spar,
+    /// who may both play the same one.
+    pub fn name_of(&self, unit: &EntityState) -> String {
+        let player = unit.player.as_ref().filter(|_| self.sparring);
+        player.map_or_else(
+            || character_name(unit.class).to_string(),
+            |player| player.name.clone(),
+        )
+    }
 }
 
 /// Plays battles on a thread of its own for as long as the app runs. Every
@@ -259,6 +304,7 @@ async fn net_main(
                 battle_id: join.friend,
                 with_group: true,
                 item: join.item.clone(),
+                spar_with: join.spar_with,
             };
             match lobby.select_character(request).await {
                 Ok(resp) => {
@@ -418,6 +464,8 @@ fn handle_snapshot(world: World, update_tx: &mpsc::UnboundedSender<ProjectionUpd
         declared: world.declared,
         glyphs: world.glyphs,
         waiting: world.waiting,
+        sparring: world.sparring,
+        called_off: world.called_off,
         ends_at: world
             .time_left_ms
             .map(|left| std::time::Instant::now() + std::time::Duration::from_millis(left.into())),

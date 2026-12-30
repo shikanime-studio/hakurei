@@ -78,6 +78,9 @@ possible, and so do the ways out: declining, leaving, cancelling, removing.
 | `materials`      | Won duels bring no materials and no offerings                      |
 | `market` | Nobody sells or buys. Lots stay, and can be taken back |
 | `crafting`       | Nobody makes things or brings one to a new duel. Bags keep them    |
+| `newspaper` | Nobody reads the newspaper. Its events are noted meanwhile |
+| `donations` | The donation box takes nothing |
+| `sparring` | Nobody asks another player for a duel, or accepts one |
 | `story`          | The story waits. Its places have their usual duels                 |
 | `duels`          | No new duels, no practice. Running ones go on to their end         |
 | `walking`        | Everybody stays where they are                                     |

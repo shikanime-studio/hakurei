@@ -41,6 +41,7 @@ mod guild;
 mod icons;
 mod market;
 mod net;
+mod newspaper;
 mod people;
 mod plants;
 mod player_menu;
@@ -73,6 +74,7 @@ use friends::FriendsWindow;
 use group::GroupPanel;
 use guild::GuildWindow;
 use market::MarketWindow;
+use newspaper::NewspaperWindow;
 use prelude::Prelude;
 use report::ReportWindow;
 use shell::{GivingUp, Screen, Shell};
@@ -176,7 +178,14 @@ fn main() {
         let battle_view = cx.new(|_| BattleScreen::new(cmd_tx.clone(), again_tx, leave_tx));
         battle_view.update(cx, |v, cx| v.this = Some(cx.weak_entity()));
         let prelude_view = cx.new(|_| Prelude::new(prelude_tx));
-        let zone_view = cx.new(|_| ZoneMap::new(world_tx.clone(), challenge_tx, picked_tx.clone()));
+        let zone_view = cx.new(|_| {
+            ZoneMap::new(
+                world_tx.clone(),
+                challenge_tx,
+                picked_tx.clone(),
+                social_tx.clone(),
+            )
+        });
         let story_view = cx.new(|_| StoryView::new(story_tx));
         zone_view.update(cx, |z, _| z.story = Some(story_view.clone()));
         let chat_view = cx.new(|cx| Chat::new(social_tx.clone(), picked_tx.clone(), cx));
@@ -186,6 +195,7 @@ fn main() {
         let report_view = cx.new(|cx| ReportWindow::new(social_tx.clone(), reported_tx, cx));
         let bag_view = cx.new(|_| BagWindow::new(social_tx.clone()));
         let market_view = cx.new(|cx| MarketWindow::new(social_tx.clone(), cx));
+        let newspaper_view = cx.new(|_| NewspaperWindow::new(social_tx.clone()));
         let group_view = cx.new(|_| GroupPanel::new(social_tx.clone(), picked_tx, joining_tx));
         let shell = cx.new(|cx| Shell {
             screen: if dev_mode {
@@ -206,11 +216,12 @@ fn main() {
             guild_view,
             bag_view,
             market_view,
+            newspaper_view,
             report_view,
             picked: None,
             sure_block: false,
             off: Vec::new(),
-            friend: None,
+            company: shell::Company::Own,
             social_tx,
             auth_view,
             login_error: None,

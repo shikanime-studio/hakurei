@@ -18,6 +18,7 @@ pub mod meiling;
 pub mod netherworld;
 pub mod residents;
 pub mod scenarios;
+pub mod sparring;
 pub mod story;
 pub mod templates;
 pub mod tier_scaling;
@@ -27,14 +28,16 @@ pub use boss_attachments::{attach_boss_phases, remilia_sdm_phases};
 pub use campaign::{CHAPTERS, Chapter, Progress, available_chapters, complete, find_chapter};
 pub use eientei::{EIRIN, KAGUYA, MOKOU, REISEN, TEWI};
 pub use items::{
-    Help, ITEMS, Item, ItemKind, LOT_COUNT_MAX, LOT_PRICE_MAX, MARKET_DAYS, MARKET_ZONE,
-    MATERIALS_PER_WIN, OFFERING, OFFERINGS_PER_WIN, crafts, find_item, market_fee, material_of,
+    DONATION_BOX, DONATION_ZONE, Help, ITEMS, Item, ItemKind, LOT_COUNT_MAX, LOT_PRICE_MAX,
+    MARKET_DAYS, MARKET_ZONE, MATERIALS_PER_WIN, OFFERING, OFFERINGS_PER_WIN, crafts, find_item,
+    market_fee, material_of,
 };
 pub use land::{Land, land};
 pub use meiling::{MEILING, meiling_kit, meiling_spellcards, sdm_front_garden};
 pub use netherworld::{YOUMU, YUYUKO};
 pub use residents::{KOMACHI, MOMIJI, NITORI, PARSEE, YUUGI};
 pub use scenarios::{all_scenarios, find_scenario, scenario_story};
+pub use sparring::{SPAR_GUEST, SPAR_HOST, SPARRING, sparring_ground};
 pub use story::{Line, Objective, STEPS, Step, current_step, find_step};
 pub use templates::{Boss, EncounterSpec, MapPreset, MobGroup, build_encounter, kit_overrides};
 pub use tier_scaling::{apply_enemy_scaling, apply_enemy_tier_scaling};

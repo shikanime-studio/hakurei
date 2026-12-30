@@ -130,6 +130,7 @@ erDiagram
     account ||--o| character_sheet : "subject"
     account ||--o{ inventory : "subject"
     account ||--o{ lot : "number"
+    account ||--o{ donation : "number"
     account {
         text subject PK
         bigint number UK "what others see"
@@ -262,6 +263,22 @@ erDiagram
         text profession
         bigint skill_req
     }
+    first_win {
+        text scenario PK
+        bigint week
+        bigint[] winners "numbers of accounts"
+    }
+    duel_count {
+        bigint week PK
+        text scenario PK
+        bigint won
+        bigint lost
+    }
+    donation {
+        bigint week PK
+        bigint player PK
+        bigint offerings
+    }
     lot {
         bigint id PK
         bigint seller FK
@@ -300,4 +317,7 @@ erDiagram
 - The items of a `lot` are not in `inventory`. The row of a sold one stays for a
   week, so that the seller sees it. Whoever buys changes the `lot` row first and
   then the bags.
+- `first_win`, `duel_count` and `donation` are what the newspaper prints. Weeks are
+  counted from its first issue. A battle that ends changes `duel_count` last,
+  because all battles of a kind share its row.
 - No RPC reads or writes `recipe`.

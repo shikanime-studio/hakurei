@@ -36,6 +36,8 @@ pub enum Window {
     Menu,
     /// About one player, whose menu opens it. It has no button in the bar.
     Report,
+    /// The journal opens it, and N.
+    Newspaper,
 }
 
 /// A button of the bar.
@@ -155,13 +157,17 @@ const STEPS_TO_PLAY: &[(&str, &str)] = &[
         "Bring every opponent to 0 HP, and find offerings and materials of the region, to trade with others or on the market. If you lose or give up, you wake up at the shrine. If you \
          close the game, the battle waits for you.",
     ),
+    (
+        "Spar",
+        "Click another player outside the shrine and the village to ask for a duel. It is practice: nobody wins or loses anything.",
+    ),
 ];
 
 impl Shell {
     /// Whether the window has something to show while some features are off.
     pub fn offers(&self, window: Window, cx: &gpui::App) -> bool {
         match window {
-            Window::Journal => self.has(Feature::Story),
+            Window::Journal => self.has(Feature::Story) || self.has(Feature::Newspaper),
             Window::Friends => {
                 self.has(Feature::Friends) || self.friends_view.read(cx).blocks_anybody()
             }
@@ -170,6 +176,7 @@ impl Shell {
                 self.has(Feature::Market) || self.market_view.read(cx).holds_anything()
             }
             Window::Report => self.has(Feature::Reports),
+            Window::Newspaper => self.has(Feature::Newspaper),
             _ => true,
         }
     }
@@ -196,6 +203,9 @@ impl Shell {
                 deck.set_class(class, level);
                 deck.set_scenario(None);
             });
+        }
+        if window == Window::Newspaper {
+            self.newspaper_view.read(cx).read(0);
         }
         if window == Window::Bag {
             let _ = self
@@ -319,7 +329,11 @@ impl Shell {
     pub fn open_window(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let window = self.window?;
         let entry = BAR.iter().find(|e| e.window == window);
-        let title = entry.map_or("Report a player", |entry| entry.title);
+        let title = match window {
+            Window::Report => "Report a player",
+            Window::Newspaper => "Newspaper",
+            _ => entry.map_or("", |entry| entry.title),
+        };
         let content = self.window_content(window, cx);
         let close = theme::secondary("window-close", "×")
             .px_3()
@@ -350,6 +364,7 @@ impl Shell {
             Window::Help => how_to_play(),
             Window::Menu => self.menu(cx),
             Window::Report => self.report_view.clone().into_any_element(),
+            Window::Newspaper => self.newspaper_view.clone().into_any_element(),
         }
     }
 
@@ -509,7 +524,10 @@ impl Shell {
         let done = finished.flatten();
         let done = done.and_then(|id| STEPS.iter().position(|s| s.id == id));
         let done = done.map_or(0, |i| i + 1);
-        let known = &STEPS[..(done + 1).min(STEPS.len())];
+        let known = match self.has(Feature::Story) {
+            true => &STEPS[..(done + 1).min(STEPS.len())],
+            false => &[],
+        };
         let chapters = CHAPTERS.iter().enumerate().filter_map(|(n, chapter)| {
             let steps: Vec<_> = known
                 .iter()
@@ -545,7 +563,16 @@ impl Shell {
                     .children(steps)
             })
         });
-        let note = if finished.is_none() {
+        let paper = self.has(Feature::Newspaper).then(|| {
+            div().flex().child(
+                theme::secondary("newspaper", "Read the newspaper (N)").on_click(
+                    cx.listener(|shell, _, _, cx| shell.toggle_window(Window::Newspaper, cx)),
+                ),
+            )
+        });
+        let note = if !self.has(Feature::Story) {
+            None
+        } else if finished.is_none() {
             Some("The ledger has not arrived yet.")
         } else if done == STEPS.len() {
             Some("The next chapter is still being written.")
@@ -560,6 +587,7 @@ impl Shell {
             .flex()
             .flex_col()
             .gap_4()
+            .children(paper)
             .children(chapters)
             .children(note)
             .into_any_element()

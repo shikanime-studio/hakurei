@@ -16,6 +16,7 @@ use crate::group::{GroupPanel, Joining};
 use crate::guild::GuildWindow;
 use crate::market::MarketWindow;
 use crate::net::{Command, Join, JoinRequest, ProjectionUpdate};
+use crate::newspaper::NewspaperWindow;
 use crate::player_menu::Picked;
 use crate::prelude::Prelude;
 use crate::report::ReportWindow;
@@ -84,6 +85,17 @@ fn switched(before: &[Feature], after: &[Feature]) -> Vec<String> {
     off.into_iter().chain(on).collect()
 }
 
+/// Who else is in the duel that the player declares a deck for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Company {
+    /// Nobody yet, though the player's group may come.
+    Own,
+    /// Whoever started this battle, on the same side or on the other.
+    Host(u64),
+    /// This player, whom the server asks to spar.
+    Rival(u64),
+}
+
 /// Root view: holds the per-screen views and moves between them. main.rs feeds
 /// it what the other views and the network tasks report.
 pub struct Shell {
@@ -105,6 +117,7 @@ pub struct Shell {
     pub guild_view: gpui::Entity<GuildWindow>,
     pub bag_view: gpui::Entity<BagWindow>,
     pub market_view: gpui::Entity<MarketWindow>,
+    pub newspaper_view: gpui::Entity<NewspaperWindow>,
     pub report_view: gpui::Entity<ReportWindow>,
     /// What the server has switched off for this player.
     pub off: Vec<Feature>,
@@ -112,8 +125,8 @@ pub struct Shell {
     pub picked: Option<Picked>,
     /// The player has pressed "Block" in that menu once.
     pub sure_block: bool,
-    /// The battle of a friend that the player declares their deck for.
-    pub friend: Option<u64>,
+    /// With whom the player declares their deck for a duel.
+    pub company: Company,
     pub social_tx: mpsc::UnboundedSender<SocialCommand>,
     pub auth_view: gpui::Entity<AuthScreen>,
     /// Last login outcome error (shown on the login screen).
@@ -249,10 +262,12 @@ impl Shell {
             cx.notify();
             return;
         }
-        if let Some(entry) = BAR.iter().find(|e| e.key == key)
-            && self.can_open(entry.window, cx)
-        {
-            self.toggle_window(entry.window, cx);
+        let window = match key {
+            "n" => Some(Window::Newspaper),
+            _ => BAR.iter().find(|e| e.key == key).map(|e| e.window),
+        };
+        if let Some(window) = window.filter(|window| self.can_open(*window, cx)) {
+            self.toggle_window(window, cx);
         }
     }
 
@@ -271,9 +286,11 @@ impl Shell {
         self.story_view.update(cx, |s, cx| s.set_on(story, cx));
         let goal = self.story_view.read(cx).goal();
         let walking = self.has(Feature::Walking);
+        let donations = self.has(Feature::Donations);
         self.zone_view.update(cx, |z, _| {
             z.set_goal(goal);
             z.walking_on = walking;
+            z.donations_on = donations;
         });
         let points = self.has(Feature::SpellPoints);
         self.deck_view.update(cx, |d, _| d.points_on = points);
@@ -432,6 +449,19 @@ impl Shell {
             let helps = self.bag_view.read(cx).helps();
             self.deck_view.update(cx, |deck, _| deck.set_helps(helps));
         }
+        self.newspaper_view.update(cx, |paper, cx| {
+            cx.notify();
+            paper.apply(&update);
+        });
+        if let SocialUpdate::Newspaper(paper) = &update
+            && paper.latest > self.config.issue
+        {
+            self.config.issue = paper.latest;
+            crate::config::save(&self.config);
+            if self.window != Some(Window::Newspaper) {
+                news.push("A new issue of the newspaper is out. Press N to read it.".into());
+            }
+        }
         // Both see at once that the trade begins.
         let begins = !trading && self.bag_view.read(cx).is_trading();
         if begins && self.screen == Screen::World && self.window.is_none() {
@@ -477,7 +507,7 @@ impl Shell {
                 return;
             }
         };
-        self.friend = None;
+        self.company = Company::Own;
         self.declare_for(scenario, self.class, cx);
     }
 
@@ -485,6 +515,13 @@ impl Shell {
     pub fn join_friend(&mut self, joining: Joining, cx: &mut Context<Self>) {
         if self.screen != Screen::World {
             return;
+        }
+        if joining.spar {
+            let text = format!(
+                "You fight {} for practice. Nobody loses anything.",
+                joining.name
+            );
+            return self.declare_against(Company::Host(joining.battle.battle_id), text, cx);
         }
         let far = joining
             .cell
@@ -498,8 +535,20 @@ impl Shell {
             return;
         }
         let scenario = hakurei_content::find_scenario(&joining.battle.scenario).name;
-        self.friend = Some(joining.battle.battle_id);
+        self.company = Company::Host(joining.battle.battle_id);
         self.declare_for(scenario, joining.battle.class, cx);
+    }
+
+    /// Ask another player for a duel, once the player has declared a deck.
+    pub fn spar(&mut self, number: u64, name: &str, cx: &mut Context<Self>) {
+        let text = format!("You ask {name} for a duel. Nobody loses anything.");
+        self.declare_against(Company::Rival(number), text, cx);
+    }
+
+    fn declare_against(&mut self, company: Company, text: String, cx: &mut Context<Self>) {
+        self.company = company;
+        self.declare_for(hakurei_content::SPARRING, self.class, cx);
+        self.deck_view.update(cx, |deck, _| deck.set_rival(text));
     }
 
     /// The player finished a battle and challenges whoever is there now: a duel
@@ -530,12 +579,19 @@ impl Shell {
             class: choice.class,
             declared_cards: choice.declared_cards,
             spell_points: choice.spell_points,
-            friend: self.friend,
+            friend: match self.company {
+                Company::Host(battle) => Some(battle),
+                _ => None,
+            },
+            spar_with: match self.company {
+                Company::Rival(number) => Some(number),
+                _ => None,
+            },
             item: choice.item.map_or(String::new(), |item| item.id.into()),
         };
         self.enter_battle(self.scenario, Join::New(join), cx);
-        // A friend's duel is not the player's own story.
-        if self.friend.is_none() && self.story_view.update(cx, |s, cx| s.open_duel(cx)) {
+        // A duel with others is not the player's own story.
+        if self.company == Company::Own && self.story_view.update(cx, |s, cx| s.open_duel(cx)) {
             // The story has its own dialogue for this duel.
             self.battle_view.update(cx, |b, _| b.intro = None);
         }
@@ -543,6 +599,15 @@ impl Shell {
 
     pub fn battle_changed(&mut self, update: ProjectionUpdate, cx: &mut Context<Self>) {
         match update {
+            // Nobody came. The one who asked reads why.
+            ProjectionUpdate::Snapshot(world) if world.called_off => {
+                let rival = self.battle_view.read(cx).asking().map(String::from);
+                self.battle_left((), cx);
+                if let Some(name) = rival {
+                    let why = format!("{name} does not want to spar now.");
+                    self.zone_view.update(cx, |z, _| z.notify(why));
+                }
+            }
             ProjectionUpdate::Snapshot(world) => {
                 self.story_view
                     .update(cx, |s, cx| s.battle_changed(&world, cx));
@@ -579,8 +644,13 @@ impl Shell {
     }
 
     /// Back to the world, where the battle may have moved the player.
-    pub fn battle_left(&mut self, (): (), _: &mut Context<Self>) {
+    pub fn battle_left(&mut self, (): (), cx: &mut Context<Self>) {
         self.giving_up = GivingUp::No;
+        if self.battle_view.read(cx).asking().is_some() {
+            // The server frees the player once nobody is asked any more.
+            let _ = self.world_tx.send(WorldCommand::GiveUp);
+            self.giving_up = GivingUp::Sent;
+        }
         let _ = self.cmd_tx.send(Command::Leave);
         let _ = self.world_tx.send(WorldCommand::Return);
         self.screen = Screen::World;

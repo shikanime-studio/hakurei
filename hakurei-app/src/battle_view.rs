@@ -102,7 +102,10 @@ struct Casting {
 #[derive(Debug, Clone)]
 struct Spell {
     started: Instant,
+    /// Which unit casts it, of which class, and what it is called.
+    unit: u32,
     caster: u32,
+    who: String,
     /// Name of the card, when the client knows it.
     name: Option<String>,
     from: (i32, i32),
@@ -147,7 +150,9 @@ fn spell_between(
     let show = |caster: &EntityState, name, cells, hits| {
         Some(Spell {
             started: Instant::now(),
+            unit: caster.id,
             caster: caster.class,
+            who: new.name_of(caster),
             name,
             from: caster.pos.map(|p| (p.x, p.y))?,
             cells,
@@ -308,6 +313,7 @@ impl BattleScreen {
 
     /// Show a new server snapshot.
     pub fn set_world(&mut self, world: ProjectionWorld) {
+        let world = world.seen_by(self.me);
         let turn_changed = self
             .world
             .as_ref()
@@ -325,10 +331,7 @@ impl BattleScreen {
         if let Some(old) = &self.world {
             let spell = spell_between(old, &world, casting);
             if let Some(spell) = &spell {
-                let caster = world.entities.iter().find(|e| e.class == spell.caster);
-                if let Some((caster, target)) = caster.zip(spell.target()) {
-                    turned = Some((caster.id, target));
-                }
+                turned = spell.target().map(|target| (spell.unit, target));
             }
             hud::log(&mut self.log, log_between(old, &world, spell.as_ref()));
             self.spell = spell.or(self.spell.take());
@@ -343,6 +346,12 @@ impl BattleScreen {
 
     pub fn set_me(&mut self, number: u64) {
         self.me = Some(number);
+    }
+
+    /// Who has not answered yet whether to spar with the player.
+    pub fn asking(&self) -> Option<&str> {
+        let world = self.world.as_ref().filter(|w| w.sparring && w.waiting)?;
+        world.entities.iter().find_map(|e| friend(e, self.me))
     }
 
     /// Whether there is still something to give up.
@@ -437,7 +446,9 @@ impl BattleScreen {
             "space" => {
                 let world = self.world.as_ref();
                 if world.is_some_and(|w| w.waiting) {
-                    self.begin();
+                    if self.asking().is_none() {
+                        self.begin();
+                    }
                 } else if world.is_some_and(|w| Turn::new(w, None, self.me).mine) {
                     self.end_turn(cx);
                 }
@@ -1259,6 +1270,8 @@ mod tests {
             declared: Vec::new(),
             glyphs: Vec::new(),
             waiting: false,
+            sparring: false,
+            called_off: false,
             ends_at: None,
             progression: None,
             server_version: String::new(),
@@ -1366,6 +1379,33 @@ mod tests {
         let spell = spell_between(&old, &hurt, None).expect("a cast");
         assert_eq!(spell.name.as_deref(), Some("Icicle Fall"));
         assert_eq!(spell.hits, vec![((4, 5), 8)]);
+    }
+
+    #[test]
+    fn who_was_asked_to_spar_sees_their_own_side_as_every_player_does() {
+        let spar = || {
+            let mut w = world(vec![unit(0, REIMU, 2, 4, 5), unit(1, REIMU, 0, 5, 5)]);
+            for (e, number) in w.entities.iter_mut().zip(1..) {
+                e.player = Some(hakurei_client::world::Player {
+                    number,
+                    name: format!("Player {number}"),
+                });
+            }
+            w.sparring = true;
+            w.winner = Some(2);
+            w
+        };
+        let ends = |me| {
+            let w = spar().seen_by(Some(me));
+            (outcome(w.winner, &w.entities), w)
+        };
+        let (won, w) = ends(1);
+        assert_eq!(won, Some(Outcome::Victory));
+        assert!(
+            is_player_faction(w.entities[0].faction) && !is_player_faction(w.entities[1].faction)
+        );
+        assert_eq!(ends(2).0, Some(Outcome::Defeat));
+        assert_eq!(w.name_of(&w.entities[1]), "Player 2");
     }
 
     #[test]

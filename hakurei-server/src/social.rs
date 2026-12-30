@@ -168,6 +168,22 @@ impl SocialServiceImpl {
         Ok(others.into_values().map(|player| player.number).collect())
     }
 
+    /// Refuse what the player can only do in another region.
+    pub(crate) async fn require_zone(
+        &self,
+        subject: &str,
+        zone: &str,
+        what: &str,
+    ) -> Result<(), Status> {
+        let standing = self.locations.load(subject).await;
+        if standing.map_err(storage_failed)?.spot.zone.id == zone {
+            return Ok(());
+        }
+        let place = hakurei_content::find_zone(zone).map_or(zone, |zone| zone.name);
+        let why = format!("{what} in this region: {place}");
+        Err(Status::failed_precondition(why))
+    }
+
     /// The player called `name`, if they are in the game right now.
     pub(crate) async fn present(&self, name: &str) -> Result<Player, Status> {
         let found = self.accounts.find(name).await.map_err(storage_failed)?;
@@ -372,7 +388,7 @@ impl SocialServiceImpl {
     async fn battle_call(&self, battle_id: u64) -> Option<BattleCall> {
         // Without an answer, the player's client asks again.
         let state = self.battles.peek(battle_id).await.ok()??;
-        if !state.waiting {
+        if !state.waiting || state.sparring.is_some() {
             return None;
         }
         let (entity, _) = state.seats.iter().find(|(_, seat)| !seat.picked)?;
