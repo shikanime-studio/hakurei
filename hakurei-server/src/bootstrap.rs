@@ -186,6 +186,7 @@ impl ServerState {
             groups: self.groups.clone(),
             post: self.post.clone(),
             features: self.features.clone(),
+            social: self.social_service(),
         }
     }
 

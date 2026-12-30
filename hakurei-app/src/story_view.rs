@@ -254,6 +254,9 @@ impl StoryView {
     }
 
     pub fn battle_changed(&mut self, world: &ProjectionWorld, cx: &mut Context<Self>) {
+        if world.sparring {
+            return;
+        }
         // Sudden death can leave nobody standing, and then nobody wins.
         let drawn = world.entities.iter().all(|e| !e.alive);
         let over = world.winner.is_some() || drawn;

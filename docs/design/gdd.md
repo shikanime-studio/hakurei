@@ -314,8 +314,9 @@ world: the sky changes for all, and everyone's duels count toward ending it.
   take one unit, and a player alone controls both.
 - **Nobody gets stuck (Proposed).** Turns last 60 seconds. After two missed
   turns the server plays the absent partner, who can return at any time.
-- **Sparring.** Any two players outside a hub can agree to a duel. Both decks
-  and the stake are shown first, and nothing is lost.
+- **Sparring.** Any two players outside a hub can agree to a duel. Both see each
+  other's cards, and nothing is won or lost. Whoever is asked has the first turn,
+  and the other 5 more health for it. This is in the game.
 - **Ranked duels.** One against one, then three against three, with levels
   evened out.
 - **Raids.** Four players, and only once pairs feel good.

@@ -56,7 +56,7 @@ pub fn log_between(
     let mut say = |text: String, color| lines.push(LogLine { text, color });
     // Two of a kind stand on one board, so the acting one is found by its id.
     if let Some(spell) = spell {
-        let who = character_name(spell.caster);
+        let who = &spell.who;
         let verb = if spell.cells.is_empty() {
             "declares"
         } else {
@@ -69,7 +69,7 @@ pub fn log_between(
         let Some(after) = new.entities.iter().find(|e| e.id == before.id) else {
             continue;
         };
-        let (who, color) = (character_name(before.class), side_color(before));
+        let (who, color) = (new.name_of(before), side_color(before));
         if after.hp < before.hp {
             let lost = before.hp - after.hp;
             if after.alive {
@@ -160,7 +160,7 @@ pub fn warning(world: &ProjectionWorld) -> Option<(String, u32)> {
         .iter()
         .max_by_key(|d| !ours(world, d.caster))?;
     let caster = world.entities.iter().find(|e| e.id == d.caster)?;
-    let (name, card) = (character_name(caster.class), &d.card.as_ref()?.name);
+    let (name, card) = (world.name_of(caster), &d.card.as_ref()?.name);
     Some(if is_player_faction(caster.faction) {
         (
             format!("{card} goes off when {name}'s next turn starts"),
@@ -245,7 +245,7 @@ impl BattleScreen {
                             div()
                                 .text_xs()
                                 .text_color(rgb(theme::SUMI_SOFT))
-                                .child(format!("{} declares", character_name(spell.caster))),
+                                .child(format!("{} declares", spell.who)),
                         )
                         .child(theme::title(name.clone()).text_2xl()),
                 )
@@ -301,7 +301,7 @@ impl BattleScreen {
         });
         let answers = world.entities.iter().filter_map(|e| {
             let note = counter_note(e)?;
-            let name = character_name(e.class);
+            let name = world.name_of(e);
             Some(
                 div()
                     .ml_2()
@@ -316,6 +316,10 @@ impl BattleScreen {
         });
         let prompt = match (turn.active, turn.mine, &turn.armed) {
             _ if outcome(world.winner, &world.entities).is_some() => String::new(),
+            _ if world.waiting && world.sparring => match self.asking() {
+                Some(name) => format!("{name} can still accept your duel"),
+                None => String::new(),
+            },
             _ if world.waiting => "Your group can still join this duel".into(),
             (Some(e), true, _) if e.frozen => {
                 format!("{} is frozen. End the turn.", character_name(e.class))
@@ -331,6 +335,7 @@ impl BattleScreen {
                 character_name(e.class)
             ),
             (Some(e), false, _) => match friend(e, self.me) {
+                Some(name) if world.sparring => format!("{name} is acting…"),
                 Some(name) => format!("{name} plays {}…", character_name(e.class)),
                 None => format!("{} is acting…", character_name(e.class)),
             },
@@ -512,6 +517,7 @@ impl BattleScreen {
         let hand: Vec<_> = hand.map(|(i, card)| self.card(i, card, e, cx)).collect();
         let can_end = turn.mine && !self.is_ending_turn();
         let waiting = self.world.as_ref().is_some_and(|w| w.waiting);
+        let asking = self.asking().is_some();
         let who = div()
             .flex()
             .items_center()
@@ -547,7 +553,9 @@ impl BattleScreen {
             .items_center()
             .gap_2()
             .child(
-                if waiting {
+                if asking {
+                    theme::primary("end-turn", "Stop asking")
+                } else if waiting {
                     theme::primary("end-turn", "Start now")
                 } else if can_end {
                     theme::primary("end-turn", "End turn")
@@ -557,14 +565,16 @@ impl BattleScreen {
                 .w_full()
                 .px_2()
                 .on_click(cx.listener(move |b, _, _, cx| {
-                    if waiting {
+                    if asking {
+                        let _ = b.leave_tx.send(());
+                    } else if waiting {
                         b.begin();
                     } else if can_end {
                         b.end_turn(cx);
                     }
                 })),
             )
-            .child(theme::keycap("Space"));
+            .children((!asking).then(|| theme::keycap("Space")));
         bar.child(
             theme::night()
                 .occlude()
@@ -642,6 +652,16 @@ impl BattleScreen {
     /// Result of a finished battle with each character's totals.
     pub(super) fn result(&self, world: &ProjectionWorld, outcome: Outcome) -> AnyElement {
         let (title, color, fallback) = match outcome {
+            Outcome::Victory if world.sparring => (
+                "You win",
+                theme::VERMILION,
+                "A good duel. Nobody lost anything by it.",
+            ),
+            Outcome::Defeat if world.sparring => (
+                "You lose",
+                theme::SUMI_SOFT,
+                "It was only practice, so you stay where you are.",
+            ),
             Outcome::Victory => ("Incident resolved", theme::VERMILION, "The battle is over."),
             Outcome::Defeat => ("Defeated", theme::SUMI_SOFT, "You retreat to the shrine."),
             Outcome::Draw => ("Draw", theme::SUMI, "Nobody is left standing."),
@@ -650,7 +670,7 @@ impl BattleScreen {
         let story = self
             .scenario
             .as_deref()
-            .filter(|_| outcome == Outcome::Victory)
+            .filter(|_| outcome == Outcome::Victory && !world.sparring)
             .and_then(hakurei_content::scenarios::scenario_story)
             .map_or(fallback, |(_, epilogue)| epilogue);
         let rows = world.entities.iter().map(|e| {
@@ -661,7 +681,7 @@ impl BattleScreen {
                 .gap_3()
                 .opacity(if e.alive { 1.0 } else { 0.5 })
                 .child(figure(e, 30.0))
-                .child(div().w(px(90.0)).child(character_name(e.class)))
+                .child(div().w(px(90.0)).child(world.name_of(e)))
                 .child(
                     div()
                         .w(px(140.0))
@@ -688,7 +708,7 @@ impl BattleScreen {
                 let _ = leave_tx.send(());
             }))
             // A defeated player is back at the shrine, away from the encounter.
-            .children((outcome != Outcome::Defeat).then(|| {
+            .children((outcome != Outcome::Defeat && !world.sparring).then(|| {
                 theme::secondary("fight-again", "Fight again").on_click(move |_, _, _| {
                     let _ = again_tx.send(());
                 })
