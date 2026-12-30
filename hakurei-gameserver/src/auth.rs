@@ -50,6 +50,10 @@ impl JwtValidator {
         issuer: &str,
         audience: &str,
     ) -> Self {
+        // jsonwebtoken resolves its process-level CryptoProvider lazily; on
+        // windows-gnu that resolution fails with no provider installed. Install
+        // the pure-Rust one explicitly before the first JWT use (#344).
+        let _ = jsonwebtoken::crypto::rust_crypto::DEFAULT_PROVIDER.install_default();
         let mut validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::RS256);
         validation.set_issuer(&[issuer.to_string()]);
         validation.set_audience(&[audience.to_string()]);
@@ -125,10 +129,6 @@ impl Auth {
     /// `SSO_FAIL_CLOSED=1` is set — then a JWKS load failure returns an error
     /// so the server refuses to start in an unauthenticated state (issue #19).
     pub async fn from_env() -> Result<Self, String> {
-        // jsonwebtoken resolves its process-level CryptoProvider lazily; on
-        // windows-gnu that resolution fails with no provider installed. Install
-        // the pure-Rust one explicitly before the first JWT use (#344).
-        let _ = jsonwebtoken::crypto::rust_crypto::DEFAULT_PROVIDER.install_default();
         let (issuer, client_id) = match (
             std::env::var("SSO_ISSUER_URL"),
             std::env::var("SSO_CLIENT_ID"),

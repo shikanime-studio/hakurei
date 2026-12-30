@@ -12,26 +12,16 @@ use std::sync::Arc;
 use gpui::RenderImage;
 use image::{Rgba, RgbaImage, imageops};
 
+use crate::content;
 use crate::diorama::{self, FINE, Finish, MARGIN, Mood};
 use crate::people;
 use crate::scenery::mix;
 
-macro_rules! models {
-    ($($name:literal),* $(,)?) => {
-        &[$((
-            $name,
-            include_bytes!(concat!("../assets/buildings/", $name, ".png")),
-            include_bytes!(concat!("../assets/buildings/", $name, "_turn.png")),
-        )),*]
-    };
+/// The picture of a model, and the one that says how it turns.
+fn open(name: &str) -> Opened {
+    let picture = |file: String| people::pixels(content::read(&format!("buildings/{file}.png"))?.1);
+    Some((picture(name.to_owned())?, picture(format!("{name}_turn"))?))
 }
-
-type Models = &'static [(&'static str, &'static [u8], &'static [u8])];
-
-const MODELS: Models = models!(
-    "hall22", "hall31", "hall32", "hall41", "shrine", "wings", "torii", "box", "lantern", "stone",
-    "sign",
-);
 
 /// Width and height of a landmark's picture in map units, and how much of it lies
 /// below the middle of its foot.
@@ -140,10 +130,7 @@ fn draw(
     let mut turned = None;
     let image = diorama::made(region, name, variant, finish, || {
         OPEN.with_borrow_mut(|open| {
-            let opened = open.entry(name).or_insert_with(|| {
-                let (_, drawn, turn) = MODELS.iter().find(|(n, ..)| *n == name)?;
-                Some((people::pixels(drawn)?, people::pixels(turn)?))
-            });
+            let opened = open.entry(name).or_insert_with(|| self::open(name));
             let (drawn, turn) = opened.as_ref()?;
             let (x, y, wide, high) = part.unwrap_or((0, 0, drawn.width(), drawn.height()));
             let ramps = ramps(paint, diorama::mood(region));
@@ -236,9 +223,9 @@ mod tests {
     #[test]
     fn every_model_opens_in_its_size() {
         let size = |name: &str| {
-            let (_, drawn, turn) = MODELS.iter().find(|(n, ..)| *n == name).expect("listed");
-            let drawn = people::pixels(drawn).expect("a picture").dimensions();
-            assert_eq!(drawn, people::pixels(turn).expect("a picture").dimensions());
+            let (drawn, turn) = open(name).expect(name);
+            let drawn = drawn.dimensions();
+            assert_eq!(drawn, turn.dimensions());
             ((drawn.0 / FINE) as f32, (drawn.1 / FINE) as f32)
         };
         for (name, (wanted, _)) in [

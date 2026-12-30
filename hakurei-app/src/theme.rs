@@ -9,6 +9,8 @@ use gpui::{
 };
 use hakurei_core::world::character::SpellEffect;
 
+use crate::content;
+
 /// Serif for names, titles and spell cards. Holds only the kanji the client
 /// shows; docs/design/asset-sources.md says how to add more.
 pub const DISPLAY: &str = "Shippori Mincho";
@@ -37,19 +39,20 @@ pub const FOE: u32 = 0xe8575a;
 
 const FAN_WORK: &str = "Unofficial fan work based on Touhou Project by ZUN / Team Shanghai Alice";
 
-/// Register the embedded fonts. Call once, before the first window opens.
+/// Register the game's fonts. Call once, before the first window opens.
 pub fn init(cx: &App) {
-    let fonts: [&'static [u8]; 3] = [
-        include_bytes!("../assets/fonts/ShipporiMincho-SemiBold.ttf"),
-        include_bytes!("../assets/fonts/ZenKakuGothicNew-Regular.ttf"),
-        include_bytes!("../assets/fonts/ZenKakuGothicNew-Bold.ttf"),
-    ];
+    let fonts = [
+        "ShipporiMincho-SemiBold",
+        "ZenKakuGothicNew-Regular",
+        "ZenKakuGothicNew-Bold",
+    ]
+    .into_iter()
+    .filter_map(|name| content::read(&format!("fonts/{name}.ttf")))
+    .map(|(_, font)| Cow::Borrowed(font))
+    .collect();
     // Without them gpui falls back to system fonts, which still reads fine.
-    if let Err(e) = cx
-        .text_system()
-        .add_fonts(fonts.map(Cow::Borrowed).to_vec())
-    {
-        eprintln!("embedded fonts not loaded: {e}");
+    if let Err(e) = cx.text_system().add_fonts(fonts) {
+        eprintln!("fonts not loaded: {e}");
     }
 }
 

@@ -67,6 +67,8 @@ Architecture decisions are recorded as individual files under `docs/adr/`:
   (`hakurei-gameserver`) and what stays in `hakurei-server`
 - `docs/adr/0016-feature-flags.md` — ADR-0016: OpenFeature flags that switch
   features off while the game runs
+- `docs/adr/0018-downloads.md` — ADR-0018: the launcher, the download server,
+  and art and fonts as files beside the program
 - `docs/moderation.md` — what blocking a player does, and how to read reports
 
 Kameo, Tonic and sqlx are all in use. The early rule that kept them out until

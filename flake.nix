@@ -104,6 +104,7 @@
           workspaceMembers = [
             "hakurei-agent"
             "hakurei-app"
+            "hakurei-downloads"
             "hakurei-gameserver-operator"
             "hakurei-server"
           ];
@@ -151,6 +152,23 @@
                 description = "Pluggable-brain battle agent runner for hakurei";
                 license = lib.licenses.bsl11;
                 mainProgram = "hakurei-agent";
+              };
+            }
+          );
+
+          hakurei-downloads = workspacePkgs.rustPlatform.buildRustPackage (
+            commonRustArgs
+            // {
+              pname = "hakurei-downloads";
+              version = "0.1.0";
+              buildAndTestSubdir = "hakurei-downloads";
+              # nixpkgs links zstd-sys to its own zstd.
+              nativeBuildInputs = commonRustArgs.nativeBuildInputs ++ [ workspacePkgs.pkg-config ];
+              buildInputs = [ workspacePkgs.zstd ];
+              meta = {
+                description = "Download server for the Hakurei launcher and game";
+                license = lib.licenses.bsl11;
+                mainProgram = "hakurei-downloads";
               };
             }
           );
@@ -209,6 +227,7 @@
                 ]
               )
             }:''${LD_LIBRARY_PATH:-}"
+            export HAKUREI_CONTENT="${./hakurei-app/assets/content}"
             exec ${hakurei-app}/bin/hakurei-app "$@"
           '';
 
@@ -245,6 +264,39 @@
             };
           };
 
+          # The download server without a release. The release workflow puts the
+          # client's builds on top, as Nix can't build them for Windows and
+          # macOS (ADR-0018).
+          hakurei-downloads-oci-image = pkgs.dockerTools.buildImage {
+            name = "hakurei-downloads-server";
+            copyToRoot = pkgs.buildEnv {
+              name = "hakurei-downloads-image-root";
+              paths = [
+                hakurei-downloads
+                pkgs.cacert
+              ];
+              pathsToLink = [
+                "/bin"
+                "/etc"
+              ];
+            };
+            config = {
+              Cmd = [
+                "/bin/hakurei-downloads"
+                "--addr"
+                "0.0.0.0:8080"
+              ];
+              Env = [
+                "SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
+                "HAKUREI_RELEASE=/release"
+              ];
+              ExposedPorts = {
+                "8080/tcp" = { };
+              };
+              User = "65532:65532";
+            };
+          };
+
           # cacert covers an OTLP endpoint over TLS.
           hakurei-gameserver-operator-oci-image = pkgs.dockerTools.buildImage {
             name = "hakurei-gameserver-operator";
@@ -272,6 +324,8 @@
               hakurei-agent
               hakurei-app
               hakurei-app-wrapped
+              hakurei-downloads
+              hakurei-downloads-oci-image
               hakurei-gameserver-operator
               hakurei-gameserver-operator-oci-image
               hakurei-server-oci-image

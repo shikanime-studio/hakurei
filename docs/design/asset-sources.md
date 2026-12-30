@@ -9,19 +9,19 @@ only), so the repo vendors only openly licensed assets and original drawings.
 Everything is original or openly licensed. Nothing comes from the games, their
 music, or other fan artists.
 
-- `hakurei-app/assets/people/*.png` and `portraits/*.png`: original pictures of
+- `hakurei-app/assets/content/people/*.png` and `portraits/*.png`: original pictures of
   the characters (characters © ZUN / Team Shanghai Alice, used under the fan-work
   guidelines below). `hakurei-app/art/people.py` models and renders them.
-- `hakurei-app/assets/plants/*.png`: original plants and rocks, made by
+- `hakurei-app/assets/content/plants/*.png`: original plants and rocks, made by
   `hakurei-app/art/plants.py`. Red is the material and green the tone, and the
   client gives them the colours of a region.
-- `hakurei-app/assets/buildings/*.png`: original halls, walls and landmarks,
+- `hakurei-app/assets/content/buildings/*.png`: original halls, walls and landmarks,
   modelled and rendered by `hakurei-app/art/buildings.py`. Red is the material and
   green the tone. Beside each picture, `*_turn.png` says how it turns: red to the
   right, green up and blue to the viewer.
-- `hakurei-app/assets/fonts/ShipporiMincho-SemiBold.ttf`: Shippori Mincho
+- `hakurei-app/assets/content/fonts/ShipporiMincho-SemiBold.ttf`: Shippori Mincho
   (<https://github.com/fontdasu/ShipporiMincho>), **SIL OFL 1.1**.
-- `hakurei-app/assets/fonts/ZenKakuGothicNew-*.ttf`: Zen Kaku Gothic New
+- `hakurei-app/assets/content/fonts/ZenKakuGothicNew-*.ttf`: Zen Kaku Gothic New
   (<https://github.com/googlefonts/zen-kakugothic>), **SIL OFL 1.1**.
 
 The font files hold Latin, kana, common symbols and only the kanji the client
@@ -51,13 +51,15 @@ shows. To add kanji, cut the full font from Google Fonts again with
 
 ## Adding art
 
-Art is compiled into the client, so an installed client needs no asset directory.
+Art lies in `hakurei-app/assets/content`. The launcher downloads what changed
+into the folder `content` beside the game (ADR-0018). So a new version of a
+picture reaches players without a new game. `HAKUREI_CONTENT` is another folder.
 
 1. Draw it, or find a CC0 asset. `art-direction.md` describes the style.
 2. Record the source and license in this file before importing.
 3. For a person, add a function to `hakurei-app/art/people.py`, run it with their
-   name (it needs `numpy` and `pillow`), and add the name to `people.rs`. A class
-   without a picture is drawn as a disc in its side's colour.
+   name (it needs `numpy` and `pillow`). A class without a picture is drawn as a
+   disc in its side's colour.
 4. For a plant, do the same with `plants.py` and `plants.rs`.
 5. For a building or a landmark, do the same with `buildings.py` and
    `buildings.rs`. A new shape of a hall or a wall in the land needs a render too,

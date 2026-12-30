@@ -12,7 +12,7 @@ import numpy as np
 import rig
 from rig import Model, mixc, rgb, smooth, turn_x
 
-ASSETS = Path(__file__).parent.parent / "assets"
+ASSETS = Path(__file__).parent.parent / "assets" / "content"
 
 SKIN = 0xE9BF9F
 HY = 0.905  # middle of the head

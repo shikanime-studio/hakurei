@@ -10,6 +10,7 @@ use std::sync::Arc;
 use gpui::RenderImage;
 use image::{Rgba, RgbaImage, imageops};
 
+use crate::content;
 use crate::diorama::{self, FINE, Finish, MARGIN, Mood};
 use crate::people;
 use crate::scenery::{Tint, mix};
@@ -33,18 +34,6 @@ pub fn size(sheet: &str) -> (u32, u32, u32) {
         _ => (WIDE, HIGH, BELOW),
     }
 }
-
-const SHEETS: &[(&str, &[u8])] = &[
-    ("broad", include_bytes!("../assets/plants/broad.png")),
-    ("pine", include_bytes!("../assets/plants/pine.png")),
-    ("bare", include_bytes!("../assets/plants/bare.png")),
-    ("bamboo", include_bytes!("../assets/plants/bamboo.png")),
-    ("rock", include_bytes!("../assets/plants/rock.png")),
-    ("bush", include_bytes!("../assets/plants/bush.png")),
-    ("tuft", include_bytes!("../assets/plants/tuft.png")),
-    ("flowers", include_bytes!("../assets/plants/flowers.png")),
-    ("great", include_bytes!("../assets/plants/great.png")),
-];
 
 /// The colours of a material from its shade to its light.
 type Ramp = [u32; 4];
@@ -130,7 +119,7 @@ pub fn picture(
         let (wide, high, _) = size(sheet);
         let ramps = Ramps::new(tint, diorama::mood(region));
         OPEN.with_borrow_mut(|open| {
-            let (_, png) = SHEETS.iter().find(|(name, _)| *name == sheet)?;
+            let (_, png) = content::read(&format!("plants/{sheet}.png"))?;
             let all = open.entry(sheet).or_insert_with(|| people::pixels(png));
             let (wide, high) = (wide * FINE, high * FINE);
             let drawing = imageops::crop_imm(all.as_ref()?, variant * wide, 0, wide, high);
@@ -155,7 +144,8 @@ mod tests {
 
     #[test]
     fn every_sheet_holds_its_drawings() {
-        for (name, png) in SHEETS {
+        for name in &content::names("plants") {
+            let (_, png) = content::read(&format!("plants/{name}.png")).expect(name);
             let (wide, high, _) = size(name);
             let drawn = people::pixels(png).expect(name).dimensions();
             let wanted = (wide * variants(name) * FINE, high * FINE);

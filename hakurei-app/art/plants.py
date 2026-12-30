@@ -513,7 +513,7 @@ SHEETS = dict(
     great=(great, 1),
 )
 if __name__ == "__main__":
-    out = Path(__file__).parent.parent / "assets" / "plants"
+    out = Path(__file__).parent.parent / "assets" / "content" / "plants"
     for name, (draw, count) in SHEETS.items():
         sheet = np.concatenate([draw(i) for i in range(count)], 1)
         Image.fromarray(sheet).save(out / f"{name}.png")

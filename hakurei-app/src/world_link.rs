@@ -15,9 +15,9 @@ use hakurei_client::world::{
 use hakurei_core::world::grid::Coord;
 use tokio::sync::mpsc;
 
-use crate::auth::{AuthConfig, Session};
 use crate::net::{TokenSlot, auth_interceptor, refresh_if_due};
-use crate::session_store::{self, SessionStore};
+use hakurei_login::session_store::{self, SessionStore};
+use hakurei_login::{AuthConfig, Session};
 
 /// How often to ask who is around.
 const LOOK_EVERY: Duration = Duration::from_secs(1);

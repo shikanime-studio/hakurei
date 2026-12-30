@@ -10,32 +10,12 @@ build = "build.rs"
 gpui = "0.2.2"
 # The version whose frames gpui paints.
 image = { version = "0.25", default-features = false, features = ["png"] }
-tokio = { workspace = true, features = [
-  "macros",
-  "rt-multi-thread",
-  "sync",
-  "io-util",
-  "net",
-] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }
 # #207 box 5: OS app-data directory for the persisted client config.
 dirs = "6"
-# #207 box 6: the OIDC refresh token persists in the OS credential store.
-# Per-OS stores only (no dbus/zbus on Linux — the kernel keyring suffices
-# and keeps the nix sandbox build light); unsupported platforms degrade
-# gracefully to a fresh login each launch.
-keyring = { version = "4", default-features = false, features = [
-  "v1",
-  "windows-native-keyring-store",
-  "apple-native-keyring-store",
-  "linux-keyutils-keyring-store",
-] }
 tonic.workspace = true
-reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-url = "2"
-base64.workspace = true
-sha2 = "0.10"
 rand = "0.8"
 open = "5"
 
@@ -43,6 +23,7 @@ open = "5"
 hakurei-core.workspace = true
 # Zone graph for the world hub (exploration).
 hakurei-content.workspace = true
+hakurei-login.workspace = true
 # Shared headless gRPC client: generated BattleService client + world
 # projection (issue #96/#98). Replaces the old hakurei-server wire-type link —
 # the desktop is now a true thin client that never compiles server internals.
@@ -53,6 +34,9 @@ unicode-segmentation = "1"
 
 # Draws the SVG artwork at the size it is shown. Same versions as gpui's own.
 resvg = { version = "0.45", default-features = false }
+
+[build-dependencies]
+winresource = "0.1"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["time"] }
