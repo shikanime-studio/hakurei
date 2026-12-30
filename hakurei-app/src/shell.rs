@@ -16,6 +16,7 @@ use crate::group::{GroupPanel, Joining};
 use crate::guild::GuildWindow;
 use crate::market::MarketWindow;
 use crate::net::{Command, Join, JoinRequest, ProjectionUpdate};
+use crate::newspaper::NewspaperWindow;
 use crate::player_menu::Picked;
 use crate::prelude::Prelude;
 use crate::report::ReportWindow;
@@ -105,6 +106,7 @@ pub struct Shell {
     pub guild_view: gpui::Entity<GuildWindow>,
     pub bag_view: gpui::Entity<BagWindow>,
     pub market_view: gpui::Entity<MarketWindow>,
+    pub newspaper_view: gpui::Entity<NewspaperWindow>,
     pub report_view: gpui::Entity<ReportWindow>,
     /// What the server has switched off for this player.
     pub off: Vec<Feature>,
@@ -249,10 +251,12 @@ impl Shell {
             cx.notify();
             return;
         }
-        if let Some(entry) = BAR.iter().find(|e| e.key == key)
-            && self.can_open(entry.window, cx)
-        {
-            self.toggle_window(entry.window, cx);
+        let window = match key {
+            "n" => Some(Window::Newspaper),
+            _ => BAR.iter().find(|e| e.key == key).map(|e| e.window),
+        };
+        if let Some(window) = window.filter(|window| self.can_open(*window, cx)) {
+            self.toggle_window(window, cx);
         }
     }
 
@@ -271,9 +275,11 @@ impl Shell {
         self.story_view.update(cx, |s, cx| s.set_on(story, cx));
         let goal = self.story_view.read(cx).goal();
         let walking = self.has(Feature::Walking);
+        let donations = self.has(Feature::Donations);
         self.zone_view.update(cx, |z, _| {
             z.set_goal(goal);
             z.walking_on = walking;
+            z.donations_on = donations;
         });
         let points = self.has(Feature::SpellPoints);
         self.deck_view.update(cx, |d, _| d.points_on = points);
@@ -431,6 +437,19 @@ impl Shell {
         if matches!(update, SocialUpdate::Bag(_)) {
             let helps = self.bag_view.read(cx).helps();
             self.deck_view.update(cx, |deck, _| deck.set_helps(helps));
+        }
+        self.newspaper_view.update(cx, |paper, cx| {
+            cx.notify();
+            paper.apply(&update);
+        });
+        if let SocialUpdate::Newspaper(paper) = &update
+            && paper.latest > self.config.issue
+        {
+            self.config.issue = paper.latest;
+            crate::config::save(&self.config);
+            if self.window != Some(Window::Newspaper) {
+                news.push("A new issue of the newspaper is out. Press N to read it.".into());
+            }
         }
         // Both see at once that the trade begins.
         let begins = !trading && self.bag_view.read(cx).is_trading();
