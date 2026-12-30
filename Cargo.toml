@@ -7,6 +7,7 @@ members = [
   "hakurei-core",
   "hakurei-downloads",
   "hakurei-gameserver",
+  "hakurei-gameserver-operator",
   "hakurei-launcher",
   "hakurei-login",
   "hakurei-playtest",

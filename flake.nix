@@ -105,6 +105,7 @@
             "hakurei-agent"
             "hakurei-app"
             "hakurei-downloads"
+            "hakurei-gameserver-operator"
             "hakurei-server"
           ];
           workspacePkgs = import pkgs.path {
@@ -168,6 +169,20 @@
                 description = "Download server for the Hakurei launcher and game";
                 license = lib.licenses.bsl11;
                 mainProgram = "hakurei-downloads";
+              };
+            }
+          );
+
+          hakurei-gameserver-operator = workspacePkgs.rustPlatform.buildRustPackage (
+            commonRustArgs
+            // {
+              pname = "hakurei-gameserver-operator";
+              version = "0.1.0";
+              buildAndTestSubdir = "hakurei-gameserver-operator";
+              meta = {
+                description = "Kubernetes operator for clusters of game servers";
+                license = lib.licenses.bsl11;
+                mainProgram = "hakurei-gameserver-operator";
               };
             }
           );
@@ -291,6 +306,26 @@
               User = "65532:65532";
             };
           };
+
+          # cacert covers an OTLP endpoint over TLS.
+          hakurei-gameserver-operator-oci-image = pkgs.dockerTools.buildImage {
+            name = "hakurei-gameserver-operator";
+            copyToRoot = pkgs.buildEnv {
+              name = "hakurei-gameserver-operator-image-root";
+              paths = [
+                hakurei-gameserver-operator
+                pkgs.cacert
+              ];
+              pathsToLink = [
+                "/bin"
+                "/etc"
+              ];
+            };
+            config = {
+              Entrypoint = [ "/bin/hakurei-gameserver-operator" ];
+              Env = [ "SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt" ];
+            };
+          };
         in
         {
           packages = {
@@ -301,6 +336,8 @@
               hakurei-app-wrapped
               hakurei-downloads
               hakurei-downloads-oci-image
+              hakurei-gameserver-operator
+              hakurei-gameserver-operator-oci-image
               hakurei-server-oci-image
               ;
           };

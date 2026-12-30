@@ -18,6 +18,7 @@ use tonic::{Code, Request, Response, Status};
 
 use crate::duty::Duty;
 use crate::pg::pool_options;
+use crate::status::Status as ServerStatus;
 
 /// How often a server renews its row and reads the others.
 pub const BEAT: Duration = Duration::from_secs(1);
@@ -38,7 +39,11 @@ pub struct Cluster {
     /// `None` for a server on its own, which owns every room.
     node: Option<Arc<Node>>,
     stopping: Arc<watch::Sender<bool>>,
+    /// Counts the rooms in memory, once for each kind of room.
+    counts: Arc<Mutex<Vec<Count>>>,
 }
+
+type Count = Box<dyn Fn() -> usize + Send>;
 
 struct Node {
     url: String,
@@ -64,6 +69,7 @@ impl Cluster {
         Self {
             node: None,
             stopping: Arc::new(watch::Sender::new(false)),
+            counts: Arc::default(),
         }
     }
 
@@ -149,6 +155,27 @@ impl Cluster {
             !node.leaving.load(Ordering::SeqCst) && node.live.borrow().until > Instant::now()
         };
         !*self.stopping.borrow() && self.node.as_ref().is_none_or(leased)
+    }
+
+    /// Add what `count` returns to the rooms in this server's status.
+    pub(crate) fn count_rooms(&self, count: impl Fn() -> usize + Send + 'static) {
+        self.counts.lock().unwrap().push(Box::new(count));
+    }
+
+    /// How busy this server is, and who else it sees.
+    pub fn status(&self) -> ServerStatus {
+        let rooms: usize = self.counts.lock().unwrap().iter().map(|c| c()).sum();
+        let servers = self.node.as_ref().map(|node| {
+            let live = node.live.borrow();
+            // Without a lease, what it saw last no longer counts.
+            let leased = live.until > Instant::now();
+            leased.then(|| live.urls.clone()).unwrap_or_default()
+        });
+        ServerStatus {
+            rooms: rooms as u64,
+            clustered: servers.is_some(),
+            servers: servers.unwrap_or_default(),
+        }
     }
 
     /// Whether this server owns the room.

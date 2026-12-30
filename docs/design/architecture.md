@@ -69,6 +69,7 @@ flowchart BT
 | `hakurei-script-host` | library | core, content, script | Runs WebAssembly scripts within limits        |
 | `hakurei-proto`    | library   | none in the workspace | The wire schema and the types generated from it |
 | `hakurei-gameserver` | library | none in the workspace | Room actors, ownership, events, OIDC, telemetry |
+| `hakurei-gameserver-operator` | binary | gameserver | Kubernetes operator for clusters of SDK servers |
 | `hakurei-server`   | lib + bin | core, content, script-host, proto, gameserver | gRPC services, battles, players' tables |
 | `hakurei-client`   | library   | proto                 | Connection helpers, `WorldProjection`           |
 | `hakurei-app`      | binary    | core, content, client, login | Screens, net thread                      |
@@ -368,6 +369,8 @@ row that cannot be read is an error for that battle only.
 | `HAKUREI_RATE_PER_SEC`        | `100000`        | Request rate limit for the whole process      |
 | `DATABASE_URL`                | unset           | Postgres; unset means in memory               |
 | `HAKUREI_NODE_URL`            | unset           | Where other servers reach this one; see below |
+| `GAMESERVER_NODE_URL`         | unset           | The same, set by the operator; it wins        |
+| `GAMESERVER_STATUS_ADDR`      | unset           | Tell the operator about this server there     |
 | `HAKUREI_DB_CONNECTIONS`      | `16`            | Most connections to Postgres, plus two        |
 | `SSO_ISSUER_URL`              | unset           | OIDC issuer                                   |
 | `SSO_CLIENT_ID`               | unset           | Expected token audience                       |
@@ -379,7 +382,8 @@ To run more than one server, give all of them the same `DATABASE_URL` and each
 one its own `HAKUREI_NODE_URL`, such as `http://10.0.0.7:50051`. A server with a
 database but without a node URL believes that it is alone. The connections of
 all servers together must stay below the limit of Postgres, which is 100 by
-default.
+default. On Kubernetes, the
+[operator](../../hakurei-gameserver-operator/README.md) sets this up (ADR-0019).
 
 For any server that others can reach, set `SSO_ISSUER_URL`, `SSO_CLIENT_ID` and
 `SSO_FAIL_CLOSED=1` together.
@@ -436,6 +440,7 @@ desktop client's own tests run only locally (see
 | [0016](../adr/0016-feature-flags.md) feature flags | Holds. |
 | [0017](../adr/0017-fault-tolerance.md) fault tolerance         | Implemented.                                                                          |
 | [0018](../adr/0018-downloads.md) downloads                      | Implemented, not on the cluster yet.                                                  |
+| [0019](../adr/0019-game-server-operator.md) operator            | Implemented, not deployed yet.                                                        |
 
 ## 11. Known gaps
 
