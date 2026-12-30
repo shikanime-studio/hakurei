@@ -10,11 +10,7 @@ build = "build.rs"
 gpui = "0.2.2"
 # The version whose frames gpui paints.
 image = { version = "0.25", default-features = false, features = ["png"] }
-tokio = { workspace = true, features = [
-  "macros",
-  "rt-multi-thread",
-  "sync",
-] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }
 # #207 box 5: OS app-data directory for the persisted client config.
 dirs = "6"
 tonic.workspace = true
