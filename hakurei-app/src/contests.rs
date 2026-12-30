@@ -1,8 +1,8 @@
 //! The window about the two sides that compete for faith, and who leads where.
 
 use gpui::{
-    AnyElement, Context, IntoElement, ParentElement, Render, SharedString,
-    StatefulInteractiveElement, Styled, Window, div, px, relative, rgb,
+    AnyElement, Context, FocusHandle, InteractiveElement, IntoElement, ParentElement, Render,
+    SharedString, StatefulInteractiveElement, Styled, Window, div, px, relative, rgb,
 };
 use hakurei_client::world::{Contest, Contests};
 use hakurei_content::{SIDES, Side, find_side, find_zone};
@@ -14,6 +14,8 @@ use crate::theme;
 pub struct ContestWindow {
     /// Not known until the server has told it.
     contests: Option<Contests>,
+    /// Of the buttons, one for each side.
+    buttons: [FocusHandle; SIDES.len()],
     commands: mpsc::UnboundedSender<SocialCommand>,
 }
 
@@ -39,6 +41,12 @@ fn who_leads(leader: Option<&Side>) -> String {
         ),
         None => "Nobody leads this week.".into(),
     }
+}
+
+/// Whether the button of a side does something: leaving always works, and
+/// choosing once a week.
+fn can_press(side: &Side, contests: &Contests) -> bool {
+    contests.side == side.id || !contests.chosen
 }
 
 /// The regions with a leader, each with who leads it.
@@ -110,9 +118,10 @@ fn region(contest: &Contest) -> Option<AnyElement> {
 }
 
 impl ContestWindow {
-    pub fn new(commands: mpsc::UnboundedSender<SocialCommand>) -> Self {
+    pub fn new(commands: mpsc::UnboundedSender<SocialCommand>, cx: &mut Context<Self>) -> Self {
         Self {
             contests: None,
+            buttons: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             commands,
         }
     }
@@ -123,16 +132,36 @@ impl ContestWindow {
         }
     }
 
+    /// Whether Enter and Space belong to a button of this window.
+    pub fn is_focused(&self, window: &Window) -> bool {
+        self.buttons.iter().any(|button| button.is_focused(window))
+    }
+
+    /// Whether the focus is on a button that can be pressed.
+    pub fn is_ready(&self, window: &Window) -> bool {
+        let mut sides = SIDES.iter().zip(&self.buttons);
+        let focused = sides.find(|(_, button)| button.is_focused(window));
+        let contests = self.contests.as_ref();
+        focused
+            .zip(contests)
+            .is_some_and(|((side, _), contests)| can_press(side, contests))
+    }
+
     fn side(&self, side: &'static Side, contests: &Contests, cx: &mut Context<Self>) -> AnyElement {
         let own = contests.side == side.id;
+        let button = &self.buttons[SIDES.iter().position(|s| s == side).unwrap_or_default()];
         let send = |id: &'static str, label: &'static str, to: &'static str| {
             let click = cx.listener(move |window, _, _, _| {
                 let _ = window.commands.send(SocialCommand::Support(to.into()));
             });
             match to {
-                "" => theme::secondary(id, label).on_click(click),
-                _ => theme::primary(id, label).on_click(click),
+                "" => theme::secondary(id, label),
+                _ => theme::primary(id, label),
             }
+            .border_2()
+            .track_focus(button)
+            .focus(|s| s.border_color(rgb(theme::TEXT)))
+            .on_click(click)
         };
         let action = match (own, contests.chosen) {
             (true, _) => send("leave-side", "Leave this side", ""),
@@ -221,6 +250,25 @@ mod tests {
         let words = [0, 3600, 7200, 86_400, 300_000].map(time_left);
         let hour = "less than an hour";
         assert_eq!(words, [hour, "1 hour", "2 hours", "1 day", "3 days"]);
+    }
+
+    #[test]
+    fn a_chosen_side_can_only_be_left() {
+        let [magicians, mountain] = SIDES else {
+            panic!("there are two sides");
+        };
+        let press = |side: &str, chosen| {
+            let contests = Contests {
+                side: side.into(),
+                chosen,
+                ..Default::default()
+            };
+            [magicians, mountain].map(|side| can_press(side, &contests))
+        };
+        assert_eq!(press("", false), [true, true]);
+        assert_eq!(press("mountain", true), [false, true]);
+        assert_eq!(press("mountain", false), [true, true], "a new week");
+        assert_eq!(press("", true), [false, false]);
     }
 
     #[test]

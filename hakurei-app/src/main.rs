@@ -206,7 +206,7 @@ fn main() {
         let report_view = cx.new(|cx| ReportWindow::new(social_tx.clone(), reported_tx, cx));
         let bag_view = cx.new(|_| BagWindow::new(social_tx.clone()));
         let market_view = cx.new(|cx| MarketWindow::new(social_tx.clone(), cx));
-        let contest_view = cx.new(|_| ContestWindow::new(social_tx.clone()));
+        let contest_view = cx.new(|cx| ContestWindow::new(social_tx.clone(), cx));
         let newspaper_view = cx.new(|_| NewspaperWindow::new(social_tx.clone()));
         let group_view = cx.new(|_| GroupPanel::new(social_tx.clone(), picked_tx, joining_tx));
         let shell = cx.new(|cx| Shell {

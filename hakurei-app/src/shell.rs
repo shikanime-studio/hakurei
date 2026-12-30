@@ -216,11 +216,23 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let held = event.keystroke.modifiers;
+        let button = self.contest_view.read(cx).is_focused(window);
         // Whoever types into a field has the focus instead.
-        if !self.focus.is_focused(window) || held.control || held.alt || held.platform {
+        if !(self.focus.is_focused(window) || button) || held.control || held.alt || held.platform {
             return;
         }
         let key = digit(&event.keystroke.key);
+        if button && matches!(key, "space" | "enter") {
+            return;
+        }
+        if key == "tab" && self.window == Some(Window::Contests) {
+            match held.shift {
+                true => window.focus_prev(),
+                false => window.focus_next(),
+            }
+            cx.stop_propagation();
+            return;
+        }
         if self.story_view.read(cx).speaking() {
             if matches!(key, "space" | "enter") {
                 self.story_view.update(cx, |story, cx| story.go_on(cx));
@@ -706,7 +718,11 @@ impl Render for Shell {
     fn render(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::art::set_scale(window.scale_factor());
         window.set_rem_size(gpui::px(self.config.text_size.rem()));
-        if window.focused(cx).is_none() {
+        let contests = self.contest_view.read(cx);
+        // The button is gone, with its window or because it was pressed.
+        let gone = contests.is_focused(window)
+            && !(self.window == Some(Window::Contests) && contests.is_ready(window));
+        if gone || window.focused(cx).is_none() {
             window.focus(&self.focus);
         }
         let fighting = self.screen == Screen::Battle;
