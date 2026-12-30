@@ -11,7 +11,17 @@
       "state": "ENABLED",
       "variants": { "off": false, "on": true }
     },
+    "boss-scripts": {
+      "defaultVariant": "on",
+      "state": "ENABLED",
+      "variants": { "off": false, "on": true }
+    },
     "chat": {
+      "defaultVariant": "on",
+      "state": "ENABLED",
+      "variants": { "off": false, "on": true }
+    },
+    "content-packs": {
       "defaultVariant": "on",
       "state": "ENABLED",
       "variants": { "off": false, "on": true }
@@ -87,6 +97,11 @@
       "variants": { "off": false, "on": true }
     },
     "shared-duels": {
+      "defaultVariant": "on",
+      "state": "ENABLED",
+      "variants": { "off": false, "on": true }
+    },
+    "sparring": {
       "defaultVariant": "on",
       "state": "ENABLED",
       "variants": { "off": false, "on": true }

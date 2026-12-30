@@ -21,6 +21,13 @@ driver (`hakurei-server`), and a gpui desktop client (`hakurei-app`).
   (ADR-0007, ADR-0008): scrolling world, deck picker, isometric board, turn
   strip, battle hand, "Play again".
 
+## Play
+
+Open the download server in a browser and take the installer for Windows, or
+paste the line it shows into a terminal on macOS or Linux. The launcher signs you
+in, downloads the game, and keeps it up to date
+([ADR-0018](docs/adr/0018-downloads.md)).
+
 ## Quick start
 
 ```sh
@@ -60,9 +67,13 @@ battle ends, **Fight again** starts another one.
 | `hakurei-content`  | Scenarios, zones, campaign and tier scaling data     |
 | `hakurei-proto`    | The gRPC schema and the types generated from it      |
 | `hakurei-gameserver` | Game server SDK: saved rooms on any number of nodes |
+| `hakurei-gameserver-operator` | Kubernetes operator that runs clusters of SDK servers |
 | `hakurei-server`   | Hakurei's gRPC services and battles, on the SDK      |
 | `hakurei-client`   | Headless gRPC client shared by the app and the agent |
 | `hakurei-app`      | gpui desktop client                                  |
+| `hakurei-login`    | OIDC sign-in of the app and the launcher             |
+| `hakurei-launcher` | What players install: downloads and starts the app   |
+| `hakurei-downloads` | Download server for the launcher and the game       |
 | `hakurei-agent`    | Autonomous player and stdin/stdout gateway           |
 | `hakurei-playtest` | Match runner and critique built on the agent         |
 

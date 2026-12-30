@@ -393,6 +393,8 @@ pub struct DeckScreen {
     pub points_on: bool,
     /// Whom the player is about to fight. `None` while they only plan.
     opponents: Option<Vec<ClassId>>,
+    /// The text about another player, whose deck nobody knows before the duel.
+    rival: Option<String>,
     /// What the player made, and how many of each.
     helps: Vec<(&'static Item, u32)>,
     /// The item they take along.
@@ -445,6 +447,7 @@ impl DeckScreen {
             points: None,
             points_on: true,
             opponents: None,
+            rival: None,
             helps: Vec::new(),
             item: None,
             decks,
@@ -464,9 +467,17 @@ impl DeckScreen {
         self.points = Some(points);
     }
 
+    /// Before a duel with another player, about which `text` says more.
+    pub fn set_rival(&mut self, text: String) {
+        self.item = None;
+        self.opponents = Some(Vec::new());
+        self.rival = Some(text);
+    }
+
     /// Before a duel in this scenario, or with none to look at the cards.
     pub fn set_scenario(&mut self, scenario: Option<&str>) {
         self.item = None;
+        self.rival = None;
         self.opponents = scenario.map(|name| {
             let spawns = hakurei_content::find_scenario(name).spawns;
             let foes = spawns.iter().filter(|s| !is_player_faction(s.faction));
@@ -766,7 +777,7 @@ impl DeckScreen {
 
     /// What the player can take along, if they have made anything.
     fn helps(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.helps.is_empty() {
+        if self.helps.is_empty() || self.rival.is_some() {
             return None;
         }
         let nothing = std::iter::once((None, "Nothing".to_string()));
@@ -848,6 +859,7 @@ impl DeckScreen {
             .flex()
             .gap_6()
             .children(foes)
+            .children(self.rival.clone())
     }
 }
 

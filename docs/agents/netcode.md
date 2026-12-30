@@ -54,6 +54,7 @@ are in ADR-0007.
 | `GetSession`      | Return the caller's subject                  |
 | `ListCharacters`  | Return Reimu and Marisa, with a `taken` flag |
 | `SelectCharacter` | Start or join a battle; see below            |
+| `DeclineSpar` | Say no to a player who asks to spar |
 | `GetProgress`     | Return the caller's XP and level             |
 
 `SelectCharacter` returns `entity` and `battle_id`. Without a `battle_id` in the
@@ -67,13 +68,22 @@ caller must also be within 24 cells of the creator and in no other battle. With
 group, who find it as `call` in `GetGroup`; it does not wait if none is free. A deck or build that
 the caller's level does not allow is `INVALID_ARGUMENT`.
 
+With `spar_with`, the number of a player within 24 cells, the caller asks that
+player for a duel of one against one. The other receives `SparAsked` with the
+battle, and joins it with `battle_id` or says `DeclineSpar`. Without an answer
+within a minute the battle ends with `called_off`. Such a battle has `sparring`
+set: the one who was asked fights for another faction, so a client must not take
+Hakurei's side for its player's own. It needs Postgres, changes no XP, bag or
+place, takes no items, and is refused in regions where nobody fights. If the
+other blocks the caller, the battle waits in vain and nobody says why.
+
 ## `OverworldService`
 
 | RPC           | Purpose                                                            |
 | ------------- | ------------------------------------------------------------------ |
 | `GetLocation` | Return the caller's cell, its region and the place they can use    |
 | `Walk`        | Walk to a cell of the land, at most 48 steps away                  |
-| `GiveUp`      | Leave the unfinished battle and return to the shrine               |
+| `GiveUp`      | Leave the unfinished battle and return to the shrine, or stay after sparring               |
 | `LookAround`  | Return the caller's location and up to 200 players within 24 cells |
 
 New players start in the shrine. The server checks each walk against the land

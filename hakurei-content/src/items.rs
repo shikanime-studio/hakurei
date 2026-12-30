@@ -223,11 +223,11 @@ pub fn material_of(zone: &str) -> Option<&'static Item> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{PlaceKind, ZONES, find_zone};
+    use crate::{PlaceKind, find_zone, zones};
 
     #[test]
     fn every_region_with_a_duel_gives_one_material() {
-        for zone in ZONES {
+        for zone in zones() {
             let materials = ITEMS.iter().filter(|i| i.kind == ItemKind::Material);
             let given = materials.filter(|item| item.zone == zone.id).count();
             assert!(given <= 1, "{}", zone.id);

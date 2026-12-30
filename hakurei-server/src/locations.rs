@@ -17,7 +17,7 @@ const PRESENT_FOR: Duration = Duration::from_secs(60);
 /// only this often.
 const TOUCH_AFTER: Duration = Duration::from_secs(20);
 /// How many cells away players see each other. The client's window shows less.
-const SIGHT: i32 = 24;
+pub(crate) const SIGHT: i32 = 24;
 /// Most players one look lists. Everyone starts at the shrine.
 const ROSTER_LIMIT: usize = 200;
 

@@ -9,8 +9,7 @@ use gpui::{
     StatefulInteractiveElement, Styled, div, img, px, relative, rgb, rgba,
 };
 use hakurei_client::world::Feature;
-use hakurei_content::STEPS;
-use hakurei_content::campaign::CHAPTERS;
+use hakurei_content::{chapters, steps};
 use hakurei_core::progression::{
     kit_tier_for_level, milestone_budget_bonus, spell_point_allowance, xp_to_reach,
 };
@@ -156,6 +155,10 @@ const STEPS_TO_PLAY: &[(&str, &str)] = &[
         "Win",
         "Bring every opponent to 0 HP, and find offerings and materials of the region, to trade with others or on the market. If you lose or give up, you wake up at the shrine. If you \
          close the game, the battle waits for you.",
+    ),
+    (
+        "Spar",
+        "Click another player outside the shrine and the village to ask for a duel. It is practice: nobody wins or loses anything.",
     ),
 ];
 
@@ -517,14 +520,15 @@ impl Shell {
     /// come is given away.
     fn journal(&self, cx: &mut Context<Self>) -> AnyElement {
         let finished = self.story_view.read(cx).finished();
+        let all = steps();
         let done = finished.flatten();
-        let done = done.and_then(|id| STEPS.iter().position(|s| s.id == id));
+        let done = done.and_then(|id| all.iter().position(|s| s.id == id));
         let done = done.map_or(0, |i| i + 1);
         let known = match self.has(Feature::Story) {
-            true => &STEPS[..(done + 1).min(STEPS.len())],
+            true => &all[..(done + 1).min(all.len())],
             false => &[],
         };
-        let chapters = CHAPTERS.iter().enumerate().filter_map(|(n, chapter)| {
+        let chapters = chapters().iter().enumerate().filter_map(|(n, chapter)| {
             let steps: Vec<_> = known
                 .iter()
                 .enumerate()
@@ -570,7 +574,7 @@ impl Shell {
             None
         } else if finished.is_none() {
             Some("The ledger has not arrived yet.")
-        } else if done == STEPS.len() {
+        } else if done == all.len() {
             Some("The next chapter is still being written.")
         } else {
             None

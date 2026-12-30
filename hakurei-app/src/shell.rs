@@ -3,7 +3,6 @@
 
 use tokio::sync::mpsc;
 
-use crate::auth::Session;
 use crate::auth_screen::AuthScreen;
 use crate::bag::BagWindow;
 use crate::battle_view::BattleScreen;
@@ -26,6 +25,7 @@ use crate::theme;
 use crate::windows::{BAR, Window};
 use crate::world_link::{WorldCommand, WorldUpdate};
 use crate::zone_map::ZoneMap;
+use hakurei_login::Session;
 
 use gpui::{
     Context, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
@@ -85,6 +85,17 @@ fn switched(before: &[Feature], after: &[Feature]) -> Vec<String> {
     off.into_iter().chain(on).collect()
 }
 
+/// Who else is in the duel that the player declares a deck for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Company {
+    /// Nobody yet, though the player's group may come.
+    Own,
+    /// Whoever started this battle, on the same side or on the other.
+    Host(u64),
+    /// This player, whom the server asks to spar.
+    Rival(u64),
+}
+
 /// Root view: holds the per-screen views and moves between them. main.rs feeds
 /// it what the other views and the network tasks report.
 pub struct Shell {
@@ -110,12 +121,14 @@ pub struct Shell {
     pub report_view: gpui::Entity<ReportWindow>,
     /// What the server has switched off for this player.
     pub off: Vec<Feature>,
+    /// The server has other content packs than this program.
+    pub other_content: bool,
     /// The player whose menu is open.
     pub picked: Option<Picked>,
     /// The player has pressed "Block" in that menu once.
     pub sure_block: bool,
-    /// The battle of a friend that the player declares their deck for.
-    pub friend: Option<u64>,
+    /// With whom the player declares their deck for a duel.
+    pub company: Company,
     pub social_tx: mpsc::UnboundedSender<SocialCommand>,
     pub auth_view: gpui::Entity<AuthScreen>,
     /// Last login outcome error (shown on the login screen).
@@ -137,7 +150,7 @@ pub struct Shell {
     pub giving_up: GivingUp,
     /// Connects to the overworld. Taken once the player is signed in.
     pub enter_world: Option<Box<dyn FnOnce(Option<Session>)>>,
-    pub session_store: std::sync::Arc<dyn crate::session_store::SessionStore>,
+    pub session_store: std::sync::Arc<dyn hakurei_login::session_store::SessionStore>,
     pub world_tx: mpsc::UnboundedSender<WorldCommand>,
     pub join_tx: mpsc::UnboundedSender<Join>,
     pub cmd_tx: mpsc::UnboundedSender<Command>,
@@ -149,7 +162,7 @@ impl Shell {
             Ok(session) => {
                 self.login_error = None;
                 self.signed_in = true;
-                crate::session_store::persist(&*self.session_store, &session);
+                hakurei_login::session_store::persist(&*self.session_store, &session);
                 if let Some(enter_world) = self.enter_world.take() {
                     enter_world(Some(session));
                 }
@@ -272,7 +285,9 @@ impl Shell {
         let news = switched(&self.off, &off);
         self.off = off;
         let story = self.has(Feature::Story);
-        self.story_view.update(cx, |s, cx| s.set_on(story, cx));
+        let packs = self.has(Feature::ContentPacks);
+        self.story_view
+            .update(cx, |s, cx| s.set_on(story, packs, cx));
         let goal = self.story_view.read(cx).goal();
         let walking = self.has(Feature::Walking);
         let donations = self.has(Feature::Donations);
@@ -301,6 +316,18 @@ impl Shell {
                 chat.note(text, cx);
             }
         });
+    }
+
+    /// Tell the player once when the server has other packs than this program.
+    fn compare_content(&mut self, version: &str, cx: &mut Context<Self>) {
+        // An older server does not say.
+        let other = !version.is_empty() && version != hakurei_content::catalog().version();
+        if other && !self.other_content {
+            let text = "The server has other content than your game. Restart the game \
+                        to update it, or duels and story may look wrong.";
+            self.chat_view.update(cx, |chat, cx| chat.note(text, cx));
+        }
+        self.other_content = other;
     }
 
     /// Whether a window makes sense on this screen.
@@ -344,6 +371,7 @@ impl Shell {
                 self.xp = sheet.xp;
             }
             WorldUpdate::Off(off) => self.features_changed(off.clone(), cx),
+            WorldUpdate::Content(version) => self.compare_content(version, cx),
             WorldUpdate::Offline(_) => self.offline = true,
             WorldUpdate::Arrived(_) | WorldUpdate::Refused(_) | WorldUpdate::Unanswered
                 if self.giving_up == GivingUp::Sent =>
@@ -496,7 +524,7 @@ impl Shell {
                 return;
             }
         };
-        self.friend = None;
+        self.company = Company::Own;
         self.declare_for(scenario, self.class, cx);
     }
 
@@ -504,6 +532,13 @@ impl Shell {
     pub fn join_friend(&mut self, joining: Joining, cx: &mut Context<Self>) {
         if self.screen != Screen::World {
             return;
+        }
+        if joining.spar {
+            let text = format!(
+                "You fight {} for practice. Nobody loses anything.",
+                joining.name
+            );
+            return self.declare_against(Company::Host(joining.battle.battle_id), text, cx);
         }
         let far = joining
             .cell
@@ -517,8 +552,20 @@ impl Shell {
             return;
         }
         let scenario = hakurei_content::find_scenario(&joining.battle.scenario).name;
-        self.friend = Some(joining.battle.battle_id);
+        self.company = Company::Host(joining.battle.battle_id);
         self.declare_for(scenario, joining.battle.class, cx);
+    }
+
+    /// Ask another player for a duel, once the player has declared a deck.
+    pub fn spar(&mut self, number: u64, name: &str, cx: &mut Context<Self>) {
+        let text = format!("You ask {name} for a duel. Nobody loses anything.");
+        self.declare_against(Company::Rival(number), text, cx);
+    }
+
+    fn declare_against(&mut self, company: Company, text: String, cx: &mut Context<Self>) {
+        self.company = company;
+        self.declare_for(hakurei_content::SPARRING, self.class, cx);
+        self.deck_view.update(cx, |deck, _| deck.set_rival(text));
     }
 
     /// The player finished a battle and challenges whoever is there now: a duel
@@ -549,12 +596,19 @@ impl Shell {
             class: choice.class,
             declared_cards: choice.declared_cards,
             spell_points: choice.spell_points,
-            friend: self.friend,
+            friend: match self.company {
+                Company::Host(battle) => Some(battle),
+                _ => None,
+            },
+            spar_with: match self.company {
+                Company::Rival(number) => Some(number),
+                _ => None,
+            },
             item: choice.item.map_or(String::new(), |item| item.id.into()),
         };
         self.enter_battle(self.scenario, Join::New(join), cx);
-        // A friend's duel is not the player's own story.
-        if self.friend.is_none() && self.story_view.update(cx, |s, cx| s.open_duel(cx)) {
+        // A duel with others is not the player's own story.
+        if self.company == Company::Own && self.story_view.update(cx, |s, cx| s.open_duel(cx)) {
             // The story has its own dialogue for this duel.
             self.battle_view.update(cx, |b, _| b.intro = None);
         }
@@ -562,6 +616,15 @@ impl Shell {
 
     pub fn battle_changed(&mut self, update: ProjectionUpdate, cx: &mut Context<Self>) {
         match update {
+            // Nobody came. The one who asked reads why.
+            ProjectionUpdate::Snapshot(world) if world.called_off => {
+                let rival = self.battle_view.read(cx).asking().map(String::from);
+                self.battle_left((), cx);
+                if let Some(name) = rival {
+                    let why = format!("{name} does not want to spar now.");
+                    self.zone_view.update(cx, |z, _| z.notify(why));
+                }
+            }
             ProjectionUpdate::Snapshot(world) => {
                 self.story_view
                     .update(cx, |s, cx| s.battle_changed(&world, cx));
@@ -598,8 +661,13 @@ impl Shell {
     }
 
     /// Back to the world, where the battle may have moved the player.
-    pub fn battle_left(&mut self, (): (), _: &mut Context<Self>) {
+    pub fn battle_left(&mut self, (): (), cx: &mut Context<Self>) {
         self.giving_up = GivingUp::No;
+        if self.battle_view.read(cx).asking().is_some() {
+            // The server frees the player once nobody is asked any more.
+            let _ = self.world_tx.send(WorldCommand::GiveUp);
+            self.giving_up = GivingUp::Sent;
+        }
         let _ = self.cmd_tx.send(Command::Leave);
         let _ = self.world_tx.send(WorldCommand::Return);
         self.screen = Screen::World;

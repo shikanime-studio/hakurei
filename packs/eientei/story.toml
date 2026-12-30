@@ -1,0 +1,384 @@
+# Chapter 3. An incident of our own in Gensokyo: see docs/design/story.md for its
+# premise and the rules for writing. The regions and their residents come from
+# Touhou Project (© ZUN / Team Shanghai Alice). Never copy text from the games.
+
+[chapter]
+id = "ch3_th08"
+after = "ch2_th07"
+title = "The Night Without an End"
+game = "TH08"
+zones = [
+  "hakurei_shrine",
+  "human_village",
+  "scarlet_devil_mansion",
+  "bamboo_forest",
+]
+boss = "eientei_moon"
+
+[[step]]
+id = "night_feast"
+place = "shrine_reimu"
+goal = "Ask Reimu why the feast at the shrine is not over."
+lines = [
+  [
+    "",
+    "The feast is still going. The soup is hot, the sake is cold, and the moon is exactly where you left it.",
+  ],
+  [
+    "Marisa",
+    "I've said goodnight four times. Every time I get to the stairs, I remember one more story.",
+  ],
+  [
+    "Reimu",
+    "I've washed the same bowl nine times. It keeps being somebody's turn to eat.",
+  ],
+  [
+    "",
+    "The white card is still on the veranda. Reimu turns it over, and the back is white too.",
+  ],
+  [
+    "Reimu",
+    "I know which one this is now. I call it last, after every feast, and everyone finds their shoes and goes home.",
+  ],
+  [
+    "Marisa",
+    "And without it, nothing finishes. It was fun for a while.",
+  ],
+  [
+    "Reimu",
+    "Tomorrow can't come until tonight leaves. Start in the village. I can hear the school bell from here.",
+  ],
+]
+
+[[step]]
+id = "night_lesson"
+place = "village_school"
+goal = "Ask Keine why the school bell keeps ringing."
+lines = [
+  [
+    "Keine",
+    "Class is dismissed. ...Class is dismissed. You see? They stand up, they bow, and they sit down again.",
+  ],
+  [
+    "",
+    "A boy in the front row has had his hand up since sunset. He has forgotten the question.",
+  ],
+  [
+    "Keine",
+    "It's the whole village. The tofu seller can't sell his last block, and two old men have been one move from the end of their game since supper.",
+  ],
+  [
+    "Marisa",
+    "So time's stopped. I know exactly one maid who does that.",
+  ],
+  [
+    "Keine",
+    "Be careful. I teach history, and a great deal of it is somebody being certain too early.",
+  ],
+  [
+    "Keine",
+    "And look out for old Tane, please. She went for her walk at moonrise, and her granddaughter is still keeping the rice warm.",
+  ],
+]
+
+[[step]]
+id = "night_clock"
+place = "mansion_clock"
+goal = "Question Sakuya at the stopped clock in the Scarlet Devil Mansion."
+lines = [
+  [
+    "Sakuya",
+    "If this is about the night, you are the third to ask. Meiling was the first two.",
+  ],
+  [
+    "Marisa",
+    "You stop time. The clock's stopped. I'm not great at sums, but.",
+  ],
+  [
+    "Sakuya",
+    "I stop it for as long as it takes to lay a table. Then I start it again, or the tea would never brew.",
+  ],
+  [
+    "",
+    "She winds the clock to show you. The hand climbs to the top of the hour, looks over the edge, and stays there.",
+  ],
+  [
+    "Sakuya",
+    "Time is running. Things come as far as their end, and then they don't go in.",
+  ],
+  [
+    "Sakuya",
+    "My mistress adores it. If I were you, I would ask somebody who has had enough of long nights.",
+  ],
+  [
+    "Reimu",
+    "...Mokou.",
+  ],
+]
+
+[[step]]
+id = "night_fire"
+place = "bamboo_guide"
+win = "bamboo_fire"
+goal = "Follow the firelight to Mokou in the Bamboo Forest of the Lost."
+lines = [
+  [
+    "",
+    "The bamboo is lit from the inside. Something flies up, burns out, comes down, and starts again.",
+  ],
+  [
+    "Mokou",
+    "Oh good, new people. I've been in the same fight since moonrise, and she went in to have tea.",
+  ],
+  [
+    "Reimu",
+    "Who did?",
+  ],
+  [
+    "Mokou",
+    "The princess at Eientei. We fight, one of us loses, we go home sore. Tonight nobody loses. It only goes round.",
+  ],
+  [
+    "Marisa",
+    "I'd have thought you would like that.",
+  ],
+  [
+    "Mokou",
+    "Losing is the good part. You get to stop.",
+  ],
+  [
+    "Mokou",
+    "I'm too warm to sit down now. Knock the fire out of me, and I'll show you her gate.",
+  ],
+]
+after = [
+  [
+    "Mokou",
+    "Ha! Flat on my back. I'd forgotten how nice the moss is.",
+  ],
+  [
+    "",
+    "You write down who won, and the line stays put. It may be the first thing to finish all night.",
+  ],
+  [
+    "Mokou",
+    "Huh. So it holds if you write it. Then keep that brush wet, because the rest of it is in that house.",
+  ],
+  [
+    "Mokou",
+    "There was an old woman on the path earlier, with a box under her arm. She knew the way better than I do.",
+  ],
+]
+
+[[step]]
+id = "eientei_gate"
+place = "eientei_gate"
+win = "eientei_gate"
+goal = "Get past Reisen and Tewi at the gate of Eientei."
+lines = [
+  [
+    "Reisen",
+    "Eientei is closed for the night! I mean, it's been open all night. I mean, please go home.",
+  ],
+  [
+    "Tewi",
+    "She's been saying that for hours. I've been selling tickets.",
+  ],
+  [
+    "Reimu",
+    "Somebody in there has a card of mine.",
+  ],
+  [
+    "Reisen",
+    "I don't know about a card. I was told that nobody disturbs the princess and her guest.",
+  ],
+  [
+    "Tewi",
+    "Watch your feet, by the way. I dug some holes. I'd say where, but then it wouldn't be fair on the others.",
+  ],
+  [
+    "Marisa",
+    "How many holes?",
+  ],
+  [
+    "Tewi",
+    "It's been a very long night.",
+  ],
+]
+after = [
+  [
+    "Reisen",
+    "I looked you straight in the eyes, and you still walked in a straight line. How?",
+  ],
+  [
+    "Tewi",
+    "There's a dry path on the left. That's my good deed, so write it down. I don't do many.",
+  ],
+  [
+    "Reisen",
+    "Please talk to my teacher first. She isn't angry. She has stopped correcting me, and it's frightening.",
+  ],
+]
+
+[[step]]
+id = "eientei_clinic"
+place = "eientei_clinic"
+goal = "Speak to Eirin at the clinic of Eientei."
+lines = [
+  [
+    "Eirin",
+    "An old woman from the village comes here at every full moon, for her knees. Afterwards she plays the shell game with the princess.",
+  ],
+  [
+    "Eirin",
+    "They have done so for sixty years. Tonight she said that this visit is the last. The walk has grown longer than she is.",
+  ],
+  [
+    "Eirin",
+    "The princess has never run out of anything before. She asked me how to keep a game from ending.",
+  ],
+  [
+    "Eirin",
+    "I had no answer. But the names were coming loose all over Gensokyo just then, and she found one on your veranda.",
+  ],
+  [
+    "Reimu",
+    "And you let her.",
+  ],
+  [
+    "Eirin",
+    "I can cure most things. I looked at the two of them, and I did not have the heart to cure that.",
+  ],
+  [
+    "Eirin",
+    "Go round by the veranda. And knock, please. They are still playing.",
+  ],
+]
+
+[[step]]
+id = "eientei_moon"
+place = "eientei_moon"
+win = "eientei_moon"
+goal = "Ask Kaguya for the last card on the veranda of Eientei."
+lines = [
+  [
+    "",
+    "Painted shells lie between a princess and a very old woman. All but two have been turned over.",
+  ],
+  [
+    "Kaguya",
+    "You're just in time. Tane is about to win. She has been about to win for quite a while.",
+  ],
+  [
+    "Tane",
+    "I keep reaching for it, and it keeps being her turn.",
+  ],
+  [
+    "Reimu",
+    "Everybody down there is stuck at the end of something, because of you.",
+  ],
+  [
+    "Kaguya",
+    "I know. I can hear the bell. But they will all have another evening, and I only wanted to keep the one.",
+  ],
+  [
+    "Tane",
+    "Princess. I would like to know who won.",
+  ],
+  [
+    "Kaguya",
+    "...So would I. Then it shall be a proper ending, with everything I have. Eirin, would you?",
+  ],
+]
+after = [
+  [
+    "",
+    "Kaguya holds out the card herself. You write its name, and this time the ink lies down and stays.",
+  ],
+  [
+    "Marisa",
+    "\"Everybody Home.\" That's all it says? It isn't much of an attack.",
+  ],
+  [
+    "Kaguya",
+    "It was the strongest one in the pile.",
+  ],
+  [
+    "",
+    "Tane turns over the last two shells. They match.",
+  ],
+  [
+    "Tane",
+    "There. I never could keep count, so write this one down. I won the last one.",
+  ],
+  [
+    "Kaguya",
+    "I will remember it for as long as I remember anything. For once, that is a promise I can keep.",
+  ],
+  [
+    "",
+    "Above the bamboo, the moon remembers where it was going.",
+  ],
+]
+
+[[step]]
+id = "night_road"
+place = "bamboo_guide"
+goal = "Walk Tane home with Mokou."
+lines = [
+  [
+    "",
+    "Mokou carries Tane on her back. Between the stalks, the sky is turning grey.",
+  ],
+  [
+    "Tane",
+    "You carried me out of here when I was six. You haven't changed at all. Not even the trousers.",
+  ],
+  [
+    "Mokou",
+    "They're good trousers.",
+  ],
+  [
+    "Tane",
+    "Will she be all right, the princess?",
+  ],
+  [
+    "Mokou",
+    "She'll be in a foul mood at the next full moon. So I'll go round and lose to her at shells. Somebody will have to teach me the rules.",
+  ],
+  [
+    "",
+    "Tane teaches her, all the way to the village. A girl is waiting there with a bowl of rice, and it has finally gone cold.",
+  ],
+]
+
+[[step]]
+id = "shrine_morning"
+place = "shrine_reimu"
+goal = "Return to Reimu at the Hakurei Shrine for breakfast."
+lines = [
+  [
+    "",
+    "It is morning. The bowls are washed, and they stay washed.",
+  ],
+  [
+    "Reimu",
+    "I called the card, and everybody went home. They left me one hat, two fairies and no money.",
+  ],
+  [
+    "Marisa",
+    "I'm going, I'm going. I only came back for the hat.",
+  ],
+  [
+    "",
+    "A newspaper lands on the veranda, still warm from the press. The front page shows a duel right here, with half the roof gone.",
+  ],
+  [
+    "Marisa",
+    "Is that me, upside down in the donation box? That never happened.",
+  ],
+  [
+    "Reimu",
+    "No. It's dated tomorrow.",
+  ],
+]

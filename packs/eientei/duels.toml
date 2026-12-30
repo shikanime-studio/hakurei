@@ -1,0 +1,55 @@
+# Reimu and Marisa stand on the left of every board. Opponents without `hp` have
+# the usual 100. `opening` and `ending` are said before and after the duel.
+
+# A script decides what no table can. `scripts/night.wasm` is built from
+# `pack-scripts/eientei/night`; these are the cards that it declares, for no AP.
+[[script]]
+name = "night"
+cards = [
+  { name = "It Is Still Early", cost = 0, range = 12, area = { radius = 1 }, effect = { damage = 16 }, declared = true },
+  { name = "Nobody Is Tired Yet", cost = 0, range = 12, area = { radius = 2 }, effect = { damage = 20 }, declared = true },
+  { name = "Dawn Can Wait", cost = 0, range = 12, area = { radius = 3 }, effect = { damage = 26 }, declared = true },
+]
+
+# She is alone against two, so she needs the extra HP.
+[[duel]]
+id = "bamboo_fire"
+about = "Firelight duel: Hakurei + Forest of Magic vs Mokou"
+size = [12, 10]
+opening = "Firelight moves between the stalks. Whoever is burning seems to be enjoying the company."
+ending = "The fire goes out with a sigh, and somebody lies down in the moss."
+foes = [{ who = "Mokou", at = [8, 4], hp = 190 }]
+
+[[duel]]
+id = "eientei_gate"
+about = "Gate duel: Hakurei + Forest of Magic vs Reisen and Tewi"
+size = [12, 10]
+opening = "A pair of long ears turns towards you before you have said a word. Somewhere in the grass, somebody giggles."
+ending = "The gate stands open. The grass around it is mostly holes."
+foes = [
+  { who = "Reisen", at = [
+    10,
+    4,
+  ], hp = 95 },
+  { who = "Tewi", at = [
+    8,
+    6,
+  ], hp = 80 },
+]
+
+[[duel]]
+id = "eientei_moon"
+about = "Chapter 3 finale: Hakurei + Forest of Magic vs Kaguya and Eirin"
+size = [13, 12]
+opening = "The moon hangs over the veranda as if it had been asked to stay."
+ending = "The moon moves on. So, a little later, does everyone else."
+foes = [
+  { who = "Kaguya", at = [
+    11,
+    5,
+  ], hp = 140, script = "night" },
+  { who = "Eirin", at = [
+    9,
+    7,
+  ], hp = 60 },
+]

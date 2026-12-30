@@ -15,6 +15,7 @@ table), and the SDK keeps them.
 | OIDC sign-in, load limits and TLS                                     | `auth`, `transport` |
 | Serving gRPC, and stopping without losing a room                      | `serve`     |
 | Logs, traces and metrics over OTLP                                    | `telemetry` |
+| Telling an operator how busy each server is                           | `status`    |
 | Feature flags through OpenFeature, changed while the server runs      | `flags`     |
 
 A game keeps its own gRPC services, tables and rules. Rooms need Postgres to be
@@ -99,6 +100,12 @@ async fn main() {
 [tests/nim.rs](tests/nim.rs) is a complete small game with prizes, a time limit
 and two servers. `hakurei-server` is the large example: start with its
 `battles.rs`. ADR-0015 records why the line is drawn here.
+
+## On Kubernetes
+
+[hakurei-gameserver-operator](../hakurei-gameserver-operator) runs clusters of these
+servers: it starts them, adds more when the rooms need it, and updates them one at
+a time. A server only has to pass `GAMESERVER_NODE_URL` to `Cluster::new`.
 
 ## Not in here yet
 

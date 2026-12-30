@@ -11,6 +11,8 @@ issues #2–#5. Companion to `docs/adr/` and `docs/agents/`.
   and what each form leaves out.
 - [characters.md](characters.md): Touhou character + faction data (reskin
   bible).
+- [content-packs.md](../content-packs.md): How to add characters, duels, places and
+  chapters without a change of the program.
 - [story.md](story.md): the story of the game, its chapters, and how a step
   works.
 - [lore.md](lore.md): Touhou lore: regions, characters, factions, spellcard

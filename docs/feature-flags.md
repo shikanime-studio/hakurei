@@ -80,6 +80,7 @@ possible, and so do the ways out: declining, leaving, cancelling, removing.
 | `crafting`       | Nobody makes things or brings one to a new duel. Bags keep them    |
 | `newspaper` | Nobody reads the newspaper. Its events are noted meanwhile |
 | `donations` | The donation box takes nothing |
+| `sparring` | Nobody asks another player for a duel, or accepts one |
 | `story`          | The story waits. Its places have their usual duels                 |
 | `duels`          | No new duels, no practice. Running ones go on to their end         |
 | `walking`        | Everybody stays where they are                                     |
@@ -87,6 +88,8 @@ possible, and so do the ways out: declining, leaving, cancelling, removing.
 | `experience`     | Duels bring no XP                                                  |
 | `spell-points`   | Saved points have no effect in new duels, and come back later      |
 | `boss-counters`  | Bosses in new duels do not answer heavy damage with a card         |
+| `boss-scripts`   | Opponents in new duels follow no script of their content pack       |
+| `content-packs`  | No new duels or story steps from [content packs](content-packs.md) |
 | `enemy-easing`   | Enemies in new duels do not get weaker after losses                |
 
 `experience` and `materials` count when a duel ends, not when it begins.

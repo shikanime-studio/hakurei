@@ -22,29 +22,41 @@ owner among them (ADR-0011). Clients connect to any server.
 
 ## 2. Crates
 
-Nine workspace members. Arrows point from a crate to what it depends on.
+The workspace members, without the scripts in `pack-scripts/`. Arrows point from a
+crate to what it depends on.
 
 ```mermaid
 flowchart BT
     CORE["hakurei-core<br/>rules, AI policy, progression"]
     PROTO["hakurei-proto<br/>world.proto and its generated types"]
-    CONTENT["hakurei-content<br/>scenarios, land, campaign, tier scaling"]
+    CONTENT["hakurei-content<br/>scenarios, land, campaign, reads packs/"]
+    SCRIPT["hakurei-script<br/>for authors of scripts"]
+    HOST["hakurei-script-host<br/>runs the scripts of packs"]
     SDK["hakurei-gameserver<br/>rooms, ownership, events, auth"]
     SERVER["hakurei-server<br/>gRPC services, battles, what is saved"]
     CLIENT["hakurei-client<br/>gRPC client helpers, no UI"]
     APP["hakurei-app<br/>gpui desktop client"]
+    LAUNCHER["hakurei-launcher<br/>installs the app"]
+    DOWNLOADS["hakurei-downloads<br/>download server"]
+    LOGIN["hakurei-login<br/>OIDC sign-in"]
     AGENT["hakurei-agent<br/>autonomous player, JSON gateway"]
     PLAY["hakurei-playtest<br/>match runner and critique"]
 
     CONTENT --> CORE
     SERVER --> CORE
     SERVER --> CONTENT
+    SERVER --> HOST
+    HOST --> CONTENT
+    HOST --> SCRIPT
     SERVER --> PROTO
     SERVER --> SDK
     CLIENT --> PROTO
     APP --> CORE
     APP --> CONTENT
     APP --> CLIENT
+    APP --> LOGIN
+    LAUNCHER --> LOGIN
+    DOWNLOADS --> SDK
     AGENT --> CLIENT
     PLAY --> AGENT
 ```
@@ -52,16 +64,22 @@ flowchart BT
 | Crate              | Kind      | Depends on (runtime)  | Owns                                            |
 | ------------------ | --------- | --------------------- | ----------------------------------------------- |
 | `hakurei-core`     | library   | none in the workspace | `step`, `ai::decide`, XP rules                  |
-| `hakurei-content`  | library   | core                  | Scenarios, the land, story text, boss phases    |
+| `hakurei-content`  | library   | core                  | Scenarios, the land, story text, content packs  |
+| `hakurei-script`   | library   | none in the workspace | What a script sees and answers (ADR-0020)       |
+| `hakurei-script-host` | library | core, content, script | Runs WebAssembly scripts within limits        |
 | `hakurei-proto`    | library   | none in the workspace | The wire schema and the types generated from it |
 | `hakurei-gameserver` | library | none in the workspace | Room actors, ownership, events, OIDC, telemetry |
-| `hakurei-server`   | lib + bin | core, content, proto, gameserver | gRPC services, battles, players' tables |
+| `hakurei-gameserver-operator` | binary | gameserver | Kubernetes operator for clusters of SDK servers |
+| `hakurei-server`   | lib + bin | core, content, script-host, proto, gameserver | gRPC services, battles, players' tables |
 | `hakurei-client`   | library   | proto                 | Connection helpers, `WorldProjection`           |
-| `hakurei-app`      | binary    | core, content, client | Screens, sign-in, keyring session, net thread   |
+| `hakurei-app`      | binary    | core, content, client, login | Screens, net thread                      |
+| `hakurei-login`    | library   | none in the workspace | OIDC sign-in, and the session in the keyring    |
+| `hakurei-launcher` | binary    | login                 | Installs, updates and starts the app            |
+| `hakurei-downloads` | lib + bin | gameserver           | Gives out the launcher and the app              |
 | `hakurei-agent`    | lib + bin | client                | Policies (scripted, random, LLM), stdio gateway |
 | `hakurei-playtest` | lib + bin | agent                 | Campaign runs against spawned servers           |
 
-Four rules hold in the manifests today (ADR-0009, ADR-0015):
+Five rules hold in the manifests today (ADR-0009, ADR-0015):
 
 - `hakurei-core` depends on no other workspace crate at run time. It uses
   `hakurei-content` as a dev-dependency only, and has no async runtime.
@@ -69,6 +87,8 @@ Four rules hold in the manifests today (ADR-0009, ADR-0015):
   learn a rule of the game.
 - `hakurei-agent` never links the server or the core at run time, so it sees
   only what a player sees.
+- `hakurei-content` needs no pack: the base game stands without `packs/`
+  (ADR-0020).
 - The app uses `hakurei-core` for geometry and card data, not for simulation.
 
 ## 3. Simulation core
@@ -203,6 +223,9 @@ stateDiagram-v2
     Battle --> Battle: play again
     Battle --> World: return, or the battle is lost
 ```
+
+Pictures and fonts are files beside the program, which `content.rs` reads
+(ADR-0018).
 
 The UI thread does no networking. Two OS threads each run their own Tokio
 runtime and talk to the UI through unbounded channels:
@@ -346,6 +369,8 @@ row that cannot be read is an error for that battle only.
 | `HAKUREI_RATE_PER_SEC`        | `100000`        | Request rate limit for the whole process      |
 | `DATABASE_URL`                | unset           | Postgres; unset means in memory               |
 | `HAKUREI_NODE_URL`            | unset           | Where other servers reach this one; see below |
+| `GAMESERVER_NODE_URL`         | unset           | The same, set by the operator; it wins        |
+| `GAMESERVER_STATUS_ADDR`      | unset           | Tell the operator about this server there     |
 | `HAKUREI_DB_CONNECTIONS`      | `16`            | Most connections to Postgres, plus two        |
 | `SSO_ISSUER_URL`              | unset           | OIDC issuer                                   |
 | `SSO_CLIENT_ID`               | unset           | Expected token audience                       |
@@ -357,7 +382,8 @@ To run more than one server, give all of them the same `DATABASE_URL` and each
 one its own `HAKUREI_NODE_URL`, such as `http://10.0.0.7:50051`. A server with a
 database but without a node URL believes that it is alone. The connections of
 all servers together must stay below the limit of Postgres, which is 100 by
-default.
+default. On Kubernetes, the
+[operator](../../hakurei-gameserver-operator/README.md) sets this up (ADR-0019).
 
 For any server that others can reach, set `SSO_ISSUER_URL`, `SSO_CLIENT_ID` and
 `SSO_FAIL_CLOSED=1` together.
@@ -384,8 +410,11 @@ follows that tag from
 [shikanime-labs/manifests](https://github.com/shikanime-labs/manifests/tree/main/apps/hakurei),
 which holds the manifests that are deployed.
 
+The same push builds the image of the download server, with the client for
+Windows, macOS and Linux and its art inside (ADR-0018).
+
 CI runs `nix flake check` (pre-commit hooks and formatting), builds the Nix
-packages, runs `cargo check` on the app for Windows, and runs `cargo test`
+packages, builds the app on Windows, macOS and Linux, and runs `cargo test`
 against Postgres for every other crate (`.github/workflows/test.yaml`). The
 desktop client's own tests run only locally (see
 [getting-started.md](../getting-started.md)).
@@ -410,6 +439,8 @@ desktop client's own tests run only locally (see
 | [0015](../adr/0015-game-server-sdk.md) game server SDK         | Holds. Names, groups and the shared world are not in the SDK.                         |
 | [0016](../adr/0016-feature-flags.md) feature flags | Holds. |
 | [0017](../adr/0017-fault-tolerance.md) fault tolerance         | Implemented.                                                                          |
+| [0018](../adr/0018-downloads.md) downloads                      | Implemented, not on the cluster yet.                                                  |
+| [0019](../adr/0019-game-server-operator.md) operator            | Implemented, not deployed yet.                                                        |
 
 ## 11. Known gaps
 

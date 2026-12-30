@@ -63,6 +63,9 @@ Agent workflow configuration lives in `docs/agents/`:
   `HAKUREI_SCENARIO` names a scenario to practise.
 - Zones, their grounds and their places are data in
   `hakurei-content/src/zones.rs`; `land.rs` joins them into the one map.
+- `packs/` adds content on top of that: characters, duels, places, chapters of the
+  story and small WebAssembly scripts, without a change of the program. New
+  content belongs there where the format allows it: `docs/content-packs.md`.
 - Every feature has an OpenFeature flag, so that it can be switched off while
   the game runs. A new one needs its own: `docs/feature-flags.md`.
 - Tests start their own server. The Postgres ones need `DATABASE_URL` and

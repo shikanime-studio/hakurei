@@ -798,7 +798,7 @@ WINGS = [
 
 
 def main():
-    out = Path(__file__).parent.parent / "assets" / "buildings"
+    out = Path(__file__).parent.parent / "assets" / "content" / "buildings"
     out.mkdir(exist_ok=True)
 
     def save(name, pictures):

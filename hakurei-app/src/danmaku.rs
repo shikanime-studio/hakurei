@@ -9,10 +9,7 @@ use gpui::{
     Animation, AnimationExt, Bounds, IntoElement, ParentElement, PathBuilder, Pixels, Point,
     Styled, Window, canvas, div, point, px, rgba,
 };
-use hakurei_content::{
-    EIRIN, KAGUYA, KOMACHI, MEILING, MOKOU, MOMIJI, NITORI, PARSEE, REISEN, TEWI, YOUMU, YUUGI,
-    YUYUKO,
-};
+use hakurei_content::{KOMACHI, MEILING, MOMIJI, NITORI, PARSEE, YOUMU, YUUGI, YUYUKO, catalog};
 use hakurei_core::world::character::{CIRNO, ClassId, MARISA, REIMU, REMILIA};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,14 +56,33 @@ pub fn style(class: ClassId) -> Style {
         YUUGI => (Shape::Orb, 0xe0662f),
         PARSEE => (Shape::Petal, 0x3fa85a),
         KOMACHI => (Shape::Orb, 0xd0a23a),
-        MOKOU => (Shape::Flame, 0xf0562a),
-        REISEN => (Shape::Round, 0xd23a5c),
-        TEWI => (Shape::Clover, 0x6fb84a),
-        KAGUYA => (Shape::Jewel, 0xc98ae0),
-        EIRIN => (Shape::Arrow, 0x5a7fd8),
-        _ => (Shape::Orb, 0x9a5fd0),
+        _ => match catalog().character(class) {
+            Some(c) => (named(c.bullet).unwrap_or(Shape::Orb), c.color),
+            None => (Shape::Orb, 0x9a5fd0),
+        },
     };
     Style { shape, color }
+}
+
+/// The shape that a content pack calls by this name.
+fn named(bullet: &str) -> Option<Shape> {
+    Some(match bullet {
+        "amulet" => Shape::Amulet,
+        "star" => Shape::Star,
+        "shard" => Shape::Shard,
+        "bat" => Shape::Bat,
+        "drop" => Shape::Drop,
+        "blade" => Shape::Blade,
+        "butterfly" => Shape::Butterfly,
+        "orb" => Shape::Orb,
+        "petal" => Shape::Petal,
+        "flame" => Shape::Flame,
+        "round" => Shape::Round,
+        "clover" => Shape::Clover,
+        "jewel" => Shape::Jewel,
+        "arrow" => Shape::Arrow,
+        _ => return None,
+    })
 }
 
 /// Outline points around the origin, for a bullet one unit in radius that
@@ -352,10 +368,12 @@ mod tests {
 
     #[test]
     fn casters_differ_in_shape_and_not_only_in_colour() {
-        let shapes = [
-            REIMU, MARISA, CIRNO, REMILIA, MOKOU, REISEN, TEWI, KAGUYA, EIRIN,
-        ]
-        .map(|c| style(c).shape);
+        let mut shapes = [REIMU, MARISA, CIRNO, REMILIA]
+            .map(|c| style(c).shape)
+            .to_vec();
+        for character in catalog().characters() {
+            shapes.push(named(character.bullet).expect(character.name));
+        }
         for (i, a) in shapes.iter().enumerate() {
             assert!(shapes[i + 1..].iter().all(|b| a != b), "{a:?} used twice");
         }

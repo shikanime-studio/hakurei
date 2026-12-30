@@ -1,0 +1,81 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: hakurei-gameserver-operator
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: hakurei-gameserver-operator
+rules:
+  - apiGroups:
+      - gameserver.shikanime.studio
+    resources:
+      - gameclusters
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - gameserver.shikanime.studio
+    resources:
+      - gameclusters/status
+    verbs:
+      - patch
+  # Lets it name a cluster as the owner of what it makes, where Kubernetes asks
+  # for that right.
+  - apiGroups:
+      - gameserver.shikanime.studio
+    resources:
+      - gameclusters/finalizers
+    verbs:
+      - update
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+    verbs:
+      - list
+  - apiGroups:
+      - ""
+    resources:
+      - services
+    verbs:
+      - create
+      - get
+      - list
+      - patch
+      - watch
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+    verbs:
+      - create
+      - get
+      - list
+      - patch
+      - watch
+  - apiGroups:
+      - policy
+    resources:
+      - poddisruptionbudgets
+    verbs:
+      - create
+      - get
+      - list
+      - patch
+      - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: hakurei-gameserver-operator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: hakurei-gameserver-operator
+subjects:
+  - kind: ServiceAccount
+    name: hakurei-gameserver-operator
+    namespace: gameserver-system

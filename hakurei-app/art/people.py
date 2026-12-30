@@ -12,7 +12,8 @@ import numpy as np
 import rig
 from rig import Model, mixc, rgb, smooth, turn_x
 
-ASSETS = Path(__file__).parent.parent / "assets"
+ASSETS = Path(__file__).parent.parent / "assets" / "content"
+PACKS = ASSETS.parents[2] / "packs"
 
 SKIN = 0xE9BF9F
 HY = 0.905  # middle of the head
@@ -1482,14 +1483,21 @@ def few(im):
     return a
 
 
+def folder(name):
+    """Where the pictures of somebody are: in a content pack, or in the game."""
+    packs = [p.parent.parent for p in PACKS.glob(f"*/people/{name}.png")]
+    return packs[0] if packs else ASSETS
+
+
 def save(name):
     from PIL import Image
 
+    into = folder(name)
     few_colours = sheet(name).quantize(256, method=2)
-    few_colours.save(f"{ASSETS}/people/{name}.png", optimize=True)
+    few_colours.save(f"{into}/people/{name}.png", optimize=True)
     if not name.startswith("traveller"):
         near = Image.fromarray(few(portrait(name)))
-        near.save(f"{ASSETS}/portraits/{name}.png", optimize=True)
+        near.save(f"{into}/portraits/{name}.png", optimize=True)
 
 
 if __name__ == "__main__":

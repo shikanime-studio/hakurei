@@ -5,9 +5,9 @@ use std::fmt::{Debug, Display};
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::pg::Pool;
 use sqlx::types::Json;
 
+use crate::pg::Pool;
 use crate::pg::within;
 use crate::room::{Game, Room};
 

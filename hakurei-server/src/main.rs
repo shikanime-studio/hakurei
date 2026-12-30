@@ -64,7 +64,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
 
-    let clustered = std::env::var_os("HAKUREI_NODE_URL").is_some();
+    let clustered = hakurei_server::bootstrap::node_url().is_some();
     if clustered && tls.is_some() {
         return Err("HAKUREI_NODE_URL does not work with --tls-cert yet; \
                     end TLS in front of the servers instead"

@@ -232,7 +232,9 @@ impl Chat {
                     | Event::FriendsChanged(_)
                     | Event::GuildChanged(_)
                     | Event::BagChanged(_)
-                    | Event::TradeChanged(_),
+                    | Event::TradeChanged(_)
+                    // The panel at the group says it.
+                    | Event::SparAsked(_),
                 )
                 | None => {}
             },

@@ -4,7 +4,6 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::pg::Pool;
 use kameo::error::SendError;
 use tokio::sync::{OnceCell, watch};
 use tokio::time::Instant;
@@ -15,6 +14,7 @@ use crate::actor::{Ask, Started, StateOf, start, store_failed};
 use crate::cluster::{Cluster, PEER_TIMEOUT};
 use crate::duty::Duty;
 use crate::follow::Updates;
+use crate::pg::Pool;
 use crate::room::{Command, Game, RoomError};
 use crate::store::Store;
 
@@ -83,6 +83,11 @@ impl<G: Game> Rooms<G> {
             store: Store::new(game, pool),
             cluster: cluster.clone(),
             running: Mutex::default(),
+        });
+        let weak = Arc::downgrade(&inner);
+        cluster.count_rooms(move || {
+            let inner = weak.upgrade();
+            inner.map_or(0, |inner| inner.running.lock().unwrap().len())
         });
         let weak = Arc::downgrade(&inner);
         let idle = Duty::new("unload idle rooms", move || {
@@ -408,12 +413,15 @@ mod tests {
 
     #[tokio::test]
     async fn idle_rooms_leave_memory_and_watched_ones_stay() {
-        let rooms = Rooms::new(Counting, None, Cluster::alone());
+        let cluster = Cluster::alone();
+        let rooms = Rooms::new(Counting, None, cluster.clone());
         let watched = rooms.create(Counter(0), None).await.unwrap();
         let idle = rooms.create(Counter(0), None).await.unwrap();
         let view = rooms.view(watched).await.unwrap();
         assert!(rooms.view(watched ^ idle).await.is_err());
         assert_eq!(rooms.in_memory(), 2, "a failed lookup leaves nothing");
+
+        assert_eq!(cluster.status().rooms, 2);
 
         rooms.unload_all().await;
         assert_eq!(rooms.in_memory(), 1);

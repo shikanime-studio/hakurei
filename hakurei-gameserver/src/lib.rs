@@ -12,6 +12,7 @@ pub mod post;
 mod room;
 mod rooms;
 pub mod serve;
+pub mod status;
 pub mod store;
 pub mod telemetry;
 pub mod transport;

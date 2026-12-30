@@ -12,7 +12,6 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use crate::pg::Pool;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use futures::Stream;
@@ -23,6 +22,7 @@ use sqlx::postgres::{PgConnectOptions, PgListener};
 use tokio::sync::{mpsc, watch};
 
 use crate::duty::Duty;
+use crate::pg::Pool;
 use crate::pg::{pool_options, within};
 
 /// Events that wait for a slow client. One that falls further behind is cut

@@ -7,9 +7,11 @@ use std::time::Duration;
 use hakurei_gameserver::flags::Flags;
 use hakurei_gameserver::pg::Pool;
 use hakurei_gameserver::serve::Gate;
+use hakurei_gameserver::status::NODE_URL;
 use hakurei_gameserver::transport::{
     DEFAULT_MAX_CONCURRENT, DEFAULT_RATE_PER_SEC, MESSAGE_SIZE_BOUNDS, TransportGuard,
 };
+use hakurei_script_host::Scripts;
 use tokio::net::TcpListener;
 use tonic::service::Routes;
 use tonic::service::interceptor::InterceptedService;
@@ -49,6 +51,13 @@ use crate::world::trade_service_server::TradeServiceServer;
 /// Pause before the server plays a turn, unless `HAKUREI_AI_PACE_MS` is set.
 const DEFAULT_AI_PACE: Duration = Duration::from_millis(600);
 
+/// Where the other servers reach this one. The operator sets the SDK's name, and
+/// `HAKUREI_NODE_URL` still works for servers that run without it.
+pub fn node_url() -> Option<String> {
+    let set = [NODE_URL, "HAKUREI_NODE_URL"].map(|name| std::env::var(name).ok());
+    set.into_iter().flatten().next()
+}
+
 /// What the services share. Everything a player keeps is in the stores.
 #[derive(Clone)]
 pub struct ServerState {
@@ -83,14 +92,17 @@ impl ServerState {
             ),
             Err(_) => DEFAULT_AI_PACE,
         };
+        let packs = hakurei_content::load().map_err(|e| format!("content packs: {e}"))?;
+        Scripts::new(packs)?;
+        tracing::info!(version = packs.version(), "content packs are ready");
         let pool = crate::db::connect().await?;
-        let cluster = match (std::env::var("HAKUREI_NODE_URL"), &pool) {
-            (Ok(url), Some(pool)) => Cluster::new(pool, &url)?,
-            (Ok(_), None) => {
-                tracing::warn!("HAKUREI_NODE_URL has no effect without DATABASE_URL");
+        let cluster = match (node_url(), &pool) {
+            (Some(url), Some(pool)) => Cluster::new(pool, &url)?,
+            (Some(_), None) => {
+                tracing::warn!("{NODE_URL} has no effect without DATABASE_URL");
                 Cluster::alone()
             }
-            (Err(_), _) => Cluster::alone(),
+            (None, _) => Cluster::alone(),
         };
         let features = Features::new(Flags::from_env().await?);
         let mut state = Self::with_features(pool, ai_pace, cluster, features);
@@ -106,7 +118,7 @@ impl ServerState {
     }
 
     /// Must run inside a Tokio runtime. Without a pool, nothing outlives the
-    /// process.
+    /// process. Panics if a content pack is wrong.
     pub fn with_features(
         pool: Option<Pool>,
         ai_pace: Duration,
@@ -122,6 +134,7 @@ impl ServerState {
             story: story.clone(),
             locations: locations.clone(),
             features: features.clone(),
+            scripts: Scripts::new(hakurei_content::catalog()).unwrap_or_else(|e| panic!("{e}")),
         };
         Self {
             battles: Battles::new(rules, pool.clone(), cluster.clone()),
@@ -186,6 +199,7 @@ impl ServerState {
             groups: self.groups.clone(),
             post: self.post.clone(),
             features: self.features.clone(),
+            social: self.social_service(),
         }
     }
 

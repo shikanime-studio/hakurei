@@ -15,9 +15,9 @@ use hakurei_client::world::{
 use hakurei_core::world::grid::Coord;
 use tokio::sync::mpsc;
 
-use crate::auth::{AuthConfig, Session};
 use crate::net::{TokenSlot, auth_interceptor, refresh_if_due};
-use crate::session_store::{self, SessionStore};
+use hakurei_login::session_store::{self, SessionStore};
+use hakurei_login::{AuthConfig, Session};
 
 /// How often to ask who is around.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
@@ -43,6 +43,8 @@ pub enum WorldUpdate {
     Sheet(GetProgressResponse),
     /// What is switched off for the player, now and then.
     Off(Vec<Feature>),
+    /// Which rules and story the server plays by (`Catalog::version`).
+    Content(String),
     /// The server refused a walk. `Here` with the true position follows.
     Refused(String),
     /// The server could not be reached with a walk.
@@ -149,8 +151,11 @@ pub fn spawn(
                     asked = Some(Instant::now());
                     // An older server does not know the question, and has all on.
                     if let Ok(answer) = features.get_features(GetFeaturesRequest {}).await {
-                        let off = answer.into_inner().off().collect();
+                        let answer = answer.into_inner();
+                        let off = answer.off().collect();
                         let _ = updates.send(WorldUpdate::Off(off));
+                        let version = answer.content_version;
+                        let _ = updates.send(WorldUpdate::Content(version));
                     }
                 }
             }

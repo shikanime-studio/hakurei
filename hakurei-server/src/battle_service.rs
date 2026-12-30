@@ -273,6 +273,8 @@ fn wire_world(state: &BattleState) -> World {
         winner: world.winner,
         progress: None,
         waiting: state.waiting,
+        sparring: state.sparring.is_some(),
+        called_off: state.called_off,
         time_left_ms: state.time_left().map(|left| left.as_millis() as u32),
         // #208: lets a client detect that it was built for another server.
         server_version: env!("CARGO_PKG_VERSION").to_string(),

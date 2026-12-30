@@ -20,7 +20,11 @@ use hakurei_client::world::{
     MoveRequest, SubscribeRequest, World, battle_service_client::BattleServiceClient,
     lobby_service_client::LobbyServiceClient,
 };
+use hakurei_core::world::character::is_player_faction;
+use hakurei_core::world::{FACTION_HAKUREI, FACTION_MOUNTAIN};
 use tokio::sync::mpsc;
+
+use crate::char_select::character_name;
 
 /// #401 (UI half): the declared-deck join request. The net task performs the
 /// `SelectCharacter` handshake before subscribing, which starts a private
@@ -34,6 +38,8 @@ pub struct JoinRequest {
     pub spell_points: std::collections::HashMap<u32, u32>,
     /// The battle of a friend to join, instead of starting one.
     pub friend: Option<u64>,
+    /// The number of a player to ask for a duel, instead of fighting here.
+    pub spar_with: Option<u64>,
     /// The id of an item to use up for this duel, or empty.
     pub item: String,
 }
@@ -110,12 +116,51 @@ pub struct ProjectionWorld {
     pub glyphs: Vec<Glyph>,
     /// The battle waits for the group, and nobody can act yet.
     pub waiting: bool,
+    /// Two players fight each other for nothing.
+    pub sparring: bool,
+    /// It ended before it began.
+    pub called_off: bool,
     /// When the wait or the turn ends by itself.
     pub ends_at: Option<std::time::Instant>,
     /// #229: account progression for the authenticated subject.
     pub progression: Option<ProgressionInfo>,
     /// #208: server build version from the snapshot (negotiation check).
     pub server_version: String,
+}
+
+impl ProjectionWorld {
+    /// The board as the player with this number sees it. The screen draws the
+    /// player's own side as Hakurei's, so whoever was asked to spar, and stands on
+    /// the other one, sees the sides exchanged.
+    pub fn seen_by(mut self, me: Option<u64>) -> Self {
+        let mut units = self.entities.iter();
+        let own = units.find(|e| me.is_some() && e.player.as_ref().map(|p| p.number) == me);
+        if !self.sparring || own.is_none_or(|e| is_player_faction(e.faction)) {
+            return self;
+        }
+        let other = |side: u32| match is_player_faction(side) {
+            true => FACTION_MOUNTAIN,
+            false => FACTION_HAKUREI,
+        };
+        for unit in &mut self.entities {
+            unit.faction = other(unit.faction);
+        }
+        for glyph in &mut self.glyphs {
+            glyph.owner = other(glyph.owner);
+        }
+        self.winner = self.winner.map(other);
+        self
+    }
+
+    /// What to call a unit: its character, or its player when two players spar,
+    /// who may both play the same one.
+    pub fn name_of(&self, unit: &EntityState) -> String {
+        let player = unit.player.as_ref().filter(|_| self.sparring);
+        player.map_or_else(
+            || character_name(unit.class).to_string(),
+            |player| player.name.clone(),
+        )
+    }
 }
 
 /// Plays battles on a thread of its own for as long as the app runs. Every
@@ -170,19 +215,19 @@ pub(crate) type TokenSlot = Arc<std::sync::RwLock<Option<String>>>;
 /// Rotate the shared token slot when the session is within `skew` of expiry
 /// (issue #28). Returns the new session when rotated. Dev mode is a no-op.
 pub(crate) async fn refresh_if_due(
-    auth_cfg: Option<&crate::auth::AuthConfig>,
-    session: Option<&crate::auth::Session>,
+    auth_cfg: Option<&hakurei_login::AuthConfig>,
+    session: Option<&hakurei_login::Session>,
     slot: &TokenSlot,
-) -> Option<crate::auth::Session> {
+) -> Option<hakurei_login::Session> {
     let (cfg, sess) = match (auth_cfg, session) {
         (Some(cfg), Some(sess))
-            if crate::auth::needs_refresh(sess, std::time::Duration::from_secs(60)) =>
+            if hakurei_login::needs_refresh(sess, std::time::Duration::from_secs(60)) =>
         {
             (cfg, sess)
         }
         _ => return None,
     };
-    match crate::auth::refresh(cfg, sess).await {
+    match hakurei_login::refresh(cfg, sess).await {
         Ok(new) => {
             if let Ok(mut guard) = slot.write() {
                 *guard = Some(new.id_token.clone());
@@ -259,6 +304,7 @@ async fn net_main(
                 battle_id: join.friend,
                 with_group: true,
                 item: join.item.clone(),
+                spar_with: join.spar_with,
             };
             match lobby.select_character(request).await {
                 Ok(resp) => {
@@ -418,6 +464,8 @@ fn handle_snapshot(world: World, update_tx: &mpsc::UnboundedSender<ProjectionUpd
         declared: world.declared,
         glyphs: world.glyphs,
         waiting: world.waiting,
+        sparring: world.sparring,
+        called_off: world.called_off,
         ends_at: world
             .time_left_ms
             .map(|left| std::time::Instant::now() + std::time::Duration::from_millis(left.into())),

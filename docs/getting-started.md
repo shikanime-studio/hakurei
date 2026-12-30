@@ -42,6 +42,8 @@ DATABASE_URL=postgres://user:pass@localhost:5432/hakurei \
 - `FLAGD_OFFLINE_FLAG_SOURCE_PATH` — a file of feature flags, such as
   `manifests/base/flags.json`. The server follows changes to it
   ([feature-flags.md](feature-flags.md)). Omit it to have every feature on.
+- `HAKUREI_PACKS` — a folder with [content packs](content-packs.md) (default: the
+  one in this repository). The client reads it too.
 
 **Run several servers together (ADR-0011):**
 
@@ -98,7 +100,32 @@ On Ubuntu the packages are `xvfb openbox imagemagick mesa-vulkan-drivers`, plus
 `libxkbcommon-x11-dev libx11-xcb-dev libfontconfig-dev protobuf-compiler` to
 build.
 
-### 3. Core (`hakurei-core`)
+### 3. Launcher and download server
+
+Players get the client this way (ADR-0018). To try it, lay out a release and
+serve it without a sign-in:
+
+```sh
+cargo build --release -p hakurei-app -p hakurei-launcher \
+  --features hakurei-launcher/window
+mkdir -p release/linux-x86_64
+cp target/release/hakurei-app release/linux-x86_64/game
+cp target/release/hakurei release/linux-x86_64/launcher
+cp hakurei-launcher/installer/install.sh release/linux-x86_64/installer
+cp -r hakurei-app/assets/content release/content
+cp -r packs release/content/packs
+echo dev >release/version
+cargo run -p hakurei-downloads -- --release release
+
+curl -fsSL http://127.0.0.1:8080/install.sh |
+  HAKUREI_SITE=http://127.0.0.1:8080 sh
+```
+
+- `SSO_ISSUER_URL`, `SSO_CLIENT_ID` and `SSO_SCOPES` make the server ask for a
+  sign-in. They are the same as for the game server.
+- `HAKUREI_SERVER` is the game server that the launcher tells the client.
+
+### 4. Core (`hakurei-core`)
 
 Pure deterministic simulation library — no binary. Tested in-process:
 
