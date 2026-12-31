@@ -28,7 +28,9 @@ pub struct MarketWindow {
     market: Option<MarketView>,
     /// Item id to how many the player has.
     bag: BTreeMap<String, u32>,
-    here: bool,
+    zone: Option<&'static str>,
+    /// The regions with a festival, which has a market too.
+    festivals: Vec<&'static str>,
     /// The item whose lots the player looks at, and which they would sell.
     item: &'static Item,
     /// The lot whose "Buy" was pressed once. The list can move under a click, so
@@ -98,7 +100,8 @@ impl MarketWindow {
         Self {
             market: None,
             bag: BTreeMap::new(),
-            here: false,
+            zone: None,
+            festivals: Vec::new(),
             item: goods().next().expect("there are goods"),
             sure: None,
             count,
@@ -122,8 +125,18 @@ impl MarketWindow {
     }
 
     pub fn set_zone(&mut self, zone: Option<&'static str>, cx: &mut Context<Self>) {
-        self.here = zone == Some(MARKET_ZONE);
+        self.zone = zone;
         cx.notify();
+    }
+
+    pub fn set_festivals(&mut self, zones: Vec<&'static str>, cx: &mut Context<Self>) {
+        self.festivals = zones;
+        cx.notify();
+    }
+
+    fn here(&self) -> bool {
+        self.zone
+            .is_some_and(|zone| zone == MARKET_ZONE || self.festivals.contains(&zone))
     }
 
     /// Whether some of the player's things wait on the market.
@@ -161,7 +174,7 @@ impl MarketWindow {
 
     /// Whether the player can sell and buy.
     fn trades(&self) -> bool {
-        self.here && self.market_on
+        self.here() && self.market_on
     }
 
     /// The lots of one item, the cheapest first.
@@ -372,13 +385,17 @@ impl Render for MarketWindow {
                         .children(own),
                 )
         });
-        let place = find_zone(MARKET_ZONE).map_or("", |zone| zone.name);
-        let how = match (self.market_on, self.here) {
+        let places = std::iter::once(&MARKET_ZONE).chain(&self.festivals);
+        let places: Vec<_> = places
+            .filter_map(|zone| Some(find_zone(zone)?.name))
+            .collect();
+        let places = places.join(" or ");
+        let how = match (self.market_on, self.here()) {
             (false, _) => {
                 "The market is closed for now. You can still take back what you sell.".to_string()
             }
             (true, false) => {
-                format!("You can look from anywhere. To buy or sell something, go to the {place}.")
+                format!("You can look from anywhere. To buy or sell something, go here: {places}.")
             }
             (true, true) => {
                 format!("A lot is bought as a whole, and waits {MARKET_DAYS} days for a buyer.")

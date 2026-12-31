@@ -131,6 +131,8 @@ erDiagram
     account ||--o{ inventory : "subject"
     account ||--o{ lot : "number"
     account ||--o{ donation : "number"
+    account ||--o| support : "number"
+    account ||--o{ faith : "number"
     account {
         text subject PK
         bigint number UK "what others see"
@@ -279,6 +281,18 @@ erDiagram
         bigint player PK
         bigint offerings
     }
+    support {
+        bigint player PK
+        text side "nothing after leaving one"
+        bigint week "of the last choice"
+    }
+    faith {
+        bigint week PK
+        text zone PK
+        text side PK
+        bigint player PK
+        bigint earned
+    }
     lot {
         bigint id PK
         bigint seller FK
@@ -320,4 +334,7 @@ erDiagram
 - `first_win`, `duel_count` and `donation` are what the newspaper prints. Weeks are
   counted from its first issue. A battle that ends changes `duel_count` last,
   because all battles of a kind share its row.
+- `faith` has a row for each player, not one for each side, so that battles that end
+  together do not wait for each other. Who leads a region is not stored: it is the
+  side with the larger sum of the week before.
 - No RPC reads or writes `recipe`.

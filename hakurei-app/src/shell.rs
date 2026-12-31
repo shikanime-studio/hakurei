@@ -9,6 +9,7 @@ use crate::battle_view::BattleScreen;
 use crate::char_select::CharSelect;
 use crate::chat::Chat;
 use crate::config::AppConfig;
+use crate::contests::{ContestWindow, leaders};
 use crate::deck::{DeckChoice, DeckScreen};
 use crate::friends::FriendsWindow;
 use crate::group::{GroupPanel, Joining};
@@ -85,6 +86,12 @@ fn switched(before: &[Feature], after: &[Feature]) -> Vec<String> {
     off.into_iter().chain(on).collect()
 }
 
+/// Whether a key does what the place of the player is for. It must not start a
+/// duel or give offerings behind an open window.
+fn acts(key: &str, window: Option<Window>) -> bool {
+    key == "f" && window.is_none()
+}
+
 /// Who else is in the duel that the player declares a deck for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Company {
@@ -118,7 +125,10 @@ pub struct Shell {
     pub bag_view: gpui::Entity<BagWindow>,
     pub market_view: gpui::Entity<MarketWindow>,
     pub newspaper_view: gpui::Entity<NewspaperWindow>,
+    pub contest_view: gpui::Entity<ContestWindow>,
     pub report_view: gpui::Entity<ReportWindow>,
+    /// Who leads which contested region this week.
+    pub leaders: Vec<(&'static str, &'static hakurei_content::Side)>,
     /// What the server has switched off for this player.
     pub off: Vec<Feature>,
     /// The server has other content packs than this program.
@@ -212,11 +222,23 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let held = event.keystroke.modifiers;
+        let button = self.contest_view.read(cx).is_focused(window);
         // Whoever types into a field has the focus instead.
-        if !self.focus.is_focused(window) || held.control || held.alt || held.platform {
+        if !(self.focus.is_focused(window) || button) || held.control || held.alt || held.platform {
             return;
         }
         let key = digit(&event.keystroke.key);
+        if button && matches!(key, "space" | "enter") {
+            return;
+        }
+        if key == "tab" && self.window == Some(Window::Contests) {
+            match held.shift {
+                true => window.focus_prev(),
+                false => window.focus_next(),
+            }
+            cx.stop_propagation();
+            return;
+        }
         if self.story_view.read(cx).speaking() {
             if matches!(key, "space" | "enter") {
                 self.story_view.update(cx, |story, cx| story.go_on(cx));
@@ -244,7 +266,7 @@ impl Shell {
             Screen::World if self.window == Some(Window::Cards) => {
                 self.deck_view.update(cx, |d, cx| d.key(key, cx))
             }
-            Screen::World if key == "f" => {
+            Screen::World if acts(key, self.window) => {
                 self.zone_view.update(cx, |z, cx| z.act(cx));
                 true
             }
@@ -266,6 +288,7 @@ impl Shell {
         }
         let window = match key {
             "n" => Some(Window::Newspaper),
+            "v" => Some(Window::Contests),
             _ => BAR.iter().find(|e| e.key == key).map(|e| e.window),
         };
         if let Some(window) = window.filter(|window| self.can_open(*window, cx)) {
@@ -308,6 +331,7 @@ impl Shell {
         self.deck_view.update(cx, |d, _| d.set_helps(helps));
         let market = self.has(Feature::Market);
         self.market_view.update(cx, |m, _| m.market_on = market);
+        self.decorate(cx);
         if self.window.is_some_and(|window| !self.offers(window, cx)) {
             self.close_window(cx);
         }
@@ -315,6 +339,17 @@ impl Shell {
             for text in news {
                 chat.note(text, cx);
             }
+        });
+    }
+
+    /// Show who leads the contested regions, and open the markets of their
+    /// festivals.
+    fn decorate(&mut self, cx: &mut Context<Self>) {
+        let on = self.has(Feature::FactionContests);
+        let leaders = if on { self.leaders.clone() } else { Vec::new() };
+        crate::zone_art::set_leaders(leaders.clone());
+        self.market_view.update(cx, |market, cx| {
+            market.set_festivals(leaders.into_iter().map(|(zone, _)| zone).collect(), cx);
         });
     }
 
@@ -356,6 +391,9 @@ impl Shell {
                 let gained = sheet.xp.saturating_sub(self.xp);
                 if gained > 0 {
                     let _ = self.social_tx.send(SocialCommand::ReadBag);
+                    if self.has(Feature::FactionContests) {
+                        let _ = self.social_tx.send(SocialCommand::ReadContests);
+                    }
                 }
                 if self.screen == Screen::Battle && gained > 0 {
                     let level = (sheet.level > self.level).then_some(sheet.level);
@@ -465,6 +503,14 @@ impl Shell {
         if matches!(update, SocialUpdate::Bag(_)) {
             let helps = self.bag_view.read(cx).helps();
             self.deck_view.update(cx, |deck, _| deck.set_helps(helps));
+        }
+        self.contest_view.update(cx, |contests, cx| {
+            cx.notify();
+            contests.apply(&update);
+        });
+        if let SocialUpdate::Contests(contests) = &update {
+            self.leaders = leaders(contests).collect();
+            self.decorate(cx);
         }
         self.newspaper_view.update(cx, |paper, cx| {
             cx.notify();
@@ -678,7 +724,11 @@ impl Render for Shell {
     fn render(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::art::set_scale(window.scale_factor());
         window.set_rem_size(gpui::px(self.config.text_size.rem()));
-        if window.focused(cx).is_none() {
+        let contests = self.contest_view.read(cx);
+        // The button is gone, with its window or because it was pressed.
+        let gone = contests.is_focused(window)
+            && !(self.window == Some(Window::Contests) && contests.is_ready(window));
+        if gone || window.focused(cx).is_none() {
             window.focus(&self.focus);
         }
         let fighting = self.screen == Screen::Battle;
@@ -845,5 +895,14 @@ mod tests {
                 "Back again: shared duels."
             ]
         );
+    }
+
+    #[test]
+    fn nothing_happens_behind_an_open_window() {
+        assert!(acts("f", None));
+        assert!(!acts("v", None));
+        for window in [Window::Contests, Window::Map, Window::Bag] {
+            assert!(!acts("f", Some(window)), "{window:?}");
+        }
     }
 }

@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use hakurei_gameserver::flags::Flags;
 use hakurei_gameserver::serve::Gate;
+use hakurei_gameserver::status::NODE_URL;
 use hakurei_gameserver::transport::{
     DEFAULT_MAX_CONCURRENT, DEFAULT_RATE_PER_SEC, MESSAGE_SIZE_BOUNDS, TransportGuard,
 };
@@ -22,6 +23,8 @@ use crate::bags::BagStore;
 use crate::battle_service::BattleServiceImpl;
 use crate::battles::{BattleRules, Battles};
 use crate::cluster::Cluster;
+use crate::contest_service::ContestServiceImpl;
+use crate::contests::ContestStore;
 use crate::features::{FeatureServiceImpl, Features};
 use crate::friends::FriendStore;
 use crate::groups::GroupStore;
@@ -39,6 +42,7 @@ use crate::story::{StoryServiceImpl, StoryStore};
 use crate::trade_service::TradeServiceImpl;
 use crate::trades::TradeStore;
 use crate::world::battle_service_server::BattleServiceServer;
+use crate::world::contest_service_server::ContestServiceServer;
 use crate::world::feature_service_server::FeatureServiceServer;
 use crate::world::lobby_service_server::LobbyServiceServer;
 use crate::world::news_service_server::NewsServiceServer;
@@ -49,6 +53,13 @@ use crate::world::trade_service_server::TradeServiceServer;
 
 /// Pause before the server plays a turn, unless `HAKUREI_AI_PACE_MS` is set.
 const DEFAULT_AI_PACE: Duration = Duration::from_millis(600);
+
+/// Where the other servers reach this one. The operator sets the SDK's name, and
+/// `HAKUREI_NODE_URL` still works for servers that run without it.
+pub fn node_url() -> Option<String> {
+    let set = [NODE_URL, "HAKUREI_NODE_URL"].map(|name| std::env::var(name).ok());
+    set.into_iter().flatten().next()
+}
 
 /// What the services share. Everything a player keeps is in the stores.
 #[derive(Clone)]
@@ -68,6 +79,7 @@ pub struct ServerState {
     pub trades: TradeStore,
     pub market: MarketStore,
     pub news: NewsStore,
+    pub contests: ContestStore,
     pub post: Post,
     pub patience: Patience,
     pub practice_scenario: Option<String>,
@@ -88,13 +100,13 @@ impl ServerState {
         Scripts::new(packs)?;
         tracing::info!(version = packs.version(), "content packs are ready");
         let pool = crate::db::connect().await?;
-        let cluster = match (std::env::var("HAKUREI_NODE_URL"), &pool) {
-            (Ok(url), Some(pool)) => Cluster::new(pool, &url)?,
-            (Ok(_), None) => {
-                tracing::warn!("HAKUREI_NODE_URL has no effect without DATABASE_URL");
+        let cluster = match (node_url(), &pool) {
+            (Some(url), Some(pool)) => Cluster::new(pool, &url)?,
+            (Some(_), None) => {
+                tracing::warn!("{NODE_URL} has no effect without DATABASE_URL");
                 Cluster::alone()
             }
-            (Err(_), _) => Cluster::alone(),
+            (None, _) => Cluster::alone(),
         };
         let features = Features::new(Flags::from_env().await?);
         let mut state = Self::with_features(pool, ai_pace, cluster, features);
@@ -144,6 +156,7 @@ impl ServerState {
             trades: TradeStore::new(pool.clone()),
             market: MarketStore::new(pool.clone()),
             news: NewsStore::new(pool.clone()),
+            contests: ContestStore::new(pool.clone()),
             post: Post::new(pool, "social"),
             patience: Patience::default(),
             practice_scenario: None,
@@ -220,6 +233,7 @@ impl ServerState {
             bags: self.bags.clone(),
             market: self.market.clone(),
             trades: self.trades.clone(),
+            contests: self.contests.clone(),
         }
     }
 
@@ -235,6 +249,14 @@ impl ServerState {
         NewsServiceImpl {
             social: self.social_service(),
             news: self.news.clone(),
+            contests: self.contests.clone(),
+        }
+    }
+
+    pub fn contest_service(&self) -> ContestServiceImpl {
+        ContestServiceImpl {
+            social: self.social_service(),
+            contests: self.contests.clone(),
         }
     }
 
@@ -256,6 +278,7 @@ pub struct Services {
     pub story: Guarded<StoryServiceServer<StoryServiceImpl>>,
     pub trade: Guarded<TradeServiceServer<TradeServiceImpl>>,
     pub news: Guarded<NewsServiceServer<NewsServiceImpl>>,
+    pub contest: Guarded<ContestServiceServer<ContestServiceImpl>>,
     pub feature: Guarded<FeatureServiceServer<FeatureServiceImpl>>,
 }
 
@@ -316,6 +339,12 @@ pub async fn services(state: &ServerState) -> Result<Services, String> {
                 .max_encoding_message_size(encode),
             gate.clone(),
         ),
+        contest: InterceptedService::new(
+            ContestServiceServer::new(state.contest_service())
+                .max_decoding_message_size(decode)
+                .max_encoding_message_size(encode),
+            gate.clone(),
+        ),
         news: InterceptedService::new(
             NewsServiceServer::new(state.news_service())
                 .max_decoding_message_size(decode)
@@ -347,6 +376,7 @@ pub async fn serve(
         .add_service(services.story)
         .add_service(services.trade)
         .add_service(services.news)
+        .add_service(services.contest)
         .add_service(services.feature);
     hakurei_gameserver::serve::serve(&state.cluster, routes, server, listener, stop).await
 }

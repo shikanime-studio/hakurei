@@ -67,6 +67,7 @@ battle ends, **Fight again** starts another one.
 | `hakurei-content`  | Scenarios, zones, campaign and tier scaling data     |
 | `hakurei-proto`    | The gRPC schema and the types generated from it      |
 | `hakurei-gameserver` | Game server SDK: saved rooms on any number of nodes |
+| `hakurei-gameserver-operator` | Kubernetes operator that runs clusters of SDK servers |
 | `hakurei-server`   | Hakurei's gRPC services and battles, on the SDK      |
 | `hakurei-client`   | Headless gRPC client shared by the app and the agent |
 | `hakurei-app`      | gpui desktop client                                  |

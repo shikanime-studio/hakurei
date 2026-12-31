@@ -19,6 +19,8 @@ pub mod battle;
 pub mod battle_service;
 pub mod battles;
 pub mod bootstrap;
+pub mod contest_service;
+pub mod contests;
 pub mod db;
 pub mod economy;
 pub mod features;

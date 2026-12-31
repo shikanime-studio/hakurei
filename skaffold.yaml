@@ -14,6 +14,11 @@ build:
         buildCommand: wharf skaffold build --flake
           .#hakurei-downloads-oci-image --option accept-flake-config=true
       image: ghcr.io/shikanime-studio/hakurei/hakurei-downloads-server
+    - custom:
+        buildCommand: wharf skaffold build --flake
+          .#hakurei-gameserver-operator-oci-image --option
+          accept-flake-config=true
+      image: ghcr.io/shikanime-studio/hakurei/hakurei-gameserver-operator
   tagPolicy:
     customTemplate:
       template: latest

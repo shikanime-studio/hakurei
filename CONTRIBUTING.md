@@ -36,6 +36,9 @@ Commits are enforced by the pre-commit hook (`gitlint`):
 - `cargo test --workspace` green.
 - `cargo test -p hakurei-server -- --include-ignored` green, with `DATABASE_URL`
   set to a Postgres database.
+- `cargo test -p hakurei-gameserver-operator -- --include-ignored` green, with a
+  throwaway Kubernetes cluster as the current `kubectl` context, such as one from
+  `kind create cluster`.
 - `nix flake check --impure` clean before submitting (`--impure` is required —
   devenv needs it to detect the project directory).
 - Keep backward compatibility with consumer flakes.

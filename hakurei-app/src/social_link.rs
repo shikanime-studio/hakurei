@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 use std::time::Duration;
 
+use hakurei_client::world::contest_service_client::ContestServiceClient;
 use hakurei_client::world::lobby_service_client::LobbyServiceClient;
 use hakurei_client::world::news_service_client::NewsServiceClient;
 use hakurei_client::world::social_service_client::SocialServiceClient;
@@ -11,14 +12,14 @@ use hakurei_client::world::trade_service_client::TradeServiceClient;
 use hakurei_client::world::{
     AcceptFriendRequest, AgreeTradeRequest, AnswerGuildRequest, AnswerInvitationRequest,
     AnswerTradeRequest, AskFriendRequest, AskTradeRequest, Bag, BlockPlayerRequest, BuyLotRequest,
-    CancelTradeRequest, CraftRequest, DeclineSparRequest, DonateRequest, FoundGuildRequest,
-    Friends, GetBagRequest, GetFriendsRequest, GetGroupRequest, GetGuildRequest, GetMarketRequest,
-    GetNewspaperRequest, GetProfileRequest, GetTradeRequest, Group, GuildRank, GuildView,
-    InviteRequest, InviteToGuildRequest, LeaveGroupRequest, LeaveGuildRequest, ListenRequest,
-    MarketView, Newspaper, OfferTradeRequest, Player, RemoveFriendRequest, RemoveFromGuildRequest,
-    RenameRequest, ReportPlayerRequest, SayRequest, SellLotRequest, SetGuildRankRequest,
-    SocialEvent, Stack, TakeLotBackRequest, TradeView, UnblockPlayerRequest, say_request,
-    social_event::Event,
+    CancelTradeRequest, Contests, CraftRequest, DeclineSparRequest, DonateRequest,
+    FoundGuildRequest, Friends, GetBagRequest, GetContestsRequest, GetFriendsRequest,
+    GetGroupRequest, GetGuildRequest, GetMarketRequest, GetNewspaperRequest, GetProfileRequest,
+    GetTradeRequest, Group, GuildRank, GuildView, InviteRequest, InviteToGuildRequest,
+    LeaveGroupRequest, LeaveGuildRequest, ListenRequest, MarketView, Newspaper, OfferTradeRequest,
+    Player, RemoveFriendRequest, RemoveFromGuildRequest, RenameRequest, ReportPlayerRequest,
+    SayRequest, SellLotRequest, SetGuildRankRequest, SocialEvent, Stack, SupportRequest,
+    TakeLotBackRequest, TradeView, UnblockPlayerRequest, say_request, social_event::Event,
 };
 use tokio::sync::mpsc;
 use tokio::time::MissedTickBehavior;
@@ -33,6 +34,8 @@ const GROUP_EVERY: Duration = Duration::from_secs(3);
 /// How often to ask which friends and members of the guild are in the
 /// game.
 const FRIENDS_EVERY: Duration = Duration::from_secs(15);
+/// How often to ask who leads the contested regions. It changes once a week.
+const CONTESTS_EVERY: Duration = Duration::from_secs(300);
 
 #[derive(Clone)]
 pub enum SocialCommand {
@@ -70,6 +73,9 @@ pub enum SocialCommand {
     ReadNewspaper(u32),
     /// Offerings for the shrine.
     Donate(u32),
+    ReadContests,
+    /// A side, by id, or none with an empty text.
+    Support(String),
     /// Say no in this battle, which waits for the player.
     DeclineSpar(u64),
     /// With the price for all of them.
@@ -107,6 +113,8 @@ pub enum SocialUpdate {
     Bag(Bag),
     Market(MarketView),
     Newspaper(Newspaper),
+    /// The sides and their faith, whenever it may have changed.
+    Contests(Contests),
     /// The shrine has the offerings. With all that the player gave this week.
     Donated(u64),
     /// The market has taken what the player wants to sell.
@@ -158,6 +166,10 @@ pub fn spawn(
                 let interceptor = auth_interceptor(token.clone());
                 NewsServiceClient::with_interceptor(channel.borrow().clone(), interceptor)
             };
+            let referee = || {
+                let interceptor = auth_interceptor(token.clone());
+                ContestServiceClient::with_interceptor(channel.borrow().clone(), interceptor)
+            };
             let lobby = || {
                 let interceptor = auth_interceptor(token.clone());
                 LobbyServiceClient::with_interceptor(channel.borrow().clone(), interceptor)
@@ -203,6 +215,8 @@ pub fn spawn(
                             }
                             let mut greet = tokio::time::interval(FRIENDS_EVERY);
                             greet.set_missed_tick_behavior(MissedTickBehavior::Delay);
+                            let mut count = tokio::time::interval(CONTESTS_EVERY);
+                            count.set_missed_tick_behavior(MissedTickBehavior::Delay);
                             let mut look = tokio::time::interval(GROUP_EVERY);
                             look.set_missed_tick_behavior(MissedTickBehavior::Delay);
                             loop {
@@ -226,6 +240,14 @@ pub fn spawn(
                                     },
                                     _ = look.tick(), if watched || dealing => {
                                         (of_group, of_trade) = (watched, dealing);
+                                    }
+                                    _ = count.tick() => {
+                                        // Refused while there are no contests.
+                                        let request = GetContestsRequest {};
+                                        if let Ok(all) = referee().get_contests(request).await {
+                                            let all = all.into_inner();
+                                            let _ = updates.send(SocialUpdate::Contests(all));
+                                        }
                                     }
                                     _ = greet.tick(), if befriended || enlisted => {
                                         (of_friends, of_guild) = (befriended, enlisted);
@@ -400,6 +422,14 @@ pub fn spawn(
                             let request = GetNewspaperRequest { issue };
                             let paper = reporter().get_newspaper(request).await;
                             paper.map(|r| Some(SocialUpdate::Newspaper(r.into_inner())))
+                        }
+                        SocialCommand::ReadContests => {
+                            let all = referee().get_contests(GetContestsRequest {}).await;
+                            all.map(|r| Some(SocialUpdate::Contests(r.into_inner())))
+                        }
+                        SocialCommand::Support(side) => {
+                            let all = referee().support(SupportRequest { side }).await;
+                            all.map(|r| Some(SocialUpdate::Contests(r.into_inner())))
                         }
                         SocialCommand::Donate(offerings) => {
                             let given = reporter().donate(DonateRequest { offerings }).await;
