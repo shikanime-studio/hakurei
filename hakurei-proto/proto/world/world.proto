@@ -837,6 +837,8 @@ message Newspaper {
   // Who gave most to the shrine, the most generous first.
   repeated Donor donors = 6;
   uint64 offerings = 7; // from everybody
+  // Who earned the most faith where, for the regions with a contest.
+  repeated Contest contests = 8;
 }
 
 // Nobody had won this duel before.
@@ -862,6 +864,49 @@ message DonateRequest {
 
 message DonateResponse {
   uint64 this_week = 1; // what the caller has given
+}
+
+// ---------------------------------------------------------------------------
+// ContestService: two sides compete for the faith of the contested regions. The
+// side that earns more there in a week leads the region in the next one. Sides
+// and regions are named by their ids in hakurei-content. Without a database,
+// nobody has a side.
+// ---------------------------------------------------------------------------
+
+service ContestService {
+  rpc GetContests(GetContestsRequest) returns (Contests);
+  // Support a side, at most one a week, or none, which always works.
+  rpc Support(SupportRequest) returns (Contests);
+}
+
+message GetContestsRequest {}
+
+message SupportRequest {
+  string side = 1; // empty for none
+}
+
+message Contests {
+  repeated Contest contests = 1; // of this week, one for each region
+  string side = 2; // of the caller, empty for none
+  uint64 earned = 3; // by the caller, this week
+  bool chosen = 4; // the caller cannot choose a side again this week
+  uint64 seconds_left = 5; // of this week
+}
+
+message Contest {
+  string zone = 1;
+  // Every side, always in the same order.
+  repeated Standing standings = 2;
+  // Who leads the region, empty for none. In `Contests` it is the side that earned
+  // more in the week before this one, whatever the standings say. In a `Newspaper`
+  // it is the side that earned more in the week of that issue, which led from the
+  // next Monday on.
+  string leader = 3;
+}
+
+message Standing {
+  string side = 1;
+  uint64 faith = 2;
 }
 
 // ---------------------------------------------------------------------------
@@ -928,6 +973,8 @@ enum Feature {
   FEATURE_CONTENT_PACKS = 24;
   // Opponents who follow a script, in new duels.
   FEATURE_BOSS_SCRIPTS = 25;
+  // Supporting a side, earning it faith, and what the leading side brings.
+  FEATURE_FACTION_CONTESTS = 26;
 }
 
 message GetFeaturesRequest {}

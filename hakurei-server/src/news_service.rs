@@ -3,6 +3,8 @@
 use hakurei_content::DONATION_ZONE;
 use tonic::{Request, Response, Status};
 
+use crate::contest_service::results;
+use crate::contests::ContestStore;
 use crate::news::{NewsStore, this_week};
 use crate::social::{SocialServiceImpl, storage_failed};
 use crate::world::news_service_server::NewsService;
@@ -19,6 +21,7 @@ pub struct NewsServiceImpl {
     /// Who the players are, and where.
     pub social: SocialServiceImpl,
     pub news: NewsStore,
+    pub contests: ContestStore,
 }
 
 #[async_trait::async_trait]
@@ -40,6 +43,11 @@ impl NewsService for NewsServiceImpl {
             return Ok(Response::new(Newspaper::default()));
         }
         let news = self.news.read(issue).await.map_err(storage_failed)?;
+        let contests = match features.is_on(Feature::FactionContests, &subject).await {
+            true => results(&self.contests, issue).await,
+            false => Ok(Vec::new()),
+        };
+        let contests = contests.map_err(storage_failed)?;
         let blocked = self.social.blocks.blocked_by(player.number).await;
         let blocked = blocked.map_err(storage_failed)?;
         let named = news.first_wins.iter().flat_map(|(_, winners)| winners);
@@ -80,6 +88,7 @@ impl NewsService for NewsServiceImpl {
             duels: news.duels as u64,
             donors: donors.collect(),
             offerings: news.offerings as u64,
+            contests,
         }))
     }
 

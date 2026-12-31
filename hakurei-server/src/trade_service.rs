@@ -6,7 +6,9 @@ use hakurei_content::{ItemKind, LOT_COUNT_MAX, LOT_PRICE_MAX, MARKET_ZONE, find_
 use tonic::{Request, Response, Status};
 
 use crate::bags::{BagStore, Items};
+use crate::contests::ContestStore;
 use crate::market::{self, MarketError, MarketStore};
+use crate::news::this_week;
 use crate::social::{SocialServiceImpl, storage_failed};
 use crate::trades::{Refusal, TradeError, TradeStore};
 use crate::world::social_event::Event;
@@ -25,6 +27,8 @@ pub struct TradeServiceImpl {
     pub bags: BagStore,
     pub trades: TradeStore,
     pub market: MarketStore,
+    /// Whose festival has a market.
+    pub contests: ContestStore,
 }
 
 impl From<TradeError> for Status {
@@ -148,10 +152,22 @@ impl TradeServiceImpl {
     }
 
     /// Whether the player may sell and buy, here and now.
+    /// The market is in the village, and where a side holds its festival.
     async fn at_market(&self, subject: &str, player: i64) -> Result<(), Status> {
         let social = &self.social;
         social.features.require(Feature::Market, subject).await?;
         social.patience.spend(player, Instant::now())?;
+        let here = social.locations.load(subject).await;
+        let here = here.map_err(storage_failed)?.spot.zone.id;
+        let festival = self.contests.leader(this_week(), here).await;
+        if festival.map_err(storage_failed)?.is_some()
+            && social
+                .features
+                .is_on(Feature::FactionContests, subject)
+                .await
+        {
+            return Ok(());
+        }
         self.social
             .require_zone(subject, MARKET_ZONE, "the market is")
             .await

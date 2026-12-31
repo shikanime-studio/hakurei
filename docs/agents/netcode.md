@@ -213,6 +213,21 @@ Without a database, bags are empty and trades are `UNIMPLEMENTED`.
 Story duels have no RPC. `SelectCharacter` starts them, and winning the battle
 finishes their step ([story.md](../design/story.md)).
 
+## `ContestService`
+
+| RPC | Purpose |
+| --- | --- |
+| `GetContests` | Return this week's faith in each contested region, who leads it, and the caller's side |
+| `Support` | Support a side, or none with an empty id; returns the same |
+
+Weeks are those of the newspaper. A player chooses a side at most once a week,
+otherwise it is `FAILED_PRECONDITION`. Leaving one always works, and does not
+allow another choice before Monday. While the feature is off, the answer to it is
+empty. Every winner of an encounter in a contested
+region earns their side 2 faith there, or 3 while the other side leads it. The
+side with more faith in the week before leads. `SellLot` and `BuyLot` work in a
+region with a leader too.
+
 ## `NewsService`
 
 | RPC | Purpose |
