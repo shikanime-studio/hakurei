@@ -392,6 +392,11 @@ default. On Kubernetes, the
 For any server that others can reach, set `SSO_ISSUER_URL`, `SSO_CLIENT_ID` and
 `SSO_FAIL_CLOSED=1` together.
 
+Players sign in with their Shikanime Studio account: the issuer is
+`https://accounts.shikanime.studio/api/auth` and the client is `hakurei`. The
+server accepts ID tokens signed with EdDSA (Ed25519), as those are, or with
+RS256. It takes the algorithm from the key of the issuer, never from the token.
+
 ### Client and agent
 
 | Variable                                        | Used by | Default                                      |
