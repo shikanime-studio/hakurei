@@ -27,6 +27,8 @@ pub mod features;
 pub mod friends;
 pub mod groups;
 pub mod guilds;
+pub mod incident_service;
+pub mod incidents;
 pub mod lobby;
 pub mod locations;
 pub mod market;

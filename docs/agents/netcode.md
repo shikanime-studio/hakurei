@@ -228,6 +228,18 @@ region earns their side 2 faith there, or 3 while the other side leads it. The
 side with more faith in the week before leads. `SellLot` and `BuyLot` work in a
 region with a leader too.
 
+## `IncidentService`
+
+| RPC | Purpose |
+| --- | --- |
+| `GetIncident` | Return the incident of this week and how far everybody has come; empty in a quiet week |
+| `Feast` | Take the caller's share of the feast after it, once |
+
+Every third week has an incident, the first in week 2. It is over when players have
+won three quarters as many encounters as in the week before, and at least 30.
+`Feast` is `FAILED_PRECONDITION` before that, outside the region of the shrine, and
+for a player who won none of these duels or was there already.
+
 ## `NewsService`
 
 | RPC | Purpose |

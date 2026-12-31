@@ -17,7 +17,9 @@ use gpui::{
     Styled, div, px, rgb, rgba,
 };
 use hakurei_client::world::{Location, Occupant};
-use hakurei_content::{DONATION_BOX, Place, PlaceKind, SHRINE_CELL, Zone, land, zones};
+use hakurei_content::{
+    DONATION_BOX, FEAST_PLACE, Place, PlaceKind, SHRINE_CELL, Zone, land, zones,
+};
 use hakurei_core::world::grid::{Coord, chebyshev};
 use tokio::sync::mpsc;
 
@@ -256,6 +258,8 @@ pub struct ZoneMap {
     /// The donation box.
     social: mpsc::UnboundedSender<SocialCommand>,
     pub donations_on: bool,
+    /// Whether the feast after the incident waits for the player.
+    pub feast_on: bool,
 }
 
 impl ZoneMap {
@@ -287,6 +291,7 @@ impl ZoneMap {
             picked,
             social,
             donations_on: true,
+            feast_on: false,
         }
     }
 
@@ -679,6 +684,10 @@ impl ZoneMap {
         self.donations_on && place.id == DONATION_BOX
     }
 
+    fn has_feast(&self, place: &Place) -> bool {
+        self.feast_on && place.id == FEAST_PLACE
+    }
+
     /// Do what the place where the player stands is for: the story first.
     pub fn act(&mut self, cx: &mut Context<Self>) {
         let Some(place) = self.place() else { return };
@@ -690,6 +699,9 @@ impl ZoneMap {
             }
             (Some(StoryAction::Duel), _) | (None, PlaceKind::Encounter { .. }) => {
                 let _ = self.challenge.send(place);
+            }
+            (None, _) if self.has_feast(place) => {
+                let _ = self.social.send(SocialCommand::Feast);
             }
             (None, _) if self.takes_offerings(place) => {
                 let _ = self.social.send(SocialCommand::Donate(GIFT));
@@ -705,6 +717,7 @@ impl ZoneMap {
             (Some(StoryAction::Talk), _) => Some("Talk"),
             (Some(StoryAction::Duel), _) => Some("Duel"),
             (None, PlaceKind::Encounter { .. }) => Some("Challenge"),
+            (None, _) if self.has_feast(place) => Some("Join the feast"),
             (None, _) if self.takes_offerings(place) => Some("Give 10"),
             _ => None,
         };

@@ -14,6 +14,7 @@ use crate::deck::{DeckChoice, DeckScreen};
 use crate::friends::FriendsWindow;
 use crate::group::{GroupPanel, Joining};
 use crate::guild::GuildWindow;
+use crate::incident;
 use crate::market::MarketWindow;
 use crate::net::{Command, Join, JoinRequest, ProjectionUpdate};
 use crate::newspaper::NewspaperWindow;
@@ -32,7 +33,7 @@ use gpui::{
     Context, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
     Render, StatefulInteractiveElement, Styled,
 };
-use hakurei_client::world::Feature;
+use hakurei_client::world::{Feature, IncidentView};
 use hakurei_content::{Place, PlaceKind};
 
 /// The gpui-side screen state machine.
@@ -86,6 +87,17 @@ fn switched(before: &[Feature], after: &[Feature]) -> Vec<String> {
     off.into_iter().chain(on).collect()
 }
 
+/// What the player hears when an incident begins or is over.
+fn incident_news(before: &IncidentView, now: &IncidentView) -> Option<String> {
+    let known = incident::current(now)?;
+    let same = before.incident == now.incident;
+    match (same, incident::is_over(before), incident::is_over(now)) {
+        (true, false, true) => Some(format!("{} is over. {}", known.name, known.over)),
+        (false, _, false) => Some(format!("{}. {}", known.name, known.about)),
+        _ => None,
+    }
+}
+
 /// Whether a key does what the place of the player is for. It must not start a
 /// duel or give offerings behind an open window.
 fn acts(key: &str, window: Option<Window>) -> bool {
@@ -128,6 +140,8 @@ pub struct Shell {
     pub contest_view: gpui::Entity<ContestWindow>,
     pub report_view: gpui::Entity<ReportWindow>,
     /// Who leads which contested region this week.
+    /// What happens to all of Gensokyo this week.
+    pub incident: IncidentView,
     pub leaders: Vec<(&'static str, &'static hakurei_content::Side)>,
     /// What the server has switched off for this player.
     pub off: Vec<Feature>,
@@ -342,9 +356,18 @@ impl Shell {
         });
     }
 
-    /// Show who leads the contested regions, and open the markets of their
+    /// Show the sky of the incident and who leads the contested regions, and open the markets of their
     /// festivals.
     fn decorate(&mut self, cx: &mut Context<Self>) {
+        let happens = self.has(Feature::SharedIncidents);
+        let sky = incident::current(&self.incident);
+        let sky = sky.filter(|_| happens && !incident::is_over(&self.incident));
+        crate::diorama::set_sky(sky);
+        let feast = happens && incident::is_invited(&self.incident);
+        self.zone_view.update(cx, |zone, cx| {
+            zone.feast_on = feast;
+            cx.notify();
+        });
         let on = self.has(Feature::FactionContests);
         let leaders = if on { self.leaders.clone() } else { Vec::new() };
         crate::zone_art::set_leaders(leaders.clone());
@@ -393,6 +416,9 @@ impl Shell {
                     let _ = self.social_tx.send(SocialCommand::ReadBag);
                     if self.has(Feature::FactionContests) {
                         let _ = self.social_tx.send(SocialCommand::ReadContests);
+                    }
+                    if self.has(Feature::SharedIncidents) {
+                        let _ = self.social_tx.send(SocialCommand::ReadIncident);
                     }
                 }
                 if self.screen == Screen::Battle && gained > 0 {
@@ -510,6 +536,11 @@ impl Shell {
         });
         if let SocialUpdate::Contests(contests) = &update {
             self.leaders = leaders(contests).collect();
+            self.decorate(cx);
+        }
+        if let SocialUpdate::Incident(view) | SocialUpdate::Feasted(view) = &update {
+            let was = std::mem::replace(&mut self.incident, view.clone());
+            news.extend(incident_news(&was, view));
             self.decorate(cx);
         }
         self.newspaper_view.update(cx, |paper, cx| {
@@ -785,7 +816,12 @@ impl Render for Shell {
                             .flex_col()
                             .gap_2()
                             .child(map)
-                            .children(goal_panel(self.story_view.read(cx))),
+                            .children(goal_panel(self.story_view.read(cx)))
+                            .children(
+                                self.has(Feature::SharedIncidents)
+                                    .then(|| incident::panel(&self.incident))
+                                    .flatten(),
+                            ),
                     )
                     .child(
                         gpui::div()
@@ -895,6 +931,24 @@ mod tests {
                 "Back again: shared duels."
             ]
         );
+    }
+
+    #[test]
+    fn an_incident_is_told_when_it_begins_and_ends() {
+        let at = |won| IncidentView {
+            incident: "scarlet_mist".into(),
+            won,
+            goal: 30,
+            ..Default::default()
+        };
+        let quiet = IncidentView::default();
+        assert!(incident_news(&quiet, &at(3)).is_some());
+        assert_eq!(incident_news(&at(3), &at(4)), None);
+        let over = incident_news(&at(29), &at(30)).unwrap();
+        assert!(over.starts_with("The scarlet mist is over."), "{over}");
+        assert_eq!(incident_news(&at(30), &at(31)), None);
+        assert_eq!(incident_news(&quiet, &at(30)), None, "old news");
+        assert_eq!(incident_news(&at(30), &quiet), None);
     }
 
     #[test]

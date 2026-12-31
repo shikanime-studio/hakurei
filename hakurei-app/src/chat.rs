@@ -12,6 +12,7 @@ use gpui::{
 use hakurei_client::world::say_request::To;
 use hakurei_client::world::social_event::Event;
 use hakurei_client::world::{ChatMessage, Nearby, Player, ToGroup, ToGuild};
+use hakurei_content::FEAST_OFFERINGS;
 use tokio::sync::mpsc;
 
 use crate::player_menu::Picked;
@@ -261,6 +262,11 @@ impl Chat {
             | SocialUpdate::Listed
             | SocialUpdate::Newspaper(_)
             | SocialUpdate::Contests(_) => {}
+            SocialUpdate::Incident(_) => {}
+            SocialUpdate::Feasted(_) => self.add(Entry::note(format!(
+                "You eat, you drink, and in the end everybody shares what is left: \
+                 {FEAST_OFFERINGS} offerings for you."
+            ))),
             SocialUpdate::Donated(this_week) => self.add(Entry::note(format!(
                 "The coins fall into the box, and Reimu looks up from her tea. You have given \
                  {this_week} this week."
