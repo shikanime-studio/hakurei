@@ -87,9 +87,9 @@ because both sides must have the same version. The hash above now covers that.
   server still has to be deployed, together with the downloads.
 - The compiler no longer checks the content of a pack. The tests of
   `hakurei-content` read every pack in `packs/`, so CI does.
-- Not in the format yet: whole new zones, items, playable characters and new
-  sides. Each needs its own look at what the
-  client draws and what the database keeps.
+- Not in the format yet: whole new zones, items, playable characters and sides
+  that the game does not know. A duel can only name one of the existing sides.
+  Each needs its own look at what the client draws and what the database keeps.
 - Class numbers and the ids of story steps are saved. They can never be given to
   something else, not even after a pack is gone.
 - If a pack is taken out, its duels that still run go on without their scripts, and
