@@ -4,7 +4,8 @@
 //! festival has a market. Leading never makes anybody stronger.
 
 use hakurei_content::{FAITH_PER_WIN, FAITH_PER_WIN_BEHIND, SIDES, Side, contested};
-use sqlx::{PgConnection, PgPool};
+use hakurei_gameserver::pg::Pool;
+use sqlx::PgConnection;
 
 /// How much faith each of [`SIDES`] has earned in a region.
 pub type Standings = [i64; SIDES.len()];
@@ -18,7 +19,7 @@ pub struct Support {
 
 #[derive(Clone, Default)]
 pub struct ContestStore {
-    pool: Option<PgPool>,
+    pool: Option<Pool>,
 }
 
 /// Who has more than everybody else. Nobody leads after a tie.
@@ -44,7 +45,7 @@ async fn standings(db: &mut PgConnection, week: i64, zone: &str) -> Result<Stand
 }
 
 impl ContestStore {
-    pub fn new(pool: Option<PgPool>) -> Self {
+    pub fn new(pool: Option<Pool>) -> Self {
         Self { pool }
     }
 

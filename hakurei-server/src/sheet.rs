@@ -5,8 +5,9 @@
 //! Postgres, or in memory when the server runs without a database.
 
 use hakurei_core::progression::{self, BattleOutcome};
+use hakurei_gameserver::pg::Pool;
+use sqlx::PgConnection;
 use sqlx::types::Json;
-use sqlx::{PgConnection, PgPool};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -85,7 +86,7 @@ impl CharacterSheet {
 #[derive(Clone, Default)]
 pub struct SheetStore {
     mem: Arc<Mutex<HashMap<String, CharacterSheet>>>,
-    pool: Option<PgPool>,
+    pool: Option<Pool>,
 }
 
 type SheetRow = (
@@ -97,7 +98,7 @@ type SheetRow = (
 );
 
 impl SheetStore {
-    pub fn new(pool: Option<PgPool>) -> Self {
+    pub fn new(pool: Option<Pool>) -> Self {
         Self {
             mem: Arc::default(),
             pool,

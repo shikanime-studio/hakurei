@@ -11,13 +11,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use sqlx::PgPool;
 use tokio::sync::watch;
 use tonic::transport::{Channel, Endpoint};
 use tonic::{Code, Request, Response, Status};
 
 use crate::duty::Duty;
-use crate::pg::pool_options;
+use crate::pg::Pool;
 use crate::status::Status as ServerStatus;
 
 /// How often a server renews its row and reads the others.
@@ -48,7 +47,7 @@ type Count = Box<dyn Fn() -> usize + Send>;
 struct Node {
     url: String,
     /// One connection of its own, so that busy rooms cannot delay a beat.
-    db: PgPool,
+    db: Pool,
     live: watch::Sender<Live>,
     leaving: AtomicBool,
     peers: Mutex<HashMap<String, Channel>>,
@@ -74,7 +73,7 @@ impl Cluster {
     }
 
     /// A server that others reach at `url`. It owns nothing until it joins.
-    pub fn new(pool: &PgPool, url: &str) -> Result<Self, String> {
+    pub fn new(pool: &Pool, url: &str) -> Result<Self, String> {
         // Forwarded requests carry bearer tokens, so say what is missing
         // instead of failing at the first forward.
         if !url.starts_with("http://") {
@@ -83,9 +82,7 @@ impl Cluster {
             ));
         }
         Endpoint::from_shared(url.to_string()).map_err(|e| format!("node URL {url:?}: {e}"))?;
-        let db = pool_options()
-            .max_connections(1)
-            .connect_lazy_with((*pool.connect_options()).clone());
+        let db = Pool::new((*pool.connect_options()).clone(), 1);
         let live = Live {
             urls: Vec::new(),
             until: Instant::now(),

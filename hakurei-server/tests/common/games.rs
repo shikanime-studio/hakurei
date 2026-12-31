@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use hakurei_agent::policy::DecidePolicy as _;
 use hakurei_agent::view::WorldView;
 use hakurei_agent::{BattleClient, ScriptedPolicy};
-use sqlx::PgPool;
+use hakurei_gameserver::pg::Pool;
 use tokio::task::JoinSet;
 
 use super::process::Process;
@@ -14,17 +14,17 @@ use super::{REIMU, player};
 
 /// Tables of its own for one test, because all servers that share a database
 /// form one cluster. Returns the URL that leads to them.
-pub async fn database() -> (PgPool, String) {
+pub async fn database() -> (Pool, String) {
     let url = std::env::var("DATABASE_URL").expect("set DATABASE_URL to run this test");
     let schema = format!("cluster_{}", rand::random::<u32>());
-    let admin = PgPool::connect(&url).await.expect("database");
+    let admin = Pool::connect(&url).await.expect("database");
     sqlx::query(&format!("CREATE SCHEMA {schema}"))
         .execute(&admin)
         .await
         .unwrap();
     let separator = if url.contains('?') { '&' } else { '?' };
     let url = format!("{url}{separator}options=-csearch_path%3D{schema}");
-    (PgPool::connect(&url).await.unwrap(), url)
+    (Pool::connect(&url).await.unwrap(), url)
 }
 
 /// Start `n` battles, each with a player of its own.
@@ -89,7 +89,7 @@ pub fn play(clients: &[BattleClient]) -> JoinSet<Finished> {
 }
 
 /// Every battle was paid exactly once.
-pub async fn assert_paid_once(db: &PgPool, finished: &[Finished]) {
+pub async fn assert_paid_once(db: &Pool, finished: &[Finished]) {
     let sheets: BTreeMap<String, i64> =
         sqlx::query_as("SELECT subject, (plays->>'skirmish')::bigint FROM character_sheet")
             .fetch_all(db)

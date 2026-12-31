@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
-use sqlx::PgPool;
+use hakurei_gameserver::pg::Pool;
 
 /// Most players somebody can block.
 const BLOCK_LIMIT: usize = 500;
@@ -16,11 +16,11 @@ const REPORT_LIMIT: i64 = 10;
 pub struct BlockStore {
     /// Who blocks, and whom.
     mem: Arc<Mutex<BTreeSet<(i64, i64)>>>,
-    pool: Option<PgPool>,
+    pool: Option<Pool>,
 }
 
 impl BlockStore {
-    pub fn new(pool: Option<PgPool>) -> Self {
+    pub fn new(pool: Option<Pool>) -> Self {
         Self {
             mem: Arc::default(),
             pool,
@@ -125,11 +125,11 @@ pub enum Filed {
 
 #[derive(Clone, Default)]
 pub struct ReportStore {
-    pool: Option<PgPool>,
+    pool: Option<Pool>,
 }
 
 impl ReportStore {
-    pub fn new(pool: Option<PgPool>) -> Self {
+    pub fn new(pool: Option<Pool>) -> Self {
         Self { pool }
     }
 

@@ -8,6 +8,7 @@ use common::*;
 use hakurei_core::progression::{BattleOutcome, Outcome};
 use hakurei_core::world::sim::kit_for_tier;
 use hakurei_gameserver::Game as _;
+use hakurei_gameserver::pg::Pool;
 use hakurei_server::ServerState;
 use hakurei_server::battle::Battle;
 use hakurei_server::battles::{BattleRules, Effect};
@@ -21,15 +22,14 @@ use hakurei_server::world::{
     Contests, Feature, GetContestsRequest, GetProfileRequest, LookAroundRequest, SellLotRequest,
     Stack, SupportRequest,
 };
-use sqlx::PgPool;
 use tonic::Code;
 
-async fn pool() -> PgPool {
+async fn pool() -> Pool {
     let pool = hakurei_server::db::connect().await.unwrap();
     pool.expect("DATABASE_URL is not set")
 }
 
-fn server_on(pool: &PgPool) -> ServerState {
+fn server_on(pool: &Pool) -> ServerState {
     ServerState::new(Some(pool.clone()), Duration::ZERO, Cluster::alone())
 }
 
@@ -55,7 +55,7 @@ async fn read(server: &ServerState, subject: &str) -> Result<Contests, Code> {
     contests.map(|r| r.into_inner()).map_err(|e| e.code())
 }
 
-async fn earn(pool: &PgPool, week: i64, zone: &str, side: &str, player: i64, faith: i64) {
+async fn earn(pool: &Pool, week: i64, zone: &str, side: &str, player: i64, faith: i64) {
     sqlx::query("INSERT INTO faith (week, zone, side, player, earned) VALUES ($1, $2, $3, $4, $5)")
         .bind(week)
         .bind(zone)
@@ -69,7 +69,7 @@ async fn earn(pool: &PgPool, week: i64, zone: &str, side: &str, player: i64, fai
 
 /// Let the magicians lead the forest in this week. Every test that needs a leader
 /// there wants the same one.
-async fn lead_the_forest(server: &ServerState, pool: &PgPool) {
+async fn lead_the_forest(server: &ServerState, pool: &Pool) {
     let (_, number) = arrive(server).await;
     let last = this_week() - 1;
     earn(pool, last, "forest_of_magic", "magicians", number, 100).await;

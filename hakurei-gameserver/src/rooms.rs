@@ -5,7 +5,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kameo::error::SendError;
-use sqlx::PgPool;
 use tokio::sync::{OnceCell, watch};
 use tokio::time::Instant;
 use tokio_stream::StreamExt as _;
@@ -15,6 +14,7 @@ use crate::actor::{Ask, Started, StateOf, start, store_failed};
 use crate::cluster::{Cluster, PEER_TIMEOUT};
 use crate::duty::Duty;
 use crate::follow::Updates;
+use crate::pg::Pool;
 use crate::room::{Command, Game, RoomError};
 use crate::store::Store;
 
@@ -78,7 +78,7 @@ type Result<T, G> = std::result::Result<T, RoomError<<G as Game>::Error>>;
 impl<G: Game> Rooms<G> {
     /// Must run inside a Tokio runtime. Without a pool, a room is gone once it
     /// leaves memory.
-    pub fn new(game: G, pool: Option<PgPool>, cluster: Cluster) -> Self {
+    pub fn new(game: G, pool: Option<Pool>, cluster: Cluster) -> Self {
         let inner = Arc::new(Inner {
             store: Store::new(game, pool),
             cluster: cluster.clone(),
