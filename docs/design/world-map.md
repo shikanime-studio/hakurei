@@ -40,7 +40,7 @@ This shows which zones a road joins, not where they lie. Lines are roads.
                                                    |
                                               [Muenzuka]
 
- * = PvP-contested territory (faction contests are not built yet)
+ * = contested by the sides of the faction contests (gdd.md)
 ```
 
 - **Hubs** (safe, no combat): Hakurei Shrine (login/return), Human Village.

@@ -27,6 +27,13 @@ pub fn week(now: SystemTime) -> i64 {
     (day.saturating_sub(FIRST_DAY) / 7 + 1) as i64
 }
 
+/// How long the week of a moment still lasts.
+pub fn left_of_week(now: SystemTime) -> Duration {
+    let next = (FIRST_DAY + week(now) as u64 * 7) * DAY;
+    let next = UNIX_EPOCH + Duration::from_secs(next);
+    next.duration_since(now).unwrap_or(Duration::ZERO)
+}
+
 /// This week, which the next issue is about.
 pub fn this_week() -> i64 {
     week(SystemTime::now())
@@ -184,5 +191,7 @@ mod tests {
         assert_eq!(at(6, DAY - 1), 1);
         assert_eq!(at(7, 0), 2);
         assert_eq!(week(UNIX_EPOCH), 1, "a wrong clock");
+        let friday = UNIX_EPOCH + Duration::from_secs((FIRST_DAY + 4) * DAY);
+        assert_eq!(left_of_week(friday), Duration::from_secs(3 * DAY));
     }
 }

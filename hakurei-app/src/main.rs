@@ -35,6 +35,7 @@ mod char_select;
 mod chat;
 mod config;
 mod content;
+mod contests;
 mod danmaku;
 mod deck;
 mod diorama;
@@ -73,6 +74,7 @@ use bag::BagWindow;
 use battle_view::BattleScreen;
 use char_select::CharSelect;
 use chat::Chat;
+use contests::ContestWindow;
 use deck::DeckScreen;
 use friends::FriendsWindow;
 use group::GroupPanel;
@@ -204,6 +206,7 @@ fn main() {
         let report_view = cx.new(|cx| ReportWindow::new(social_tx.clone(), reported_tx, cx));
         let bag_view = cx.new(|_| BagWindow::new(social_tx.clone()));
         let market_view = cx.new(|cx| MarketWindow::new(social_tx.clone(), cx));
+        let contest_view = cx.new(|cx| ContestWindow::new(social_tx.clone(), cx));
         let newspaper_view = cx.new(|_| NewspaperWindow::new(social_tx.clone()));
         let group_view = cx.new(|_| GroupPanel::new(social_tx.clone(), picked_tx, joining_tx));
         let shell = cx.new(|cx| Shell {
@@ -226,6 +229,8 @@ fn main() {
             bag_view,
             market_view,
             newspaper_view,
+            contest_view,
+            leaders: Vec::new(),
             report_view,
             picked: None,
             sure_block: false,

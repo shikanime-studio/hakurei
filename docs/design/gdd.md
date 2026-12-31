@@ -326,20 +326,28 @@ world: the sky changes for all, and everyone's duels count toward ending it.
 Youkai groups compete for faith and influence, not land won by war. The fourth
 game's incident is exactly that: a rival shrine after everyone's faith.
 
-- Players support a faction and earn it faith through duels, story and errands
-  in contested zones.
-- Each week, the leading faction decorates the zone and offers a small comfort
-  there, such as a shop or a festival. It never gains combat power.
-- Start with the Forest of Magic and Youkai Mountain. The Hakurei Shrine stays
-  neutral and referees.
-- Supporting a faction does not limit which characters you play.
+The first contests are in the game:
+
+- Two sides compete: the magicians of the Forest of Magic and the mountain folk of
+  Youkai Mountain. Both regions are contested, each for itself. The Hakurei Shrine
+  stays neutral and referees.
+- Players support a side and earn it faith by winning duels in these regions, also
+  those of the story. Errands will count too, once there are any. Practice and
+  sparring do not.
+- The side that earned more in a week leads the region in the next one. Its banners
+  stand there, its lanterns have its colour, and its festival has a market, which
+  everybody can use. Nobody gains combat power. After a tie, nobody leads.
+- A win brings 2 faith, or 3 to the side that does not lead there, so that a
+  small side can come back.
+- Players choose a side at most once a week, so that nobody joins the winners on
+  Sunday. Supporting one does not limit which characters you play.
 
 ## Economy and social life
 
 Trade should give players reasons to visit places and need each other. It never
 sells power. All of this section is **Proposed** and comes after the first two
 chapters. Materials and offerings from duels, trades between two players, one item of each
-craft, the market, the donation box and the newspaper are in the game already.
+craft, the market, the donation box, the newspaper and the first faction contests are in the game already.
 
 - **Offerings** are the everyday currency, earned from duels and errands. The
   shrine's donation box is a running joke and the main way to spend them.
@@ -349,7 +357,8 @@ craft, the market, the donation box and the newspaper are in the game already.
   forest, and tools from the kappa. Each changes a duel in a small way, with one
   item per duel.
 - **Market** in the Human Village, run by players, with a small fee. Players sell
-  in lots for a fixed price, look from anywhere, and buy in the village. The fee
+  in lots for a fixed price, look from anywhere, and buy in the village or at a
+  festival. The fee
   is a twentieth of the price and leaves the game. Nobody learns who sells.
 - **The newspaper.** The tengu print a weekly paper of real events: first
   clears, faction results, famous losses. Of losses it says which duels are the

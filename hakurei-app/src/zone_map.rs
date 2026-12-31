@@ -632,6 +632,13 @@ impl ZoneMap {
         let shown = now.duration_since(since);
         let left = BANNER_FOR.checked_sub(shown)?.as_secs_f32();
         let opacity = (shown.as_secs_f32() * 4.0).min(left * 2.0).min(1.0);
+        let leads = zone_art::leader(zone.id).map(|side| {
+            div()
+                .flex()
+                .justify_center()
+                .text_color(rgb(theme::GOLD))
+                .child(format!("{} hold their festival here", side.name))
+        });
         Some(
             div()
                 .absolute()
@@ -649,7 +656,8 @@ impl ZoneMap {
                         .border_t_2()
                         .border_b_2()
                         .border_color(rgb(theme::VERMILION))
-                        .child(theme::title(zone.name).text_size(px(36.0))),
+                        .child(theme::title(zone.name).text_size(px(36.0)))
+                        .children(leads),
                 )
                 .into_any_element(),
         )

@@ -76,6 +76,38 @@ pub fn mushrooms(region: &'static str, variant: u32, blur: u8) -> Option<Arc<Ren
     })
 }
 
+/// The banner of a side: 0 for the magicians, whose sign is a star, and 1 for the
+/// mountain, whose sign is a peak.
+pub fn banner(region: &'static str, side: u32, color: u32, blur: u8) -> Option<Arc<RenderImage>> {
+    let finish = Finish {
+        blur,
+        ..Finish::default()
+    };
+    diorama::sprite(region, "banner", side, HIGH as u32, finish, || {
+        let body = banner_svg(side, color);
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDE} {HIGH}">{body}</svg>"#
+        )
+    })
+}
+
+fn banner_svg(side: u32, color: u32) -> String {
+    let mut out = path("M22 26 L24.5 26 L24.5 95 L22 95 Z", 0x4a3426);
+    out += &path("M21 29 L43 29 L43 31 L21 31 Z", 0x5d4331);
+    out += &path("M25 31 L42 31 L42 76 Q37 79 33.5 76 Q29 73 25 76 Z", color);
+    // The fold, and the hem.
+    out += &path("M25 31 L28 31 L28 74.5 L25 76 Z", mix(color, 0x000000, 28));
+    out += &path("M25 34 L42 34 L42 36 L25 36 Z", 0xf4ead6);
+    out += &match side {
+        0 => path(
+            "M34 42 L36 48.5 L41 50 L36 52 L34 59 L32 52 L27.5 50 L32 48.5 Z",
+            0xf4ead6,
+        ),
+        _ => path("M27.5 58 L34 43 L40.5 58 L37 58 L34 51 L31 58 Z", 0xf4ead6),
+    };
+    out
+}
+
 fn hex(color: u32) -> String {
     format!("#{color:06x}")
 }
@@ -150,7 +182,9 @@ mod tests {
                 r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDE} {HIGH}">{body}</svg>"#
             )
         };
+        let banners = (0..2).map(|side| banner_svg(side, 0x2f8f5b));
         let bodies = (0..3).map(|variant| mushrooms_svg(variant as f32));
+        let bodies = bodies.chain(banners);
         for body in bodies {
             let image = crate::art::raster(&whole(body), 112).expect("drawn");
             assert!(image.as_raw().iter().any(|byte| *byte != 0));

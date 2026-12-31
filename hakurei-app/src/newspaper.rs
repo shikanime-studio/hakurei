@@ -5,7 +5,7 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window, div, px, rgb,
 };
 use hakurei_client::world::{Newspaper, Player};
-use hakurei_content::fight_place;
+use hakurei_content::{fight_place, find_side, find_zone};
 use tokio::sync::mpsc;
 
 use crate::social_link::{SocialCommand, SocialUpdate};
@@ -47,6 +47,25 @@ fn hardest(paper: &Newspaper) -> Vec<String> {
         })
     });
     duels.collect()
+}
+
+fn faith(paper: &Newspaper) -> Vec<String> {
+    let regions = paper.contests.iter().filter_map(|contest| {
+        let zone = find_zone(&contest.zone)?.name;
+        let standings = contest.standings.iter();
+        let counts = standings.filter_map(|s| Some((find_side(&s.side)?, s.faith)));
+        let mut counts: Vec<_> = counts.collect();
+        counts.sort_by_key(|(_, faith)| std::cmp::Reverse(*faith));
+        let numbers: Vec<_> = counts.iter().map(|(_, faith)| faith.to_string()).collect();
+        let numbers = numbers.join(" to ");
+        let all: u64 = counts.iter().map(|(_, faith)| faith).sum();
+        Some(match find_side(&contest.leader) {
+            Some(side) => format!("{zone}: {} won, {numbers}.", side.name.to_lowercase()),
+            None if all == 0 => format!("{zone}: nobody earned any faith."),
+            None => format!("{zone}: a tie, {numbers}. Nobody leads there."),
+        })
+    });
+    regions.collect()
 }
 
 fn thanks(paper: &Newspaper) -> Vec<String> {
@@ -136,6 +155,13 @@ impl Render for NewspaperWindow {
                     hardest(paper),
                     "Nobody lost, or nobody admits it.",
                 ))
+                .children((!paper.contests.is_empty()).then(|| {
+                    column(
+                        "The contest for faith",
+                        faith(paper),
+                        "Nobody asked the gods.",
+                    )
+                }))
                 .child(column(
                     "The shrine gives thanks",
                     thanks(paper),
@@ -163,12 +189,27 @@ impl Render for NewspaperWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hakurei_client::world::{Donor, DuelCount, FirstWin};
+    use hakurei_client::world::{Contest, Donor, DuelCount, FirstWin, Standing};
 
     fn player(name: &str) -> Player {
         Player {
             number: 1,
             name: name.into(),
+        }
+    }
+
+    fn contest(zone: &str, [magicians, mountain]: [u64; 2], leader: &str) -> Contest {
+        let standing = |side: &str, faith| Standing {
+            side: side.into(),
+            faith,
+        };
+        Contest {
+            zone: zone.into(),
+            standings: vec![
+                standing("magicians", magicians),
+                standing("mountain", mountain),
+            ],
+            leader: leader.into(),
         }
     }
 
@@ -201,8 +242,19 @@ mod tests {
                 player: Some(player("Ann")),
                 offerings: 40,
             }],
+            contests: vec![
+                contest("forest_of_magic", [12, 30], "mountain"),
+                contest("youkai_mountain", [4, 4], ""),
+                contest("youkai_mountain", [0, 0], ""),
+            ],
             ..Default::default()
         };
+        let told = [
+            "Forest of Magic: the mountain folk won, 30 to 12.",
+            "Youkai Mountain: a tie, 4 to 4. Nobody leads there.",
+            "Youkai Mountain: nobody earned any faith.",
+        ];
+        assert_eq!(faith(&paper), told);
         let lake = "Frozen shallows (Misty Lake)";
         let won = format!("Ann and Bo won a duel nobody had won before: {lake}.");
         assert_eq!(first_wins(&paper), [won]);

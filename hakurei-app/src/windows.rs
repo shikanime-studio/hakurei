@@ -37,6 +37,8 @@ pub enum Window {
     Report,
     /// The journal opens it, and N.
     Newspaper,
+    /// The journal opens it, and V.
+    Contests,
 }
 
 /// A button of the bar.
@@ -157,6 +159,10 @@ const STEPS_TO_PLAY: &[(&str, &str)] = &[
          close the game, the battle waits for you.",
     ),
     (
+        "Earn faith",
+        "Press V to support a side. It earns faith from the duels you win in the Forest of Magic and on Youkai Mountain, and may lead there for a week.",
+    ),
+    (
         "Spar",
         "Click another player outside the shrine and the village to ask for a duel. It is practice: nobody wins or loses anything.",
     ),
@@ -166,7 +172,11 @@ impl Shell {
     /// Whether the window has something to show while some features are off.
     pub fn offers(&self, window: Window, cx: &gpui::App) -> bool {
         match window {
-            Window::Journal => self.has(Feature::Story) || self.has(Feature::Newspaper),
+            Window::Journal => {
+                self.has(Feature::Story)
+                    || self.has(Feature::Newspaper)
+                    || self.offers(Window::Contests, cx)
+            }
             Window::Friends => {
                 self.has(Feature::Friends) || self.friends_view.read(cx).blocks_anybody()
             }
@@ -176,6 +186,7 @@ impl Shell {
             }
             Window::Report => self.has(Feature::Reports),
             Window::Newspaper => self.has(Feature::Newspaper),
+            Window::Contests => self.has(Feature::FactionContests),
             _ => true,
         }
     }
@@ -205,6 +216,11 @@ impl Shell {
         }
         if window == Window::Newspaper {
             self.newspaper_view.read(cx).read(0);
+        }
+        if window == Window::Contests {
+            let _ = self
+                .social_tx
+                .send(crate::social_link::SocialCommand::ReadContests);
         }
         if window == Window::Bag {
             let _ = self
@@ -331,6 +347,7 @@ impl Shell {
         let title = match window {
             Window::Report => "Report a player",
             Window::Newspaper => "Newspaper",
+            Window::Contests => "Faith",
             _ => entry.map_or("", |entry| entry.title),
         };
         let content = self.window_content(window, cx);
@@ -364,6 +381,7 @@ impl Shell {
             Window::Menu => self.menu(cx),
             Window::Report => self.report_view.clone().into_any_element(),
             Window::Newspaper => self.newspaper_view.clone().into_any_element(),
+            Window::Contests => self.contest_view.clone().into_any_element(),
         }
     }
 
@@ -563,13 +581,17 @@ impl Shell {
                     .children(steps)
             })
         });
-        let paper = self.has(Feature::Newspaper).then(|| {
-            div().flex().child(
-                theme::secondary("newspaper", "Read the newspaper (N)").on_click(
-                    cx.listener(|shell, _, _, cx| shell.toggle_window(Window::Newspaper, cx)),
-                ),
-            )
+        let links = [
+            (Window::Newspaper, "newspaper", "Read the newspaper (N)"),
+            (Window::Contests, "contests", "Support a side (V)"),
+        ];
+        let links = links.map(|(window, id, label)| {
+            self.offers(window, cx).then(|| {
+                theme::secondary(id, label)
+                    .on_click(cx.listener(move |shell, _, _, cx| shell.toggle_window(window, cx)))
+            })
         });
+        let links = div().flex().gap_3().children(links.into_iter().flatten());
         let note = if !self.has(Feature::Story) {
             None
         } else if finished.is_none() {
@@ -587,7 +609,7 @@ impl Shell {
             .flex()
             .flex_col()
             .gap_4()
-            .children(paper)
+            .child(links)
             .children(chapters)
             .children(note)
             .into_any_element()
