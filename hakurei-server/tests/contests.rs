@@ -196,7 +196,7 @@ async fn a_festival_has_a_market() {
     let alone = Cluster::alone();
     let server = ServerState::with_features(Some(pool.clone()), Duration::ZERO, alone, features);
     lead_the_forest(&server, &pool).await;
-    let (seller, _) = arrive(&server).await;
+    let (seller, number) = arrive(&server).await;
     sqlx::query("INSERT INTO inventory (subject, item_id, qty) VALUES ($1, 'lake_ice', 9)")
         .bind(&seller)
         .execute(&pool)
@@ -214,10 +214,14 @@ async fn a_festival_has_a_market() {
     assert_eq!(sell().await, Err(Code::FailedPrecondition), "the shrine");
     walk_to(&server, &seller, "forest_marisa").await;
     assert_eq!(sell().await, Ok(()));
+    support(&server, &seller, "magicians").await.unwrap();
     switches.set(Feature::FactionContests, false);
     assert_eq!(sell().await, Err(Code::FailedPrecondition));
     let off = Err(Code::FailedPrecondition);
     assert_eq!(read(&server, &seller).await, off);
     assert_eq!(support(&server, &seller, "magicians").await, off);
-    assert!(support(&server, &seller, "").await.is_ok(), "leaving works");
+    let left = support(&server, &seller, "").await;
+    assert_eq!(left, Ok(Contests::default()), "leaving works, unseen");
+    let kept = server.contests.support(number).await.unwrap();
+    assert_eq!(kept.side, None);
 }

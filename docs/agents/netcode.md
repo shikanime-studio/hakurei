@@ -222,7 +222,8 @@ finishes their step ([story.md](../design/story.md)).
 
 Weeks are those of the newspaper. A player chooses a side at most once a week,
 otherwise it is `FAILED_PRECONDITION`. Leaving one always works, and does not
-allow another choice before Monday. Every winner of an encounter in a contested
+allow another choice before Monday. While the feature is off, the answer to it is
+empty. Every winner of an encounter in a contested
 region earns their side 2 faith there, or 3 while the other side leads it. The
 side with more faith in the week before leads. `SellLot` and `BuyLot` work in a
 region with a leader too.

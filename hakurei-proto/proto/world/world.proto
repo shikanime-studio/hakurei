@@ -897,7 +897,10 @@ message Contest {
   string zone = 1;
   // Every side, always in the same order.
   repeated Standing standings = 2;
-  // The side that earned more in the week before, empty for none.
+  // Who leads the region, empty for none. In `Contests` it is the side that earned
+  // more in the week before this one, whatever the standings say. In a `Newspaper`
+  // it is the side that earned more in the week of that issue, which led from the
+  // next Monday on.
   string leader = 3;
 }
 

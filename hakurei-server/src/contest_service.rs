@@ -32,12 +32,15 @@ pub(crate) fn contest(zone: &str, standings: &Standings, leader: Option<&Side>) 
     }
 }
 
-/// What the sides earned in a week that is over.
+/// What the sides earned in a week that is over, or nothing without a database.
 pub(crate) async fn results(
     contests: &ContestStore,
     week: i64,
 ) -> Result<Vec<Contest>, sqlx::Error> {
     let mut results = Vec::new();
+    if !contests.remembers() {
+        return Ok(results);
+    }
     for zone in contested() {
         let standings = contests.standings(week, zone.id).await?;
         results.push(contest(zone.id, &standings, leader(&standings)));
@@ -85,11 +88,15 @@ impl ContestService for ContestServiceImpl {
     ) -> Result<Response<Contests>, Status> {
         let (subject, player) = self.social.caller(&request).await?;
         let side = request.into_inner().side;
+        let features = &self.social.features;
         if side.is_empty() {
             let left = self.contests.leave(player.number).await;
             left.map_err(storage_failed)?;
+            // Leaving always works, but it does not show what is switched off.
+            if !features.is_on(Feature::FactionContests, &subject).await {
+                return Ok(Response::new(Contests::default()));
+            }
         } else {
-            let features = &self.social.features;
             features.require(Feature::FactionContests, &subject).await?;
             let side =
                 find_side(&side).ok_or_else(|| Status::not_found("there is no such side"))?;
@@ -101,5 +108,16 @@ impl ContestService for ContestServiceImpl {
         }
         let contests = self.read(player.number).await.map_err(storage_failed)?;
         Ok(Response::new(contests))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn without_a_database_no_issue_has_results() {
+        let results = results(&ContestStore::default(), 1).await.unwrap();
+        assert_eq!(results, []);
     }
 }

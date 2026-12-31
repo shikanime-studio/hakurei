@@ -48,6 +48,11 @@ impl ContestStore {
         Self { pool }
     }
 
+    /// Whether there is a database that keeps what players earn.
+    pub fn remembers(&self) -> bool {
+        self.pool.is_some()
+    }
+
     /// Give the sides of these winners their faith, in the transaction that ends
     /// the duel. `winners` are sign-in subjects.
     pub(crate) async fn credit(
