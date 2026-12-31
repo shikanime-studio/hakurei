@@ -1,9 +1,9 @@
 # Story
 
-The story is one ordered list of steps. Chapters 1 and 2 are in
-`hakurei-content/src/story.rs`, and chapter 3 in the content pack
-`packs/eientei` ([content-packs.md](../content-packs.md)). This page says what it
-is about and which rules it follows, and leaves the text to those files.
+The story is one ordered list of steps. Each chapter is in the `story.toml` of a
+content pack ([content-packs.md](../content-packs.md)): `packs/mansion`,
+`packs/netherworld` and `packs/eientei`. This page says what it is about and
+which rules it follows, and leaves the text to those files.
 
 ## Premise
 

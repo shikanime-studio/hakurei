@@ -303,11 +303,13 @@ impl LobbyService for LobbyServiceImpl {
                     .map_err(storage_failed)?;
                 let place = standing.spot.place();
                 let tells = self.features.is_on(Feature::Story, &subject).await;
-                let packs = self.features.is_on(Feature::ContentPacks, &subject).await;
+                let step = current_step(finished.as_deref());
+                let tells = tells
+                    && (step.is_none_or(|s| !catalog().is_packed(s.id))
+                        || self.features.is_on(Feature::ContentPacks, &subject).await);
                 let story_duel = place
                     .filter(|_| tells)
-                    .and_then(|p| story_fight(finished.as_deref(), p.id))
-                    .filter(|duel| packs || !catalog().is_packed(duel));
+                    .and_then(|p| story_fight(finished.as_deref(), p.id));
                 let (scenario, at) = match (story_duel, place.map(|p| p.kind)) {
                     (Some(scenario), _) | (_, Some(PlaceKind::Encounter { scenario })) => {
                         (scenario, Some(standing.spot))
@@ -330,9 +332,7 @@ impl LobbyService for LobbyServiceImpl {
                 equip_party(&mut world, &sheet)?;
                 let (mut battle, entity) = Battle::new(scenario, world, &subject, req.class, kit)?;
                 battle.state.level = Some(sheet.level);
-                battle.state.story_step = story_duel
-                    .and(current_step(finished.as_deref()))
-                    .map(|s| s.id.to_string());
+                battle.state.story_step = story_duel.and(step).map(|s| s.id.to_string());
                 battle.state.introduce(&subject, &player);
                 battle.state.encounter = at.is_some();
                 if let Some(item) = item {

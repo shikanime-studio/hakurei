@@ -5,7 +5,7 @@
 //! are our own.
 
 use crate::boss_attachments::{card, declared, once};
-use crate::netherworld::duel;
+use crate::scenarios::duel;
 use hakurei_core::world::character::{ClassId, SpellEffect, Spellcard};
 use hakurei_core::world::grid::AoeShape;
 use hakurei_core::world::scenario::Scenario;
@@ -174,6 +174,7 @@ pub fn mountain_patrol() -> Scenario {
         "mountain_patrol",
         "Mountain patrol: Hakurei + Forest of Magic vs Momiji and Nitori",
         (12, 10),
+        None,
         FACTION_MOUNTAIN,
         &[(MOMIJI, (8, 4), None), (NITORI, (10, 6), None)],
     )
@@ -184,6 +185,7 @@ pub fn former_hell() -> Scenario {
         "former_hell",
         "Street brawl: Hakurei + Forest of Magic vs Yuugi and Parsee",
         (12, 12),
+        None,
         FACTION_UNALIGNED,
         &[(YUUGI, (8, 5), Some(170)), (PARSEE, (10, 7), None)],
     )
@@ -195,6 +197,7 @@ pub fn muenzuka() -> Scenario {
         "muenzuka",
         "Riverside duel: Hakurei + Forest of Magic vs Komachi",
         (14, 10),
+        None,
         FACTION_UNALIGNED,
         &[(KOMACHI, (11, 4), Some(180))],
     )

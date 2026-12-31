@@ -1,0 +1,245 @@
+# Chapter 1. An incident of our own in Gensokyo: see docs/design/story.md for its
+# premise and the rules for writing. The regions and their residents come from
+# Touhou Project (© ZUN / Team Shanghai Alice). Never copy text from the games.
+
+[chapter]
+id = "ch1_th06"
+title = "The Nameless Cards"
+game = "TH06"
+zones = [
+  "hakurei_shrine",
+  "forest_of_magic",
+  "misty_lake",
+  "scarlet_devil_mansion",
+]
+boss = "scarlet_devil_mansion"
+
+[[step]]
+id = "shrine_ledger"
+place = "shrine_reimu"
+goal = "Speak to Reimu at the Hakurei Shrine."
+lines = [
+  [
+    "",
+    "Reimu has laid her spell cards out on the veranda. The top one is blank.",
+  ],
+  [
+    "Reimu",
+    "You're the one who asked to keep the shrine's records? Good. Record this.",
+  ],
+  [
+    "Reimu",
+    "I declared this card yesterday. Today it has no name. The power's still in it, but nobody can call it.",
+  ],
+  [
+    "Reimu",
+    "That's worse than it sounds. You say the name, the other side hears it, and then it's a duel. Without the name it's just somebody getting hurt.",
+  ],
+  [
+    "",
+    "You copy the name into the shrine's ledger from memory. On the card, the letters come back.",
+  ],
+  [
+    "Reimu",
+    "...Huh. So a name holds if you've written it down. You're coming with me, then.",
+  ],
+  [
+    "Reimu",
+    "Marisa will be in the forest, and she'll have made it worse. We start there.",
+  ],
+]
+
+[[step]]
+id = "forest_double"
+place = "forest_marisa"
+win = "skirmish"
+goal = "Find Marisa in the Forest of Magic and win the duel there."
+lines = [
+  [
+    "Marisa",
+    "Don't come any closer! Or do, I could use a hand. There's two of her.",
+  ],
+  [
+    "Cirno",
+    "I made a me out of ice! It was a spell card. Then the card forgot what it was called, and now she won't stop.",
+  ],
+  [
+    "The other Cirno",
+    "She's the ice one. I'm the strongest one.",
+  ],
+  [
+    "Marisa",
+    "Can't end a card nobody can name. So we do it the old way. Got my cards in that book of yours, record keeper?",
+  ],
+]
+after = [
+  [
+    "Cirno",
+    "That doesn't count! I had two of me and one of us wasn't ready!",
+  ],
+  [
+    "Marisa",
+    "Mine went blank as well. I figured somebody had borrowed the names. You know, borrowed.",
+  ],
+  [
+    "Reimu",
+    "You'd recognise the method.",
+  ],
+  [
+    "Marisa",
+    "I'd leave a note! Try the lake. The fairies there have been selling blank cards to the mansion.",
+  ],
+]
+
+[[step]]
+id = "lake_market"
+place = "lake_shore"
+win = "misty_lake"
+goal = "Stop the blank card trade on the shore of the Misty Lake."
+lines = [
+  [
+    "",
+    "On the shore, blank cards are pinned under stones in neat rows. A sign says: ONE CARD, ONE SWEET.",
+  ],
+  [
+    "The other Cirno",
+    "Welcome to our shop! We have nothing, and lots of it.",
+  ],
+  [
+    "Cirno",
+    "The lady in the mansion buys them all. She says a card with no name is a card nobody owns.",
+  ],
+  [
+    "Reimu",
+    "Shop's closed.",
+  ],
+]
+after = [
+  [
+    "The other Cirno",
+    "Everyone wants to know which of us is the real one. Nobody asks what I'm called.",
+  ],
+  [
+    "Cirno",
+    "You're called me!",
+  ],
+  [
+    "",
+    "You leave a line empty in the ledger. It seems polite.",
+  ],
+]
+
+[[step]]
+id = "mansion_gate"
+place = "mansion_gate"
+win = "sdm_front_garden"
+goal = "Get past the gatekeeper of the Scarlet Devil Mansion."
+lines = [
+  [
+    "Meiling",
+    "Sorry, no visitors! The mistress is naming things, and she wants quiet for it.",
+  ],
+  [
+    "Marisa",
+    "Naming what?",
+  ],
+  [
+    "Meiling",
+    "Everything, by the sound of it. I'd step aside, but I was awake when you got here, so I'm obliged.",
+  ],
+]
+after = [
+  [
+    "Meiling",
+    "Good form, all of you! Go on in. If anyone asks, I was asleep.",
+  ],
+  [
+    "Meiling",
+    "Oh, and try the library before the hall. Miss Patchouli hasn't slept in days. She says the ink is wrong.",
+  ],
+]
+
+[[step]]
+id = "mansion_library"
+place = "mansion_library"
+goal = "Ask Patchouli about the ink in the mansion's library."
+lines = [
+  [
+    "Patchouli",
+    "Keep your voices down. And keep Marisa where I can see her.",
+  ],
+  [
+    "Patchouli",
+    "I tested the cards Remi bought. Nothing was erased. Erasing leaves a scar on the paper, and there is none.",
+  ],
+  [
+    "Patchouli",
+    "The names were signed out, like books from a library. A borrower, a date, and a promise to return them.",
+  ],
+  [
+    "Reimu",
+    "Signed out by who?",
+  ],
+  [
+    "Patchouli",
+    "The signature is too cold to read. My thermometer broke. I would look for somebody with no body heat.",
+  ],
+  [
+    "Marisa",
+    "And Remilia?",
+  ],
+  [
+    "Patchouli",
+    "Remi just thinks that an ownerless thing is hers. She is in the hall, practising her signature.",
+  ],
+]
+
+[[step]]
+id = "mansion_duel"
+place = "mansion_hall"
+win = "scarlet_devil_mansion"
+goal = "Win back the blank cards from Remilia Scarlet."
+lines = [
+  [
+    "Remilia",
+    "Four hundred cards without a name, and every one of them bought fairly. By next week all of Gensokyo will duel with Scarlet cards.",
+  ],
+  [
+    "Reimu",
+    "People need those back.",
+  ],
+  [
+    "Remilia",
+    "Then people should have held on to them. I have even hired a fairy who comes without a name. She was half price.",
+  ],
+  [
+    "The other Cirno",
+    "I got a hat!",
+  ],
+  [
+    "Remilia",
+    "Declare your cards, shrine maiden. If you still can.",
+  ],
+]
+after = [
+  [
+    "Remilia",
+    "Hmph. Take them. Half of what I wrote on them had faded by breakfast anyway.",
+  ],
+  [
+    "Remilia",
+    "Do you see what that means? The names I gave did not stick, because the old ones are still in use. Somewhere, somebody is answering to them.",
+  ],
+  [
+    "Reimu",
+    "Answering to them...",
+  ],
+  [
+    "Marisa",
+    "People, then. Somebody's using card names as people's names.",
+  ],
+  [
+    "Reimu",
+    "The village keeps the list of who's who. Come on, record keeper. Your kind of place.",
+  ],
+]

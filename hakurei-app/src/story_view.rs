@@ -534,7 +534,10 @@ mod tests {
         let mut story = at(Some("night_clock"), "bamboo_guide");
         story.packs_off = true;
         assert_eq!((story.step(), story.open_duel()), (None, None));
+        // Also where the duel itself comes with the game.
         story.finished = Some(Some("village_archive".into()));
+        assert_eq!(story.open_duel(), None);
+        story.packs_off = false;
         assert_eq!(story.open_duel(), Some("bamboo_forest"));
     }
 

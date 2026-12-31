@@ -1,0 +1,38 @@
+# Who fights in the duels of this pack.
+
+# --- Cards --------------------------------------------------------------------
+
+[[card]]
+name = "Colorful Sign"
+cost = 3
+range = 1
+effect = { damage = 11 }
+
+[[card]]
+name = "Rain Dragon"
+cost = 4
+range = 4
+area = { radius = 1 }
+effect = { damage = 8 }
+rest = 1
+
+[[card]]
+name = "Jade Tower"
+cost = 5
+range = 1
+area = "cross"
+effect = { damage = 14 }
+
+# --- Characters ---------------------------------------------------------------
+
+# Martial arts at arm's length, and one barrage for whoever keeps away.
+[[character]]
+class = 4
+name = "Meiling"
+figure = "meiling"
+bullet = "drop"
+color = "#f08a2c"
+ap = 8
+mp = 4
+hand = ["Colorful Sign", "Rain Dragon", "Jade Tower"]
+counter = { name = "Colorful Sign \"Extreme Color Typhoon\"", after = 40, radius = 2, damage = 40 }
