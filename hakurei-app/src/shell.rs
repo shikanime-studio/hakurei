@@ -86,6 +86,12 @@ fn switched(before: &[Feature], after: &[Feature]) -> Vec<String> {
     off.into_iter().chain(on).collect()
 }
 
+/// Whether a key does what the place of the player is for. It must not start a
+/// duel or give offerings behind an open window.
+fn acts(key: &str, window: Option<Window>) -> bool {
+    key == "f" && window.is_none()
+}
+
 /// Who else is in the duel that the player declares a deck for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Company {
@@ -260,7 +266,7 @@ impl Shell {
             Screen::World if self.window == Some(Window::Cards) => {
                 self.deck_view.update(cx, |d, cx| d.key(key, cx))
             }
-            Screen::World if key == "f" => {
+            Screen::World if acts(key, self.window) => {
                 self.zone_view.update(cx, |z, cx| z.act(cx));
                 true
             }
@@ -889,5 +895,14 @@ mod tests {
                 "Back again: shared duels."
             ]
         );
+    }
+
+    #[test]
+    fn nothing_happens_behind_an_open_window() {
+        assert!(acts("f", None));
+        assert!(!acts("v", None));
+        for window in [Window::Contests, Window::Map, Window::Bag] {
+            assert!(!acts("f", Some(window)), "{window:?}");
+        }
     }
 }
