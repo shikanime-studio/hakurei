@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::time::Duration;
 
 use hakurei_client::world::contest_service_client::ContestServiceClient;
+use hakurei_client::world::errand_service_client::ErrandServiceClient;
 use hakurei_client::world::incident_service_client::IncidentServiceClient;
 use hakurei_client::world::lobby_service_client::LobbyServiceClient;
 use hakurei_client::world::news_service_client::NewsServiceClient;
@@ -13,15 +14,15 @@ use hakurei_client::world::trade_service_client::TradeServiceClient;
 use hakurei_client::world::{
     AcceptFriendRequest, AgreeTradeRequest, AnswerGuildRequest, AnswerInvitationRequest,
     AnswerTradeRequest, AskFriendRequest, AskTradeRequest, Bag, BlockPlayerRequest, BuyLotRequest,
-    CancelTradeRequest, Contests, CraftRequest, DeclineSparRequest, DonateRequest, FeastRequest,
-    FoundGuildRequest, Friends, GetBagRequest, GetContestsRequest, GetFriendsRequest,
-    GetGroupRequest, GetGuildRequest, GetIncidentRequest, GetMarketRequest, GetNewspaperRequest,
-    GetProfileRequest, GetTradeRequest, Group, GuildRank, GuildView, IncidentView, InviteRequest,
-    InviteToGuildRequest, LeaveGroupRequest, LeaveGuildRequest, ListenRequest, MarketView,
-    Newspaper, OfferTradeRequest, Player, RemoveFriendRequest, RemoveFromGuildRequest,
-    RenameRequest, ReportPlayerRequest, SayRequest, SellLotRequest, SetGuildRankRequest,
-    SocialEvent, Stack, SupportRequest, TakeLotBackRequest, TradeView, UnblockPlayerRequest,
-    say_request, social_event::Event,
+    CancelTradeRequest, Contests, CraftRequest, DeclineSparRequest, DoErrandRequest, DonateRequest,
+    Errands, FeastRequest, FoundGuildRequest, Friends, GetBagRequest, GetContestsRequest,
+    GetErrandsRequest, GetFriendsRequest, GetGroupRequest, GetGuildRequest, GetIncidentRequest,
+    GetMarketRequest, GetNewspaperRequest, GetProfileRequest, GetTradeRequest, Group, GuildRank,
+    GuildView, IncidentView, InviteRequest, InviteToGuildRequest, LeaveGroupRequest,
+    LeaveGuildRequest, ListenRequest, MarketView, Newspaper, OfferTradeRequest, Player,
+    RemoveFriendRequest, RemoveFromGuildRequest, RenameRequest, ReportPlayerRequest, SayRequest,
+    SellLotRequest, SetGuildRankRequest, SocialEvent, Stack, SupportRequest, TakeLotBackRequest,
+    TradeView, UnblockPlayerRequest, say_request, social_event::Event,
 };
 use tokio::sync::mpsc;
 use tokio::time::MissedTickBehavior;
@@ -79,6 +80,8 @@ pub enum SocialCommand {
     ReadIncident,
     /// Join the feast after the incident.
     Feast,
+    /// Do what the player can do here for an errand, by id.
+    DoErrand(&'static str),
     /// A side, by id, or none with an empty text.
     Support(String),
     /// Say no in this battle, which waits for the player.
@@ -122,6 +125,8 @@ pub enum SocialUpdate {
     Contests(Contests),
     /// What happens to all of Gensokyo, whenever it may have changed.
     Incident(IncidentView),
+    /// The errands of today, whenever they may have changed.
+    Errands(Errands),
     /// The player was at the feast.
     Feasted(IncidentView),
     /// The shrine has the offerings. With all that the player gave this week.
@@ -182,6 +187,10 @@ pub fn spawn(
             let witness = || {
                 let interceptor = auth_interceptor(token.clone());
                 IncidentServiceClient::with_interceptor(channel.borrow().clone(), interceptor)
+            };
+            let neighbour = || {
+                let interceptor = auth_interceptor(token.clone());
+                ErrandServiceClient::with_interceptor(channel.borrow().clone(), interceptor)
             };
             let lobby = || {
                 let interceptor = auth_interceptor(token.clone());
@@ -265,6 +274,11 @@ pub fn spawn(
                                         if let Ok(view) = witness().get_incident(request).await {
                                             let view = view.into_inner();
                                             let _ = updates.send(SocialUpdate::Incident(view));
+                                        }
+                                        let request = GetErrandsRequest {};
+                                        if let Ok(all) = neighbour().get_errands(request).await {
+                                            let all = all.into_inner();
+                                            let _ = updates.send(SocialUpdate::Errands(all));
                                         }
                                     }
                                     _ = greet.tick(), if befriended || enlisted => {
@@ -355,6 +369,7 @@ pub fn spawn(
                             | SocialCommand::TakeLotBack(_)
                             | SocialCommand::Donate(_)
                             | SocialCommand::Feast
+                            | SocialCommand::DoErrand(_)
                     );
                     let answer = match command {
                         SocialCommand::Say { text, to } => {
@@ -449,6 +464,11 @@ pub fn spawn(
                         SocialCommand::Feast => {
                             let view = witness().feast(FeastRequest {}).await;
                             view.map(|r| Some(SocialUpdate::Feasted(r.into_inner())))
+                        }
+                        SocialCommand::DoErrand(errand) => {
+                            let errand = errand.into();
+                            let all = neighbour().do_errand(DoErrandRequest { errand }).await;
+                            all.map(|r| Some(SocialUpdate::Errands(r.into_inner())))
                         }
                         SocialCommand::ReadContests => {
                             let all = referee().get_contests(GetContestsRequest {}).await;

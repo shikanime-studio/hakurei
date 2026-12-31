@@ -39,6 +39,7 @@ mod contests;
 mod danmaku;
 mod deck;
 mod diorama;
+mod errands;
 mod friends;
 mod ground;
 mod group;

@@ -134,6 +134,7 @@ erDiagram
     account ||--o| support : "number"
     account ||--o{ faith : "number"
     account ||--o{ incident_help : "number"
+    account ||--o{ errand : "number"
     account {
         text subject PK
         bigint number UK "what others see"
@@ -287,6 +288,12 @@ erDiagram
         text side "nothing after leaving one"
         bigint week "of the last choice"
     }
+    errand {
+        bigint day PK "since 1970-01-01, UTC"
+        bigint player PK
+        text errand PK
+        boolean done "false while a message is carried"
+    }
     incident_help {
         bigint week PK
         bigint player PK
@@ -346,4 +353,6 @@ erDiagram
   side with the larger sum of the week before.
 - Which incident a week has follows from its number, and how far everybody has come is
   the sum of `duel_count`. `incident_help` only says who won a part of these duels.
+- Which errands a day has follows from its number. `errand` only says which of them a
+  player has begun or done, and rows of past days are of no use.
 - No RPC reads or writes `recipe`.

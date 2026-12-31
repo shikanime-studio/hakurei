@@ -23,6 +23,7 @@ use hakurei_content::{
 use hakurei_core::world::grid::{Coord, chebyshev};
 use tokio::sync::mpsc;
 
+use crate::errands::{ErrandBoard, Offer};
 use crate::people::{Facing, Pose};
 use crate::player_menu::Picked;
 use crate::social_link::SocialCommand;
@@ -260,6 +261,7 @@ pub struct ZoneMap {
     pub donations_on: bool,
     /// Whether the feast after the incident waits for the player.
     pub feast_on: bool,
+    pub errands: ErrandBoard,
 }
 
 impl ZoneMap {
@@ -292,6 +294,7 @@ impl ZoneMap {
             social,
             donations_on: true,
             feast_on: false,
+            errands: ErrandBoard::default(),
         }
     }
 
@@ -502,6 +505,8 @@ impl ZoneMap {
         let goal = self
             .goal
             .map(|cell| dot((cell.x as f32, cell.y as f32), 11.0, theme::VERMILION));
+        let marks = self.errands.marks().into_iter();
+        let marks = marks.map(|cell| dot((cell.x as f32, cell.y as f32), 9.0, theme::ERRAND));
         // The small map has no room for the names.
         let named = if large { zones() } else { &[] };
         let names = named.iter().map(|zone| {
@@ -553,6 +558,7 @@ impl ZoneMap {
             )
             .children(names)
             .children(others)
+            .children(marks)
             .children(goal)
             .child(dot(position, 9.0, theme::GOLD))
             .on_mouse_down(
@@ -625,6 +631,7 @@ impl ZoneMap {
                     .text_color(rgb(theme::MUTED))
                     .child(key(theme::GOLD, "You"))
                     .child(key(theme::VERMILION, "The story goes on here"))
+                    .child(key(theme::ERRAND, "Somebody asks for something"))
                     .child(key(theme::ALLY, "Other players"))
                     .child("Click anywhere to walk there."),
             )
@@ -688,6 +695,58 @@ impl ZoneMap {
         self.feast_on && place.id == FEAST_PLACE
     }
 
+    /// What somebody at the place asks of the player, if they can do it now.
+    fn errand_here(&self, place: &Place) -> Option<&'static str> {
+        let offer = self.errands.offer(place)?;
+        offer.action.is_ok().then_some(offer.errand.id)
+    }
+
+    fn do_errand(&mut self) {
+        if let Some(errand) = self.place().and_then(|place| self.errand_here(place)) {
+            let _ = self.social.send(SocialCommand::DoErrand(errand));
+        }
+    }
+
+    /// The list of today's errands. A click walks to where one goes on.
+    pub fn errand_panel(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let entries = self.errands.entries();
+        if entries.is_empty() {
+            return None;
+        }
+        let lines = entries.into_iter().enumerate().map(|(i, entry)| {
+            let place = entry.place;
+            let line = div()
+                .id(("errand", i))
+                .flex()
+                .gap_2()
+                .text_sm()
+                .child(if entry.done { "✓" } else { "・" })
+                .child(div().flex_1().min_w_0().child(entry.text));
+            if entry.done {
+                return line.text_color(rgb(theme::MUTED));
+            }
+            line.cursor_pointer()
+                .hover(|line| line.text_color(rgb(theme::GOLD)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some((zone, place)) = hakurei_content::find_place(place) {
+                        this.walk_to(zone.cell(place.pos));
+                        cx.notify();
+                    }
+                }))
+        });
+        Some(
+            theme::night()
+                .occlude()
+                .border_l_4()
+                .border_color(rgb(theme::ERRAND))
+                .px_3()
+                .py_2()
+                .child(theme::title("Errands today").text_color(rgb(theme::GOLD)))
+                .children(lines)
+                .into_any_element(),
+        )
+    }
+
     /// Do what the place where the player stands is for: the story first.
     pub fn act(&mut self, cx: &mut Context<Self>) {
         let Some(place) = self.place() else { return };
@@ -700,6 +759,7 @@ impl ZoneMap {
             (Some(StoryAction::Duel), _) | (None, PlaceKind::Encounter { .. }) => {
                 let _ = self.challenge.send(place);
             }
+            (None, _) if self.errand_here(place).is_some() => self.do_errand(),
             (None, _) if self.has_feast(place) => {
                 let _ = self.social.send(SocialCommand::Feast);
             }
@@ -713,10 +773,32 @@ impl ZoneMap {
 
     /// The place the player stands at, and what they can do there.
     fn place_panel(&self, place: &'static Place, cx: &mut Context<Self>) -> AnyElement {
-        let action = match (self.story_action(cx), place.kind) {
+        let story = self.story_action(cx);
+        let offer = self.errands.offer(place);
+        // The key does the errand only if the story wants nothing here.
+        let (label, missing) = match offer.as_ref().map(|offer| &offer.action) {
+            Some(Ok(label)) => (Some(*label), None),
+            Some(Err(missing)) => (None, Some(missing.clone())),
+            None => (None, None),
+        };
+        let words = offer.map_or_else(
+            || place.about.to_string(),
+            |Offer { words, .. }| match words == place.about {
+                true => words.to_string(),
+                false => format!("“{words}”"),
+            },
+        );
+        let second = label.filter(|_| story.is_some()).map(|label| {
+            theme::secondary("place-errand", label).on_click(cx.listener(|this, _, _, cx| {
+                this.do_errand();
+                cx.notify();
+            }))
+        });
+        let action = match (story, place.kind) {
             (Some(StoryAction::Talk), _) => Some("Talk"),
             (Some(StoryAction::Duel), _) => Some("Duel"),
             (None, PlaceKind::Encounter { .. }) => Some("Challenge"),
+            (None, _) if label.is_some() => label,
             (None, _) if self.has_feast(place) => Some("Join the feast"),
             (None, _) if self.takes_offerings(place) => Some("Give 10"),
             _ => None,
@@ -746,8 +828,16 @@ impl ZoneMap {
                                 div()
                                     .text_sm()
                                     .text_color(rgb(theme::SUMI_SOFT))
-                                    .child(place.about),
-                            ),
+                                    .child(words),
+                            )
+                            .children(missing.map(|missing| {
+                                div()
+                                    .pt_1()
+                                    .text_sm()
+                                    .text_color(rgb(theme::VERMILION))
+                                    .child(missing)
+                            }))
+                            .children(second.map(|button| div().pt_2().flex().child(button))),
                     )
                     .children(action.map(|label| {
                         div()

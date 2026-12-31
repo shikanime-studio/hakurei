@@ -346,7 +346,7 @@ The first contests are in the game:
   Youkai Mountain. Both regions are contested, each for itself. The Hakurei Shrine
   stays neutral and referees.
 - Players support a side and earn it faith by winning duels in these regions, also
-  those of the story. Errands will count too, once there are any. Practice and
+  those of the story, and by doing errands there. Practice and
   sparring do not.
 - The side that earned more in a week leads the region in the next one. Its banners
   stand there, its lanterns have its colour, and its festival has a market, which
@@ -356,12 +356,28 @@ The first contests are in the game:
 - Players choose a side at most once a week, so that nobody joins the winners on
   Sunday. Supporting one does not limit which characters you play.
 
+### Errands
+
+Every day, three people in Gensokyo ask for a small thing. This is in the game:
+
+- Everybody has the same errands, so that players can talk about them and trade for
+  them. New ones come at midnight UTC.
+- Two people want three of a material each. They give 25 offerings for it. Whoever
+  does not like the duels of that region can buy the material on the market.
+- One wants a message carried to somebody else, for 15 offerings. This needs no duel,
+  so it is something to do with ten minutes and no wish to fight.
+- Each errand can be done once. A message that is not delivered by midnight is worth
+  nothing any more. Nothing is lost by staying away for a day, and there is no reward
+  for doing all three or for many days in a row.
+- An errand that somebody in a contested region asks for earns the player's side as
+  much faith as a won duel there.
+
 ## Economy and social life
 
 Trade should give players reasons to visit places and need each other. It never
 sells power. All of this section is **Proposed** and comes after the first two
 chapters. Materials and offerings from duels, trades between two players, one item of each
-craft, the market, the donation box, the newspaper and the first faction contests are in the game already.
+craft, the market, the donation box, the newspaper, the first faction contests and errands are in the game already.
 
 - **Offerings** are the everyday currency, earned from duels and errands. The
   shrine's donation box is a running joke and the main way to spend them.

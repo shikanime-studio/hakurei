@@ -951,6 +951,36 @@ message IncidentView {
 }
 
 // ---------------------------------------------------------------------------
+// ErrandService: small things that the people of Gensokyo ask for, new ones each
+// day at midnight UTC and the same for everybody. They are named by their ids in
+// hakurei-content. Without a database there are none.
+// ---------------------------------------------------------------------------
+
+service ErrandService {
+  rpc GetErrands(GetErrandsRequest) returns (Errands);
+  // Do what the caller can do for an errand of today at the place where they
+  // stand: hand over what somebody asked for, take a message, or deliver it.
+  rpc DoErrand(DoErrandRequest) returns (Errands);
+}
+
+message GetErrandsRequest {}
+
+message DoErrandRequest {
+  string errand = 1;
+}
+
+message Errands {
+  repeated ErrandView errands = 1; // of today
+  uint64 seconds_left = 2; // of today
+}
+
+message ErrandView {
+  string errand = 1;
+  bool taken = 2; // the caller carries the message
+  bool done = 3;
+}
+
+// ---------------------------------------------------------------------------
 // FeatureService: what whoever runs the game has switched off (ADR-0016). The
 // server refuses it with FAILED_PRECONDITION either way; clients ask now and then
 // to hide it.
@@ -1018,6 +1048,8 @@ enum Feature {
   FEATURE_FACTION_CONTESTS = 26;
   // Incidents that everybody ends together, and their feasts.
   FEATURE_SHARED_INCIDENTS = 27;
+  // Small things to do for others each day.
+  FEATURE_ERRANDS = 28;
 }
 
 message GetFeaturesRequest {}

@@ -240,6 +240,18 @@ won three quarters as many encounters as in the week before, and at least 30.
 `Feast` is `FAILED_PRECONDITION` before that, outside the region of the shrine, and
 for a player who won none of these duels or was there already.
 
+## `ErrandService`
+
+| RPC | Purpose |
+| --- | --- |
+| `GetErrands` | Return the three errands of today, and what the caller has done for each |
+| `DoErrand` | Do the next part of one at the place where the caller stands |
+
+Errands are the same for everybody and change at midnight UTC. `DoErrand` hands over
+the materials, takes a message, or delivers it. It is `FAILED_PRECONDITION` anywhere
+else than at the place of the person concerned, without enough of the material, and
+for an errand that is done, and `NOT_FOUND` for one that nobody asks for today.
+
 ## `NewsService`
 
 | RPC | Purpose |

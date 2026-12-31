@@ -23,6 +23,8 @@ pub mod contest_service;
 pub mod contests;
 pub mod db;
 pub mod economy;
+pub mod errand_service;
+pub mod errands;
 pub mod features;
 pub mod friends;
 pub mod groups;
