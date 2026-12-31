@@ -1,11 +1,11 @@
 //! The window with the weekly newspaper of the tengu.
 
 use gpui::{
-    AnyElement, Context, IntoElement, ParentElement, Render, SharedString,
+    AnyElement, Context, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
     StatefulInteractiveElement, Styled, Window, div, px, rgb,
 };
 use hakurei_client::world::{Newspaper, Player};
-use hakurei_content::{fight_place, find_side, find_zone};
+use hakurei_content::{fight_place, find_incident, find_side, find_zone};
 use tokio::sync::mpsc;
 
 use crate::social_link::{SocialCommand, SocialUpdate};
@@ -47,6 +47,31 @@ fn hardest(paper: &Newspaper) -> Vec<String> {
         })
     });
     duels.collect()
+}
+
+fn incident(paper: &Newspaper) -> Vec<String> {
+    let Some(report) = &paper.incident else {
+        return Vec::new();
+    };
+    let Some(incident) = find_incident(&report.incident) else {
+        return Vec::new();
+    };
+    let (name, won) = (incident.name, report.won);
+    let duels = if won == 1 { "duel" } else { "duels" };
+    let end = match report.over {
+        true => format!("{name}: over, after {won} won {duels}."),
+        false => format!(
+            "{name}: gone by itself, after {won} won {duels}. Reimu says that this was the plan."
+        ),
+    };
+    let helpers = report.helpers.iter().filter_map(|helper| {
+        let name = &helper.player.as_ref()?.name;
+        Some(match helper.won {
+            1 => format!("{name} won 1 of them."),
+            won => format!("{name} won {won} of them."),
+        })
+    });
+    std::iter::once(end).chain(helpers).collect()
 }
 
 fn faith(paper: &Newspaper) -> Vec<String> {
@@ -138,41 +163,47 @@ impl Render for NewspaperWindow {
                 "The first issue is still at the printer's. It comes out on Monday, with \
                  everything that happens until then.",
             )),
-            Some(paper) => page
-                .child(head)
-                .child(soft(match paper.duels {
-                    0 => "A week without a single duel. The editor blames the weather.".into(),
-                    1 => "One duel was fought in this week.".to_string(),
-                    duels => format!("{duels} duels were fought in this week."),
-                }))
-                .child(column(
-                    "First in Gensokyo",
-                    first_wins(paper),
-                    "Nobody won anything new.",
-                ))
-                .child(column(
-                    "The hardest duels",
-                    hardest(paper),
-                    "Nobody lost, or nobody admits it.",
-                ))
-                .children((!paper.contests.is_empty()).then(|| {
-                    column(
-                        "The contest for faith",
-                        faith(paper),
-                        "Nobody asked the gods.",
+            Some(paper) => {
+                page.child(head)
+                    .child(soft(match paper.duels {
+                        0 => "A week without a single duel. The editor blames the weather.".into(),
+                        1 => "One duel was fought in this week.".to_string(),
+                        duels => format!("{duels} duels were fought in this week."),
+                    }))
+                    .children(
+                        paper.incident.is_some().then(|| {
+                            column("The incident", incident(paper), "Nobody can explain it.")
+                        }),
                     )
-                }))
-                .child(column(
-                    "The shrine gives thanks",
-                    thanks(paper),
-                    "The donation box stayed empty. Reimu has no comment.",
-                ))
-                .children((paper.offerings > 0).then(|| {
-                    soft(format!(
-                        "{} offerings were in the box in the end.",
-                        paper.offerings
+                    .child(column(
+                        "First in Gensokyo",
+                        first_wins(paper),
+                        "Nobody won anything new.",
                     ))
-                })),
+                    .child(column(
+                        "The hardest duels",
+                        hardest(paper),
+                        "Nobody lost, or nobody admits it.",
+                    ))
+                    .children((!paper.contests.is_empty()).then(|| {
+                        column(
+                            "The contest for faith",
+                            faith(paper),
+                            "Nobody asked the gods.",
+                        )
+                    }))
+                    .child(column(
+                        "The shrine gives thanks",
+                        thanks(paper),
+                        "The donation box stayed empty. Reimu has no comment.",
+                    ))
+                    .children((paper.offerings > 0).then(|| {
+                        soft(format!(
+                            "{} offerings were in the box in the end.",
+                            paper.offerings
+                        ))
+                    }))
+            }
         };
         let turn = |id: &'static str, label: &'static str, to: Option<u32>| match to {
             Some(to) => theme::secondary(id, label)
@@ -182,6 +213,12 @@ impl Render for NewspaperWindow {
         let older = turn("older", "Older", (issue > 1).then(|| issue - 1));
         let newer = turn("newer", "Newer", (issue < latest).then(|| issue + 1));
         let turns = (latest > 1).then(|| div().flex().justify_between().child(older).child(newer));
+        // The page of a busy week is longer than a small screen.
+        let page = div()
+            .id("page")
+            .max_h(px(540.0))
+            .overflow_y_scroll()
+            .child(page);
         div().flex().flex_col().gap_3().child(page).children(turns)
     }
 }
@@ -189,7 +226,9 @@ impl Render for NewspaperWindow {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hakurei_client::world::{Contest, Donor, DuelCount, FirstWin, Standing};
+    use hakurei_client::world::{
+        Contest, Donor, DuelCount, FirstWin, Helper, IncidentReport, Standing,
+    };
 
     fn player(name: &str) -> Player {
         Player {
@@ -242,6 +281,15 @@ mod tests {
                 player: Some(player("Ann")),
                 offerings: 40,
             }],
+            incident: Some(IncidentReport {
+                incident: "scarlet_mist".into(),
+                over: true,
+                won: 31,
+                helpers: vec![Helper {
+                    player: Some(player("Ann")),
+                    won: 9,
+                }],
+            }),
             contests: vec![
                 contest("forest_of_magic", [12, 30], "mountain"),
                 contest("youkai_mountain", [4, 4], ""),
@@ -249,6 +297,8 @@ mod tests {
             ],
             ..Default::default()
         };
+        let end = "The scarlet mist: over, after 31 won duels.";
+        assert_eq!(incident(&paper), [end, "Ann won 9 of them."]);
         let told = [
             "Forest of Magic: the mountain folk won, 30 to 12.",
             "Youkai Mountain: a tie, 4 to 4. Nobody leads there.",

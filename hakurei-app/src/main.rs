@@ -44,6 +44,7 @@ mod ground;
 mod group;
 mod guild;
 mod icons;
+mod incident;
 mod market;
 mod net;
 mod newspaper;
@@ -231,6 +232,7 @@ fn main() {
             newspaper_view,
             contest_view,
             leaders: Vec::new(),
+            incident: Default::default(),
             report_view,
             picked: None,
             sure_block: false,

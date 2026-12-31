@@ -839,6 +839,21 @@ message Newspaper {
   uint64 offerings = 7; // from everybody
   // Who earned the most faith where, for the regions with a contest.
   repeated Contest contests = 8;
+  // The incident of that week, empty if there was none.
+  IncidentReport incident = 9;
+}
+
+message IncidentReport {
+  string incident = 1;
+  bool over = 2; // the players ended it
+  uint64 won = 3;
+  // Who won most duels against it, the busiest first.
+  repeated Helper helpers = 4;
+}
+
+message Helper {
+  Player player = 1;
+  uint64 won = 2;
 }
 
 // Nobody had won this duel before.
@@ -910,6 +925,32 @@ message Standing {
 }
 
 // ---------------------------------------------------------------------------
+// IncidentService: every third week something happens to all of Gensokyo, and the
+// duels that anybody wins count toward ending it. Incidents are named by their ids
+// in hakurei-content. Without a database there are none.
+// ---------------------------------------------------------------------------
+
+service IncidentService {
+  rpc GetIncident(GetIncidentRequest) returns (IncidentView);
+  // Join the feast after the incident, once. The caller must have helped, and
+  // stand in the region of the shrine.
+  rpc Feast(FeastRequest) returns (IncidentView);
+}
+
+message GetIncidentRequest {}
+
+message FeastRequest {}
+
+message IncidentView {
+  string incident = 1; // empty if nothing happens this week
+  uint64 won = 2; // duels, by everybody
+  uint64 goal = 3; // it is over when `won` reaches this
+  uint64 helped = 4; // duels that the caller won before it was over
+  bool feasted = 5;
+  uint64 seconds_left = 6; // of this week
+}
+
+// ---------------------------------------------------------------------------
 // FeatureService: what whoever runs the game has switched off (ADR-0016). The
 // server refuses it with FAILED_PRECONDITION either way; clients ask now and then
 // to hide it.
@@ -975,6 +1016,8 @@ enum Feature {
   FEATURE_BOSS_SCRIPTS = 25;
   // Supporting a side, earning it faith, and what the leading side brings.
   FEATURE_FACTION_CONTESTS = 26;
+  // Incidents that everybody ends together, and their feasts.
+  FEATURE_SHARED_INCIDENTS = 27;
 }
 
 message GetFeaturesRequest {}

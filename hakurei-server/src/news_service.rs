@@ -5,12 +5,13 @@ use tonic::{Request, Response, Status};
 
 use crate::contest_service::results;
 use crate::contests::ContestStore;
+use crate::incidents::IncidentStore;
 use crate::news::{NewsStore, this_week};
 use crate::social::{SocialServiceImpl, storage_failed};
 use crate::world::news_service_server::NewsService;
 use crate::world::{
     DonateRequest, DonateResponse, Donor, DuelCount, Feature, FirstWin, GetNewspaperRequest,
-    Newspaper, Player,
+    Helper, IncidentReport, Newspaper, Player,
 };
 
 /// The most that somebody can give at once.
@@ -22,6 +23,7 @@ pub struct NewsServiceImpl {
     pub social: SocialServiceImpl,
     pub news: NewsStore,
     pub contests: ContestStore,
+    pub incidents: IncidentStore,
 }
 
 #[async_trait::async_trait]
@@ -48,11 +50,21 @@ impl NewsService for NewsServiceImpl {
             false => Ok(Vec::new()),
         };
         let contests = contests.map_err(storage_failed)?;
+        let incident = match features.is_on(Feature::SharedIncidents, &subject).await {
+            true => self.incidents.course(issue).await.map_err(storage_failed)?,
+            false => None,
+        };
+        let helpers = match incident {
+            Some(_) => self.incidents.helpers(issue).await,
+            None => Ok(Vec::new()),
+        };
+        let helpers = helpers.map_err(storage_failed)?;
         let blocked = self.social.blocks.blocked_by(player.number).await;
         let blocked = blocked.map_err(storage_failed)?;
         let named = news.first_wins.iter().flat_map(|(_, winners)| winners);
         let named: Vec<i64> = named
             .chain(news.donors.iter().map(|(player, _)| player))
+            .chain(helpers.iter().map(|(player, _)| player))
             .filter(|number| !blocked.contains(number))
             .copied()
             .collect();
@@ -79,7 +91,20 @@ impl NewsService for NewsServiceImpl {
                 offerings: offerings as u64,
             })
         });
+        let helpers = helpers.into_iter().filter_map(|(number, won)| {
+            Some(Helper {
+                player: Some(find(number)?),
+                won: won as u64,
+            })
+        });
+        let incident = incident.map(|course| IncidentReport {
+            incident: course.incident.id.into(),
+            over: course.over(),
+            won: course.won,
+            helpers: helpers.collect(),
+        });
         Ok(Response::new(Newspaper {
+            incident,
             latest: latest as u32,
             issue: issue as u32,
             // Without the readable names, there is nothing to say about a win.

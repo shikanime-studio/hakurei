@@ -13,6 +13,8 @@ use std::time::Instant;
 use gpui::{Bounds, Corners, Pixels, RenderImage, Window, point, px, size};
 use image::{Rgba, RgbaImage};
 
+use hakurei_content::{INCIDENTS, Incident};
+
 use crate::danmaku::noise;
 use crate::scenery::mix;
 use crate::{art, danmaku};
@@ -92,6 +94,33 @@ pub fn mood(region: &str) -> Mood {
         strength,
         shade,
         mote,
+    }
+}
+
+thread_local! {
+    static SKY: std::cell::Cell<Option<&'static Incident>> = const { std::cell::Cell::new(None) };
+}
+
+/// Let an incident colour the light and the air of every region. What stands
+/// there keeps its own light, or all of its pictures would be made again.
+pub fn set_sky(incident: Option<&'static Incident>) {
+    SKY.set(incident);
+}
+
+/// The mood of a region under the sky as it is now.
+fn air(region: &str) -> Mood {
+    let own = mood(region);
+    let Some(incident) = SKY.get() else {
+        return own;
+    };
+    Mood {
+        sun: mix(incident.sun, own.sun, 15),
+        strength: own.strength.max(74),
+        shade: mix(incident.shade, own.shade, 20),
+        mote: match incident.falls {
+            true => Mote::Petal(incident.mote),
+            false => Mote::Spark(incident.mote),
+        },
     }
 }
 
@@ -654,8 +683,10 @@ pub fn paint_at(
 pub fn atmosphere(region: &'static str, bounds: Bounds<Pixels>, window: &mut Window) {
     const WIDE: u32 = 256;
     const HIGH: u32 = 144;
-    let made = keep((region, "air", 0, Finish::default()), || {
-        let mood = mood(region);
+    let sky = SKY.get().map(|sky| INCIDENTS.iter().position(|i| i == sky));
+    let sky = sky.flatten().map_or(0, |number| number as u32 + 1);
+    let made = keep((region, "air", sky, Finish::default()), || {
+        let mood = air(region);
         let power = mood.strength as f32 / 100.0;
         Some(RgbaImage::from_fn(WIDE, HIGH, |px, py| {
             let (x, y) = (
@@ -670,7 +701,10 @@ pub fn atmosphere(region: &'static str, bounds: Bounds<Pixels>, window: &mut Win
             let ray = ray.max(0.0) * (1.0 - far / 1.75).max(0.0);
             let sun = (1.0 - far / 1.5).max(0.0).powi(2);
             let sun = (sun * 0.6 + ray * 0.62) * power;
-            let haze = (0.3 - y).max(0.0) / 0.3 * 0.26 * power;
+            let mut haze = (0.3 - y).max(0.0) / 0.3 * 0.26 * power;
+            if sky > 0 {
+                haze += 0.13;
+            }
             let (cx, cy) = (x - 0.46, y - 0.46);
             let corner = ((cx * cx + cy * cy) * 2.0 - 0.13).clamp(0.0, 1.0);
             let dark = corner * 1.15 * (1.0 - sun);
@@ -695,7 +729,7 @@ pub fn motes(region: &str, bounds: Bounds<Pixels>, window: &mut Window) {
     let (left, top) = (f32::from(bounds.origin.x), f32::from(bounds.origin.y));
     let (wide, high) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
     let unit = high / 720.0;
-    let mote = mood(region).mote;
+    let mote = air(region).mote;
     for i in 0..COUNT {
         let near = noise(i, 4);
         let pace = 0.012 + near * 0.03;

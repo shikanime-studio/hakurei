@@ -20,6 +20,7 @@ use crate::bags::BagStore;
 use crate::battle::{Battle, BattleError};
 use crate::contests::ContestStore;
 use crate::features::Features;
+use crate::incidents::IncidentStore;
 use crate::lobby::NewDuel;
 use crate::locations::{LocationStore, Spot};
 use crate::news::{self, NewsStore};
@@ -104,6 +105,17 @@ async fn use_up(
 }
 
 impl BattleRules {
+    /// Those of these players for whom a feature is on.
+    async fn who_has<'a>(&self, feature: Feature, subjects: &[&'a str]) -> Vec<&'a str> {
+        let mut those = Vec::new();
+        for subject in subjects {
+            if self.features.is_on(feature, subject).await {
+                those.push(*subject);
+            }
+        }
+        those
+    }
+
     async fn credit_in_memory(&self, battle: &Battle, results: &BTreeMap<String, BattleOutcome>) {
         for (subject, outcome) in results {
             let earns = self.features.is_on(Feature::Experience, subject).await;
@@ -192,14 +204,10 @@ impl Game for BattleRules {
                     let scenario = &battle.state.scenario;
                     let week = news::this_week();
                     NewsStore::note_duel(db, week, scenario, &winners).await?;
+                    let helpful = self.who_has(Feature::SharedIncidents, &winners).await;
+                    IncidentStore::credit(db, week, &helpful).await?;
                     if let Some(zone) = contested_by(scenario) {
-                        let mut faithful = Vec::new();
-                        for subject in winners {
-                            let on = self.features.is_on(Feature::FactionContests, subject);
-                            if on.await {
-                                faithful.push(subject);
-                            }
-                        }
+                        let faithful = self.who_has(Feature::FactionContests, &winners).await;
                         ContestStore::credit(db, week, zone.id, &faithful).await?;
                     }
                 }

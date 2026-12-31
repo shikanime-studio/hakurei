@@ -133,6 +133,7 @@ erDiagram
     account ||--o{ donation : "number"
     account ||--o| support : "number"
     account ||--o{ faith : "number"
+    account ||--o{ incident_help : "number"
     account {
         text subject PK
         bigint number UK "what others see"
@@ -286,6 +287,12 @@ erDiagram
         text side "nothing after leaving one"
         bigint week "of the last choice"
     }
+    incident_help {
+        bigint week PK
+        bigint player PK
+        bigint won
+        boolean feasted
+    }
     faith {
         bigint week PK
         text zone PK
@@ -337,4 +344,6 @@ erDiagram
 - `faith` has a row for each player, not one for each side, so that battles that end
   together do not wait for each other. Who leads a region is not stored: it is the
   side with the larger sum of the week before.
+- Which incident a week has follows from its number, and how far everybody has come is
+  the sum of `duel_count`. `incident_help` only says who won a part of these duels.
 - No RPC reads or writes `recipe`.

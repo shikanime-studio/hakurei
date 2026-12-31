@@ -16,6 +16,7 @@ pub mod boss_attachments;
 pub mod campaign;
 mod catalog;
 pub mod contest;
+pub mod incident;
 pub mod items;
 pub mod land;
 pub mod meiling;
@@ -34,6 +35,10 @@ pub use campaign::{Chapter, Progress, available_chapters, chapters, complete, fi
 pub use catalog::{Catalog, catalog, load, load_without_packs, packs_folder};
 pub use contest::{
     FAITH_PER_WIN, FAITH_PER_WIN_BEHIND, SIDES, Side, contested, contested_by, find_side,
+};
+pub use incident::{
+    FEAST_OFFERINGS, FEAST_PLACE, FEAST_ZONE, INCIDENTS, Incident, duels_to_end, find_incident,
+    incident_in,
 };
 pub use items::{
     DONATION_BOX, DONATION_ZONE, Help, ITEMS, Item, ItemKind, LOT_COUNT_MAX, LOT_PRICE_MAX,

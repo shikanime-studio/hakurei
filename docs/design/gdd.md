@@ -302,9 +302,23 @@ raid are seeds, not scripts.
   ending, such as Flandre or Yukari. Hakurei does the same as an optional duel.
 - **Three outcomes.** Every story duel is written for a win, a loss and a draw.
 
-**The shared incident (Proposed).** Personal chapters let everyone see the story
-at their own pace. Every few weeks, one incident should also touch the whole
-world: the sky changes for all, and everyone's duels count toward ending it.
+**The shared incident.** Personal chapters let everyone see the story at their own
+pace. Every third week, one incident also touches the whole world. This is in the
+game:
+
+- The sky changes for all, in every region and in every duel: a scarlet mist, a
+  winter that does not end, or every flower at once. They take turns.
+- Every duel that anybody wins at an encounter counts toward ending it. It takes
+  three quarters as many as were won in the week before, and at least 30, so that
+  it grows with the number of players and leaves some days for the feast.
+- When it is over, the sky clears, and there is a feast at the torii gate until the
+  week ends. Whoever won one of these duels finds 30 offerings there, once. Nobody
+  gets more for more duels, because everybody should come.
+- If the players do not end it, it goes away on Monday, and there is no feast.
+- The newspaper says how it ended, and who won most duels against it.
+
+Still **Proposed**: an incident with its own opponent, and one that belongs to a
+new chapter.
 
 ## Playing together
 
