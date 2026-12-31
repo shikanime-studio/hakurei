@@ -9,7 +9,7 @@ use std::cell::Cell;
 use std::sync::Arc;
 
 use gpui::{IntoElement, RenderImage};
-use hakurei_content::{KOMACHI, MEILING, MOMIJI, NITORI, PARSEE, YOUMU, YUUGI, YUYUKO, catalog};
+use hakurei_content::{KOMACHI, MOMIJI, NITORI, PARSEE, YUUGI, catalog};
 use hakurei_core::world::character::{CIRNO, ClassId, MARISA, REIMU, REMILIA};
 use resvg::{tiny_skia, usvg};
 
@@ -80,9 +80,6 @@ pub fn class_name(class: ClassId) -> Option<&'static str> {
         MARISA => Some("marisa"),
         CIRNO => Some("cirno"),
         REMILIA => Some("remilia"),
-        MEILING => Some("meiling"),
-        YOUMU => Some("youmu"),
-        YUYUKO => Some("yuyuko"),
         MOMIJI => Some("momiji"),
         NITORI => Some("nitori"),
         YUUGI => Some("yuugi"),

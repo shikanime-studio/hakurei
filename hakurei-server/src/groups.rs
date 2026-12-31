@@ -7,7 +7,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use sqlx::{PgConnection, PgPool};
+use hakurei_gameserver::pg::Pool;
+use sqlx::PgConnection;
 
 /// Most members of a group. Two, because a battle has two player characters.
 pub const GROUP_LIMIT: usize = 2;
@@ -71,11 +72,11 @@ impl Memory {
 #[derive(Clone, Default)]
 pub struct GroupStore {
     mem: Arc<Mutex<Memory>>,
-    pool: Option<PgPool>,
+    pool: Option<Pool>,
 }
 
 impl GroupStore {
-    pub fn new(pool: Option<PgPool>) -> Self {
+    pub fn new(pool: Option<Pool>) -> Self {
         Self {
             mem: Arc::default(),
             pool,

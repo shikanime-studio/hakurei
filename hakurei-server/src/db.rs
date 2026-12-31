@@ -2,9 +2,9 @@
 
 use std::time::{Duration, Instant};
 
-use hakurei_gameserver::pg::pool_options;
+use hakurei_gameserver::pg::Pool;
+use sqlx::ConnectOptions as _;
 use sqlx::postgres::PgConnectOptions;
-use sqlx::{ConnectOptions as _, PgPool};
 
 /// Most connections one server opens, unless `HAKUREI_DB_CONNECTIONS` is set.
 /// Each battle command holds one for a single short save. All servers together
@@ -20,7 +20,7 @@ const CONNECT_FOR: Duration = Duration::from_secs(5);
 /// Connect to `DATABASE_URL` and run the migrations. Without the variable the
 /// server keeps everything in memory (dev mode). A database that is configured
 /// but stays unreachable is an error: running without it would lose progress.
-pub async fn connect() -> Result<Option<PgPool>, String> {
+pub async fn connect() -> Result<Option<Pool>, String> {
     let url = match std::env::var("DATABASE_URL") {
         Ok(url) if !url.is_empty() => url,
         _ => return Ok(None),
@@ -35,8 +35,7 @@ pub async fn connect() -> Result<Option<PgPool>, String> {
     };
     let options: PgConnectOptions = url.parse().map_err(|e| format!("DATABASE_URL: {e}"))?;
     migrate(&options).await?;
-    let pool = pool_options().max_connections(max_connections);
-    Ok(Some(pool.connect_lazy_with(options)))
+    Ok(Some(Pool::new(options, max_connections)))
 }
 
 /// Bring the tables up to date, on a connection of its own: a migration may take

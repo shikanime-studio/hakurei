@@ -6,8 +6,8 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use hakurei_gameserver::pg::Pool;
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
 
 /// What everybody may know about a player.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,11 +64,11 @@ fn valid_name(name: &str) -> bool {
 #[derive(Clone, Default)]
 pub struct AccountStore {
     mem: Arc<Mutex<HashMap<String, Row>>>,
-    pool: Option<PgPool>,
+    pool: Option<Pool>,
 }
 
 impl AccountStore {
-    pub fn new(pool: Option<PgPool>) -> Self {
+    pub fn new(pool: Option<Pool>) -> Self {
         Self {
             mem: Arc::default(),
             pool,

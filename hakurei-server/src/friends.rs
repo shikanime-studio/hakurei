@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use sqlx::PgPool;
+use hakurei_gameserver::pg::Pool;
 
 /// Most friends of a player, with those they have asked.
 const FRIEND_LIMIT: usize = 100;
@@ -35,7 +35,7 @@ pub enum Asked {
 pub struct FriendStore {
     /// Asker and friend, to whether the friend agreed.
     mem: Arc<Mutex<BTreeMap<(i64, i64), bool>>>,
-    pool: Option<PgPool>,
+    pool: Option<Pool>,
 }
 
 fn tie(player: i64, asker: i64, accepted: bool) -> Tie {
@@ -47,7 +47,7 @@ fn tie(player: i64, asker: i64, accepted: bool) -> Tie {
 }
 
 impl FriendStore {
-    pub fn new(pool: Option<PgPool>) -> Self {
+    pub fn new(pool: Option<Pool>) -> Self {
         Self {
             mem: Arc::default(),
             pool,

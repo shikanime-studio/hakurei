@@ -1,0 +1,12 @@
+[[ground]]
+zone = "scarlet_devil_mansion"
+at = [5, 11]
+rows = ["o"]
+
+[[place]]
+id = "mansion_gate"
+zone = "scarlet_devil_mansion"
+at = [5, 11]
+name = "Hong Meiling"
+figure = "meiling"
+about = "The gatekeeper stands perfectly still, with her eyes closed. She may be meditating."

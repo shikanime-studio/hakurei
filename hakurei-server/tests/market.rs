@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use common::*;
 use futures::StreamExt as _;
+use hakurei_gameserver::pg::Pool;
 use hakurei_server::ServerState;
 use hakurei_server::cluster::Cluster;
 use hakurei_server::world::overworld_service_server::OverworldService;
@@ -16,20 +17,19 @@ use hakurei_server::world::{
     BuyLotRequest, Feature, GetBagRequest, GetMarketRequest, ListenRequest, LookAroundRequest, Lot,
     LotState, MarketView, SellLotRequest, Stack, TakeLotBackRequest,
 };
-use sqlx::PgPool;
 use tonic::Code;
 
-async fn pool() -> PgPool {
+async fn pool() -> Pool {
     let pool = hakurei_server::db::connect().await.unwrap();
     pool.expect("DATABASE_URL is not set")
 }
 
-fn server_on(pool: &PgPool) -> ServerState {
+fn server_on(pool: &Pool) -> ServerState {
     ServerState::new(Some(pool.clone()), Duration::ZERO, Cluster::alone())
 }
 
 /// Somebody at the shrine with these items.
-async fn arrive(server: &ServerState, pool: &PgPool, items: &[(&str, i64)]) -> String {
+async fn arrive(server: &ServerState, pool: &Pool, items: &[(&str, i64)]) -> String {
     let subject = player("m");
     let look = req(&subject, LookAroundRequest {});
     server.overworld_service().look_around(look).await.unwrap();
@@ -46,7 +46,7 @@ async fn arrive(server: &ServerState, pool: &PgPool, items: &[(&str, i64)]) -> S
 }
 
 /// Somebody in the village with these items.
-async fn villager(server: &ServerState, pool: &PgPool, items: &[(&str, i64)]) -> String {
+async fn villager(server: &ServerState, pool: &Pool, items: &[(&str, i64)]) -> String {
     let subject = arrive(server, pool, items).await;
     walk_to(server, &subject, "village_school").await;
     subject
@@ -96,7 +96,7 @@ fn find(market: &MarketView, id: u64) -> Option<&Lot> {
     market.lots.iter().find(|lot| lot.id == id)
 }
 
-async fn grow_old(pool: &PgPool, id: u64) {
+async fn grow_old(pool: &Pool, id: u64) {
     sqlx::query("UPDATE lot SET listed = now() - interval '8 days' WHERE id = $1")
         .bind(id as i64)
         .execute(pool)

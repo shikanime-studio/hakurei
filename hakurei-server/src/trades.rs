@@ -8,8 +8,9 @@
 
 use std::time::Duration;
 
+use hakurei_gameserver::pg::Pool;
+use sqlx::PgConnection;
 use sqlx::types::Json;
-use sqlx::{PgConnection, PgPool};
 
 use crate::bags::{BagStore, Items};
 
@@ -71,15 +72,15 @@ pub struct Trade {
 
 #[derive(Clone, Default)]
 pub struct TradeStore {
-    pool: Option<PgPool>,
+    pool: Option<Pool>,
 }
 
 impl TradeStore {
-    pub fn new(pool: Option<PgPool>) -> Self {
+    pub fn new(pool: Option<Pool>) -> Self {
         Self { pool }
     }
 
-    fn pool(&self) -> Result<&PgPool, TradeError> {
+    fn pool(&self) -> Result<&Pool, TradeError> {
         self.pool.as_ref().ok_or(Refusal::NoDatabase.into())
     }
 

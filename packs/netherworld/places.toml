@@ -1,0 +1,12 @@
+[[ground]]
+zone = "netherworld"
+at = [10, 9]
+rows = ["o"]
+
+[[place]]
+id = "netherworld_steps"
+zone = "netherworld"
+at = [10, 9]
+name = "Youmu Konpaku"
+figure = "youmu"
+about = "The gardener of Hakugyokurou stands on the last step, with one sword for each kind of answer."

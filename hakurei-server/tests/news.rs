@@ -8,6 +8,7 @@ use common::*;
 use hakurei_core::progression::{BattleOutcome, Outcome};
 use hakurei_core::world::sim::kit_for_tier;
 use hakurei_gameserver::Game as _;
+use hakurei_gameserver::pg::Pool;
 use hakurei_server::ServerState;
 use hakurei_server::battle::Battle;
 use hakurei_server::battles::{BattleRules, Effect};
@@ -20,20 +21,19 @@ use hakurei_server::world::{
     DonateRequest, Feature, GetNewspaperRequest, GetProfileRequest, LookAroundRequest, Newspaper,
     Player,
 };
-use sqlx::PgPool;
 use tonic::Code;
 
-async fn pool() -> PgPool {
+async fn pool() -> Pool {
     let pool = hakurei_server::db::connect().await.unwrap();
     pool.expect("DATABASE_URL is not set")
 }
 
-fn server_on(pool: &PgPool) -> ServerState {
+fn server_on(pool: &Pool) -> ServerState {
     ServerState::new(Some(pool.clone()), Duration::ZERO, Cluster::alone())
 }
 
 /// Somebody at the shrine with this many offerings.
-async fn visitor(server: &ServerState, pool: &PgPool, offerings: i64) -> (String, Player) {
+async fn visitor(server: &ServerState, pool: &Pool, offerings: i64) -> (String, Player) {
     let subject = player("n");
     let look = req(&subject, LookAroundRequest {});
     server.overworld_service().look_around(look).await.unwrap();

@@ -84,7 +84,7 @@ async fn record(
 }
 
 /// The store that the server's battles use.
-fn store(server: &ServerState, pool: Option<sqlx::PgPool>) -> Store<BattleRules> {
+fn store(server: &ServerState, pool: Option<hakurei_gameserver::pg::Pool>) -> Store<BattleRules> {
     let rules = BattleRules {
         ai_pace: Duration::ZERO,
         sheets: server.sheets.clone(),

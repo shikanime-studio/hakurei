@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use common::*;
 use hakurei_content::{FEAST_OFFERINGS, incident_in};
+use hakurei_gameserver::pg::Pool;
 use hakurei_server::ServerState;
 use hakurei_server::cluster::Cluster;
 use hakurei_server::incidents::IncidentStore;
@@ -16,15 +17,14 @@ use hakurei_server::world::social_service_server::SocialService;
 use hakurei_server::world::{
     FeastRequest, Feature, GetIncidentRequest, GetProfileRequest, IncidentView, LookAroundRequest,
 };
-use sqlx::PgPool;
 use tonic::Code;
 
-async fn pool() -> PgPool {
+async fn pool() -> Pool {
     let pool = hakurei_server::db::connect().await.unwrap();
     pool.expect("DATABASE_URL is not set")
 }
 
-fn server_on(pool: &PgPool) -> ServerState {
+fn server_on(pool: &Pool) -> ServerState {
     ServerState::new(Some(pool.clone()), Duration::ZERO, Cluster::alone())
 }
 
@@ -45,7 +45,7 @@ fn far_week() -> i64 {
 }
 
 /// Count won duels, as the end of a battle does.
-async fn win(pool: &PgPool, week: i64, duels: i64) {
+async fn win(pool: &Pool, week: i64, duels: i64) {
     sqlx::query(
         "INSERT INTO duel_count (week, scenario, won) VALUES ($1, 'skirmish', $2) \
          ON CONFLICT (week, scenario) DO UPDATE SET won = duel_count.won + EXCLUDED.won",

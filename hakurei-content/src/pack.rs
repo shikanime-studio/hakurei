@@ -10,12 +10,16 @@ use std::path::Path;
 use hakurei_core::world::character::{ClassId, SpellEffect, Spellcard};
 use hakurei_core::world::grid::AoeShape;
 use hakurei_core::world::types::{BossPhases, Counter, KitSpec};
+use hakurei_core::world::{
+    CIRNO, FACTION_MOUNTAIN, FACTION_SDM, FACTION_UNALIGNED, FactionId, REMILIA,
+};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 
 use crate::boss_attachments::{card, declared};
 use crate::campaign::Chapter;
+use crate::residents::{KOMACHI, MOMIJI, NITORI, PARSEE, YUUGI};
 use crate::story::{Line, Objective, Step};
 use crate::zones::{Place, PlaceKind};
 
@@ -68,6 +72,10 @@ pub struct Duel {
     pub id: &'static str,
     pub about: &'static str,
     pub size: (u32, u32),
+    /// The side of the opponents.
+    pub side: FactionId,
+    /// Where Reimu and Marisa start, if not in the middle of the left side.
+    pub party: Option<[(i32, i32); 2]>,
     pub foes: Vec<Foe>,
     pub opening: &'static str,
     pub ending: &'static str,
@@ -97,8 +105,8 @@ pub(crate) struct Pack {
     pub duels: Vec<Duel>,
     pub grounds: Vec<Ground>,
     pub places: Vec<Placed>,
-    /// Its chapter, and the one that comes before.
-    pub chapter: Option<(String, Chapter)>,
+    /// Its chapter, and the one that comes before, unless it opens the story.
+    pub chapter: Option<(Option<String>, Chapter)>,
     pub steps: Vec<Step>,
     /// WebAssembly modules by `pack/script`.
     pub scripts: BTreeMap<String, &'static [u8]>,
@@ -203,9 +211,22 @@ struct DuelEntry {
     id: String,
     about: String,
     size: (u32, u32),
+    #[serde(default)]
+    side: Side,
+    party: Option<[(i32, i32); 2]>,
     opening: String,
     ending: String,
     foes: Vec<FoeEntry>,
+}
+
+/// Whom the opponents of a duel belong to.
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+enum Side {
+    #[default]
+    None,
+    Mansion,
+    Mountain,
 }
 
 #[derive(Deserialize)]
@@ -256,7 +277,7 @@ struct StoryFile {
 #[serde(deny_unknown_fields)]
 struct ChapterEntry {
     id: String,
-    after: String,
+    after: Option<String>,
     title: String,
     game: String,
     zones: Vec<String>,
@@ -274,6 +295,20 @@ struct StepEntry {
     lines: Vec<(String, String)>,
     #[serde(default)]
     after: Vec<(String, String)>,
+}
+
+/// The opponents who come with the game, for the duels of any pack.
+fn built_in(name: &str) -> Option<ClassId> {
+    Some(match name {
+        "Cirno" => CIRNO,
+        "Remilia" => REMILIA,
+        "Momiji" => MOMIJI,
+        "Nitori" => NITORI,
+        "Yuugi" => YUUGI,
+        "Parsee" => PARSEE,
+        "Komachi" => KOMACHI,
+        _ => return None,
+    })
 }
 
 /// The catalog is read once and lives as long as the program, like the content
@@ -436,14 +471,15 @@ impl Pack {
         for duel in file.duel {
             let mut foes = Vec::new();
             for foe in duel.foes {
-                let who = characters.iter().find(|c| c.name == foe.who);
+                let own = characters.iter().find(|c| c.name == foe.who);
+                let who = own.map(|c| c.class).or_else(|| built_in(&foe.who));
                 let who = who.ok_or_else(|| format!("{}: who is {:?}?", duel.id, foe.who))?;
                 let script = foe.script.map(|name| {
                     let known = script_cards.get(&name).cloned();
                     known.ok_or_else(|| format!("{}: there is no script {name:?}", duel.id))
                 });
                 foes.push(Foe {
-                    class: who.class,
+                    class: who,
                     at: foe.at,
                     hp: foe.hp,
                     script: script.transpose()?,
@@ -453,6 +489,12 @@ impl Pack {
                 id: keep(duel.id),
                 about: keep(duel.about),
                 size: duel.size,
+                side: match duel.side {
+                    Side::None => FACTION_UNALIGNED,
+                    Side::Mansion => FACTION_SDM,
+                    Side::Mountain => FACTION_MOUNTAIN,
+                },
+                party: duel.party,
                 foes,
                 opening: keep(duel.opening),
                 ending: keep(duel.ending),

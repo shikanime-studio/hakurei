@@ -5,6 +5,7 @@ mod common;
 use std::time::Duration;
 
 use common::*;
+use hakurei_gameserver::pg::Pool;
 use hakurei_server::ServerState;
 use hakurei_server::cluster::Cluster;
 use hakurei_server::world::lobby_service_server::LobbyService;
@@ -13,10 +14,9 @@ use hakurei_server::world::trade_service_server::TradeService;
 use hakurei_server::world::{
     CraftRequest, Feature, GetBagRequest, LookAroundRequest, SelectCharacterRequest,
 };
-use sqlx::PgPool;
 use tonic::Code;
 
-async fn setup() -> (PgPool, ServerState) {
+async fn setup() -> (Pool, ServerState) {
     let pool = hakurei_server::db::connect().await.unwrap();
     let pool = pool.expect("DATABASE_URL is not set");
     let server = ServerState::new(Some(pool.clone()), Duration::ZERO, Cluster::alone());
@@ -24,7 +24,7 @@ async fn setup() -> (PgPool, ServerState) {
 }
 
 /// Somebody with these items.
-async fn owner(server: &ServerState, pool: &PgPool, items: &[(&str, i64)]) -> String {
+async fn owner(server: &ServerState, pool: &Pool, items: &[(&str, i64)]) -> String {
     let subject = player("c");
     let look = req(&subject, LookAroundRequest {});
     server.overworld_service().look_around(look).await.unwrap();

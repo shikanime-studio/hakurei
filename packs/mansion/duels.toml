@@ -1,0 +1,19 @@
+# Cirno comes with the game. She strayed here from the lake.
+[[duel]]
+id = "sdm_front_garden"
+about = "2v2: Hakurei + Forest of Magic vs gatekeeper Meiling + stray Cirno"
+size = [12, 10]
+side = "mansion"
+party = [[1, 5], [1, 6]]
+opening = "The gatekeeper stretches, cracks her knuckles, and bows. Somewhere behind her, a clock strikes teatime."
+ending = "The gate stands open. Its keeper waves you through and goes back to her nap."
+foes = [
+  { who = "Meiling", at = [
+    9,
+    5,
+  ], hp = 80 },
+  { who = "Cirno", at = [
+    10,
+    7,
+  ], hp = 60 },
+]

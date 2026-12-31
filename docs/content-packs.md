@@ -2,7 +2,7 @@
 
 A content pack adds people, duels, places and a chapter of the story to the game,
 without a change of the program. It is a folder in `packs/`. `packs/eientei` is a
-complete one, and the best place to copy from. ADR-0020 has the reasons.
+complete one with everything in it, and the best place to copy from. ADR-0020 has the reasons.
 
 ## Try a change
 
@@ -66,8 +66,13 @@ changes**, because it is saved with battles. 0 to 19 are taken.
 
 ## Duels
 
-Reimu and Marisa stand on the left of the board; a `[[duel]]` sets its `size`
-and the `foes`. Enemies get stronger with the level of the player by themselves.
+Reimu and Marisa stand on the left of the board; a `[[duel]]` sets its `size` and
+the `foes`. A foe is somebody of the same pack, or one of those who come with the
+game: Cirno, Remilia, Momiji, Nitori, Yuugi, Parsee and Komachi. Enemies get
+stronger with the level of the player by themselves.
+
+`side` is `"mansion"` or `"mountain"` for opponents who belong there, and `party`
+puts Reimu and Marisa on two other cells.
 `opening` and `ending` are said around the duel when it is not part of a story.
 
 `hakurei-core/tests/leveled_balance.rs` plays the duels at several levels. Add a
@@ -85,8 +90,9 @@ space leaves the cell as it was. Every place needs an `o`, and a way to it.
 
 ## The story
 
-A pack has at most one `[chapter]`, which comes `after` another one. Its steps
-are told in order. A `[[step]]` with `win` is a duel to win at its place, and
+A pack has at most one `[chapter]`, which comes `after` another one. That one may
+be in any other pack. Only the first chapter of the story has no `after`. The
+steps are told in order. A `[[step]]` with `win` is a duel to win at its place, and
 `after` is what is said then. Any other step is over once the `lines` were heard.
 The rules for writing are in [story.md](design/story.md).
 

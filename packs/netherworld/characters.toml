@@ -1,0 +1,113 @@
+# Who fights in the duels of this pack. The card names are our own.
+
+# --- Cards --------------------------------------------------------------------
+
+[[card]]
+name = "Petal-Parting Cut"
+cost = 3
+range = 1
+effect = { damage = 10 }
+
+[[card]]
+name = "Half-Ghost Errand"
+cost = 3
+range = 4
+effect = { damage = 6 }
+
+[[card]]
+name = "Swept-Stair Whirl"
+cost = 5
+range = 1
+area = "cross"
+effect = { damage = 12 }
+rest = 1
+
+[[card]]
+name = "Lantern Moth"
+cost = 3
+range = 5
+effect = { damage = 7 }
+
+[[card]]
+name = "One More Helping"
+cost = 4
+range = 3
+effect = { drain = 4 }
+rest = 1
+
+[[card]]
+name = "Uninvited Spring"
+cost = 5
+range = 5
+area = { radius = 1 }
+effect = { damage = 12 }
+rest = 3
+declared = true
+
+[[card]]
+name = "Roll Call of Lights"
+cost = 4
+range = 5
+area = { radius = 2 }
+effect = { damage = 14 }
+rest = 3
+declared = true
+
+[[card]]
+name = "Hush at the Table"
+cost = 4
+range = 4
+effect = "freeze"
+rest = 3
+
+[[card]]
+name = "Four Hundred Lanterns"
+cost = 4
+range = 6
+area = { radius = 2 }
+effect = { damage = 18 }
+rest = 3
+declared = true
+
+[[card]]
+name = "Last Course"
+cost = 3
+range = 4
+effect = { damage = 9 }
+
+# --- Characters ---------------------------------------------------------------
+
+# Fast and close: she crosses the stairs in one turn.
+[[character]]
+class = 5
+name = "Youmu"
+figure = "youmu"
+bullet = "blade"
+color = "#4fae86"
+ap = 7
+mp = 6
+hand = ["Petal-Parting Cut", "Half-Ghost Errand", "Swept-Stair Whirl"]
+counter = { name = "Second Sword, Already Drawn", after = 45, radius = 2, damage = 40 }
+
+# Slow and far-reaching: she would rather not leave her seat.
+[[character]]
+class = 6
+name = "Yuyuko"
+figure = "yuyuko"
+bullet = "butterfly"
+color = "#e98bb8"
+ap = 8
+mp = 3
+hand = ["Lantern Moth", "One More Helping", "Uninvited Spring"]
+phases = [
+  { hp = 50, hand = [
+    "Roll Call of Lights",
+    "One More Helping",
+    "Hush at the Table",
+  ] },
+  { hp = 25, hand = [
+    "Four Hundred Lanterns",
+    "Last Course",
+  ] },
+]
+counter = { name = "Nobody Leaves the Table", after = 45, radius = 3, damage = 34 }

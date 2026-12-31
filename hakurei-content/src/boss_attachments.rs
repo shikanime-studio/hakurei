@@ -6,8 +6,6 @@
 //! consumes them via `ai::decide` + the #94 threshold machinery.
 
 use crate::catalog::catalog;
-use crate::meiling::MEILING;
-use crate::netherworld::{YOUMU, YUYUKO, yuyuko_phases};
 use crate::residents::{KOMACHI, YUUGI, komachi_phases, yuugi_phases};
 use hakurei_core::world::REMILIA;
 use hakurei_core::world::character::{ClassId, SpellEffect, Spellcard};
@@ -85,13 +83,10 @@ fn scarlet_gensokyo() -> Spellcard {
 ///
 /// The HP is more than two actions deal to her, so only a player who spends
 /// whole turns on attacks sets it off, and then has to keep a way out. Only
-/// Remilia's and Meiling's cards have names from the games.
+/// Remilia's card has a name from the games.
 pub(crate) fn boss_counter(class: ClassId) -> Option<Counter> {
     let (name, hp, radius, damage) = match class {
         REMILIA => ("Curse \"Curse of Vlad Tepes\"", 55, 2, 17),
-        MEILING => ("Colorful Sign \"Extreme Color Typhoon\"", 40, 2, 40),
-        YOUMU => ("Second Sword, Already Drawn", 45, 2, 40),
-        YUYUKO => ("Nobody Leaves the Table", 45, 3, 34),
         YUUGI => ("Now It Is a Party", 45, 2, 40),
         KOMACHI => ("Overtime", 45, 2, 34),
         _ => return catalog().character(class)?.counter.clone(),
@@ -263,7 +258,6 @@ pub fn attach_boss_phases(w: &mut World, phase_count: u32) {
     }
     for e in w.entities.values() {
         let phases = match e.class {
-            YUYUKO => yuyuko_phases(e.max_hp),
             YUUGI => yuugi_phases(e.max_hp),
             KOMACHI => komachi_phases(e.max_hp),
             class => match catalog()

@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use sqlx::PgPool;
+use hakurei_gameserver::pg::Pool;
 
 /// Static item definition.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,12 +84,12 @@ pub struct InventoryStore {
     /// Serializes multi-step crafts per process so two overlapping crafts
     /// cannot both pass the quantity check (#315).
     craft_lock: Arc<Mutex<()>>,
-    pool: Option<PgPool>,
+    pool: Option<Pool>,
 }
 
 impl InventoryStore {
     /// Items in Postgres, or in memory when there is no pool.
-    pub fn new(pool: Option<PgPool>) -> Self {
+    pub fn new(pool: Option<Pool>) -> Self {
         Self {
             mem: Arc::default(),
             craft_lock: Arc::default(),

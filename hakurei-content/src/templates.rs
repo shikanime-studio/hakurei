@@ -150,7 +150,7 @@ pub fn kit_overrides(spec: &EncounterSpec) -> BTreeMap<u32, KitSpec> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::meiling::{MEILING, meiling_kit};
+    use crate::residents::{YUUGI, yuugi_kit};
     use hakurei_core::world::{CIRNO, MARISA, REIMU, REMILIA};
 
     #[test]
@@ -205,7 +205,7 @@ mod tests {
     fn boss_kit_override_keyed_to_assigned_id() {
         let spec = EncounterSpec {
             name: "gate",
-            description: "Meiling gate duty",
+            description: "Yuugi at the bridge",
             map: MapPreset::Field,
             party: &[REIMU, MARISA],
             mobs: Some(MobGroup {
@@ -213,16 +213,16 @@ mod tests {
                 count: 1,
             }),
             boss: Some(Boss {
-                class: MEILING,
+                class: YUUGI,
                 hp_override: 140,
-                kit: Some(meiling_kit()),
+                kit: Some(yuugi_kit()),
             }),
         };
         let overrides = kit_overrides(&spec);
         // party ids 0..2 + mob id 2 -> boss takes id 3.
         assert_eq!(
             overrides.get(&3).map(|k| k.spellcards[0].name.as_ref()),
-            Some("Colorful Sign")
+            Some("One-Handed Greeting")
         );
         let s = build_encounter(&spec);
         assert_eq!(

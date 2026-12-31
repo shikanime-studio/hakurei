@@ -4,7 +4,8 @@
 //! to end.
 
 use hakurei_content::{FEAST_OFFERINGS, Incident, OFFERING, duels_to_end, incident_in};
-use sqlx::{PgConnection, PgPool};
+use hakurei_gameserver::pg::Pool;
+use sqlx::PgConnection;
 
 use crate::bags::BagStore;
 
@@ -27,7 +28,7 @@ impl Course {
 
 #[derive(Clone, Default)]
 pub struct IncidentStore {
-    pool: Option<PgPool>,
+    pool: Option<Pool>,
 }
 
 async fn course(db: &mut PgConnection, week: i64) -> Result<Option<Course>, sqlx::Error> {
@@ -50,7 +51,7 @@ async fn course(db: &mut PgConnection, week: i64) -> Result<Option<Course>, sqlx
 }
 
 impl IncidentStore {
-    pub fn new(pool: Option<PgPool>) -> Self {
+    pub fn new(pool: Option<Pool>) -> Self {
         Self { pool }
     }
 

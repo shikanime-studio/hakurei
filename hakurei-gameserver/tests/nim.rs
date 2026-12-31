@@ -10,9 +10,10 @@ use std::time::Duration;
 
 use hakurei_gameserver::cluster::Cluster;
 use hakurei_gameserver::follow::{Updates, follow};
+use hakurei_gameserver::pg::Pool;
 use hakurei_gameserver::{Command, Game, Room, RoomError, Rooms, Step, StoreError};
 use serde::{Deserialize, Serialize};
-use sqlx::{PgConnection, PgPool};
+use sqlx::PgConnection;
 use tokio_stream::StreamExt as _;
 use tonic::Status;
 
@@ -189,15 +190,15 @@ async fn who_thinks_too_long_takes_one_stone() {
 
 /// Tables of their own for one test, because servers that share a database form
 /// one cluster.
-async fn database() -> PgPool {
+async fn database() -> Pool {
     let url = std::env::var("DATABASE_URL").expect("set DATABASE_URL to run this test");
     let schema = format!("nim_{}", rand::random::<u32>());
-    let admin = PgPool::connect(&url).await.expect("database");
+    let admin = Pool::connect(&url).await.expect("database");
     let create = format!("CREATE SCHEMA {schema}");
     sqlx::query(&create).execute(&admin).await.unwrap();
     let separator = if url.contains('?') { '&' } else { '?' };
     let url = format!("{url}{separator}options=-csearch_path%3D{schema}");
-    let pool = PgPool::connect(&url).await.unwrap();
+    let pool = Pool::connect(&url).await.unwrap();
     let tables = concat!(
         include_str!("../schema.sql"),
         "CREATE TABLE purse (player TEXT PRIMARY KEY, coins INT NOT NULL);

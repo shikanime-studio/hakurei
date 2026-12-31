@@ -5,9 +5,11 @@
 //! Gensokyo each one is fought.
 
 use crate::catalog::catalog;
+use hakurei_core::world::character::ClassId;
 use hakurei_core::world::scenario::{Scenario, Spawn};
 use hakurei_core::world::{
-    CIRNO, FACTION_FOREST, FACTION_HAKUREI, FACTION_SDM, FACTION_UNALIGNED, MARISA, REIMU, REMILIA,
+    CIRNO, FACTION_FOREST, FACTION_HAKUREI, FACTION_SDM, FACTION_UNALIGNED, FactionId, MARISA,
+    REIMU, REMILIA,
 };
 
 /// The default 2v2 skirmish — parity with the historical hardcoded seed.
@@ -182,6 +184,54 @@ pub fn scarlet_devil_mansion() -> Scenario {
     }
 }
 
+/// Reimu and Marisa at `party`, or else on the left, against `foes`, who all
+/// belong to `faction`.
+pub(crate) fn duel(
+    name: &'static str,
+    description: &'static str,
+    size: (u32, u32),
+    party: Option<[(i32, i32); 2]>,
+    faction: FactionId,
+    foes: &[(ClassId, (i32, i32), Option<u32>)],
+) -> Scenario {
+    let row = size.1 as i32 / 2;
+    let party = party.unwrap_or([(1, row - 1), (1, row)]);
+    let mut spawns = vec![
+        Spawn {
+            id: 0,
+            class: REIMU,
+            faction: FACTION_HAKUREI,
+            pos: party[0],
+            hp_override: None,
+        },
+        Spawn {
+            id: 1,
+            class: MARISA,
+            faction: FACTION_FOREST,
+            pos: party[1],
+            hp_override: None,
+        },
+    ];
+    spawns.extend(
+        foes.iter()
+            .zip(2..)
+            .map(|(&(class, pos, hp_override), id)| Spawn {
+                id,
+                class,
+                faction,
+                pos,
+                hp_override,
+            }),
+    );
+    Scenario {
+        name,
+        description,
+        width: size.0,
+        height: size.1,
+        spawns,
+    }
+}
+
 /// Registry: every shippable scenario, those of the packs last.
 pub fn all_scenarios() -> Vec<Scenario> {
     catalog().scenarios()
@@ -194,9 +244,6 @@ pub(crate) fn built_in() -> Vec<Scenario> {
         misty_lake(),
         scarlet_devil_mansion(),
         bamboo_forest(),
-        crate::meiling::sdm_front_garden(),
-        crate::netherworld::netherworld_steps(),
-        crate::netherworld::netherworld_boss(),
         crate::residents::mountain_patrol(),
         crate::residents::former_hell(),
         crate::residents::muenzuka(),
@@ -237,18 +284,6 @@ pub fn scenario_story(name: &str) -> Option<(&'static str, &'static str)> {
         "bamboo_forest" => (
             "The bamboo forest of the lost — paths that loop, voices that are not yours.",
             "You find the path out. The forest forgets you already.",
-        ),
-        "sdm_front_garden" => (
-            "The gatekeeper stretches, cracks her knuckles, and bows. Somewhere behind her, a clock strikes teatime.",
-            "The gate stands open. Its keeper waves you through and goes back to her nap.",
-        ),
-        "netherworld_steps" => (
-            "Petals drift up the endless stairs. Halfway along them, someone is sweeping with one hand on her sword.",
-            "The sweeping starts again behind you, a little faster than before.",
-        ),
-        "netherworld_boss" => (
-            "Lanterns sway under a cherry tree that never blooms. Its mistress has saved you a seat.",
-            "The lanterns burn low. The mistress of the tree asks whether you will stay for supper.",
         ),
         "mountain_patrol" => (
             "A wolf tengu and a kappa look up from a very long game of shogi. Visitors need a permit, and neither of them has seen yours.",

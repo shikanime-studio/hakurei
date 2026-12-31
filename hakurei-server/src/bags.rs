@@ -3,18 +3,19 @@
 use std::collections::BTreeMap;
 
 use hakurei_content::{Item, ItemKind};
-use sqlx::{PgConnection, PgPool};
+use hakurei_gameserver::pg::Pool;
+use sqlx::PgConnection;
 
 /// Item id to how many.
 pub type Items = BTreeMap<String, u32>;
 
 #[derive(Clone, Default)]
 pub struct BagStore {
-    pool: Option<PgPool>,
+    pool: Option<Pool>,
 }
 
 impl BagStore {
-    pub fn new(pool: Option<PgPool>) -> Self {
+    pub fn new(pool: Option<Pool>) -> Self {
         Self { pool }
     }
 
