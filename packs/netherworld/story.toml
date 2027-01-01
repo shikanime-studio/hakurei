@@ -23,10 +23,7 @@ lines = [
     "Keine",
     "But the children play a game lately. They stand at the edge of the bamboo and shout the names of spell cards, and wait.",
   ],
-  [
-    "Marisa",
-    "Wait for what?",
-  ],
+  ["Marisa", "Wait for what?"],
   [
     "Keine",
     "To be answered. They tell me that somebody always does, and always very politely.",
@@ -58,10 +55,7 @@ lines = [
     "Akyuu",
     "I remember every one of these gaps. In all this time, I have never been able to fill one.",
   ],
-  [
-    "Reimu",
-    "And the dead without a name...",
-  ],
+  ["Reimu", "And the dead without a name..."],
   [
     "Akyuu",
     "Cannot be called. Not for a prayer, and not for a feast. If they are answering now, somebody lent them something to answer to.",
@@ -86,28 +80,19 @@ lines = [
     "Mokou",
     "You were followed, by the way. Small, loud, carries a parasol at night.",
   ],
-  [
-    "Remilia",
-    "I was not following. I was arriving, slowly, from behind.",
-  ],
+  ["Remilia", "I was not following. I was arriving, slowly, from behind."],
   [
     "Remilia",
     "Whoever took those names stole them out from under my nose. I will be the one to catch them. You may watch.",
   ],
-  [
-    "Mokou",
-    "Settle it here. The bamboo grows back.",
-  ],
+  ["Mokou", "Settle it here. The bamboo grows back."],
 ]
 after = [
   [
     "Remilia",
     "Fine! But I want it written in your ledger that I was tired from the walk.",
   ],
-  [
-    "Mokou",
-    "Write down that she asked me for directions.",
-  ],
+  ["Mokou", "Write down that she asked me for directions."],
   [
     "Mokou",
     "Straight on from here. When it gets cold and the petals start going up instead of down, that's the stairs.",
@@ -124,18 +109,12 @@ lines = [
     "Youmu",
     "Stop there, please. Lady Yuyuko is holding a feast, and it is by invitation.",
   ],
-  [
-    "Marisa",
-    "How many guests?",
-  ],
+  ["Marisa", "How many guests?"],
   [
     "Youmu",
     "Four hundred and six. I wrote the place cards. Every one of them has a name on it, and it took me all week.",
   ],
-  [
-    "Reimu",
-    "Those names are ours.",
-  ],
+  ["Reimu", "Those names are ours."],
   [
     "Youmu",
     "They are borrowed! She promised to give them back. If you go up now, they'll be taken away before anyone has been called.",
@@ -170,10 +149,7 @@ lines = [
     "Yuyuko",
     "Oh, more guests! I'm afraid the dumplings are finished. I was hungry, and they were right there.",
   ],
-  [
-    "Reimu",
-    "You took the names off every spell card in Gensokyo for a party.",
-  ],
+  ["Reimu", "You took the names off every spell card in Gensokyo for a party."],
   [
     "Yuyuko",
     "For one evening. They have been dead such a long time, and nobody has ever called them to the table. It seemed rude.",
@@ -204,22 +180,10 @@ after = [
     "Yuyuko",
     "A promise is a promise. They'll be nobody again by morning. It was a good evening, though, wasn't it?",
   ],
-  [
-    "",
-    "You open the ledger. There are a great many empty lines left in it.",
-  ],
-  [
-    "Marisa",
-    "Hey. A name holds if the record keeper writes it down. Right?",
-  ],
-  [
-    "Reimu",
-    "...They'd have to be new ones. We're not borrowing anything.",
-  ],
-  [
-    "Yuyuko",
-    "Youmu! Bring more ink. And more soup.",
-  ],
+  ["", "You open the ledger. There are a great many empty lines left in it."],
+  ["Marisa", "Hey. A name holds if the record keeper writes it down. Right?"],
+  ["Reimu", "...They'd have to be new ones. We're not borrowing anything."],
+  ["Yuyuko", "Youmu! Bring more ink. And more soup."],
 ]
 
 [[step]]
@@ -243,18 +207,12 @@ lines = [
     "Akyuu",
     "I have carried those gaps through more than one life. Thank you. They are lighter with something in them.",
   ],
-  [
-    "Akyuu",
-    "You wrote four hundred and seven, though.",
-  ],
+  ["Akyuu", "You wrote four hundred and seven, though."],
   [
     "The other Cirno",
     "That one's me! I'm Rime. I'm not the strongest. I'm the second strongest, and I'm the only Rime.",
   ],
-  [
-    "Cirno",
-    "I helped pick it. She can keep the hat.",
-  ],
+  ["Cirno", "I helped pick it. She can keep the hat."],
 ]
 
 [[step]]
@@ -274,10 +232,7 @@ lines = [
     "Reimu",
     "There's one thing. I checked the ledger against Yuyuko's place cards. She borrowed four hundred and six names.",
   ],
-  [
-    "Reimu",
-    "Four hundred and seven cards went blank.",
-  ],
+  ["Reimu", "Four hundred and seven cards went blank."],
   [
     "",
     "One card on the veranda is still white. When you hold a brush over it, the ink pulls away from the paper.",
