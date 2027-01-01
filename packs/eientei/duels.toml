@@ -27,14 +27,8 @@ size = [12, 10]
 opening = "A pair of long ears turns towards you before you have said a word. Somewhere in the grass, somebody giggles."
 ending = "The gate stands open. The grass around it is mostly holes."
 foes = [
-  { who = "Reisen", at = [
-    10,
-    4,
-  ], hp = 95 },
-  { who = "Tewi", at = [
-    8,
-    6,
-  ], hp = 80 },
+  { who = "Reisen", at = [10, 4], hp = 95 },
+  { who = "Tewi", at = [8, 6], hp = 80 },
 ]
 
 [[duel]]
@@ -44,12 +38,6 @@ size = [13, 12]
 opening = "The moon hangs over the veranda as if it had been asked to stay."
 ending = "The moon moves on. So, a little later, does everyone else."
 foes = [
-  { who = "Kaguya", at = [
-    11,
-    5,
-  ], hp = 140, script = "night" },
-  { who = "Eirin", at = [
-    9,
-    7,
-  ], hp = 60 },
+  { who = "Kaguya", at = [11, 5], hp = 140, script = "night" },
+  { who = "Eirin", at = [9, 7], hp = 60 },
 ]
