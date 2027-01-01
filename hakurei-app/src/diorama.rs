@@ -97,6 +97,42 @@ pub fn mood(region: &str) -> Mood {
     }
 }
 
+/// The pictures are made for the evening. By day each colour is lighter, as in
+/// the website's pictures of the same places: a curve that lifts the dark parts
+/// most, and a little of the light of the region.
+pub fn by_day(color: [f32; 3], sun: u32) -> [f32; 3] {
+    if crate::theme::is_dark() {
+        return color;
+    }
+    let [_, r, g, b] = sun.to_be_bytes();
+    let sun = [r, g, b].map(f32::from);
+    std::array::from_fn(|i| {
+        // The light of the evening is strong in colour, and that of the day is not.
+        let sun = (sun[i] * 0.35 + 255.0 * 0.65) / 255.0;
+        let lit = (color[i] / 255.0 / 0.82).clamp(0.0, 1.0).powf(0.66);
+        ((lit * 0.86 + 0.10 * sun) * (0.45 + 0.55 * sun) * 1.05).min(1.0) * 255.0
+    })
+}
+
+/// A colour of the evening as it is now.
+pub fn in_this_light(color: u32, sun: u32) -> u32 {
+    let [_, r, g, b] = color.to_be_bytes();
+    let [r, g, b] = by_day([r, g, b].map(f32::from), sun).map(|v| v as u8);
+    u32::from_be_bytes([0, r, g, b])
+}
+
+fn picture_by_day(mut image: RgbaImage, region: &str) -> RgbaImage {
+    if !crate::theme::is_dark() {
+        let sun = mood(region).sun;
+        for p in image.pixels_mut().filter(|p| p.0[3] > 0) {
+            let [b, g, r, a] = p.0;
+            let [r, g, b] = by_day([r, g, b].map(f32::from), sun).map(|v| v as u8);
+            p.0 = [b, g, r, a];
+        }
+    }
+    image
+}
+
 thread_local! {
     static SKY: std::cell::Cell<Option<&'static Incident>> = const { std::cell::Cell::new(None) };
 }
@@ -140,10 +176,28 @@ type Key = (&'static str, &'static str, u32, Finish);
 thread_local! {
     static MADE: RefCell<HashMap<Key, Option<Arc<RenderImage>>>> = RefCell::default();
     static START: Instant = Instant::now();
+    static STILL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Let nothing sway, fall or flicker.
+pub fn set_still(still: bool) {
+    STILL.set(still);
+}
+
+pub fn is_still() -> bool {
+    STILL.get()
+}
+
+/// Forget every picture, because the light has changed.
+pub fn forget() {
+    MADE.with_borrow_mut(HashMap::clear);
 }
 
 /// Seconds since the client started.
 pub fn clock() -> f32 {
+    if is_still() {
+        return 0.0;
+    }
     START.with(|start| start.elapsed().as_secs_f32())
 }
 
@@ -176,6 +230,7 @@ pub fn sprite(
         if !finish.flat {
             pixels = light(&pixels, mood(region));
         }
+        pixels = picture_by_day(pixels, region);
         if finish.faint {
             pixels.pixels_mut().for_each(|p| p.0[3] /= 3);
         }
@@ -192,7 +247,7 @@ pub fn made(
     picture: impl FnOnce() -> Option<RgbaImage>,
 ) -> Option<Arc<RenderImage>> {
     keep((region, name, variant, finish), || {
-        let pixels = picture()?;
+        let pixels = picture_by_day(picture()?, region);
         Some(focus(pixels, finish.blur))
     })
 }
@@ -674,7 +729,7 @@ pub fn paint_at(
         bounds: bounds.inset(px(texel * 0.75 + 0.5)),
     };
     window.with_content_mask(Some(mask), |window| {
-        let _ = window.paint_image(bounds, Corners::default(), image, 0, false);
+        let _ = window.paint_image(bounds, bounds, Corners::default(), image, 0, false);
     });
 }
 
@@ -687,6 +742,7 @@ pub fn atmosphere(region: &'static str, bounds: Bounds<Pixels>, window: &mut Win
     let sky = sky.flatten().map_or(0, |number| number as u32 + 1);
     let made = keep((region, "air", sky, Finish::default()), || {
         let mood = air(region);
+        let day = !crate::theme::is_dark();
         let power = mood.strength as f32 / 100.0;
         Some(RgbaImage::from_fn(WIDE, HIGH, |px, py| {
             let (x, y) = (
@@ -709,22 +765,35 @@ pub fn atmosphere(region: &'static str, bounds: Bounds<Pixels>, window: &mut Win
             let corner = ((cx * cx + cy * cy) * 2.0 - 0.13).clamp(0.0, 1.0);
             let dark = corner * 1.15 * (1.0 - sun);
             let light = (sun + haze).min(0.8);
+            let (light, dark) = match day {
+                // No dark corners, and a white haze over the far land.
+                true => (light * 0.5 + (0.34 - y).max(0.0) * 0.75, 0.0),
+                false => (light, dark),
+            };
             let alpha = light + dark * (1.0 - light);
             // Dither, or the slow change shows as bands.
             let grain = (noise(px + py * WIDE, 3) - 0.5) / 160.0;
             let part = (light / alpha.max(0.001) * 100.0) as u32;
-            let [_, r, g, b] = mix(mood.shade, mood.sun, part.min(100)).to_be_bytes();
+            let sun = if day {
+                mix(mood.sun, 0xffffff, 60)
+            } else {
+                mood.sun
+            };
+            let [_, r, g, b] = mix(mood.shade, sun, part.min(100)).to_be_bytes();
             Rgba([b, g, r, ((alpha + grain).clamp(0.0, 0.86) * 255.0) as u8])
         }))
     });
     if let Some(image) = made {
-        let _ = window.paint_image(bounds, Corners::default(), image, 0, false);
+        let _ = window.paint_image(bounds, bounds, Corners::default(), image, 0, false);
     }
 }
 
 /// What floats in the air. Some of it is so near that it is only a soft disc.
 pub fn motes(region: &str, bounds: Bounds<Pixels>, window: &mut Window) {
     const COUNT: u32 = 46;
+    if is_still() {
+        return;
+    }
     let t = clock();
     let (left, top) = (f32::from(bounds.origin.x), f32::from(bounds.origin.y));
     let (wide, high) = (f32::from(bounds.size.width), f32::from(bounds.size.height));

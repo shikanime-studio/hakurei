@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, div, px, relative, rgb, rgba,
+    StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px, relative, rgb, rgba,
 };
 use hakurei_client::world::EntityState;
 use hakurei_core::world::Coord;
@@ -20,12 +20,17 @@ use super::{
 use crate::char_select::character_name;
 use crate::deck::{aoe_label, effect_label};
 use crate::net::ProjectionWorld;
-use crate::theme::{self, ALLY, FOE, GOLD, MUTED, NIGHT, TEXT};
+use crate::theme;
 use crate::{art, danmaku};
 
 /// Height kept for the turn order and the prompt, and for the hand.
-pub const TOP_H: f32 = 104.0;
-pub const HAND_H: f32 = 140.0;
+pub fn top_h() -> f32 {
+    theme::scaled(112.0)
+}
+
+pub fn hand_h() -> f32 {
+    theme::scaled(146.0)
+}
 
 /// How long the declaration stays up; the volley inside it is shorter.
 const DECLARATION: Duration = Duration::from_millis(1700);
@@ -38,6 +43,12 @@ const LOG_LINES: usize = 7;
 pub struct LogLine {
     text: String,
     color: u32,
+}
+
+impl LogLine {
+    pub fn text(&self) -> &str {
+        &self.text
+    }
 }
 
 /// Add lines to the end of the log and forget the oldest ones.
@@ -63,7 +74,7 @@ pub fn log_between(
             "casts"
         };
         let card = spell.name.as_deref().unwrap_or("a spell card");
-        say(format!("{who} {verb} {card}"), GOLD);
+        say(format!("{who} {verb} {card}"), theme::ink());
     }
     for before in old.entities.iter().filter(|e| e.alive) {
         let Some(after) = new.entities.iter().find(|e| e.id == before.id) else {
@@ -89,7 +100,7 @@ pub fn log_between(
     let gone = old.declared.iter().filter(|d| !still(d.caster));
     for d in gone.filter(|d| d.caster != new.active_entity || d.caster == old.active_entity) {
         if let Some(card) = &d.card {
-            say(format!("{} is broken", card.name), GOLD);
+            say(format!("{} is broken", card.name), theme::ink());
         }
     }
     lines
@@ -164,12 +175,12 @@ pub fn warning(world: &ProjectionWorld) -> Option<(String, u32)> {
     Some(if is_player_faction(caster.faction) {
         (
             format!("{card} goes off when {name}'s next turn starts"),
-            0x8a6a1f,
+            theme::ally(),
         )
     } else if d.guard == 0 {
         (
             format!("{name} answers with {card}! Leave the marked cells: damage cannot break it"),
-            0xa3216a,
+            theme::sign(),
         )
     } else {
         (
@@ -177,7 +188,7 @@ pub fn warning(world: &ProjectionWorld) -> Option<(String, u32)> {
                 "{name} declares {card}! Leave the marked cells, or deal {} damage to {name} to break it",
                 d.guard
             ),
-            0xa3216a,
+            theme::sign(),
         )
     })
 }
@@ -190,25 +201,28 @@ pub fn counter_note(e: &EntityState) -> Option<String> {
 
 pub fn side_color(e: &EntityState) -> u32 {
     if is_player_faction(e.faction) {
-        ALLY
+        theme::ally()
     } else {
-        FOE
+        theme::foe()
     }
 }
 
 /// Action or movement points: the number in its colour, and what it counts.
-fn points(value: u32, label: &'static str, color: u32) -> gpui::Div {
+fn points(value: u32, label: &'static str, color: u32) -> impl IntoElement {
     div()
+        .id(label)
+        .role(gpui::Role::Label)
+        .aria_value(format!("{value} {label}"))
         .flex()
         .items_baseline()
         .gap_1()
         .child(
-            theme::title(value.to_string())
+            theme::named(value.to_string())
                 .text_2xl()
-                .line_height(px(28.0))
+                .line_height(theme::u(28.0))
                 .text_color(rgb(color)),
         )
-        .child(div().text_xs().text_color(rgb(MUTED)).child(label))
+        .child(div().text_xs().text_color(rgb(theme::soft())).child(label))
 }
 
 impl BattleScreen {
@@ -222,29 +236,31 @@ impl BattleScreen {
         }
         let t = age.as_secs_f32();
         let left = DECLARATION.as_secs_f32() - t;
-        let slide = (1.0 - t / 0.22).max(0.0).powi(2);
+        let slide = match crate::diorama::is_still() {
+            true => 0.0,
+            false => (1.0 - t / 0.22).max(0.0).powi(2),
+        };
         let style = danmaku::style(spell.caster);
         Some(
             div()
                 .absolute()
-                .top(px(TOP_H + 14.0))
+                .top(px(top_h() + 14.0))
                 .right(px(24.0 - slide * 140.0))
                 .opacity(((1.0 - slide) * (left / 0.25)).clamp(0.0, 1.0))
                 .flex()
                 .items_end()
                 .children(
                     art::class_figure(spell.caster, 120.0)
-                        .map(|f| gpui::img(f).w(px(90.0)).h(px(120.0))),
+                        .map(|f| gpui::img(f).w(theme::u(90.0)).h(theme::u(120.0))),
                 )
                 .child(
-                    theme::paper()
-                        .border_color(rgb(style.color))
+                    theme::panel_of(style.color)
                         .px_5()
                         .py_2()
                         .child(
                             div()
                                 .text_xs()
-                                .text_color(rgb(theme::SUMI_SOFT))
+                                .text_color(rgb(theme::soft()))
                                 .child(format!("{} declares", spell.who)),
                         )
                         .child(theme::title(name.clone()).text_2xl()),
@@ -266,30 +282,27 @@ impl BattleScreen {
             let id = e.id;
             div()
                 .id(("turn", id as usize))
+                .role(gpui::Role::Image)
+                .aria_label(format!("{}, {} of {} HP", world.name_of(e), e.hp, e.max_hp))
                 .occlude()
                 .w(px(if active { 74.0 } else { 58.0 }))
                 .pt_1()
-                .pb(px(5.0))
+                .pb(theme::u(5.0))
                 .flex()
                 .flex_col()
                 .items_center()
                 .gap_1()
-                .rounded_sm()
-                .border_1()
+                .border_2()
                 .border_b_4()
                 .border_color(rgb(match (active, pointed) {
-                    (true, _) => GOLD,
-                    (_, true) => TEXT,
-                    _ => side_color(e),
+                    (true, _) => theme::accent(),
+                    (_, true) => theme::ink(),
+                    _ => theme::line(),
                 }))
-                .bg(rgba(if active {
-                    0x453653f0
-                } else {
-                    NIGHT << 8 | 0xd8
-                }))
+                .bg(rgba(theme::sheet() << 8 | 0xf2))
                 .opacity(if e.alive { 1.0 } else { 0.35 })
                 .child(figure(e, if active { 38.0 } else { 30.0 }))
-                .child(hp_bar(e, if active { 62.0 } else { 46.0 }, 6.0))
+                .child(hp_bar(e, if active { 66.0 } else { 52.0 }, 7.0))
                 .on_hover(cx.listener(move |b, over: &bool, _, cx| {
                     match over {
                         true => b.hover_unit = Some(id),
@@ -307,11 +320,10 @@ impl BattleScreen {
                     .ml_2()
                     .px_3()
                     .py_1()
-                    .rounded_sm()
-                    .bg(rgba(NIGHT << 8 | 0xd8))
+                    .bg(rgba(theme::sheet() << 8 | 0xf2))
                     .text_xs()
                     .child(theme::title(name).text_sm())
-                    .child(div().text_color(rgb(GOLD)).child(note)),
+                    .child(div().text_color(rgb(theme::accent())).child(note)),
             )
         });
         let prompt = match (turn.active, turn.mine, &turn.armed) {
@@ -326,12 +338,12 @@ impl BattleScreen {
             }
             (Some(_), true, Some((i, card))) if self.selected == Some(*i) => {
                 format!(
-                    "{}: click a red cell to cast, Esc to put it back",
+                    "{}: choose a framed cell to cast, Esc to put it back",
                     card.name
                 )
             }
             (Some(e), true, _) => format!(
-                "{}'s turn: click a blue cell to move, or pick a card",
+                "{}'s turn: choose a cell with a dot to move, or pick a card",
                 character_name(e.class)
             ),
             (Some(e), false, _) => match friend(e, self.me) {
@@ -347,7 +359,7 @@ impl BattleScreen {
             _ => prompt,
         };
         div()
-            .h(px(TOP_H))
+            .h(px(top_h()))
             .pt_2()
             .flex()
             .flex_col()
@@ -362,11 +374,15 @@ impl BattleScreen {
                     .children(answers),
             )
             .child({
-                let line = div().px_4().py_1().rounded_full().text_sm();
+                let line = div().px_4().py_1().text_sm();
                 match warning(world).filter(|_| self.selected.is_none()) {
-                    Some((text, color)) => line.bg(rgb(color)).child(text),
+                    Some((text, color)) => line
+                        .bg(rgb(color))
+                        .text_color(rgb(theme::sheet()))
+                        .font_weight(FontWeight::BOLD)
+                        .child(text),
                     None => line
-                        .bg(rgba(NIGHT << 8 | 0xb0))
+                        .bg(rgba(theme::sheet() << 8 | 0xf2))
                         .opacity(if prompt.is_empty() { 0.0 } else { 1.0 })
                         .child(prompt),
                 }
@@ -414,17 +430,16 @@ impl BattleScreen {
                         .min_w_0()
                         .child(theme::title(card.name.to_string()).text_sm())
                         .child(div().text_xs().child(effect_label(&card.effect)))
-                        .child(note(detail, theme::SUMI_SOFT))
-                        .children((!timing.is_empty()).then(|| note(timing, theme::SUMI_SOFT))),
+                        .child(note(detail, theme::soft()))
+                        .children((!timing.is_empty()).then(|| note(timing, theme::soft()))),
                 )
         });
         Some(
-            theme::paper()
-                .border_color(rgb(color))
+            theme::panel_of(color)
                 .absolute()
                 .right_4()
-                .bottom(px(HAND_H + 12.0))
-                .w(px(252.0))
+                .bottom(px(hand_h() + 12.0))
+                .w(theme::u(252.0))
                 .p_3()
                 .flex()
                 .flex_col()
@@ -441,7 +456,7 @@ impl BattleScreen {
                                 None if ours => "Your side".into(),
                                 None => "Opponent".into(),
                             },
-                            if ours { 0x2f6db3 } else { theme::VERMILION },
+                            if ours { theme::ally() } else { theme::accent() },
                         )),
                 )
                 .child(
@@ -454,16 +469,18 @@ impl BattleScreen {
                 )
                 .children(
                     e.frozen
-                        .then(|| note("Frozen: skips the next turn".into(), 0x2f6db3)),
+                        .then(|| note("Frozen: skips the next turn".into(), theme::ally())),
                 )
-                .children(counter_note(e).map(|text| note(format!("{text} this round"), 0xa3216a)))
+                .children(
+                    counter_note(e).map(|text| note(format!("{text} this round"), theme::sign())),
+                )
                 .children(declared.map(|(name, guard)| {
                     let text = if guard == 0 {
                         format!("Answers with {name}. Damage cannot break it.")
                     } else {
                         format!("Declared {name}. Breaks after {guard} more damage.")
                     };
-                    note(text, 0xa3216a)
+                    note(text, theme::sign())
                 }))
                 .children(cards)
                 .into_any_element(),
@@ -481,22 +498,22 @@ impl BattleScreen {
                 .child(
                     div()
                         .flex_none()
-                        .mt(px(4.0))
-                        .w(px(3.0))
-                        .h(px(12.0))
+                        .mt(theme::u(4.0))
+                        .w(theme::u(3.0))
+                        .h(theme::u(12.0))
                         .bg(rgb(line.color)),
                 )
                 .child(div().flex_1().min_w_0().child(line.text.clone()))
         });
         Some(
-            theme::night()
+            theme::quiet()
                 .absolute()
                 .left_4()
-                .top(px(68.0))
-                .w(px(236.0))
+                .top(theme::u(68.0))
+                .w(theme::u(236.0))
                 .p_2()
                 .text_xs()
-                .line_height(px(18.0))
+                .line_height(theme::u(18.0))
                 .children(lines)
                 .into_any_element(),
         )
@@ -505,7 +522,7 @@ impl BattleScreen {
     /// The acting character, their hand and the End turn button.
     pub(super) fn bottom_bar(&self, turn: &Turn, cx: &mut Context<Self>) -> AnyElement {
         let bar = div()
-            .h(px(HAND_H))
+            .h(px(hand_h()))
             .pb_3()
             .flex()
             .justify_center()
@@ -525,7 +542,7 @@ impl BattleScreen {
             .child(figure(e, 66.0))
             .child(
                 div()
-                    .w(px(150.0))
+                    .w(theme::u(150.0))
                     .flex()
                     .flex_col()
                     .gap_1()
@@ -536,18 +553,18 @@ impl BattleScreen {
                         div()
                             .flex()
                             .gap_4()
-                            .child(points(e.ap, "AP", GOLD))
-                            .child(points(e.mp, "MP", ALLY)),
+                            .child(points(e.ap, "AP", theme::accent()))
+                            .child(points(e.mp, "MP", theme::ally())),
                     )
                     .children((e.graze > 0).then(|| {
                         div()
                             .text_xs()
-                            .text_color(rgb(GOLD))
+                            .text_color(rgb(theme::accent()))
                             .child(format!("Graze: +{} AP next turn", e.graze))
                     })),
             );
         let end = div()
-            .w(px(132.0))
+            .w(theme::u(132.0))
             .flex()
             .flex_col()
             .items_center()
@@ -576,7 +593,7 @@ impl BattleScreen {
             )
             .children((!asking).then(|| theme::keycap("Space")));
         bar.child(
-            theme::night()
+            theme::quiet()
                 .occlude()
                 .flex()
                 .items_center()
@@ -608,23 +625,34 @@ impl BattleScreen {
             .children(details)
             .child(
                 theme::spell_card(i, &card.name, card.ap_cost, &card.effect, color, selected)
-                    .w(px(172.0))
-                    .min_h(px(108.0))
+                    .w(theme::u(172.0))
+                    .aria_label(format!(
+                        "{}, {} AP, {}, range {}, {}. {timing}",
+                        card.name,
+                        card.ap_cost,
+                        effect_label(&card.effect),
+                        card.range,
+                        aoe_label(&card.aoe)
+                    ))
+                    .min_h(theme::u(108.0))
                     .p_2()
                     .gap_0()
-                    .opacity(if playable { 1.0 } else { 0.5 })
+                    .when(!playable, |s| {
+                        s.bg(rgb(theme::mist()))
+                            .aria_description("Not possible now")
+                    })
                     .child(
                         div()
                             .mt_1()
                             .text_sm()
-                            .line_height(px(18.0))
+                            .line_height(theme::u(18.0))
                             .font_weight(FontWeight::BOLD)
                             .child(effect_label(&card.effect)),
                     )
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(theme::SUMI_SOFT))
+                            .text_color(rgb(theme::soft()))
                             .child(format!("range {}", card.range)),
                     )
                     .child(div().text_xs().font_weight(FontWeight::BOLD).child(timing))
@@ -642,8 +670,8 @@ impl BattleScreen {
             .child(
                 div()
                     .absolute()
-                    .top(px(-8.0))
-                    .right(px(-4.0))
+                    .top(theme::u(-8.0))
+                    .right(theme::u(-4.0))
                     .child(theme::keycap((i + 1).to_string())),
             )
             .into_any_element()
@@ -654,17 +682,17 @@ impl BattleScreen {
         let (title, color, fallback) = match outcome {
             Outcome::Victory if world.sparring => (
                 "You win",
-                theme::VERMILION,
+                theme::accent(),
                 "A good duel. Nobody lost anything by it.",
             ),
             Outcome::Defeat if world.sparring => (
                 "You lose",
-                theme::SUMI_SOFT,
+                theme::soft(),
                 "It was only practice, so you stay where you are.",
             ),
-            Outcome::Victory => ("Incident resolved", theme::VERMILION, "The battle is over."),
-            Outcome::Defeat => ("Defeated", theme::SUMI_SOFT, "You retreat to the shrine."),
-            Outcome::Draw => ("Draw", theme::SUMI, "Nobody is left standing."),
+            Outcome::Victory => ("Incident resolved", theme::accent(), "The battle is over."),
+            Outcome::Defeat => ("Defeated", theme::soft(), "You retreat to the shrine."),
+            Outcome::Draw => ("Draw", theme::ink(), "Nobody is left standing."),
         };
         // The epilogue tells of a resolved incident, so only a win shows it.
         let story = self
@@ -675,16 +703,27 @@ impl BattleScreen {
             .map_or(fallback, |(_, epilogue)| epilogue);
         let rows = world.entities.iter().map(|e| {
             div()
+                .id(("total", e.id as usize))
+                .role(gpui::Role::Label)
+                .aria_value(format!(
+                    "{}: dealt {}, took {}",
+                    world.name_of(e),
+                    e.damage_dealt,
+                    e.damage_taken
+                ))
                 .flex()
                 .flex_row()
                 .items_center()
                 .gap_3()
-                .opacity(if e.alive { 1.0 } else { 0.5 })
-                .child(figure(e, 30.0))
-                .child(div().w(px(90.0)).child(world.name_of(e)))
                 .child(
                     div()
-                        .w(px(140.0))
+                        .opacity(if e.alive { 1.0 } else { 0.5 })
+                        .child(figure(e, 30.0)),
+                )
+                .child(div().w(theme::u(90.0)).child(world.name_of(e)))
+                .child(
+                    div()
+                        .w(theme::u(140.0))
                         .text_sm()
                         .child(format!("dealt {}", e.damage_dealt)),
                 )
@@ -695,14 +734,16 @@ impl BattleScreen {
         let leave = theme::primary("return", "Return to the world");
         dialog(color)
             .child(theme::title(title).text_3xl().text_color(rgb(color)))
-            .child(div().child(story))
+            .child(div().child(theme::words(story)))
             .children(rows)
             .children(self.reward.map(|(xp, level)| {
                 let text = match level {
                     Some(level) => format!("+{xp} XP. You are level {level} now!"),
                     None => format!("+{xp} XP"),
                 };
-                theme::title(text).text_lg().text_color(rgb(0x8a6a1f))
+                theme::title(text)
+                    .text_lg()
+                    .text_color(rgb(theme::accent()))
             }))
             .child(leave.on_click(move |_, _, _| {
                 let _ = leave_tx.send(());
@@ -713,17 +754,17 @@ impl BattleScreen {
                     let _ = again_tx.send(());
                 })
             }))
-            .into_backdrop()
+            .into_backdrop(title)
     }
 
     pub(super) fn intro_dialog(&self, intro: &str) -> AnyElement {
         let this = self.this.clone();
-        dialog(FOE)
+        dialog(theme::foe())
             .child(
                 div()
                     .text_lg()
-                    .line_height(px(30.0))
-                    .child(intro.to_string()),
+                    .line_height(theme::u(30.0))
+                    .child(theme::words(intro.to_string())),
             )
             .child(
                 theme::primary("intro-fight", "Begin the duel").on_click(move |_, _, cx| {
@@ -735,7 +776,7 @@ impl BattleScreen {
                     }
                 }),
             )
-            .into_backdrop()
+            .into_backdrop("The duel begins")
     }
 }
 
@@ -771,12 +812,11 @@ fn card_details(held: &HandCard, ap: u32) -> AnyElement {
     div()
         .absolute()
         .bottom(relative(1.0))
-        .left(px(-44.0))
+        .left(theme::u(-44.0))
         .pb_4()
         .child(
-            theme::paper()
-                .border_color(rgb(theme::VERMILION))
-                .w(px(260.0))
+            theme::panel_of(theme::accent())
+                .w(theme::u(260.0))
                 .p_3()
                 .flex()
                 .flex_col()
@@ -787,18 +827,17 @@ fn card_details(held: &HandCard, ap: u32) -> AnyElement {
                 .children(quote.map(|quote| {
                     div()
                         .text_xs()
-                        .text_color(rgb(theme::SUMI_SOFT))
+                        .text_color(rgb(theme::soft()))
                         .child(format!("“{quote}”"))
                 }))
-                .children(why_not.map(|text| line(text).text_color(rgb(theme::VERMILION)))),
+                .children(why_not.map(|text| line(text).text_color(rgb(theme::accent())))),
         )
         .into_any_element()
 }
 
 fn dialog(border: u32) -> gpui::Div {
-    theme::paper()
-        .border_color(rgb(border))
-        .w(px(540.0))
+    theme::panel_of(border)
+        .w(theme::wide(540.0))
         .p_8()
         .flex()
         .flex_col()
@@ -807,20 +846,20 @@ fn dialog(border: u32) -> gpui::Div {
 
 trait Backdrop {
     /// Centre over a dimmed screen that takes the clicks.
-    fn into_backdrop(self) -> AnyElement;
+    fn into_backdrop(self, name: &'static str) -> AnyElement;
 }
 
 impl Backdrop for gpui::Div {
-    fn into_backdrop(self) -> AnyElement {
+    fn into_backdrop(self, name: &'static str) -> AnyElement {
         div()
+            .id("over")
+            .role(gpui::Role::Dialog)
+            .aria_label(name)
             .absolute()
             .inset_0()
             .occlude()
-            .bg(rgba(NIGHT << 8 | 0xb8))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(self)
+            .bg(rgba(theme::page() << 8 | 0xb8))
+            .child(theme::scrolled("dialog", div().child(self)))
             .into_any_element()
     }
 }

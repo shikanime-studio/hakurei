@@ -31,7 +31,7 @@ use hakurei_login::Session;
 
 use gpui::{
     Context, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
-    Render, StatefulInteractiveElement, Styled,
+    Render, StatefulInteractiveElement, Styled, prelude::FluentBuilder,
 };
 use hakurei_client::world::{Feature, IncidentView};
 use hakurei_content::{Place, PlaceKind};
@@ -75,6 +75,18 @@ fn digit(key: &str) -> &str {
     found.map_or(key, |(_, digit)| digit)
 }
 
+/// The step an arrow key stands for. The sides of the cells run down to the right
+/// and down to the left.
+pub fn arrow(key: &str) -> Option<(i32, i32)> {
+    match key {
+        "right" => Some((1, 0)),
+        "left" => Some((-1, 0)),
+        "down" => Some((0, 1)),
+        "up" => Some((0, -1)),
+        _ => None,
+    }
+}
+
 /// What the chat tells the player when features go off or come back.
 fn switched(before: &[Feature], after: &[Feature]) -> Vec<String> {
     let news = |text: &str, these: &[Feature], those: &[Feature]| {
@@ -115,6 +127,19 @@ pub enum Company {
     Rival(u64),
 }
 
+/// What lies over a screen and takes the focus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Over {
+    Window(Window),
+    Dialogue,
+}
+
+/// Whether a key writes something: such a key alone may be pressed by mistake,
+/// or by speech, so the player can switch it off as a shortcut.
+fn writes(key: &str) -> bool {
+    key.chars().count() == 1
+}
+
 /// Root view: holds the per-screen views and moves between them. main.rs feeds
 /// it what the other views and the network tasks report.
 pub struct Shell {
@@ -123,6 +148,10 @@ pub struct Shell {
     pub window: Option<Window>,
     /// Keys the player presses go here, unless they are typing somewhere.
     pub focus: FocusHandle,
+    /// The open window or the dialogue, which keeps the focus to itself.
+    pub over: FocusHandle,
+    /// What was open at the last frame, to see when it changes.
+    pub was_over: Option<Over>,
     pub config: AppConfig,
     /// Whether there is a sign-in to end.
     pub signed_in: bool,
@@ -229,6 +258,37 @@ impl Shell {
         crate::config::save(&self.config);
     }
 
+    /// What takes the focus over the screen now.
+    fn over(&self, cx: &gpui::App) -> Option<Over> {
+        match self.story_view.read(cx).speaking() {
+            true => Some(Over::Dialogue),
+            false => self.window.map(Over::Window),
+        }
+    }
+
+    /// Go to the next thing to press, and not past the end of an open window.
+    fn move_focus(&mut self, back: bool, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        match back {
+            true => window.focus_prev(cx),
+            false => window.focus_next(cx),
+        }
+        if self.over(cx).is_some() && !self.over.contains_focused(window, cx) {
+            window.focus(&self.over, cx);
+        }
+        cx.notify();
+    }
+
+    /// Say what a player who does not see the screen has to know. The focused
+    /// element has it as its name, which a screen reader says when it changes.
+    fn spoken(&self, cx: &gpui::App) -> String {
+        match self.screen {
+            Screen::World => self.zone_view.read(cx).spoken(cx),
+            Screen::Battle => self.battle_view.read(cx).spoken(),
+            Screen::Deck => "Declare your spell cards".into(),
+            _ => "Hakurei".into(),
+        }
+    }
+
     fn key_pressed(
         &mut self,
         event: &KeyDownEvent,
@@ -236,21 +296,26 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let held = event.keystroke.modifiers;
-        let button = self.contest_view.read(cx).is_focused(window);
-        // Whoever types into a field has the focus instead.
-        if !(self.focus.is_focused(window) || button) || held.control || held.alt || held.platform {
+        if held.control || held.alt || held.platform {
             return;
         }
         let key = digit(&event.keystroke.key);
-        if button && matches!(key, "space" | "enter") {
+        if key == "tab" {
+            self.move_focus(held.shift, window, cx);
+            cx.stop_propagation();
             return;
         }
-        if key == "tab" && self.window == Some(Window::Contests) {
-            match held.shift {
-                true => window.focus_prev(),
-                false => window.focus_next(),
-            }
-            cx.stop_propagation();
+        // Whoever types into a field has the keys.
+        let mut contexts = window.context_stack().into_iter();
+        if contexts.any(|context| context.contains(crate::text_input::CONTEXT)) {
+            return;
+        }
+        // The button that has the focus is pressed when the key goes up.
+        let on_button = !self.focus.is_focused(window) && !self.over.is_focused(window);
+        if on_button && matches!(key, "space" | "enter") {
+            return;
+        }
+        if !self.config.letter_keys && writes(key) {
             return;
         }
         if self.story_view.read(cx).speaking() {
@@ -267,6 +332,19 @@ impl Shell {
             self.close_window(cx);
             return;
         }
+        let pages = match key {
+            "pagedown" => Some(0.8),
+            "pageup" => Some(-0.8),
+            "down" => Some(0.1),
+            "up" => Some(-0.1),
+            _ => None,
+        };
+        let walks = matches!(self.screen, Screen::World | Screen::Battle) && self.window.is_none();
+        if let Some(pages) = pages.filter(|_| !walks) {
+            theme::scroll_by(pages);
+            cx.notify();
+            return;
+        }
         let used = match self.screen {
             Screen::Prelude if matches!(key, "space" | "enter") => {
                 self.prelude_read((), cx);
@@ -279,6 +357,11 @@ impl Shell {
             }
             Screen::World if self.window == Some(Window::Cards) => {
                 self.deck_view.update(cx, |d, cx| d.key(key, cx))
+            }
+            Screen::World if self.window.is_none() && arrow(key).is_some() => {
+                let step = arrow(key).unwrap_or_default();
+                self.zone_view.update(cx, |z, cx| z.step(step, cx));
+                true
             }
             Screen::World if acts(key, self.window) => {
                 self.zone_view.update(cx, |z, cx| z.act(cx));
@@ -295,7 +378,8 @@ impl Shell {
             return;
         }
         if key == "enter" && matches!(self.screen, Screen::World | Screen::Battle) {
-            window.focus(&self.chat_view.focus_handle(cx));
+            let chat = self.chat_view.focus_handle(cx);
+            window.focus(&chat, cx);
             cx.stop_propagation();
             cx.notify();
             return;
@@ -767,13 +851,41 @@ impl Render for Shell {
     fn render(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::art::set_scale(window.scale_factor());
         window.set_rem_size(gpui::px(self.config.text_size.rem()));
-        let contests = self.contest_view.read(cx);
-        // The button is gone, with its window or because it was pressed.
-        let gone = contests.is_focused(window)
-            && !(self.window == Some(Window::Contests) && contests.is_ready(window));
-        if gone || window.focused(cx).is_none() {
-            window.focus(&self.focus);
+        theme::set_rem(self.config.text_size.rem());
+        theme::set_room(window.viewport_size().width.into());
+        cx.set_reduce_motion(self.config.less_motion);
+        crate::diorama::set_still(self.config.less_motion);
+        let evening = matches!(
+            window.appearance(),
+            gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
+        );
+        if theme::set_dark(self.config.look.is_dark(evening)) {
+            crate::diorama::forget();
+            crate::zone_art::forget();
+            crate::ground::forget();
+            self.zone_view.update(cx, |zone, _| zone.relight());
+            cx.refresh_windows();
         }
+        let over = self.over(cx);
+        if over != self.was_over {
+            self.was_over = over;
+            theme::set_over(over.is_some());
+            let to = if over.is_some() {
+                &self.over
+            } else {
+                &self.focus
+            };
+            window.focus(to, cx);
+        } else if window.focused(cx).is_none() {
+            // The button that had it is gone.
+            let to = if over.is_some() {
+                &self.over
+            } else {
+                &self.focus
+            };
+            window.focus(to, cx);
+        }
+        let spoken = self.spoken(cx);
         let fighting = self.screen == Screen::Battle;
         self.chat_view
             .update(cx, |chat, _| chat.set_small(fighting));
@@ -787,7 +899,7 @@ impl Render for Shell {
                     gpui::div()
                         .p_2()
                         .text_sm()
-                        .text_color(gpui::rgb(theme::FOE))
+                        .text_color(gpui::rgb(theme::foe()))
                         .child(format!("Session restore failed: {err}"))
                         .into_any_element()
                 } else {
@@ -813,7 +925,7 @@ impl Render for Shell {
                             .absolute()
                             .top_4()
                             .left_4()
-                            .w(gpui::px(220.0))
+                            .w(theme::u(226.0))
                             .flex()
                             .flex_col()
                             .gap_2()
@@ -825,7 +937,7 @@ impl Render for Shell {
                             .absolute()
                             .top_4()
                             .right_4()
-                            .w(gpui::px(306.0))
+                            .w(theme::u(306.0))
                             .flex()
                             .flex_col()
                             .gap_2()
@@ -842,7 +954,10 @@ impl Render for Shell {
                         gpui::div()
                             .absolute()
                             .left_4()
-                            .bottom_4()
+                            .map(|s| match theme::is_large() {
+                                true => s.bottom(theme::u(70.0)),
+                                false => s.bottom_4(),
+                            })
                             .child(self.chat_view.clone()),
                     )
                     .child(self.menu_bar(cx))
@@ -866,7 +981,7 @@ impl Render for Shell {
                         .left_0()
                         .right_0()
                         .text_center()
-                        .text_color(gpui::rgb(theme::FOE))
+                        .text_color(gpui::rgb(theme::foe()))
                         .child(format!("The battle did not start: {why}"))
                 }))
                 .into_any_element(),
@@ -874,13 +989,16 @@ impl Render for Shell {
                 .size_full()
                 .relative()
                 .child(self.battle_view.clone())
-                .child(
-                    // Above the hand of cards.
-                    gpui::div()
-                        .absolute()
-                        .left_4()
-                        .bottom(gpui::px(164.0))
-                        .child(self.chat_view.clone()),
+                // Large text has no room beside a dialogue.
+                .children(
+                    (!theme::is_large() || !self.battle_view.read(cx).asks()).then(|| {
+                        // Above the hand of cards.
+                        gpui::div()
+                            .absolute()
+                            .left_4()
+                            .bottom(theme::u(170.0))
+                            .child(self.chat_view.clone())
+                    }),
                 )
                 .child(
                     theme::secondary("battle-menu", "Menu")
@@ -913,12 +1031,26 @@ impl Render for Shell {
             .flex_col()
             .relative()
             .font_family(theme::BODY)
-            .bg(gpui::rgb(theme::NIGHT))
-            .text_color(gpui::rgb(theme::TEXT))
+            .role(gpui::Role::Application)
+            .aria_label(spoken)
+            .bg(gpui::rgb(theme::page()))
+            .text_color(gpui::rgb(theme::ink()))
             .child(body)
-            .children(self.open_window(cx))
+            .children(self.open_window(window.viewport_size(), cx))
             .children(self.player_menu(cx))
-            .child(self.story_view.clone())
+            .child(match over {
+                Some(Over::Dialogue) => gpui::div()
+                    .id("dialogue")
+                    .absolute()
+                    .inset_0()
+                    .track_focus(&self.over)
+                    .tab_index(0)
+                    .role(gpui::Role::Dialog)
+                    .aria_label(self.story_view.read(cx).spoken())
+                    .child(self.story_view.clone())
+                    .into_any_element(),
+                _ => self.story_view.clone().into_any_element(),
+            })
     }
 }
 

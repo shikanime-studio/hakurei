@@ -27,7 +27,7 @@ use crate::diorama::Extent;
 use crate::net::{Command, ProjectionWorld};
 use crate::people::{self, Facing, Pose};
 use crate::stances::Stances;
-use crate::theme::{self, NIGHT, TEXT};
+use crate::theme;
 use hakurei_client::world::{DeclaredCard, EntityState, SpellcardInfo};
 use hakurei_content::{Place, Zone};
 use hakurei_core::world::Coord;
@@ -35,10 +35,10 @@ use hakurei_core::world::character::{
     SpellEffect, Spellcard, is_player_faction, spellcards_for_class,
 };
 use hakurei_core::world::grid::{AoeShape, chebyshev, pathfind, reachable_cells};
-use hud::{HAND_H, LogLine, TOP_H, log_between, side_color};
+use hud::{LogLine, hand_h, log_between, side_color, top_h};
 
 /// Cells an announced card will hit, and cells of lingering glyphs.
-const DANGER: u32 = 0xff2d95;
+const DANGER: u32 = theme::SIGN;
 const GLYPH_FOE: u32 = 0x9b3fd6a0;
 const GLYPH_ALLY: u32 = 0x3fc9b8a0;
 
@@ -453,12 +453,97 @@ impl BattleScreen {
                     self.end_turn(cx);
                 }
             }
+            "enter" => return self.choose(cx),
+            _ if crate::shell::arrow(key).is_some() => {
+                self.go(crate::shell::arrow(key).unwrap_or_default(), cx);
+            }
             _ => match key.parse::<usize>() {
                 Ok(n @ 1..=9) => self.pick(n - 1, cx),
                 _ => return false,
             },
         }
         true
+    }
+
+    /// Go to the next cell on the board with an arrow key, from the acting
+    /// character at first.
+    fn go(&mut self, (x, y): (i32, i32), cx: &mut Context<Self>) {
+        let Some(world) = &self.world else { return };
+        let turn = world.entities.iter().find(|e| e.id == world.active_entity);
+        let from = turn.and_then(|e| e.pos).map(|p| (p.x, p.y));
+        let Some((at_x, at_y)) = self.hover.or(from) else {
+            return;
+        };
+        let last = (world.width as i32 - 1, world.height as i32 - 1);
+        self.hover = Some(((at_x + x).clamp(0, last.0), (at_y + y).clamp(0, last.1)));
+        cx.notify();
+    }
+
+    /// Do what a click on the cell the player went to does. Returns whether
+    /// that is anything.
+    fn choose(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(cell) = self.hover else { return false };
+        self.command_at(cell, cx)
+    }
+
+    /// Whether a dialogue lies over the board: the opening or the result.
+    pub fn asks(&self) -> bool {
+        self.world.is_some() && (!self.running() || (self.intro.is_some() && !self.seen_intro))
+    }
+
+    /// The state of the duel in words, for a screen reader.
+    pub fn spoken(&self) -> String {
+        let Some(world) = &self.world else {
+            return "Entering the duel".into();
+        };
+        if let Some(outcome) = outcome(world.winner, &world.entities) {
+            return match outcome {
+                Outcome::Victory => "The duel is won",
+                Outcome::Defeat => "The duel is lost",
+                Outcome::Draw => "The duel ends in a draw",
+            }
+            .into();
+        }
+        let turn = Turn::new(world, self.selected, self.me);
+        let mut said = Vec::new();
+        if let Some(cell) = self.hover {
+            said.push(format!("Column {}, row {}", cell.0 + 1, cell.1 + 1));
+            let here = |e: &&EntityState| e.alive && e.pos.map(|p| (p.x, p.y)) == Some(cell);
+            if let Some(e) = world.entities.iter().find(here) {
+                let side = match is_player_faction(e.faction) {
+                    true => "your side",
+                    false => "opponent",
+                };
+                said.push(format!(
+                    "{}, {side}, {} of {} HP",
+                    world.name_of(e),
+                    e.hp,
+                    e.max_hp
+                ));
+            }
+            let marked = |d: &DeclaredCard| d.cells.iter().any(|c| (c.x, c.y) == cell);
+            if world.declared.iter().any(marked) {
+                said.push("a declared card will hit here".into());
+            }
+            if let Some(path) = turn.paths.get(&cell) {
+                said.push(format!("Enter walks here for {} MP", path.len()));
+            } else if turn.range.contains(&cell) {
+                said.push("Enter casts here".into());
+            }
+        } else if let Some(e) = turn.active {
+            said.push(match turn.mine {
+                true => format!("Your turn: {} AP, {} MP, {} HP", e.ap, e.mp, e.hp),
+                false => format!("{} is acting", world.name_of(e)),
+            });
+            said.extend(hud::warning(world).map(|(text, _)| text));
+        }
+        said.extend(
+            turn.armed
+                .as_ref()
+                .map(|(_, card)| format!("{} in hand", card.name)),
+        );
+        said.extend(self.log.last().map(|line| line.text().to_string()));
+        said.join(". ")
     }
 
     fn cell_under(&self, board: &Board, position: Point<Pixels>) -> Option<(i32, i32)> {
@@ -590,23 +675,25 @@ impl<'a> Turn<'a> {
     }
 }
 
-fn hp_bar(e: &EntityState, width: f32, height: f32) -> AnyElement {
+/// Who belongs to which side shows in the shape before the bar as well.
+fn hp_bar(e: &EntityState, width: f32, height: f32) -> gpui::Div {
     let share = e.hp as f32 / e.max_hp.max(1) as f32;
+    let mark = match is_player_faction(e.faction) {
+        true => theme::Mark::Disc,
+        false => theme::Mark::Diamond,
+    };
     div()
+        .flex()
+        .items_center()
+        .gap(px(2.0))
         .w(px(width))
-        .h(px(height))
-        .rounded_full()
-        .bg(rgb(0x0b0c0f))
-        .border_1()
-        .border_color(rgb(0x0b0c0f))
+        .child(theme::mark(mark, side_color(e), 12.0))
         .child(
-            div()
-                .h_full()
-                .w(px((width - 2.0) * share.clamp(0.0, 1.0)))
-                .rounded_full()
-                .bg(rgb(side_color(e))),
+            theme::bar(share, side_color(e))
+                .h(px(height))
+                .border_color(rgb(theme::NIGHT))
+                .bg(rgb(0xffffff)),
         )
-        .into_any_element()
 }
 
 /// A class's figure, or a coloured disc for a class without one.
@@ -679,12 +766,7 @@ fn standing_figure(
 }
 
 /// The diamond of one cell, shrunk by `inset` pixels at the sides.
-fn diamond(
-    board: &Board,
-    origin: Point<Pixels>,
-    cell: (i32, i32),
-    inset: f32,
-) -> Option<Path<Pixels>> {
+fn diamond(board: &Board, origin: Point<Pixels>, cell: (i32, i32), inset: f32) -> Option<Path> {
     let (cx, cy) = board.center(cell.0, cell.1);
     let (w, h) = (
         board.tile_w / 2.0 - inset,
@@ -746,6 +828,29 @@ fn paint_ground(
     }
 }
 
+/// The outline of a cell, shrunk by `inset`, as wide as and in the colour of
+/// `line`.
+fn frame(
+    board: &Board,
+    origin: Point<Pixels>,
+    cell: (i32, i32),
+    inset: f32,
+    line: (f32, u32),
+    window: &mut gpui::Window,
+) {
+    let (cx, cy) = board.center(cell.0, cell.1);
+    let (w, h) = (
+        board.tile_w / 2.0 - inset,
+        board.tile_h() / 2.0 - inset / 2.0,
+    );
+    let at = |dx: f32, dy: f32| origin + point(px(cx + dx), px(cy + dy));
+    let mut path = PathBuilder::stroke(px(line.0));
+    path.add_polygon(&[at(0.0, -h), at(w, 0.0), at(0.0, h), at(-w, 0.0)], true);
+    if let Ok(path) = path.build() {
+        window.paint_path(path, rgb(line.1));
+    }
+}
+
 /// A cell an announced card will hit: tinted, hatched and outlined, so that it
 /// stands out by shape as well as by colour.
 fn paint_danger(board: &Board, origin: Point<Pixels>, cell: (i32, i32), window: &mut gpui::Window) {
@@ -774,7 +879,7 @@ fn paint_danger(board: &Board, origin: Point<Pixels>, cell: (i32, i32), window: 
             path.line_to(at(*x, *y));
         }
         if let Ok(path) = path.build() {
-            window.paint_path(path, rgb(if i == 0 { 0xffd0e8 } else { DANGER }));
+            window.paint_path(path, rgb(if i == 0 { 0xffa6da } else { DANGER }));
         }
     }
 }
@@ -787,8 +892,8 @@ impl Render for BattleScreen {
                 .flex()
                 .items_center()
                 .justify_center()
-                .bg(rgb(NIGHT))
-                .text_color(rgb(TEXT))
+                .bg(rgb(theme::page()))
+                .text_color(rgb(theme::ink()))
                 .child(
                     theme::title(
                         self.notice
@@ -810,7 +915,7 @@ impl Render for BattleScreen {
             world.width,
             world.height,
             f32::from(view.width) - 40.0,
-            f32::from(view.height) - TOP_H - HAND_H - figure_room - 16.0,
+            f32::from(view.height) - top_h() - hand_h() - figure_room - 16.0,
         );
 
         div()
@@ -819,10 +924,10 @@ impl Render for BattleScreen {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .bg(rgb(NIGHT))
-            .text_color(rgb(TEXT))
+            .bg(rgb(theme::page()))
+            .text_color(rgb(theme::ink()))
             .child(self.stage(board))
-            .child(theme::shade(0.0, 0x58, 0x18))
+            .child(theme::shade(0.0, 0x30, 0x10))
             .child(self.top_bar(world, &turn, cx))
             .child(
                 div()
@@ -839,7 +944,7 @@ impl Render for BattleScreen {
             .children(self.notice.clone().map(|text| {
                 div()
                     .absolute()
-                    .top(px(TOP_H))
+                    .top(px(top_h()))
                     .left_0()
                     .right_0()
                     .flex()
@@ -848,8 +953,8 @@ impl Render for BattleScreen {
                         div()
                             .px_4()
                             .py_2()
-                            .rounded_md()
-                            .bg(rgb(theme::VERMILION))
+                            .bg(rgb(theme::RED))
+                            .text_color(rgb(0xffffff))
                             .child(text),
                     )
             }))
@@ -904,8 +1009,8 @@ impl BattleScreen {
         // Highlights, bottom to top.
         let mut forecast = Vec::new();
         let mut marks: Vec<((i32, i32), u32)> = Vec::new();
-        marks.extend(turn.paths.keys().map(|c| (*c, 0x4a94ff70)));
-        marks.extend(turn.range.iter().map(|c| (*c, 0xe0484870)));
+        marks.extend(turn.paths.keys().map(|c| (*c, 0x3d86ff78)));
+        marks.extend(turn.range.iter().map(|c| (*c, 0xe0303a78)));
         if let Some(hover) = self.hover {
             match &turn.armed {
                 Some((_, card)) if turn.range.contains(&hover) => {
@@ -924,7 +1029,7 @@ impl BattleScreen {
                     if let Some(caster) = turn.active {
                         forecast = hud::forecast(world, caster, card, &cells);
                     }
-                    marks.extend(cells.into_iter().map(|c| ((c.x, c.y), 0xffa033c0)));
+                    marks.extend(cells.into_iter().map(|c| ((c.x, c.y), 0xff9a1fe8)));
                 }
                 _ => {
                     // The way the character will walk.
@@ -960,6 +1065,11 @@ impl BattleScreen {
                 marks.push(((p.x, p.y), side_color(e) << 8 | alpha));
             }
         }
+        // A dot where the character can walk and a frame where a card reaches:
+        // the colours alone do not tell everybody.
+        let steps: Vec<_> = turn.paths.keys().copied().collect();
+        let reach: Vec<_> = turn.range.iter().copied().collect();
+        let pointer = self.hover;
         let danger: HashSet<(i32, i32)> = world
             .declared
             .iter()
@@ -973,6 +1083,32 @@ impl BattleScreen {
                     if let Some(path) = diamond(&board, bounds.origin, cell, 1.5) {
                         window.paint_path(path, rgba(color));
                     }
+                }
+                for cell in steps {
+                    if let Some(path) = diamond(&board, bounds.origin, cell, tile_w * 0.42) {
+                        window.paint_path(path, rgb(0xffffff));
+                    }
+                }
+                for cell in reach {
+                    frame(
+                        &board,
+                        bounds.origin,
+                        cell,
+                        tile_w * 0.11,
+                        (1.5, 0xffe3e0),
+                        window,
+                    );
+                }
+                if let Some(cell) = pointer {
+                    frame(
+                        &board,
+                        bounds.origin,
+                        cell,
+                        1.0,
+                        (5.0, theme::NIGHT),
+                        window,
+                    );
+                    frame(&board, bounds.origin, cell, 1.0, (2.5, 0xffffff), window);
                 }
                 // On top of every other mark: leaving these matters most.
                 for cell in danger {
@@ -1011,7 +1147,13 @@ impl BattleScreen {
                 .justify_center()
                 .text_xs()
                 .font_weight(FontWeight::BOLD)
-                .child(text)
+                .child(
+                    div()
+                        .px_1()
+                        .bg(rgb(theme::NIGHT))
+                        .text_color(rgb(0xffffff))
+                        .child(text),
+                )
         });
 
         // Back to front, so nearer figures cover farther ones.
@@ -1079,14 +1221,14 @@ impl BattleScreen {
                     div()
                         .px_2()
                         .rounded_sm()
-                        .bg(rgb(theme::PAPER))
+                        .bg(rgb(theme::sheet()))
                         .border_2()
                         .border_color(rgb(if f.friendly {
-                            theme::ALLY
+                            theme::ally()
                         } else {
-                            theme::VERMILION
+                            theme::accent()
                         }))
-                        .text_color(rgb(theme::SUMI))
+                        .text_color(rgb(theme::ink()))
                         .text_sm()
                         .font_weight(FontWeight::BOLD)
                         .child(match f.friendly {
@@ -1114,7 +1256,7 @@ impl BattleScreen {
             .child(danmaku::layer(move |_, window| {
                 // Not over the cards.
                 let mut whole = window.viewport_size();
-                whole.height -= px(HAND_H);
+                whole.height -= px(hand_h());
                 let whole = gpui::Bounds::new(Point::default(), whole);
                 crate::diorama::motes(zone, whole, window);
             }))
@@ -1158,7 +1300,11 @@ impl BattleScreen {
         let (tile_w, tile_h) = (board.tile_w, board.tile_h());
         // At the height of a figure's chest, not at its feet.
         let chest = tile_h * 0.55;
-        let rise = ((t - danmaku::FLIGHT) / 0.65).clamp(0.0, 1.0);
+        let rise = if crate::diorama::is_still() {
+            0.0
+        } else {
+            ((t - danmaku::FLIGHT) / 0.65).clamp(0.0, 1.0)
+        };
         let numbers = spell
             .hits
             .iter()
@@ -1176,7 +1322,7 @@ impl BattleScreen {
                         theme::title(hp.to_string())
                             .px_2()
                             .rounded_sm()
-                            .bg(rgb(theme::VERMILION))
+                            .bg(rgb(theme::RED))
                             .text_color(rgb(0xffffff))
                             .text_xl(),
                     )
@@ -1195,7 +1341,9 @@ impl BattleScreen {
                     };
                     let targets: Vec<_> = spell.cells.iter().map(|c| at(*c)).collect();
                     let style = danmaku::style(spell.caster);
-                    danmaku::volley(window, style, at(spell.from), &targets, tile_w * 0.6, t);
+                    if !crate::diorama::is_still() {
+                        danmaku::volley(window, style, at(spell.from), &targets, tile_w * 0.6, t);
+                    }
                 }))
                 .children(numbers)
                 .into_any_element(),
@@ -1203,10 +1351,16 @@ impl BattleScreen {
     }
 
     fn click(&mut self, board: &Board, position: Point<Pixels>, cx: &mut Context<Self>) {
-        let cell = self.cell_under(board, position);
-        let Some((world, cell)) = self.world.as_ref().zip(cell) else {
-            return;
+        if let Some(cell) = self.cell_under(board, position) {
+            self.command_at(cell, cx);
+        }
+    }
+
+    fn command_at(&mut self, cell: (i32, i32), cx: &mut Context<Self>) -> bool {
+        let Some(world) = &self.world else {
+            return false;
         };
+        let size = (world.width as i32, world.height as i32);
         let turn = Turn::new(world, self.selected, self.me);
         let command = turn.command(cell);
         if let Some(command) = command {
@@ -1225,7 +1379,7 @@ impl BattleScreen {
                             x: cell.0,
                             y: cell.1,
                         },
-                        (board.width, board.height),
+                        size,
                     )
                     .into_iter()
                     .map(|c| (c.x, c.y))
@@ -1234,7 +1388,9 @@ impl BattleScreen {
             let _ = self.cmd_tx.send(command);
             self.selected = None;
             cx.notify();
+            return true;
         }
+        false
     }
 }
 

@@ -60,25 +60,25 @@ impl Icon {
         }
     }
 
-    fn svg(self) -> String {
+    fn svg(self, color: u32) -> String {
         format!(
-            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#f4ead6" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{}</svg>"##,
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#{color:06x}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{}</svg>"##,
             self.paths()
         )
     }
 
     /// The icon, to be shown up to `size` logical pixels tall.
-    pub fn image(self, size: f32) -> Option<Arc<RenderImage>> {
+    pub fn image(self, size: f32, color: u32) -> Option<Arc<RenderImage>> {
         thread_local! {
-            static DRAWN: RefCell<HashMap<(Icon, u32), Arc<RenderImage>>> = RefCell::default();
+            static DRAWN: RefCell<HashMap<(Icon, u32, u32), Arc<RenderImage>>> = RefCell::default();
         }
         let height = art::pixels(size);
         DRAWN.with_borrow_mut(|drawn| {
-            if let Some(image) = drawn.get(&(self, height)) {
+            if let Some(image) = drawn.get(&(self, height, color)) {
                 return Some(image.clone());
             }
-            let image = Arc::new(art::draw(&self.svg(), height)?);
-            drawn.insert((self, height), image.clone());
+            let image = Arc::new(art::draw(&self.svg(color), height)?);
+            drawn.insert((self, height, color), image.clone());
             Some(image)
         })
     }
@@ -90,7 +90,11 @@ mod tests {
     #[test]
     fn every_icon_can_be_drawn() {
         for entry in crate::windows::BAR {
-            assert!(entry.icon.image(24.0).is_some(), "{:?}", entry.icon);
+            assert!(
+                entry.icon.image(24.0, 0x1c2a3c).is_some(),
+                "{:?}",
+                entry.icon
+            );
         }
     }
 }

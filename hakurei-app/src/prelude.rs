@@ -2,8 +2,8 @@
 //! character select. Original writing in Touhou's spirit; no verbatim ZUN text.
 
 use gpui::{
-    Context, IntoElement, ParentElement, Render, StatefulInteractiveElement, Styled, WeakEntity,
-    div, px, relative, rgb,
+    Context, InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement,
+    Styled, div, relative, rgb,
 };
 use tokio::sync::mpsc;
 
@@ -19,79 +19,86 @@ const PRELUDE: &[&str] = &[
 
 pub struct Prelude {
     done_tx: mpsc::UnboundedSender<()>,
-    pub(crate) this: Option<WeakEntity<Prelude>>,
 }
 
 impl Prelude {
     pub fn new(done_tx: mpsc::UnboundedSender<()>) -> Self {
-        Self {
-            done_tx,
-            this: None,
-        }
+        Self { done_tx }
     }
+}
+
+/// The first screens: a place behind paper, and the same place clear in a round
+/// window. What there is to read stands on the left.
+pub fn opening(content: gpui::AnyElement) -> gpui::Div {
+    div()
+        .size_full()
+        .relative()
+        .overflow_hidden()
+        .text_color(rgb(theme::ink()))
+        .children(art::backdrop_layer("title"))
+        .child(theme::round_window((0.72, 0.47), 0.40))
+        // Large text needs the place of the window.
+        .children(theme::is_large().then(|| theme::shade(0.0, 0xdc, 0xdc)))
+        .child(theme::shade(270.0, 0xff, 0x00).w(relative(0.6)))
+        .child(
+            div()
+                .absolute()
+                .top(relative(0.13))
+                .right(relative(0.035))
+                .child(theme::upright_sign(theme::kanji("hakurei_shrine"))),
+        )
+        .child(
+            div()
+                .id("opening")
+                .absolute()
+                .top_0()
+                .left_0()
+                .h_full()
+                .max_w(relative(0.94))
+                .pl(relative(0.065))
+                .overflow_y_scroll()
+                .track_scroll(&theme::page_scroll())
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .my_auto()
+                        .flex_none()
+                        .pt_8()
+                        .w(theme::u(440.0))
+                        .max_w_full()
+                        .child(content),
+                )
+                .child(theme::fan_work_note().flex_none().pt_4().pb_4()),
+        )
 }
 
 impl Render for Prelude {
     fn render(&mut self, _window: &mut gpui::Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let done_tx = self.done_tx.clone();
-        div()
-            .size_full()
-            .relative()
-            .overflow_hidden()
-            .text_color(rgb(theme::TEXT))
-            .children(art::backdrop_layer("title"))
-            .child(theme::shade(270.0, 0xf6, 0x00).w(relative(0.64)))
+        let begin = theme::primary("prelude-begin", "Begin")
+            .text_xl()
+            .on_click(move |_, _, _| {
+                let _ = done_tx.send(());
+            });
+        let content = div()
+            .flex()
+            .flex_col()
+            .child(
+                theme::title("Hakurei")
+                    .text_size(theme::u(80.0))
+                    .line_height(theme::u(88.0)),
+            )
             .child(
                 div()
-                    .absolute()
-                    .top_0()
-                    .left(px(88.0))
-                    .h_full()
-                    .w(px(440.0))
+                    .mt_5()
                     .flex()
                     .flex_col()
-                    .justify_center()
-                    .child(
-                        div()
-                            .flex()
-                            .items_end()
-                            .gap_4()
-                            .child(
-                                theme::title("Hakurei")
-                                    .text_size(px(76.0))
-                                    .line_height(px(84.0)),
-                            )
-                            .child(
-                                theme::title("博麗")
-                                    .text_size(px(26.0))
-                                    .pb_3()
-                                    .text_color(rgb(theme::GOLD)),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .mt_4()
-                            .w(px(64.0))
-                            .h(px(4.0))
-                            .bg(rgb(theme::VERMILION)),
-                    )
-                    .child(
-                        div()
-                            .mt_6()
-                            .flex()
-                            .flex_col()
-                            .gap_3()
-                            .line_height(px(26.0))
-                            .children(PRELUDE.iter().map(|p| div().child(*p))),
-                    )
-                    .child(div().mt_8().flex().child(
-                        theme::primary("prelude-begin", "Begin").text_xl().on_click(
-                            move |_, _, _| {
-                                let _ = done_tx.send(());
-                            },
-                        ),
-                    )),
+                    .gap_3()
+                    .line_height(theme::u(26.0))
+                    .children(PRELUDE.iter().map(|p| div().child(theme::words(*p)))),
             )
-            .child(theme::fan_work_note().absolute().bottom_4().left(px(88.0)))
+            .child(div().mt_6().flex().child(begin));
+        opening(content.into_any_element())
     }
 }

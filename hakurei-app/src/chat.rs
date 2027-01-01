@@ -25,9 +25,6 @@ const REMEMBERED: usize = 200;
 /// The longest message the server takes, and room for a command before it.
 const LONGEST_TEXT: usize = 200;
 const LONGEST_COMMAND: usize = LONGEST_TEXT + 24;
-const WHISPER: u32 = 0xe3a6e8;
-const GROUP: u32 = 0x9fdc8f;
-const GUILD: u32 = 0xf0b27a;
 
 const HELP: &str = "Type to talk to everyone near. /w Name text whispers to one player. \
                     /g Text talks to your group. /invite Name asks a player to join it. \
@@ -39,7 +36,8 @@ const HEARD: usize = 10;
 /// One entry of the log. A click on the name opens the player's menu.
 struct Entry {
     text: SharedString,
-    color: u32,
+    /// Changes with the theme.
+    color: fn() -> u32,
     /// Where in the text the other player's name is, and who they are.
     name: Option<(Range<usize>, Player)>,
     /// What the other player said, if it was them.
@@ -50,7 +48,7 @@ impl Entry {
     fn note(text: impl Into<SharedString>) -> Self {
         Self {
             text: text.into(),
-            color: theme::MUTED,
+            color: theme::soft,
             name: None,
             said: None,
         }
@@ -60,12 +58,12 @@ impl Entry {
         let from = message.from.unwrap_or_default();
         let mine = me == Some(from.number);
         let other = !mine || message.whisper_to.is_some();
-        let (lead, who, color) = match message.whisper_to {
-            Some(to) if mine => ("To ", to, WHISPER),
-            Some(_) => ("From ", from, WHISPER),
-            None if message.to_group => ("Group, ", from, GROUP),
-            None if message.to_guild => ("Guild, ", from, GUILD),
-            None => ("", from, theme::TEXT),
+        let (lead, who, color): (_, _, fn() -> u32) = match message.whisper_to {
+            Some(to) if mine => ("To ", to, theme::whisper),
+            Some(_) => ("From ", from, theme::whisper),
+            None if message.to_group => ("Group, ", from, theme::errand),
+            None if message.to_guild => ("Guild, ", from, theme::guild),
+            None => ("", from, theme::ink),
         };
         let name = &who.name;
         let at = lead.len()..lead.len() + name.len();
@@ -288,7 +286,7 @@ impl Chat {
 
     fn add(&mut self, entry: Entry) {
         // Somebody who reads older lines stays where they are.
-        let below = self.scroll.max_offset().height + self.scroll.offset().y;
+        let below = self.scroll.max_offset().y + self.scroll.offset().y;
         if below < px(8.0) {
             self.scroll.scroll_to_bottom();
         }
@@ -339,18 +337,23 @@ impl Chat {
         self.input.update(cx, |input, cx| {
             input.set_text(&format!("/w {name} "), cx);
         });
-        window.focus(&self.input.focus_handle(cx));
+        let input = self.input.focus_handle(cx);
+        window.focus(&input, cx);
         cx.notify();
     }
 
     fn entry(&self, index: usize, entry: &Entry) -> impl IntoElement {
         let text = StyledText::new(entry.text.clone());
-        let row = div().text_color(rgb(entry.color));
+        let row = div()
+            .id(("line", index))
+            .role(gpui::Role::Label)
+            .aria_value(entry.text.clone())
+            .text_color(rgb((entry.color)()));
         let Some((at, who)) = entry.name.clone() else {
             return row.child(text);
         };
         let bold = HighlightStyle {
-            color: Some(rgb(theme::ALLY).into()),
+            color: Some(rgb(theme::ally()).into()),
             font_weight: Some(FontWeight::BOLD),
             ..Default::default()
         };
@@ -379,7 +382,12 @@ impl Render for Chat {
         let (wide, high) = if self.small {
             (280.0, 150.0)
         } else {
-            (330.0, 220.0)
+            (306.0, 220.0)
+        };
+        // Large text leaves room for the newest line only, until the player types.
+        let high = match theme::is_large() && !typing {
+            true => 84.0,
+            false => high,
         };
         let entries: Vec<_> = self
             .log
@@ -390,18 +398,22 @@ impl Render for Chat {
         div()
             .id("chat")
             .occlude()
-            .w(px(wide))
-            .max_h(px(high))
+            .w(theme::u(wide))
+            .max_h(theme::u(high))
             .p_2()
             .flex()
             .flex_col()
             .gap_2()
-            .rounded_sm()
-            .border_1()
-            .border_color(rgb(if typing { theme::GOLD } else { theme::LINE }))
-            .bg(rgba(theme::NIGHT << 8 | if typing { 0xe8 } else { 0xa8 }))
+            .border_2()
+            .border_color(rgb(if typing {
+                theme::accent()
+            } else {
+                theme::line()
+            }))
+            .bg(rgba(theme::sheet() << 8 | 0xf2))
+            .text_color(rgb(theme::ink()))
             .text_sm()
-            .line_height(px(19.0))
+            .line_height(theme::u(19.0))
             .child(
                 div()
                     .id("chat-log")
@@ -418,8 +430,9 @@ impl Render for Chat {
                     .flex_none()
                     .px_2()
                     .py_1()
-                    .rounded_xs()
-                    .bg(rgb(theme::PANEL))
+                    .border_1()
+                    .border_color(rgb(theme::edge()))
+                    .bg(rgb(theme::page()))
                     .child(self.input.clone()),
             )
     }

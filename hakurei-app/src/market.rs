@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use gpui::{
     AnyElement, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement,
-    Render, SharedString, StatefulInteractiveElement, Styled, Window, div, px, rgb,
+    Render, SharedString, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder,
+    px, rgb,
 };
 use hakurei_client::world::{Lot, LotState, MarketView, OwnLot, Stack, social_event::Event};
 use hakurei_content::{
@@ -193,27 +194,34 @@ impl MarketWindow {
         let from = from.map(|(lot, count)| muted(format!("from {}", each(lot.price, count))));
         let has = Some(self.has(item.id)).filter(|has| *has > 0);
         let has = has.map(|has| has.to_string()).unwrap_or_default();
-        div()
-            .id(item.id)
+        theme::control(item.id, gpui::Role::RadioButton, item.name)
+            .aria_selected(chosen)
             .px_2()
             .py_1()
             .flex()
             .items_center()
             .gap_2()
-            .rounded_xs()
-            .border_1()
-            .border_color(rgb(if chosen { theme::GOLD } else { theme::NIGHT }))
-            .cursor_pointer()
-            .hover(|s| s.bg(rgb(theme::PANEL)))
-            .child(seal(item).size(px(24.0)))
+            .when(chosen, |s| {
+                s.bg(rgb(theme::mist())).child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top_0()
+                        .bottom_0()
+                        .w(px(4.0))
+                        .bg(rgb(theme::accent())),
+                )
+            })
+            .hover(|s| s.bg(rgb(theme::mist())))
+            .child(seal(item).size(theme::u(24.0)))
             .child(div().flex_1().min_w_0().text_sm().child(item.name))
             .children(from)
             .child(
                 div()
-                    .w(px(28.0))
+                    .w(theme::u(28.0))
                     .text_right()
                     .text_sm()
-                    .text_color(rgb(theme::GOLD))
+                    .text_color(rgb(theme::accent()))
                     .child(has),
             )
             .on_click(cx.listener(move |window, _, _, cx| {
@@ -255,11 +263,11 @@ impl MarketWindow {
             .child(muted(format!("{} each", each(price, count))))
             .child(
                 theme::title(price.to_string())
-                    .w(px(70.0))
+                    .w(theme::u(70.0))
                     .text_right()
-                    .text_color(rgb(theme::GOLD)),
+                    .text_color(rgb(theme::accent())),
             )
-            .child(buy.px_3().py_1().w(px(120.0)).text_center())
+            .child(buy.px_3().py_1().w(theme::u(120.0)).text_center())
             .into_any_element()
     }
 
@@ -305,7 +313,7 @@ impl MarketWindow {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(field(&self.count).w(px(110.0)))
+                    .child(field(&self.count).w(theme::u(110.0)))
                     .child(field(&self.price).flex_1())
                     .child(sell.px_4().py_1()),
             )
@@ -332,7 +340,7 @@ impl MarketWindow {
         });
         let row = div()
             .px_2()
-            .min_h(px(30.0))
+            .min_h(theme::u(30.0))
             .flex()
             .items_center()
             .gap_3()
@@ -345,7 +353,10 @@ impl MarketWindow {
 
 fn muted(text: impl Into<SharedString>) -> gpui::Div {
     let text: SharedString = text.into();
-    div().text_sm().text_color(rgb(theme::MUTED)).child(text)
+    div()
+        .text_sm()
+        .text_color(rgb(theme::soft()))
+        .child(theme::words(text))
 }
 
 impl Render for MarketWindow {
@@ -377,7 +388,7 @@ impl Render for MarketWindow {
                 .child(
                     div()
                         .id("own-lots")
-                        .max_h(px(130.0))
+                        .max_h(theme::u(130.0))
                         .overflow_y_scroll()
                         .flex()
                         .flex_col()
@@ -402,14 +413,14 @@ impl Render for MarketWindow {
             }
         };
         div()
-            .w(px(900.0))
+            .w(theme::wide(900.0))
             .flex()
             .flex_col()
             .gap_3()
             .child(
                 div().flex().justify_between().child(muted(how)).child(
                     div()
-                        .text_color(rgb(theme::GOLD))
+                        .text_color(rgb(theme::accent()))
                         .child(format!("You have {} offerings", self.has(OFFERING))),
                 ),
             )
@@ -420,9 +431,9 @@ impl Render for MarketWindow {
                     .child(
                         div()
                             .id("goods")
-                            .w(px(290.0))
+                            .w(theme::u(290.0))
                             .flex_none()
-                            .max_h(px(470.0))
+                            .max_h(theme::u(470.0))
                             .overflow_y_scroll()
                             .flex()
                             .flex_col()
@@ -446,7 +457,7 @@ impl Render for MarketWindow {
                                     .child(
                                         div()
                                             .id("lots")
-                                            .max_h(px(180.0))
+                                            .max_h(theme::u(180.0))
                                             .overflow_y_scroll()
                                             .flex()
                                             .flex_col()

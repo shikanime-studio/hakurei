@@ -3,13 +3,14 @@
 
 use std::ops::Range;
 
+use gpui::StatefulInteractiveElement;
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementId, ElementInputHandler,
     Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId,
     InspectorElementId, InteractiveElement, IntoElement, KeyBinding, LayoutId, MouseButton,
     MouseDownEvent, MouseMoveEvent, ParentElement, Pixels, Point, Render, ShapedLine, SharedString,
-    Style, Styled, TextRun, UTF16Selection, UnderlineStyle, Window, actions, div, fill, point, px,
-    relative, rgb, rgba, size,
+    Style, Styled, TextAlign, TextRun, UTF16Selection, UnderlineStyle, Window, actions, div, fill,
+    point, px, relative, rgb, rgba, size,
 };
 use unicode_segmentation::UnicodeSegmentation as _;
 
@@ -35,8 +36,19 @@ actions!(
     ]
 );
 
-const CONTEXT: &str = "TextInput";
+pub const CONTEXT: &str = "TextInput";
 const CURSOR: f32 = 2.0;
+
+/// The key with Command on a Mac, and with Control elsewhere.
+macro_rules! control {
+    ($key:literal) => {
+        if cfg!(target_os = "macos") {
+            concat!("cmd-", $key)
+        } else {
+            concat!("ctrl-", $key)
+        }
+    };
+}
 
 /// Bind the editing keys. Call once, before the first window opens.
 pub fn init(cx: &mut App) {
@@ -50,10 +62,10 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("shift-right", SelectRight, context),
         KeyBinding::new("home", Home, context),
         KeyBinding::new("end", End, context),
-        KeyBinding::new("secondary-a", SelectAll, context),
-        KeyBinding::new("secondary-v", Paste, context),
-        KeyBinding::new("secondary-c", Copy, context),
-        KeyBinding::new("secondary-x", Cut, context),
+        KeyBinding::new(control!("a"), SelectAll, context),
+        KeyBinding::new(control!("v"), Paste, context),
+        KeyBinding::new(control!("c"), Copy, context),
+        KeyBinding::new(control!("x"), Cut, context),
         KeyBinding::new("enter", Submit, context),
         KeyBinding::new("escape", Cancel, context),
     ]);
@@ -184,7 +196,7 @@ impl TextInput {
 
     pub fn new(placeholder: &'static str, limit: usize, cx: &mut Context<Self>) -> Self {
         Self {
-            focus: cx.focus_handle(),
+            focus: cx.focus_handle().tab_stop(true),
             line: Line::default(),
             placeholder: placeholder.into(),
             limit,
@@ -250,7 +262,7 @@ impl TextInput {
     }
 
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         self.dragging = true;
         let at = self.index_at(event.position);
         if event.modifiers.shift {
@@ -365,7 +377,11 @@ impl EntityInputHandler for TextInput {
 impl Render for TextInput {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
+            .id("field")
             .key_context(CONTEXT)
+            .role(gpui::Role::TextInput)
+            .aria_label(self.placeholder.clone())
+            .aria_value(self.line.text.clone())
             .track_focus(&self.focus)
             .cursor(CursorStyle::IBeam)
             .w_full()
@@ -404,20 +420,20 @@ impl Render for TextInput {
             }))
             .on_action(cx.listener(|this, _: &Submit, window, cx| {
                 if this.line.text.is_empty() {
-                    window.blur();
+                    window.blur(cx);
                     cx.notify();
                 } else {
                     cx.emit(InputEvent::Submitted);
                 }
             }))
             .on_action(cx.listener(|_, _: &Cancel, window, cx| {
-                window.blur();
+                window.blur(cx);
                 cx.notify();
             }))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
             .on_mouse_down_out(cx.listener(|this, _, window, cx| {
                 if this.is_focused(window) {
-                    window.blur();
+                    window.blur(cx);
                     cx.notify();
                 }
             }))
@@ -437,14 +453,6 @@ impl Render for TextInput {
 /// Paints the text, the cursor and the selection of a field.
 struct TextLine {
     input: Entity<TextInput>,
-}
-
-impl IntoElement for TextLine {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
 }
 
 impl Element for TextLine {
@@ -498,7 +506,7 @@ impl Element for TextLine {
         };
         let (text, runs) = if line.text.is_empty() {
             let text = input.placeholder.clone();
-            let runs = vec![run(text.len(), false, rgb(theme::MUTED).into())];
+            let runs = vec![run(text.len(), false, rgb(theme::soft()).into())];
             (text, runs)
         } else {
             let marked = line.marked.clone().unwrap_or(0..0);
@@ -558,14 +566,21 @@ impl Element for TextLine {
                 shaped.x_for_index(selected.end),
             );
             let area = Bounds::new(point(origin.x + from, origin.y), size(to - from, height));
-            window.paint_quad(fill(area, rgba(theme::ALLY << 8 | 0x60)));
+            window.paint_quad(fill(area, rgba(theme::ally() << 8 | 0x50)));
         }
-        let _ = shaped.paint(origin, window.line_height(), window, cx);
+        let _ = shaped.paint(
+            origin,
+            window.line_height(),
+            TextAlign::Left,
+            None,
+            window,
+            cx,
+        );
         if focused && selected.is_empty() {
             let at = point(origin.x + shaped.x_for_index(cursor), origin.y);
             window.paint_quad(fill(
                 Bounds::new(at, size(px(CURSOR), height)),
-                rgb(theme::GOLD),
+                rgb(theme::accent()),
             ));
         }
         self.input

@@ -3,7 +3,7 @@
 
 use gpui::{
     AnyElement, Context, InteractiveElement, IntoElement, ParentElement, Pixels, Point,
-    SharedString, StatefulInteractiveElement, Styled, anchored, deferred, div, px, rgb,
+    SharedString, StatefulInteractiveElement, Styled, anchored, deferred, px, rgb,
 };
 use hakurei_client::world::{Feature, GuildRank};
 use hakurei_core::world::grid::Coord;
@@ -27,13 +27,9 @@ pub struct Picked {
 }
 
 fn item(id: &'static str, label: &'static str) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
+    theme::row(id, label)
+        .role(gpui::Role::MenuItem)
         .px_3()
-        .py_1()
-        .rounded_xs()
-        .cursor_pointer()
-        .hover(|s| s.bg(rgb(theme::PANEL)))
         .child(label)
 }
 
@@ -206,11 +202,11 @@ impl Shell {
         });
         // The server refuses to send anything to somebody the player blocks.
         let reach = |choice: Option<_>| choice.filter(|_| !blocked);
-        let menu = theme::night()
+        let menu = theme::quiet()
             .id("player-menu")
             .occlude()
             .shadow_lg()
-            .min_w(px(170.0))
+            .min_w(theme::u(170.0))
             .p_1()
             .flex()
             .flex_col()
@@ -220,7 +216,7 @@ impl Shell {
                     .px_3()
                     .py_1()
                     .text_base()
-                    .text_color(rgb(theme::GOLD)),
+                    .text_color(rgb(theme::accent())),
             )
             .children(reach(whisper))
             .children(reach(invite))

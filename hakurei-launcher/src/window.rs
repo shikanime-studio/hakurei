@@ -4,26 +4,48 @@
 use std::borrow::Cow;
 
 use gpui::{
-    App, AppContext, Application, Bounds, Context, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Render, StatefulInteractiveElement, Styled, TitlebarOptions, Window,
-    WindowBounds, WindowOptions, div, prelude::FluentBuilder, px, relative, rgb, size,
+    App, AppContext, Bounds, Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    Render, Role, StatefulInteractiveElement, Styled, TitlebarOptions, Window, WindowAppearance,
+    WindowBounds, WindowOptions, div, prelude::FluentBuilder, px, relative, rgb, size, text,
 };
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::session::{self, Shown};
 use crate::update::{Launcher, Step};
 
-// The colours of the game: hakurei-app/src/theme.rs.
-const NIGHT: u32 = 0x14122a;
-const PANEL: u32 = 0x211d3d;
-const TEXT: u32 = 0xf6eedf;
-const MUTED: u32 = 0xb9b0cc;
-const VERMILION: u32 = 0xc5342f;
-const GOLD: u32 = 0xf4c95d;
+// The colours of the game by day and in the evening: hakurei-app/src/theme.rs,
+// which also checks their contrast.
+struct Colors {
+    sheet: u32,
+    mist: u32,
+    edge: u32,
+    ink: u32,
+    soft: u32,
+    accent: u32,
+}
 
-const FONTS: [&[u8]; 2] = [
-    include_bytes!("../../hakurei-app/assets/content/fonts/ShipporiMincho-SemiBold.ttf"),
-    include_bytes!("../../hakurei-app/assets/content/fonts/ZenKakuGothicNew-Regular.ttf"),
+const LIGHT: Colors = Colors {
+    sheet: 0xffffff,
+    mist: 0xe4eef5,
+    edge: 0x6b7d90,
+    ink: 0x1c2a3c,
+    soft: 0x4b5a6c,
+    accent: 0xa3202b,
+};
+const DARK: Colors = Colors {
+    sheet: 0x22324a,
+    mist: 0x1a2738,
+    edge: 0x8ca0ba,
+    ink: 0xeef4fa,
+    soft: 0xb4c3d3,
+    accent: 0xff9d95,
+};
+const RED: u32 = 0xa3202b;
+
+const FONTS: [&[u8]; 3] = [
+    include_bytes!("../../hakurei-app/assets/content/fonts/KaiseiTokumin-ExtraBold.ttf"),
+    include_bytes!("../../hakurei-app/assets/content/fonts/Inter-Regular.ttf"),
+    include_bytes!("../../hakurei-app/assets/content/fonts/Inter-Bold.ttf"),
 ];
 
 struct LauncherWindow {
@@ -51,51 +73,71 @@ fn words(shown: &Shown) -> (String, Option<&'static str>) {
 }
 
 impl Render for LauncherWindow {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let (says, button) = words(&self.shown);
         let done = match self.shown {
             Shown::Step(Step::Downloading { done, size }) => Some(done as f32 / size.max(1) as f32),
             _ => None,
         };
+        let colors = match window.appearance() {
+            WindowAppearance::Dark | WindowAppearance::VibrantDark => &DARK,
+            _ => &LIGHT,
+        };
         let press = self.press.clone();
         div()
             .size_full()
-            .bg(rgb(NIGHT))
-            .text_color(rgb(TEXT))
-            .font_family("Zen Kaku Gothic New")
+            .bg(rgb(colors.sheet))
+            .text_color(rgb(colors.ink))
+            .font_family("Inter")
             .border_t_4()
-            .border_color(rgb(VERMILION))
+            .border_color(rgb(colors.accent))
             .p_8()
             .flex()
             .flex_col()
             .gap_4()
             .child(
                 div()
-                    .font_family("Shippori Mincho")
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_family("Kaisei Tokumin")
+                    .font_weight(FontWeight::EXTRA_BOLD)
                     .text_3xl()
-                    .child("Hakurei"),
+                    .child(text!("Hakurei")),
             )
-            .child(div().child(says))
+            .child(div().child(text!(says)))
             .children(done.map(|done| {
                 div()
-                    .h(px(6.0))
+                    .id("done")
+                    .role(Role::ProgressIndicator)
+                    .aria_label("Downloaded")
+                    .aria_min_numeric_value(0.0)
+                    .aria_max_numeric_value(100.0)
+                    .aria_numeric_value(f64::from((done * 100.0).round()))
+                    .h(px(8.0))
                     .w_full()
-                    .rounded_sm()
-                    .bg(rgb(PANEL))
-                    .child(div().h_full().w(relative(done)).rounded_sm().bg(rgb(GOLD)))
+                    .border_1()
+                    .border_color(rgb(colors.edge))
+                    .bg(rgb(colors.mist))
+                    .child(div().h_full().w(relative(done)).bg(rgb(colors.accent)))
             }))
             .children(button.map(|label| {
                 div().flex().child(
                     div()
                         .id("button")
+                        .role(Role::Button)
+                        .aria_label(label)
+                        .tab_index(0)
                         .px_8()
                         .py_2()
-                        .rounded_sm()
+                        .border(px(3.0))
                         .map(|button| match self.shown {
-                            Shown::SigningIn => button.bg(rgb(PANEL)),
-                            _ => button.bg(rgb(VERMILION)),
+                            Shown::SigningIn => {
+                                button.bg(rgb(colors.mist)).border_color(rgb(colors.mist))
+                            }
+                            _ => button
+                                .bg(rgb(RED))
+                                .border_color(rgb(RED))
+                                .text_color(rgb(0xffffff)),
                         })
+                        .focus_visible(|s| s.border_color(rgb(colors.ink)))
                         .cursor_pointer()
                         .child(label)
                         .on_click(move |_, _, _| {
@@ -109,10 +151,10 @@ impl Render for LauncherWindow {
                     .bottom_4()
                     .left_8()
                     .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child(
-                        "Unofficial fan work based on Touhou Project by ZUN / Team Shanghai Alice",
-                    ),
+                    .text_color(rgb(colors.soft))
+                    .child(text!(
+                        "Unofficial fan work based on Touhou Project by ZUN / Team Shanghai Alice"
+                    )),
             )
     }
 }
@@ -137,7 +179,7 @@ pub fn open(launcher: Result<Launcher, String>) {
         Ok(launcher) => work(launcher, pressed, show),
         Err(e) => drop(show.send(Shown::Failed(e))),
     }
-    Application::new().run(move |cx: &mut App| {
+    gpui_platform::application().run(move |cx: &mut App| {
         if let Err(e) = cx
             .text_system()
             .add_fonts(FONTS.map(Cow::Borrowed).to_vec())
@@ -170,9 +212,9 @@ pub fn open(launcher: Result<Launcher, String>) {
         })
         .detach();
         // Without its window there is nothing left to do.
-        cx.on_window_closed(|cx| cx.quit()).detach();
+        cx.on_window_closed(|cx, _| cx.quit()).detach();
         let bounds = Bounds::centered(None, size(px(520.0), px(300.0)), cx);
-        cx.open_window(
+        let opened = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 is_resizable: false,
@@ -183,8 +225,14 @@ pub fn open(launcher: Result<Launcher, String>) {
                 ..Default::default()
             },
             |_, _| view,
-        )
-        .expect("open the launcher's window");
+        );
+        cx.spawn(async move |_| {
+            if let Err(e) = opened.await {
+                eprintln!("no window: {e}");
+                std::process::exit(1);
+            }
+        })
+        .detach();
         cx.activate(true);
     });
 }

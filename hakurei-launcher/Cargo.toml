@@ -12,10 +12,15 @@ path = "src/main.rs"
 [features]
 # What players get. Without it, the launcher writes to the terminal, and builds
 # without the graphics libraries.
-window = ["dep:gpui"]
+window = ["dep:gpui", "dep:gpui_platform"]
 
 [dependencies]
-gpui = { version = "0.2.2", optional = true }
+gpui = { version = "0.3", optional = true }
+gpui_platform = { version = "0.3", optional = true, features = [
+  "font-kit",
+  "wayland",
+  "x11",
+] }
 hakurei-login.workspace = true
 reqwest = { workspace = true, features = ["zstd"] }
 serde.workspace = true

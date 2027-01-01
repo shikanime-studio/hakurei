@@ -6,19 +6,31 @@ type, buttons, cards), `people.rs`, `plants.rs`, `buildings.rs`, `zone_art.rs`,
 
 ## Idea
 
-Gensokyo is quiet, and danmaku is loud. Screens are night, paper and ink, so
-that the only bright, moving things are the bullets and what the player should
-look at.
+Gensokyo is a place to visit, and danmaku is loud. Screens are daylight, white
+panels and ink, so that the place is what one sees first, and the bullets what
+one sees next. The [website](https://hakurei.shikanime.studio) has the same look:
+change both together.
 
 ## Rules
 
-- **Night and paper.** The world sits on a deep indigo night. Anything to read
-  or choose is a sheet of paper with ink on it.
-- **Vermilion is for acting.** One vermilion button per screen: the main action.
-- **Gold is for now.** It marks whose turn it is and what is selected.
-- **Serif for names, sans serif for reading.** Shippori Mincho sets titles,
-  names and spell cards. Zen Kaku Gothic New sets everything else. A kanji may
-  decorate, but never carries meaning that is not also in English.
+- **Daylight.** The land is bright, and panels are white with navy ink on them.
+  The dark theme is the same place in the evening: navy panels, lanterns lit. By
+  default the game follows the computer.
+- **A panel has its lower right corner cut**, and a band in the colour of the
+  region on top (`theme::panel`). Buttons have the same cut.
+- **Red is for acting.** One shrine red button per screen: the main action.
+- **The colour of the region is for now.** It marks the band, whose turn it is
+  and what is selected (`theme::accent`): red at the shrine, green in the Forest
+  of Magic, blue at the lake.
+- **Round windows.** The title shows a place in a round window with a white ring
+  and a thin one in its colour. Its name hangs beside it on a sign, written
+  downwards.
+- **Serif for names, sans serif for reading.** Kaisei Tokumin sets titles, names
+  and spell cards. Inter sets everything else, and Zen Kaku Gothic New the
+  Japanese in it. A kanji may decorate, but never carries meaning that is not also
+  in English.
+- **Everyone can use it.** [accessibility.md](accessibility.md) has the rules for
+  contrast, size, keys and screen readers.
 - **Every zone has its own view and ground**, tied to its incident: scarlet dusk
   at the mansion, pale cherry and snow in the Netherworld.
 - **Grown, not cute.** People have natural proportions, about six heads tall, with
@@ -91,14 +103,13 @@ another game.
 
 ## Dialogue
 
-Whoever speaks stands beside a sheet of paper with what they say. Narration has
+Whoever speaks stands beside a panel with what they say. Narration has
 no figure.
 
 ## Interface
 
-- **Night for what stays, paper for what is read.** Frames, bars and windows are
-  night, so that the land stays the brightest thing. Cards, dialogue and
-  information that comes and goes are paper.
+- **Panels are solid.** Text never lies on the land without a panel or a plate
+  under it.
 - **The middle is free.** The player is at the top left, the map and the story
   goal at the top right, the menu bar at the bottom centre. Chat has the bottom
   left, and a group stands under the player.
@@ -112,15 +123,15 @@ no figure.
 
 ## World map
 
-- **The land is dim, the people are not.** `zone_art.rs` dims every colour of
-  the land towards the night, so that figures and names stand out.
+- **The land has two lights**, day and evening (`in_this_light` in `zone_art.rs`
+  and `diorama.rs`). Names stand on plates, so that they read in both.
 - **Gold is the player, a red ring starts a duel.** Nothing else on the land
   uses either as a mark.
 - **Every region has its own plants**: pines and mushrooms in the Forest of
   Magic, autumn trees on Youkai Mountain, cherries in the Netherworld, bare trees
   at Muenzuka. Near a border both regions' plants mix and the ground changes
   little by little, so that no line shows.
-- **Roads are lit.** Stone lanterns stand beside them, only on cells where nobody
+- **Roads are marked.** Stone lanterns stand beside them, lit in the evening, only on cells where nobody
   can walk.
 - **Other players are travellers** in a straw hat and a robe of their own colour,
   so that nobody is taken for a character of the story.

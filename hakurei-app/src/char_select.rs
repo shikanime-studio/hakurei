@@ -4,8 +4,8 @@
 //! the state machine.
 
 use gpui::{
-    Context, InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement,
-    Styled, WeakEntity, div, img, px, rgb, rgba,
+    Context, IntoElement, ParentElement, Render, StatefulInteractiveElement, Styled, WeakEntity,
+    div, img, rgb,
 };
 use hakurei_core::world as core;
 use hakurei_core::world::character::budget_for_class;
@@ -82,68 +82,77 @@ impl CharSelect {
                 .items_baseline()
                 .gap_1()
                 .child(theme::title(value.to_string()).text_xl())
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(rgb(theme::SUMI_SOFT))
-                        .child(label),
-                )
+                .child(div().text_sm().text_color(rgb(theme::soft())).child(label))
         };
-        div()
-            .id(class as usize)
-            .w(px(400.0))
-            .flex()
-            .flex_col()
-            .rounded_sm()
-            .border_2()
-            .border_color(rgba(0xffffff30))
-            .bg(rgba(theme::NIGHT << 8 | 0xf0))
-            .hover(|s| s.border_color(rgb(theme::GOLD)))
-            .cursor_pointer()
+        let label = format!(
+            "{}. {}. {} {ap} action points, {mp} steps.",
+            entry.name, entry.title, entry.style
+        );
+        theme::control(class as usize, gpui::Role::Button, label)
+            .w(theme::wide(390.0))
             .on_click(move |_, _, _| {
                 let _ = select_tx.send(class);
             })
             .child(
-                div()
-                    .relative()
-                    .h(px(330.0))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(danmaku::wheel(entry.wheel, danmaku::style(class), 150.0))
-                    .children(
-                        art::class_figure(class, 300.0).map(|f| img(f).w(px(225.0)).h(px(300.0))),
-                    ),
-            )
-            .child(
-                theme::paper()
-                    .border_color(rgb(danmaku::style(class).color))
-                    .p_4()
+                theme::panel_of(danmaku::style(class).color)
                     .flex()
                     .flex_col()
-                    .gap_1()
                     .child(
                         div()
+                            .relative()
+                            .mt_1()
+                            .h(theme::u(300.0))
                             .flex()
-                            .items_baseline()
-                            .justify_between()
-                            .child(theme::title(entry.name).text_2xl())
-                            .child(theme::title(entry.kanji).text_color(rgb(theme::VERMILION))),
+                            .items_center()
+                            .justify_center()
+                            .bg(rgb(theme::mist()))
+                            .child(danmaku::wheel(
+                                entry.wheel,
+                                danmaku::style(class),
+                                theme::scaled(138.0),
+                            ))
+                            .children(
+                                art::class_figure(class, 290.0)
+                                    .map(|f| img(f).w(theme::u(210.0)).h(theme::u(280.0))),
+                            ),
                     )
                     .child(
                         div()
-                            .text_sm()
-                            .text_color(rgb(theme::SUMI_SOFT))
-                            .child(entry.title),
-                    )
-                    .child(div().text_sm().line_height(px(21.0)).child(entry.style))
-                    .child(
-                        div()
-                            .pt_1()
+                            .p_4()
                             .flex()
-                            .gap_5()
-                            .child(budget(ap, "action points"))
-                            .child(budget(mp, "steps")),
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .items_baseline()
+                                    .justify_between()
+                                    .child(theme::title(entry.name).text_2xl())
+                                    .child(
+                                        theme::title(entry.kanji).text_color(rgb(theme::accent())),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(rgb(theme::soft()))
+                                    .child(entry.title),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .line_height(theme::u(21.0))
+                                    .child(entry.style),
+                            )
+                            .child(
+                                div()
+                                    .pt_1()
+                                    .flex()
+                                    .gap_5()
+                                    .child(budget(ap, "action points"))
+                                    .child(budget(mp, "steps")),
+                            ),
                     ),
             )
     }
@@ -155,21 +164,26 @@ impl Render for CharSelect {
             .size_full()
             .relative()
             .overflow_hidden()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap_5()
-            .text_color(rgb(theme::TEXT))
+            .text_color(rgb(theme::ink()))
             .children(art::backdrop_layer("hakurei_shrine"))
-            .child(theme::shade(0.0, 0xc0, 0x60))
-            .child(theme::title("Who will settle this incident?").text_3xl())
-            .child(
+            .child(theme::shade(0.0, 0xd8, 0x70))
+            .child(theme::scrolled(
+                "who",
                 div()
                     .flex()
-                    .gap_8()
-                    .children(ROSTER.iter().map(|e| self.portrait(e))),
-            )
+                    .flex_col()
+                    .items_center()
+                    .gap_5()
+                    .child(theme::title("Who will settle this incident?").text_3xl())
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .justify_center()
+                            .gap_6()
+                            .children(ROSTER.iter().map(|e| self.portrait(e))),
+                    ),
+            ))
     }
 }
 

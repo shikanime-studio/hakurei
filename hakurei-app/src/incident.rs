@@ -1,6 +1,6 @@
 //! The panel about the incident that everybody ends together.
 
-use gpui::{AnyElement, IntoElement, ParentElement, Styled, div, px, relative, rgb};
+use gpui::{AnyElement, IntoElement, ParentElement, Styled, div, rgb};
 use hakurei_client::world::IncidentView;
 use hakurei_content::{Incident, find_incident};
 
@@ -43,20 +43,7 @@ pub fn panel(view: &IncidentView) -> Option<AnyElement> {
             .flex()
             .items_center()
             .gap_3()
-            .child(
-                div()
-                    .flex_1()
-                    .h(px(6.0))
-                    .rounded_full()
-                    .bg(rgb(theme::LINE))
-                    .child(
-                        div()
-                            .h_full()
-                            .w(relative(done))
-                            .rounded_full()
-                            .bg(rgb(incident.sun)),
-                    ),
-            )
+            .child(theme::bar(done, theme::accent()).flex_1())
             .child(
                 div()
                     .text_xs()
@@ -65,21 +52,19 @@ pub fn panel(view: &IncidentView) -> Option<AnyElement> {
     });
     let about = if over { incident.over } else { incident.about };
     Some(
-        theme::night()
-            .border_l_4()
-            .border_color(rgb(incident.sun))
+        theme::note_of(incident.sun)
             .px_3()
             .py_2()
             .flex()
             .flex_col()
             .gap_1()
-            .child(theme::title(incident.name).text_color(rgb(theme::GOLD)))
+            .child(theme::title(incident.name).text_color(rgb(theme::accent())))
             .child(div().text_sm().child(about))
             .children(progress)
             .child(
                 div()
                     .text_sm()
-                    .text_color(rgb(theme::MUTED))
+                    .text_color(rgb(theme::soft()))
                     .child(advice(view)),
             )
             .into_any_element(),

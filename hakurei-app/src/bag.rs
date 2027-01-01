@@ -222,41 +222,46 @@ impl BagWindow {
         let settled = self.unanswered == 0;
         let agreed = settled && self.trade.agreed;
         let they_agreed = settled && self.trade.they_agreed;
-        let side =
-            |title: String, agreed: bool, stacks: Vec<AnyElement>| {
-                let empty = stacks.is_empty().then(|| {
-                    div()
-                        .text_sm()
-                        .text_color(rgb(theme::MUTED))
-                        .child("Nothing")
-                });
+        let side = |title: String, agreed: bool, stacks: Vec<AnyElement>| {
+            let empty = stacks.is_empty().then(|| {
                 div()
-                    .flex_1()
-                    .min_h(px(110.0))
-                    .p_2()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .rounded_sm()
-                    .border_1()
-                    .border_color(rgb(if agreed { theme::GOLD } else { theme::LINE }))
-                    .child(
-                        div()
-                            .flex()
-                            .justify_between()
-                            .child(theme::title(title))
-                            .children(agreed.then(|| {
-                                div().text_sm().text_color(rgb(theme::GOLD)).child("agreed")
-                            })),
-                    )
-                    .children(empty)
-                    .children(stacks)
-            };
+                    .text_sm()
+                    .text_color(rgb(theme::soft()))
+                    .child("Nothing")
+            });
+            div()
+                .flex_1()
+                .min_h(theme::u(110.0))
+                .p_2()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .rounded_sm()
+                .border_1()
+                .border_color(rgb(if agreed {
+                    theme::accent()
+                } else {
+                    theme::line()
+                }))
+                .child(
+                    div()
+                        .flex()
+                        .justify_between()
+                        .child(theme::title(title))
+                        .children(agreed.then(|| {
+                            div()
+                                .text_sm()
+                                .text_color(rgb(theme::accent()))
+                                .child("agreed")
+                        })),
+                )
+                .children(empty)
+                .children(stacks)
+        };
         let own = known(&self.offer).into_iter().map(|(item, count)| {
-            line(item, count)
-                .id(item.id)
-                .cursor_pointer()
-                .hover(|s| s.bg(rgb(theme::PANEL)))
+            let row = line(item, count).id(item.id);
+            theme::pressable(row, gpui::Role::Button, format!("Take back {}", item.name))
+                .hover(|s| s.bg(rgb(theme::mist())))
                 .on_click(cx.listener(move |window, _, _, cx| window.change(item.id, false, cx)))
                 .into_any_element()
         });
@@ -288,7 +293,7 @@ impl BagWindow {
             .flex_col()
             .gap_3()
             .child(div().flex().gap_3().child(own).child(theirs))
-            .child(div().text_sm().text_color(rgb(theme::MUTED)).child(
+            .child(div().text_sm().text_color(rgb(theme::soft())).child(
                 match self.trading_on {
                     true => {
                         "Click an item in your bag to give one, and here to take it back. Any \
@@ -323,7 +328,7 @@ impl BagWindow {
             let place = find_zone(item.zone).map_or("", |zone| zone.name);
             div()
                 .text_sm()
-                .text_color(rgb(theme::MUTED))
+                .text_color(rgb(theme::soft()))
                 .child(format!("Made in: {place}"))
                 .into_any_element()
         } else if !enough {
@@ -352,7 +357,7 @@ impl BagWindow {
                     .min_w_0()
                     .child(theme::title(item.name))
                     .child(div().text_xs().child(item.about))
-                    .child(div().text_xs().text_color(rgb(theme::MUTED)).child(needs)),
+                    .child(div().text_xs().text_color(rgb(theme::soft())).child(needs)),
             )
             .child(make)
             .into_any_element()
@@ -384,22 +389,22 @@ impl BagWindow {
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(theme::MUTED))
+                            .text_color(rgb(theme::soft()))
                             .child(item.about),
                     ),
             )
-            .child(div().text_sm().text_color(rgb(theme::MUTED)).child(place))
+            .child(div().text_sm().text_color(rgb(theme::soft())).child(place))
             .child(
                 theme::title(left.to_string())
-                    .w(px(40.0))
+                    .w(theme::u(40.0))
                     .text_right()
-                    .text_color(rgb(theme::GOLD)),
+                    .text_color(rgb(theme::accent())),
             );
         if !self.is_trading() || left == 0 {
             return row.into_any_element();
         }
         row.cursor_pointer()
-            .hover(|s| s.bg(rgb(theme::PANEL)))
+            .hover(|s| s.bg(rgb(theme::mist())))
             .on_click(cx.listener(move |window, _, _, cx| window.change(item.id, true, cx)))
             .into_any_element()
     }
@@ -408,11 +413,11 @@ impl BagWindow {
 /// The one character that stands for an item, as a stamp.
 pub fn seal(item: &Item) -> gpui::Div {
     div()
-        .size(px(28.0))
+        .size(theme::u(28.0))
         .flex_none()
         .rounded_xs()
-        .bg(rgb(theme::PAPER))
-        .text_color(rgb(theme::SUMI))
+        .bg(rgb(theme::sheet()))
+        .text_color(rgb(theme::ink()))
         .flex()
         .items_center()
         .justify_center()
@@ -427,7 +432,7 @@ pub fn line(item: &Item, count: u32) -> gpui::Div {
         .gap_2()
         .rounded_xs()
         .text_sm()
-        .child(seal(item).size(px(22.0)))
+        .child(seal(item).size(theme::u(22.0)))
         .child(format!("{count} × {}", item.name))
 }
 
@@ -451,7 +456,7 @@ impl Render for BagWindow {
                 Some(_) => "Your bag is empty. Win duels to find offerings and the materials of each region.",
                 None => "The server has not answered yet.",
             };
-            div().px_2().text_color(rgb(theme::MUTED)).child(text)
+            div().px_2().text_color(rgb(theme::soft())).child(text)
         });
         let making = (self.crafting_on && !self.is_trading()).then(|| {
             let mut rows = Vec::new();
@@ -459,7 +464,7 @@ impl Render for BagWindow {
                 rows.push(self.craft(item, cx));
             }
             div()
-                .w(px(380.0))
+                .w(theme::u(380.0))
                 .flex_none()
                 .flex()
                 .flex_col()

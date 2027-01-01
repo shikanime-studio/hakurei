@@ -19,6 +19,8 @@ issues #2–#5. Companion to `docs/adr/` and `docs/agents/`.
   canon, mapping to game.
 - [art-direction.md](art-direction.md): How the game looks and feels: colours,
   type, figures, the land and danmaku.
+- [accessibility.md](accessibility.md): What the European rules ask of the game,
+  what it does, and what is still missing.
 - [roadmap.md](roadmap.md): Milestone map of issues #1–#5, greyboxing gates, KPI
   targets per phase.
 - [kpi.md](kpi.md): Success-metric catalog: definition, target, how measured.

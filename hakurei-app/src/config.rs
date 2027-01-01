@@ -24,11 +24,42 @@ pub(crate) const DEFAULT_SERVER_ADDRESS: &str = "http://127.0.0.1:50051";
 pub(crate) struct AppConfig {
     pub(crate) server_address: String,
     pub(crate) text_size: TextSize,
+    pub(crate) look: Look,
+    /// Nothing moves that does not have to.
+    pub(crate) less_motion: bool,
+    /// Letters and digits work as shortcuts.
+    pub(crate) letter_keys: bool,
     pub(crate) full_screen: bool,
     /// The cards the player last chose for each character.
     pub(crate) decks: HashMap<u32, Vec<String>>,
     /// The last issue of the newspaper that the player has heard of.
     pub(crate) issue: u32,
+}
+
+/// Daylight or evening.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum Look {
+    /// What the computer is set to.
+    #[default]
+    Computer,
+    Light,
+    Dark,
+}
+
+impl Look {
+    pub(crate) const ALL: [(Self, &str); 3] = [
+        (Self::Computer, "As my computer"),
+        (Self::Light, "Light"),
+        (Self::Dark, "Dark"),
+    ];
+
+    pub(crate) fn is_dark(self, computer: bool) -> bool {
+        match self {
+            Self::Computer => computer,
+            Self::Light => false,
+            Self::Dark => true,
+        }
+    }
 }
 
 /// How large the interface writes.
@@ -38,13 +69,17 @@ pub(crate) enum TextSize {
     #[default]
     Normal,
     Large,
+    Larger,
+    Largest,
 }
 
 impl TextSize {
-    pub(crate) const ALL: [(Self, &str); 3] = [
-        (Self::Small, "Small"),
-        (Self::Normal, "Normal"),
-        (Self::Large, "Large"),
+    pub(crate) const ALL: [(Self, &str); 5] = [
+        (Self::Small, "90 %"),
+        (Self::Normal, "100 %"),
+        (Self::Large, "115 %"),
+        (Self::Larger, "150 %"),
+        (Self::Largest, "200 %"),
     ];
 
     /// Pixels of the unit that every text size is a multiple of.
@@ -52,7 +87,9 @@ impl TextSize {
         match self {
             Self::Small => 14.5,
             Self::Normal => 16.0,
-            Self::Large => 18.0,
+            Self::Large => 18.4,
+            Self::Larger => 24.0,
+            Self::Largest => 32.0,
         }
     }
 }
@@ -62,6 +99,9 @@ impl Default for AppConfig {
         Self {
             server_address: DEFAULT_SERVER_ADDRESS.to_string(),
             text_size: TextSize::default(),
+            look: Look::default(),
+            less_motion: false,
+            letter_keys: true,
             full_screen: false,
             decks: HashMap::new(),
             issue: 0,

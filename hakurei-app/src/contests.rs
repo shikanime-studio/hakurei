@@ -1,8 +1,8 @@
 //! The window about the two sides that compete for faith, and who leads where.
 
 use gpui::{
-    AnyElement, Context, FocusHandle, InteractiveElement, IntoElement, ParentElement, Render,
-    SharedString, StatefulInteractiveElement, Styled, Window, div, px, relative, rgb,
+    AnyElement, Context, IntoElement, ParentElement, Render, SharedString,
+    StatefulInteractiveElement, Styled, Window, div, relative, rgb,
 };
 use hakurei_client::world::{Contest, Contests};
 use hakurei_content::{SIDES, Side, find_side, find_zone};
@@ -14,8 +14,6 @@ use crate::theme;
 pub struct ContestWindow {
     /// Not known until the server has told it.
     contests: Option<Contests>,
-    /// Of the buttons, one for each side.
-    buttons: [FocusHandle; SIDES.len()],
     commands: mpsc::UnboundedSender<SocialCommand>,
 }
 
@@ -59,23 +57,27 @@ pub fn leaders(contests: &Contests) -> impl Iterator<Item = (&'static str, &'sta
 
 fn muted(text: impl Into<SharedString>) -> gpui::Div {
     let text: SharedString = text.into();
-    div().text_sm().text_color(rgb(theme::MUTED)).child(text)
+    div().text_sm().text_color(rgb(theme::soft())).child(text)
 }
 
 /// The sign of a side on its colour.
 fn banner(side: &Side) -> AnyElement {
     div()
-        .w(px(44.0))
-        .h(px(60.0))
+        .w(theme::u(44.0))
+        .h(theme::u(60.0))
         .flex_none()
         .flex()
         .items_center()
         .justify_center()
         .rounded_sm()
         .border_t_2()
-        .border_color(rgb(theme::GOLD))
+        .border_color(rgb(theme::accent()))
         .bg(rgb(side.color))
-        .child(theme::title(side.sign).text_2xl())
+        .child(
+            theme::title(side.sign)
+                .text_2xl()
+                .text_color(rgb(theme::on(side.color))),
+        )
         .into_any_element()
 }
 
@@ -98,11 +100,11 @@ fn region(contest: &Contest) -> Option<AnyElement> {
         .map(|(side, faith)| div().child(format!("{}: {faith}", side.name)));
     let bar = div()
         .w_full()
-        .h(px(12.0))
+        .h(theme::u(12.0))
         .rounded_sm()
         .overflow_hidden()
         .flex()
-        .bg(rgb(theme::LINE))
+        .bg(rgb(theme::line()))
         .children(parts);
     Some(
         div()
@@ -118,10 +120,9 @@ fn region(contest: &Contest) -> Option<AnyElement> {
 }
 
 impl ContestWindow {
-    pub fn new(commands: mpsc::UnboundedSender<SocialCommand>, cx: &mut Context<Self>) -> Self {
+    pub fn new(commands: mpsc::UnboundedSender<SocialCommand>) -> Self {
         Self {
             contests: None,
-            buttons: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             commands,
         }
     }
@@ -132,24 +133,8 @@ impl ContestWindow {
         }
     }
 
-    /// Whether Enter and Space belong to a button of this window.
-    pub fn is_focused(&self, window: &Window) -> bool {
-        self.buttons.iter().any(|button| button.is_focused(window))
-    }
-
-    /// Whether the focus is on a button that can be pressed.
-    pub fn is_ready(&self, window: &Window) -> bool {
-        let mut sides = SIDES.iter().zip(&self.buttons);
-        let focused = sides.find(|(_, button)| button.is_focused(window));
-        let contests = self.contests.as_ref();
-        focused
-            .zip(contests)
-            .is_some_and(|((side, _), contests)| can_press(side, contests))
-    }
-
     fn side(&self, side: &'static Side, contests: &Contests, cx: &mut Context<Self>) -> AnyElement {
         let own = contests.side == side.id;
-        let button = &self.buttons[SIDES.iter().position(|s| s == side).unwrap_or_default()];
         let send = |id: &'static str, label: &'static str, to: &'static str| {
             let click = cx.listener(move |window, _, _, _| {
                 let _ = window.commands.send(SocialCommand::Support(to.into()));
@@ -158,15 +143,14 @@ impl ContestWindow {
                 "" => theme::secondary(id, label),
                 _ => theme::primary(id, label),
             }
-            .border_2()
-            .track_focus(button)
-            .focus(|s| s.border_color(rgb(theme::TEXT)))
             .on_click(click)
         };
-        let action = match (own, contests.chosen) {
-            (true, _) => send("leave-side", "Leave this side", ""),
-            (false, true) => theme::primary_disabled(side.id, "Choose again on Monday"),
-            (false, false) => send(side.id, "Support", side.id),
+        let action = match own {
+            true => send("leave-side", "Leave this side", ""),
+            false if !can_press(side, contests) => {
+                theme::primary_disabled(side.id, "Choose again on Monday")
+            }
+            false => send(side.id, "Support", side.id),
         };
         let home = find_zone(side.home).map_or("", |zone| zone.name);
         div()
@@ -175,7 +159,7 @@ impl ContestWindow {
             .p_3()
             .rounded_sm()
             .border_1()
-            .border_color(rgb(if own { theme::GOLD } else { theme::LINE }))
+            .border_color(rgb(if own { theme::accent() } else { theme::line() }))
             .flex()
             .flex_col()
             .justify_between()
@@ -202,7 +186,7 @@ impl ContestWindow {
                     .children(own.then(|| {
                         div()
                             .text_sm()
-                            .text_color(rgb(theme::GOLD))
+                            .text_color(rgb(theme::accent()))
                             .child("Your side")
                     })),
             )
@@ -212,7 +196,7 @@ impl ContestWindow {
 
 impl Render for ContestWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let page = div().w(px(680.0)).flex().flex_col().gap_4();
+        let page = div().w(theme::wide(680.0)).flex().flex_col().gap_4();
         let Some(contests) = self.contests.clone() else {
             return page.child(muted("The shrine is still counting."));
         };
@@ -234,7 +218,7 @@ impl Render for ContestWindow {
                 .child(
                     div()
                         .text_sm()
-                        .text_color(rgb(theme::GOLD))
+                        .text_color(rgb(theme::accent()))
                         .child(format!("You have earned {} this week", contests.earned)),
                 ),
         )

@@ -3,7 +3,7 @@
 
 use gpui::{
     AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
-    StatefulInteractiveElement, Styled, Subscription, Window, div, px, rgb,
+    StatefulInteractiveElement, Styled, Subscription, Window, div, rgb,
 };
 use hakurei_client::world::{GuildInvitation, GuildMember, GuildRank, GuildView};
 use tokio::sync::mpsc;
@@ -259,7 +259,7 @@ impl Render for GuildWindow {
             .flat_map(|guild| &guild.invitations)
             .map(|invitation| self.invitation(invitation, cx).into_any_element())
             .collect();
-        let muted = |text: &'static str| div().px_2().text_color(rgb(theme::MUTED)).child(text);
+        let muted = |text: &'static str| div().px_2().text_color(rgb(theme::soft())).child(text);
         let note = match (&known, &own) {
             (None, _) => Some(muted("The server has not answered yet.")),
             (Some(_), None) => Some(muted(
@@ -279,19 +279,19 @@ impl Render for GuildWindow {
                     theme::title(guild.name.clone())
                         .flex_1()
                         .text_lg()
-                        .text_color(rgb(theme::GOLD)),
+                        .text_color(rgb(theme::accent())),
                 )
                 .child(
                     div()
                         .text_sm()
-                        .text_color(rgb(theme::MUTED))
+                        .text_color(rgb(theme::soft()))
                         .child(format!("{} of {GUILD_LIMIT}", guild.members.len())),
                 )
                 .child(
                     theme::secondary("leave-guild", label)
                         .px_3()
                         .py_1()
-                        .border_color(rgb(if sure { theme::FOE } else { theme::LINE }))
+                        .border_color(rgb(if sure { theme::foe() } else { theme::line() }))
                         .on_click(cx.listener(move |window, _, _, cx| {
                             window.sure = (!sure).then_some(Sure::Leave);
                             if sure {
@@ -304,7 +304,7 @@ impl Render for GuildWindow {
         let members = own.map(|guild| {
             div()
                 .id("guild-members")
-                .max_h(px(330.0))
+                .max_h(theme::u(330.0))
                 .overflow_y_scroll()
                 .flex()
                 .flex_col()
@@ -312,7 +312,7 @@ impl Render for GuildWindow {
                 .children(self.members(&guild))
         });
         div()
-            .w(px(520.0))
+            .w(theme::wide(520.0))
             .flex()
             .flex_col()
             .gap_4()
