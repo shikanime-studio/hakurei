@@ -1,10 +1,11 @@
 //! OIDC bearer-token auth for the world service (issue #9).
 //!
-//! The server validates RS256 ID tokens from a configured IdP (dex) against
-//! its JWKS. `Apply`/`Watch`/`Reset` require `authorization: Bearer
-//! <id_token>`; `Keepalive` stays open for liveness probing (ADR-006). When
-//! no issuer is configured (dev mode) every request passes through so the
-//! offline demo keeps working.
+//! The server validates ID tokens from a configured IdP against its JWKS. They
+//! are signed with RS256, or with EdDSA as accounts.shikanime.studio does.
+//! `Apply`/`Watch`/`Reset` require `authorization: Bearer <id_token>`;
+//! `Keepalive` stays open for liveness probing (ADR-006). When no issuer is
+//! configured (dev mode) every request passes through so the offline demo keeps
+//! working.
 
 use tonic::{Request, Status};
 
@@ -19,12 +20,20 @@ struct Claims {
     preferred_username: Option<String>,
 }
 
-/// Validates RS256 ID tokens against a cached JWKS (dex keys rotate rarely;
-/// reload requires a server restart).
+/// A public key of the IdP, and the one algorithm it signs with. That comes from
+/// the key and never from the token, which anybody can write.
+#[derive(Clone)]
+pub struct VerifyingKey {
+    pub id: Option<String>,
+    pub key: jsonwebtoken::DecodingKey,
+    pub algorithm: jsonwebtoken::Algorithm,
+}
+
+/// Validates ID tokens against a cached JWKS (keys rotate rarely; reload
+/// requires a server restart).
 #[derive(Clone)]
 pub struct JwtValidator {
-    keys: Vec<(Option<String>, jsonwebtoken::DecodingKey)>,
-    validation: jsonwebtoken::Validation,
+    keys: Vec<(VerifyingKey, jsonwebtoken::Validation)>,
 }
 
 impl JwtValidator {
@@ -34,30 +43,39 @@ impl JwtValidator {
             serde_json::from_str(jwks).map_err(|e| format!("bad JWKS: {e}"))?;
         let mut keys = Vec::new();
         for jwk in &set.keys {
-            let key =
-                jsonwebtoken::DecodingKey::from_jwk(jwk).map_err(|e| format!("bad JWK: {e}"))?;
-            keys.push((jwk.common.key_id.clone(), key));
+            // A key of another kind signs none of the tokens we accept.
+            let Some(algorithm) = algorithm_of(jwk) else {
+                continue;
+            };
+            keys.push(VerifyingKey {
+                id: jwk.common.key_id.clone(),
+                key: jsonwebtoken::DecodingKey::from_jwk(jwk)
+                    .map_err(|e| format!("bad JWK: {e}"))?,
+                algorithm,
+            });
         }
         if keys.is_empty() {
-            return Err("JWKS has no keys".into());
+            return Err("JWKS has no RSA or Ed25519 keys".into());
         }
         Ok(Self::from_keys(keys, issuer, audience))
     }
 
     /// Build a validator from pre-parsed keys (tests).
-    pub fn from_keys(
-        keys: Vec<(Option<String>, jsonwebtoken::DecodingKey)>,
-        issuer: &str,
-        audience: &str,
-    ) -> Self {
+    pub fn from_keys(keys: Vec<VerifyingKey>, issuer: &str, audience: &str) -> Self {
         // jsonwebtoken resolves its process-level CryptoProvider lazily; on
         // windows-gnu that resolution fails with no provider installed. Install
         // the pure-Rust one explicitly before the first JWT use (#344).
         let _ = jsonwebtoken::crypto::rust_crypto::DEFAULT_PROVIDER.install_default();
-        let mut validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::RS256);
-        validation.set_issuer(&[issuer.to_string()]);
-        validation.set_audience(&[audience.to_string()]);
-        Self { keys, validation }
+        let keys = keys
+            .into_iter()
+            .map(|key| {
+                let mut validation = jsonwebtoken::Validation::new(key.algorithm);
+                validation.set_issuer(&[issuer.to_string()]);
+                validation.set_audience(&[audience.to_string()]);
+                (key, validation)
+            })
+            .collect();
+        Self { keys }
     }
 
     /// Fetch the IdP's JWKS via OIDC discovery.
@@ -77,21 +95,29 @@ impl JwtValidator {
         let header =
             jsonwebtoken::decode_header(token).map_err(|e| format!("token header: {e}"))?;
         // Prefer the key named by `kid`; fall back to trying every key.
-        let mut candidates: Vec<&jsonwebtoken::DecodingKey> = self
-            .keys
-            .iter()
-            .filter(|(kid, _)| kid.as_ref() == header.kid.as_ref())
-            .map(|(_, k)| k)
-            .collect();
-        if candidates.is_empty() {
-            candidates = self.keys.iter().map(|(_, k)| k).collect();
-        }
-        for key in candidates {
-            if let Ok(data) = jsonwebtoken::decode::<Claims>(token, key, &self.validation) {
+        let named = |key: &VerifyingKey| key.id == header.kid;
+        let is_named = self.keys.iter().any(|(key, _)| named(key));
+        for (key, validation) in &self.keys {
+            if is_named && !named(key) {
+                continue;
+            }
+            if let Ok(data) = jsonwebtoken::decode::<Claims>(token, &key.key, validation) {
                 return Ok(data.claims.sub);
             }
         }
         Err("token failed validation".into())
+    }
+}
+
+/// What this key signs with, or none for a kind of key we do not accept.
+fn algorithm_of(jwk: &jsonwebtoken::jwk::Jwk) -> Option<jsonwebtoken::Algorithm> {
+    use jsonwebtoken::jwk::{AlgorithmParameters, EllipticCurve};
+    match &jwk.algorithm {
+        AlgorithmParameters::RSA(_) => Some(jsonwebtoken::Algorithm::RS256),
+        AlgorithmParameters::OctetKeyPair(pair) if pair.curve == EllipticCurve::Ed25519 => {
+            Some(jsonwebtoken::Algorithm::EdDSA)
+        }
+        _ => None,
     }
 }
 
@@ -250,7 +276,11 @@ mod tests {
         )
         .unwrap();
         JwtValidator::from_keys(
-            vec![(Some("test-1".into()), dec)],
+            vec![VerifyingKey {
+                id: Some("test-1".into()),
+                key: dec,
+                algorithm: jsonwebtoken::Algorithm::RS256,
+            }],
             "https://issuer.test",
             "hakurei",
         )
@@ -348,6 +378,52 @@ mod tests {
             v.validate(&sign(&claims(now()), &key)).unwrap(),
             "player-42"
         );
+    }
+
+    /// The key pair of RFC 8037, appendix A.
+    const ED25519_PUBLIC: &str = "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo";
+    const ED25519_PRIVATE: &str = "-----BEGIN PRIVATE KEY-----\n\
+        MC4CAQAwBQYDK2VwBCIEIJ1hsZ3v/VpguoRK9JLsLMREScVpezJpGXA7rAMcrn9g\n\
+        -----END PRIVATE KEY-----\n";
+
+    fn ed25519_validator() -> JwtValidator {
+        // As accounts.shikanime.studio lists its key, after one for encryption.
+        let jwks = format!(
+            r#"{{"keys":[
+              {{"kty":"EC","crv":"P-256","use":"enc","kid":"other",
+                "x":"f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU",
+                "y":"x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0"}},
+              {{"kty":"OKP","crv":"Ed25519","alg":"EdDSA","kid":"test-1",
+                "x":"{ED25519_PUBLIC}"}}]}}"#
+        );
+        JwtValidator::from_jwks(&jwks, "https://issuer.test", "hakurei").unwrap()
+    }
+
+    #[test]
+    fn ed25519_token_yields_subject() {
+        let v = ed25519_validator();
+        let key = EncodingKey::from_ed_pem(ED25519_PRIVATE.as_bytes()).unwrap();
+        let mut header = Header::new(jsonwebtoken::Algorithm::EdDSA);
+        header.kid = Some("test-1".into());
+        let sign =
+            |claims: serde_json::Value| jsonwebtoken::encode(&header, &claims, &key).unwrap();
+        assert_eq!(v.validate(&sign(claims(now()))).unwrap(), "player-42");
+
+        let mut other = claims(now());
+        other["aud"] = serde_json::json!("other-app");
+        assert!(v.validate(&sign(other)).is_err());
+    }
+
+    /// Anybody knows the public key, so it must never do as a shared secret.
+    #[test]
+    fn token_cannot_choose_its_algorithm() {
+        let v = ed25519_validator();
+        let mut header = Header::new(jsonwebtoken::Algorithm::HS256);
+        header.kid = Some("test-1".into());
+        let key = EncodingKey::from_secret(ED25519_PUBLIC.as_bytes()).unwrap();
+        let forged = jsonwebtoken::encode(&header, &claims(now()), &key).unwrap();
+        assert!(v.validate(&forged).is_err());
+        assert!(v.validate(&sign(&claims(now()), &signing_key())).is_err());
     }
 
     #[test]
