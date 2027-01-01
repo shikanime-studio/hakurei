@@ -62,9 +62,9 @@ with. It helps people as well.
 
 ## Merge
 
-`main` needs an approving review, signed commits and a straight history, so pull
-requests are squashed or rebased. A person decides to merge. An agent merges only
-when a person asked for that pull request.
+A person decides to merge. An agent merges only when a person asked for that pull
+request. It then goes into the merge queue, which [checks](ci.md) it once more on top
+of `main` and squashes it.
 
 Pull requests of bots are decided when they are reviewed: merge, repair or close
 them. A bot doesn't read comments.

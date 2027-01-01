@@ -27,6 +27,7 @@ Every key has a button too. In the game, `H` opens the help.
 | `G`     | your guild                                    |
 | `N`     | the newspaper                                 |
 | `V`     | faith: which side leads, and yours            |
+| `R`     | ranked duels: your rating, the best players, and finding an opponent |
 
 ## In a duel
 
@@ -73,6 +74,8 @@ digits and `-`, and a letter first.
 | a guild                  | 50 players                                        |
 | friends                  | 100, with those you asked                         |
 | a turn, with two players | 1 minute, and 10 seconds after a missed one       |
+| looking for a ranked duel | 3 minutes, and then you can look again           |
+| ranked duels that count  | 3 a day with the same player                      |
 | items in a duel          | 1                                                 |
 | lots on the market       | 10, for 7 days each                               |
 | what the market keeps    | a twentieth of the price                          |

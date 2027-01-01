@@ -4,12 +4,17 @@ What GitHub runs, and when. The workflows are in `.github/workflows`.
 
 | Workflow        | Runs on                  | What                                               |
 | --------------- | ------------------------ | -------------------------------------------------- |
-| **Integration** | pull requests            | calls the others below                             |
+| **Integration** | pull requests, and the merge queue            | calls the others below, and sums them up in the queue                         |
 | **Nix**         | pull requests, releases  | `nix flake check`, and builds every package        |
 | **Test**        | pull requests            | all tests but those of the game, with Postgres and a Kubernetes cluster |
 | **App**         | pull requests, releases  | the game, its launcher and the installers, for Windows, macOS and Linux |
 | **Skaffold**    | pull requests, releases  | the image of the server. Pull requests only render the manifests |
 | **Release**     | `main`, and `vX.Y.Z` tags | the images, and for a tag a GitHub Release        |
+
+A pull request reaches `main` through the merge queue: it is checked once more,
+together with those before it, and then squashed. **Release** doesn't build the
+packages again that the queue has just built. When all of it has passed, it moves the
+branch `release-unstable` to that commit.
 
 ## Run them yourself
 

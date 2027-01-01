@@ -75,7 +75,8 @@ Do all of it, in this order.
    A change of `world.proto`, of the land or of a pack says that server and game
    have to go out together, when that is so.
 
-Do not merge, deploy, tag, or push to `main` by yourself.
+Do not merge, deploy, tag, or push to `main` by yourself. When a person asked you to
+merge a pull request, it goes through the merge queue.
 
 ## Commit style
 
@@ -88,9 +89,3 @@ Do not merge, deploy, tag, or push to `main` by yourself.
 - Bot PRs: the reviewer takes the lead. The bot author never acts on review
   comments, so apply the verdict at review time (merge clean PRs, fix or close
   broken ones) instead of commenting and waiting
-
-## Protect `main`
-
-- One approving review
-- Linear history: squash or rebase merge only
-- Signed commits

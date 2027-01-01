@@ -16,6 +16,7 @@ your own computer.
 | duel                                | walk up to somebody on a red cell                    |
 | fight together                      | invite one player to your group, and challenge somebody. The duel waits a minute for them |
 | try your cards on a friend          | click them and ask for a duel, outside the shrine and the village. Nothing is won or lost |
+| compete                             | open **Ranked duels** (`R`), and press **Find an opponent**. Both have the same level, and only your rating changes |
 | get stronger                        | win duels. Each level brings cards and spell points  |
 | make things that help in a duel     | open your bag (`B`) in the right region              |
 | trade                               | click a player, or use the market (`T`) in the Human Village |
