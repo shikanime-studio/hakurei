@@ -1,4 +1,7 @@
 name: Release
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 permissions:
   contents: read
 "on":
@@ -11,14 +14,10 @@ permissions:
   workflow_call:
     secrets:
       CACHIX_AUTH_TOKEN:
-        required: true
+        required: false
       OPERATOR_PRIVATE_KEY:
-        required: true
-  workflow_dispatch:
-    inputs:
-      ref_name:
-        description: Tag or branch to release
-        required: true
+        required: false
+  workflow_dispatch: {}
 jobs:
   # The programs change less often than their art and the rest of the repository.
   # While they don't, their last builds are used again, so that players download
@@ -66,6 +65,9 @@ jobs:
       contents: read
     uses: $/.github/workflows/app.yaml
   nix:
+    if: ${{ needs.status.outputs.built != 'true' }}
+    needs:
+      - status
     permissions:
       contents: read
       packages: write
@@ -75,6 +77,20 @@ jobs:
     uses: $/.github/workflows/nix.yaml
     with:
       cachix-name: shikanime-studio
+  promote:
+    if: ${{ github.ref == 'refs/heads/main' && !failure() && !cancelled() }}
+    needs:
+      - app
+      - downloads
+      - nix
+      - programs
+      - skaffold
+      - status
+    permissions:
+      contents: write
+    runs-on: ubuntu-slim
+    steps:
+      - uses: shikanime-labs/actions/promote@f74d23f45d2b249da391b14b54738d4f168d6fbc # v11.0.0
   # The download server with the programs and the content in it.
   downloads:
     name: Downloads
@@ -120,7 +136,7 @@ jobs:
             --tag "$IMAGE:latest" --tag "$IMAGE:$GITHUB_SHA" \
             --file hakurei-downloads/Dockerfile hakurei-app/assets
   release:
-    if: (startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && startsWith(github.event.inputs.ref_name, 'v'))
+    if: startsWith(github.ref, 'refs/tags/v')
     needs:
       - nix
       - skaffold
@@ -139,18 +155,21 @@ jobs:
           permission-contents: write
           permission-workflows: write
           private-key: ${{ secrets.OPERATOR_PRIVATE_KEY }}
-      - uses: shikanime-labs/actions/nix/setup@828331746add6a711dcf500185900c0b5547f273 # v10.0.0
+      - uses: shikanime-labs/actions/nix/setup@07bbb0110c87a969e68342f6696ae98a2106219b # v10.1.0
         with:
           github-token: ${{ steps.createGithubAppToken.outputs.token }}
-      - uses: shikanime-labs/actions/checkout@828331746add6a711dcf500185900c0b5547f273 # v10.0.0
+      - uses: shikanime-labs/actions/checkout@07bbb0110c87a969e68342f6696ae98a2106219b # v10.1.0
         with:
           github-token: ${{ steps.createGithubAppToken.outputs.token }}
-      - uses: shikanime-labs/actions/release@828331746add6a711dcf500185900c0b5547f273 # v10.0.0
+      - uses: shikanime-labs/actions/release@07bbb0110c87a969e68342f6696ae98a2106219b # v10.1.0
         with:
           github-token: ${{ steps.createGithubAppToken.outputs.token }}
-          ref: ${{ github.ref_name || github.event.inputs.ref_name }}
+          ref: ${{ github.ref_name }}
           repo: ${{ github.repository }}
+  # The merge queue only renders the manifests, so the images are still to push
+  # when it has built the packages.
   skaffold:
+    if: ${{ !cancelled() && !failure() }}
     needs:
       - nix
     permissions:
@@ -160,3 +179,16 @@ jobs:
       CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
       OPERATOR_PRIVATE_KEY: ${{ secrets.OPERATOR_PRIVATE_KEY }}
     uses: $/.github/workflows/skaffold.yaml
+  status:
+    name: Status
+    runs-on: ubuntu-slim
+    permissions:
+      checks: read
+    outputs:
+      built: ${{ steps.status.outputs.passed }}
+    steps:
+      - id: status
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: shikanime-labs/actions/status@07bbb0110c87a969e68342f6696ae98a2106219b # v10.1.0
+        with:
+          names: Integration
