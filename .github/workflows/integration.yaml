@@ -17,7 +17,7 @@ jobs:
       OPERATOR_PRIVATE_KEY: ${{ secrets.OPERATOR_PRIVATE_KEY }}
     uses: $/.github/workflows/nix.yaml
     with:
-      cachix-name: shikanime-labs
+      cachix-name: shikanime-studio
   # Pull requests only render the manifests: `skaffold build` needs a push,
   # because it looks the tag up in a Docker daemon that wharf never feeds.
   skaffold:
@@ -38,6 +38,19 @@ jobs:
     permissions:
       contents: read
     uses: $/.github/workflows/test.yaml
+  integration:
+    name: Integration
+    if: ${{ always() && github.event_name == 'merge_group' }}
+    runs-on: ubuntu-slim
+    needs:
+      - app
+      - nix
+      - skaffold
+      - test
+    env:
+      NEEDS_JSON: ${{ toJSON(needs) }}
+    steps:
+      - run: jq -e 'all(.result == "success")' <<< "$NEEDS_JSON"
 "on":
   merge_group:
     types:
@@ -56,5 +69,5 @@ jobs:
       CACHIX_AUTH_TOKEN:
         required: false
       OPERATOR_PRIVATE_KEY:
-        required: true
+        required: false
   workflow_dispatch: {}
