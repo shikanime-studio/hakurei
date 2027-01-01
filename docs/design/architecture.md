@@ -143,6 +143,7 @@ flowchart LR
         INT --> NE["NewsService<br/>news_service.rs"]
         INT --> CO["ContestService<br/>contest_service.rs"]
         INT --> IN["IncidentService<br/>incident_service.rs"]
+        INT --> ER["ErrandService<br/>errand_service.rs"]
         INT --> FE["FeatureService<br/>features.rs"]
         SO --> PO["Post<br/>SDK"]
         BS --> B["Battles<br/>Rooms of the SDK"]
@@ -353,6 +354,7 @@ set and the database cannot be reached, the server does not start.
 | Market | `MarketStore` | Needs Postgres | `lot` |
 | Newspaper and donations | `NewsStore` | Needs Postgres | `first_win`, `duel_count`, `donation` |
 | Faction contests | `ContestStore` | Needs Postgres | `support`, `faith` |
+| Errands | `ErrandStore` | Needs Postgres | `errand`, `inventory`, `faith` |
 | Shared incidents | `IncidentStore` | Needs Postgres | `incident_help`, `duel_count` |
 
 A `battle` row holds the complete state and the world the battle started from. A

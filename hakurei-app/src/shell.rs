@@ -328,10 +328,12 @@ impl Shell {
         let goal = self.story_view.read(cx).goal();
         let walking = self.has(Feature::Walking);
         let donations = self.has(Feature::Donations);
+        let errands = self.has(Feature::Errands);
         self.zone_view.update(cx, |z, _| {
             z.set_goal(goal);
             z.walking_on = walking;
             z.donations_on = donations;
+            z.errands.off = !errands;
         });
         let points = self.has(Feature::SpellPoints);
         self.deck_view.update(cx, |d, _| d.points_on = points);
@@ -542,6 +544,16 @@ impl Shell {
             let was = std::mem::replace(&mut self.incident, view.clone());
             news.extend(incident_news(&was, view));
             self.decorate(cx);
+        }
+        if let SocialUpdate::Bag(bag) = &update {
+            self.zone_view
+                .update(cx, |zone, _| zone.errands.set_bag(bag));
+        }
+        if let SocialUpdate::Errands(errands) = &update {
+            news.extend(self.zone_view.update(cx, |zone, cx| {
+                cx.notify();
+                zone.errands.set(errands)
+            }));
         }
         self.newspaper_view.update(cx, |paper, cx| {
             cx.notify();
@@ -787,7 +799,9 @@ impl Render for Shell {
                 .child(self.char_view.clone())
                 .into_any_element(),
             Screen::World => {
-                let map = self.zone_view.update(cx, |zone, cx| zone.small_map(cx));
+                let (map, errands) = self
+                    .zone_view
+                    .update(cx, |zone, cx| (zone.small_map(cx), zone.errand_panel(cx)));
                 gpui::div()
                     .size_full()
                     .relative()
@@ -821,7 +835,8 @@ impl Render for Shell {
                                 self.has(Feature::SharedIncidents)
                                     .then(|| incident::panel(&self.incident))
                                     .flatten(),
-                            ),
+                            )
+                            .children(errands),
                     )
                     .child(
                         gpui::div()

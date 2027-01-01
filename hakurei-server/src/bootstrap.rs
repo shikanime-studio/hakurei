@@ -25,6 +25,8 @@ use crate::battles::{BattleRules, Battles};
 use crate::cluster::Cluster;
 use crate::contest_service::ContestServiceImpl;
 use crate::contests::ContestStore;
+use crate::errand_service::ErrandServiceImpl;
+use crate::errands::ErrandStore;
 use crate::features::{FeatureServiceImpl, Features};
 use crate::friends::FriendStore;
 use crate::groups::GroupStore;
@@ -45,6 +47,7 @@ use crate::trade_service::TradeServiceImpl;
 use crate::trades::TradeStore;
 use crate::world::battle_service_server::BattleServiceServer;
 use crate::world::contest_service_server::ContestServiceServer;
+use crate::world::errand_service_server::ErrandServiceServer;
 use crate::world::feature_service_server::FeatureServiceServer;
 use crate::world::incident_service_server::IncidentServiceServer;
 use crate::world::lobby_service_server::LobbyServiceServer;
@@ -84,6 +87,7 @@ pub struct ServerState {
     pub news: NewsStore,
     pub contests: ContestStore,
     pub incidents: IncidentStore,
+    pub errands: ErrandStore,
     pub post: Post,
     pub patience: Patience,
     pub practice_scenario: Option<String>,
@@ -162,6 +166,7 @@ impl ServerState {
             news: NewsStore::new(pool.clone()),
             contests: ContestStore::new(pool.clone()),
             incidents: IncidentStore::new(pool.clone()),
+            errands: ErrandStore::new(pool.clone()),
             post: Post::new(pool, "social"),
             patience: Patience::default(),
             practice_scenario: None,
@@ -259,6 +264,13 @@ impl ServerState {
         }
     }
 
+    pub fn errand_service(&self) -> ErrandServiceImpl {
+        ErrandServiceImpl {
+            social: self.social_service(),
+            errands: self.errands.clone(),
+        }
+    }
+
     pub fn incident_service(&self) -> IncidentServiceImpl {
         IncidentServiceImpl {
             social: self.social_service(),
@@ -292,6 +304,7 @@ pub struct Services {
     pub trade: Guarded<TradeServiceServer<TradeServiceImpl>>,
     pub news: Guarded<NewsServiceServer<NewsServiceImpl>>,
     pub incident: Guarded<IncidentServiceServer<IncidentServiceImpl>>,
+    pub errand: Guarded<ErrandServiceServer<ErrandServiceImpl>>,
     pub contest: Guarded<ContestServiceServer<ContestServiceImpl>>,
     pub feature: Guarded<FeatureServiceServer<FeatureServiceImpl>>,
 }
@@ -365,6 +378,12 @@ pub async fn services(state: &ServerState) -> Result<Services, String> {
                 .max_encoding_message_size(encode),
             gate.clone(),
         ),
+        errand: InterceptedService::new(
+            ErrandServiceServer::new(state.errand_service())
+                .max_decoding_message_size(decode)
+                .max_encoding_message_size(encode),
+            gate.clone(),
+        ),
         news: InterceptedService::new(
             NewsServiceServer::new(state.news_service())
                 .max_decoding_message_size(decode)
@@ -397,6 +416,7 @@ pub async fn serve(
         .add_service(services.trade)
         .add_service(services.news)
         .add_service(services.incident)
+        .add_service(services.errand)
         .add_service(services.contest)
         .add_service(services.feature);
     hakurei_gameserver::serve::serve(&state.cluster, routes, server, listener, stop).await

@@ -13,7 +13,7 @@ use sqlx::PgConnection;
 
 use crate::bags::BagStore;
 
-const DAY: u64 = 24 * 60 * 60;
+pub(crate) const DAY: u64 = 24 * 60 * 60;
 
 /// Monday, 28 December 2026: the day on which week 1 began.
 const FIRST_DAY: u64 = 20_815;

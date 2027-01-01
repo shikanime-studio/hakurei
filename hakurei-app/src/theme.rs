@@ -36,6 +36,8 @@ pub const GOLD: u32 = 0xf4c95d;
 /// Sides of a battle.
 pub const ALLY: u32 = 0x69aef5;
 pub const FOE: u32 = 0xe8575a;
+/// What somebody asks of the player.
+pub const ERRAND: u32 = 0x7fce8f;
 
 const FAN_WORK: &str = "Unofficial fan work based on Touhou Project by ZUN / Team Shanghai Alice";
 
