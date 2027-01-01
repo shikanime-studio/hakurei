@@ -39,6 +39,8 @@ pub enum Window {
     Newspaper,
     /// The journal opens it, and V.
     Contests,
+    /// The journal opens it, and R.
+    Ranking,
 }
 
 /// A button of the bar.
@@ -166,6 +168,10 @@ const STEPS_TO_PLAY: &[(&str, &str)] = &[
         "Spar",
         "Click another player outside the shrine and the village to ask for a duel. It is practice: nobody wins or loses anything.",
     ),
+    (
+        "Ranked duels",
+        "Press R to look for an opponent from anywhere. Both have the same level, and only your rating changes.",
+    ),
 ];
 
 impl Shell {
@@ -176,6 +182,7 @@ impl Shell {
                 self.has(Feature::Story)
                     || self.has(Feature::Newspaper)
                     || self.offers(Window::Contests, cx)
+                    || self.offers(Window::Ranking, cx)
             }
             Window::Friends => {
                 self.has(Feature::Friends) || self.friends_view.read(cx).blocks_anybody()
@@ -187,6 +194,7 @@ impl Shell {
             Window::Report => self.has(Feature::Reports),
             Window::Newspaper => self.has(Feature::Newspaper),
             Window::Contests => self.has(Feature::FactionContests),
+            Window::Ranking => self.has(Feature::RankedDuels),
             _ => true,
         }
     }
@@ -221,6 +229,11 @@ impl Shell {
             let _ = self
                 .social_tx
                 .send(crate::social_link::SocialCommand::ReadContests);
+        }
+        if window == Window::Ranking {
+            let _ = self
+                .social_tx
+                .send(crate::social_link::SocialCommand::ReadRanking);
         }
         if window == Window::Bag {
             let _ = self
@@ -348,6 +361,7 @@ impl Shell {
             Window::Report => "Report a player",
             Window::Newspaper => "Newspaper",
             Window::Contests => "Faith",
+            Window::Ranking => "Ranked duels",
             _ => entry.map_or("", |entry| entry.title),
         };
         let content = self.window_content(window, cx);
@@ -382,6 +396,7 @@ impl Shell {
             Window::Report => self.report_view.clone().into_any_element(),
             Window::Newspaper => self.newspaper_view.clone().into_any_element(),
             Window::Contests => self.contest_view.clone().into_any_element(),
+            Window::Ranking => self.ranking_view.clone().into_any_element(),
         }
     }
 
@@ -584,6 +599,7 @@ impl Shell {
         let links = [
             (Window::Newspaper, "newspaper", "Read the newspaper (N)"),
             (Window::Contests, "contests", "Support a side (V)"),
+            (Window::Ranking, "ranking", "Ranked duels (R)"),
         ];
         let links = links.map(|(window, id, label)| {
             self.offers(window, cx).then(|| {

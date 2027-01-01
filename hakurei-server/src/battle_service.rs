@@ -274,6 +274,7 @@ fn wire_world(state: &BattleState) -> World {
         progress: None,
         waiting: state.waiting,
         sparring: state.sparring.is_some(),
+        ranked: state.ranked,
         called_off: state.called_off,
         time_left_ms: state.time_left().map(|left| left.as_millis() as u32),
         // #208: lets a client detect that it was built for another server.

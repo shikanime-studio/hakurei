@@ -135,6 +135,10 @@ erDiagram
     account ||--o{ faith : "number"
     account ||--o{ incident_help : "number"
     account ||--o{ errand : "number"
+    account ||--o| rank : "number"
+    account ||--o| ranked_wait : "number"
+    account ||--o{ ranked_duel : "number, twice"
+    battle ||--o| ranked_wait : "id"
     account {
         text subject PK
         bigint number UK "what others see"
@@ -294,6 +298,24 @@ erDiagram
         text errand PK
         boolean done "false while a message is carried"
     }
+    rank {
+        bigint player PK
+        integer rating "1000 at first"
+        bigint won
+        bigint lost
+        bigint drawn
+    }
+    ranked_wait {
+        bigint player PK
+        bigint battle FK
+        timestamptz since
+    }
+    ranked_duel {
+        bigint battle PK
+        bigint one "the lower number"
+        bigint other
+        timestamptz ended
+    }
     incident_help {
         bigint week PK
         bigint player PK
@@ -355,4 +377,7 @@ erDiagram
   the sum of `duel_count`. `incident_help` only says who won a part of these duels.
 - Which errands a day has follows from its number. `errand` only says which of them a
   player has begun or done, and rows of past days are of no use.
+- `ranked_wait` says who waits for a ranked duel, in which battle. Whoever begins to
+  wait takes an advisory lock first, so that two who come at the same moment meet.
+  `ranked_duel` counts how often the same two have played within a day.
 - No RPC reads or writes `recipe`.

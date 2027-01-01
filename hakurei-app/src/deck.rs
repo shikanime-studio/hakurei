@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 
-use hakurei_content::Item;
+use hakurei_content::{Item, RANKED_LEVEL};
 use hakurei_core::progression::{
     apply_spell_points, kit_tier_for_level, resolve_declared_kit, spell_point_allowance,
     tier_card_cap,
@@ -395,6 +395,8 @@ pub struct DeckScreen {
     opponents: Option<Vec<ClassId>>,
     /// The text about another player, whose deck nobody knows before the duel.
     rival: Option<String>,
+    /// Everybody has the same level and no points in this duel.
+    ranked: bool,
     /// What the player made, and how many of each.
     helps: Vec<(&'static Item, u32)>,
     /// The item they take along.
@@ -448,6 +450,7 @@ impl DeckScreen {
             points_on: true,
             opponents: None,
             rival: None,
+            ranked: false,
             helps: Vec::new(),
             item: None,
             decks,
@@ -459,7 +462,23 @@ impl DeckScreen {
     pub fn set_class(&mut self, class: u32, level: u32) {
         self.class = class;
         self.level = level;
-        self.chosen = fitted(class, level, self.decks.get(&class));
+        self.chosen = fitted(class, self.level(), self.decks.get(&class));
+    }
+
+    /// The level that counts for the next duel.
+    fn level(&self) -> u32 {
+        if self.ranked {
+            RANKED_LEVEL
+        } else {
+            self.level
+        }
+    }
+
+    /// Before a ranked duel, about which `text` says more.
+    pub fn set_ranked(&mut self, text: String) {
+        self.set_rival(text);
+        self.ranked = true;
+        self.set_class(self.class, self.level);
     }
 
     /// The builds the server has saved.
@@ -478,6 +497,9 @@ impl DeckScreen {
     pub fn set_scenario(&mut self, scenario: Option<&str>) {
         self.item = None;
         self.rival = None;
+        if std::mem::take(&mut self.ranked) {
+            self.set_class(self.class, self.level);
+        }
         self.opponents = scenario.map(|name| {
             let spawns = hakurei_content::find_scenario(name).spawns;
             let foes = spawns.iter().filter(|s| !is_player_faction(s.faction));
@@ -499,7 +521,9 @@ impl DeckScreen {
 
     /// The points that count now.
     fn points(&self) -> Option<&HashMap<String, u32>> {
-        self.points.as_ref().filter(|_| self.points_on)
+        self.points
+            .as_ref()
+            .filter(|_| self.points_on && !self.ranked)
     }
 
     /// Points invested in the cards of the deck.
@@ -510,9 +534,9 @@ impl DeckScreen {
 
     /// The deck with its points, if the rules allow it.
     fn choice(&self) -> Result<DeckChoice, String> {
-        let mut deck = validate_declaration(self.class, self.level, &self.chosen)?;
+        let mut deck = validate_declaration(self.class, self.level(), &self.chosen)?;
         if let Some(points) = self.points() {
-            let mut build = index_build(&deck, self.level, points)?;
+            let mut build = index_build(&deck, self.level(), points)?;
             // A card without points has to say so, or the server keeps the
             // points saved for it.
             for i in 0..deck.declared_cards.len() as u32 {
@@ -552,17 +576,14 @@ impl DeckScreen {
     }
 
     fn toggle(&mut self, name: &str) {
-        toggle(
-            &mut self.chosen,
-            name,
-            cap_for_level(self.class, self.level),
-        );
+        let cap = cap_for_level(self.class, self.level());
+        toggle(&mut self.chosen, name, cap);
         self.decks.insert(self.class, self.chosen.clone());
     }
 
     /// Points in a card, with buttons to put one in or take one out.
     fn investment(&self, card: &Spellcard, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let allowance = spell_point_allowance(self.level);
+        let allowance = spell_point_allowance(self.level());
         let points = self.points()?;
         if allowance == 0 {
             return None;
@@ -719,10 +740,10 @@ impl DeckScreen {
     /// Every card of the character, and what the player may still choose.
     fn table(&self, cx: &mut Context<Self>) -> AnyElement {
         let table = spellcards_for_class(self.class);
-        let cap = cap_for_level(self.class, self.level);
+        let cap = cap_for_level(self.class, self.level());
         let none = HashMap::new();
         let points = self.points().unwrap_or(&none);
-        let effective = effective_kit(self.class, self.level, &self.chosen, points);
+        let effective = effective_kit(self.class, self.level(), &self.chosen, points);
         let effective = effective.unwrap_or_default();
         let cards: Vec<_> = table
             .iter()
@@ -732,15 +753,18 @@ impl DeckScreen {
                 self.card(i, plain, card.unwrap_or(plain), cx)
             })
             .collect();
-        let allowance = spell_point_allowance(self.level);
+        let allowance = spell_point_allowance(self.level());
         let left = allowance.saturating_sub(self.spent());
         let muted = |text: String| div().text_sm().text_color(rgb(theme::MUTED)).child(text);
-        let next = match self.level {
+        let next = match self.level() {
             0..=2 => Some("A second card at level 3."),
             3..=4 => Some("A third card at level 5."),
             _ => None,
         };
         let points = match (allowance, &self.points) {
+            _ if self.ranked => {
+                format!("Everybody has level {RANKED_LEVEL} here, and no spell points.")
+            }
             _ if !self.points_on => "Spell points are switched off for now.".to_string(),
             (0, _) => "Spell points start at level 2.".to_string(),
             (_, None) => "Asking the shrine for your spell points…".to_string(),
@@ -870,7 +894,10 @@ impl Render for DeckScreen {
             return table;
         };
         let helps = self.helps(cx);
-        let label = "Enter battle";
+        let label = match self.ranked {
+            true => "Find an opponent",
+            false => "Enter battle",
+        };
         let confirm = match self.choice() {
             Ok(_) => theme::primary("deck-confirm", label)
                 .on_click(cx.listener(|view, _, _, _| view.confirm())),

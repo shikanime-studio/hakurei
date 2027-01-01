@@ -316,6 +316,7 @@ impl BattleScreen {
         });
         let prompt = match (turn.active, turn.mine, &turn.armed) {
             _ if outcome(world.winner, &world.entities).is_some() => String::new(),
+            _ if world.waiting && world.ranked => "Looking for an opponent".into(),
             _ if world.waiting && world.sparring => match self.asking() {
                 Some(name) => format!("{name} can still accept your duel"),
                 None => String::new(),
@@ -517,7 +518,8 @@ impl BattleScreen {
         let hand: Vec<_> = hand.map(|(i, card)| self.card(i, card, e, cx)).collect();
         let can_end = turn.mine && !self.is_ending_turn();
         let waiting = self.world.as_ref().is_some_and(|w| w.waiting);
-        let asking = self.asking().is_some();
+        let looking = self.looking();
+        let asking = looking || self.asking().is_some();
         let who = div()
             .flex()
             .items_center()
@@ -553,7 +555,9 @@ impl BattleScreen {
             .items_center()
             .gap_2()
             .child(
-                if asking {
+                if looking {
+                    theme::primary("end-turn", "Stop looking")
+                } else if asking {
                     theme::primary("end-turn", "Stop asking")
                 } else if waiting {
                     theme::primary("end-turn", "Start now")
@@ -652,6 +656,16 @@ impl BattleScreen {
     /// Result of a finished battle with each character's totals.
     pub(super) fn result(&self, world: &ProjectionWorld, outcome: Outcome) -> AnyElement {
         let (title, color, fallback) = match outcome {
+            Outcome::Victory if world.ranked => (
+                "You win",
+                theme::VERMILION,
+                "The tengu take notes. Your rating is in the chat and behind the R key.",
+            ),
+            Outcome::Defeat if world.ranked => (
+                "You lose",
+                theme::SUMI_SOFT,
+                "Only your rating was hurt. You stay where you are.",
+            ),
             Outcome::Victory if world.sparring => (
                 "You win",
                 theme::VERMILION,
