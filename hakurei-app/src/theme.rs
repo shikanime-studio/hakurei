@@ -480,6 +480,15 @@ pub fn secondary(id: impl Into<ElementId>, label: impl Into<SharedString>) -> St
         .text_color(rgb(ink()))
 }
 
+/// Whether a control is on. Radio buttons and buttons tell a screen reader this
+/// way: `aria_selected` is for the rows of a list, and Windows drops it here.
+pub fn toggled(on: bool) -> gpui::Toggled {
+    match on {
+        true => gpui::Toggled::True,
+        false => gpui::Toggled::False,
+    }
+}
+
 /// One of several things to pick from, of which one is chosen.
 pub fn choice(
     id: impl Into<ElementId>,
@@ -492,11 +501,7 @@ pub fn choice(
     };
     key(id, label.into(), ground, hover, edge)
         .role(Role::RadioButton)
-        .aria_toggled(if chosen {
-            gpui::Toggled::True
-        } else {
-            gpui::Toggled::False
-        })
+        .aria_toggled(toggled(chosen))
         .px_3()
         .py_1()
         .text_sm()
@@ -831,7 +836,7 @@ pub fn spell_card(
         false => (edge(), 1.5),
     };
     control(id, Role::Button, name.to_string())
-        .aria_selected(selected)
+        .aria_toggled(toggled(selected))
         .relative()
         .p_3()
         .flex()

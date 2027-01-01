@@ -440,9 +440,10 @@ impl Shell {
         let roster =
             ROSTER.iter().map(|entry| {
                 let current = entry.class == class;
-                theme::row(entry.name, entry.name)
+                // The heading beside it has the name as its id.
+                theme::row(("roster", entry.class as usize), entry.name)
                     .role(gpui::Role::RadioButton)
-                    .aria_selected(current)
+                    .aria_toggled(theme::toggled(current))
                     .flex_1()
                     .p_2()
                     .flex()

@@ -195,7 +195,7 @@ impl MarketWindow {
         let has = Some(self.has(item.id)).filter(|has| *has > 0);
         let has = has.map(|has| has.to_string()).unwrap_or_default();
         theme::control(item.id, gpui::Role::RadioButton, item.name)
-            .aria_selected(chosen)
+            .aria_toggled(theme::toggled(chosen))
             .px_2()
             .py_1()
             .flex()
