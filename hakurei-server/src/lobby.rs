@@ -5,7 +5,7 @@
 //! battle with the caller's own level, deck and build.
 
 use std::collections::HashMap;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use hakurei_content::story::{current_step, story_fight};
 use hakurei_content::{ItemKind, PlaceKind, RANKED_LEVEL, SPAR_HOST, ZoneRole, catalog, find_item};
@@ -48,7 +48,10 @@ const ROSTER: &[(ClassId, &str)] = &[(REIMU, "Reimu"), (MARISA, "Marisa")];
 const SPELL_POINT_CAP: u32 = 5;
 
 /// How often to look again for a ranked duel after somebody else was faster.
-const RANKED_TRIES: usize = 4;
+const RANKED_TRIES: u32 = 6;
+/// How much longer to wait before each new try. A battle that is just moving to
+/// another server is there again by then.
+const RANKED_PAUSE: Duration = Duration::from_millis(50);
 
 #[derive(Clone)]
 pub struct LobbyServiceImpl {
@@ -207,7 +210,8 @@ impl LobbyServiceImpl {
             }));
         }
         let mut refused = None;
-        for _ in 0..RANKED_TRIES {
+        for before in 0..RANKED_TRIES {
+            tokio::time::sleep(RANKED_PAUSE * before).await;
             if let Some(id) = waits().await? {
                 let message = SelectCharacterRequest {
                     battle_id: Some(id),
@@ -219,7 +223,7 @@ impl LobbyServiceImpl {
                     Err(e)
                         if matches!(
                             e.code(),
-                            Code::FailedPrecondition | Code::PermissionDenied
+                            Code::FailedPrecondition | Code::PermissionDenied | Code::Unavailable
                         ) =>
                     {
                         refused = Some(e);
