@@ -86,6 +86,5 @@ merge a pull request, it goes through the merge queue.
 - `Signed-off-by`, with `git commit --signoff`
 - One subject for each pull request. A repair that you found on the way gets its
   own
-- Bot PRs: the reviewer takes the lead. The bot author never acts on review
-  comments, so apply the verdict at review time (merge clean PRs, fix or close
-  broken ones) instead of commenting and waiting
+- A pull request of a bot: tell who gave you the task whether to merge, repair or
+  close it, and why. A person decides. The bot doesn't read comments

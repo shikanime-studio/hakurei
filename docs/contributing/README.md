@@ -66,8 +66,8 @@ A person decides to merge. An agent merges only when a person asked for that pul
 request. It then goes into the merge queue, which [checks](ci.md) it once more on top
 of `main` and squashes it.
 
-Pull requests of bots are decided when they are reviewed: merge, repair or close
-them. A bot doesn't read comments.
+A person decides about pull requests of bots as they review them: merge, repair or
+close. A bot doesn't read comments.
 
 ## What's next
 
