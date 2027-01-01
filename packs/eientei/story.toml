@@ -40,10 +40,7 @@ lines = [
     "Reimu",
     "I know which one this is now. I call it last, after every feast, and everyone finds their shoes and goes home.",
   ],
-  [
-    "Marisa",
-    "And without it, nothing finishes. It was fun for a while.",
-  ],
+  ["Marisa", "And without it, nothing finishes. It was fun for a while."],
   [
     "Reimu",
     "Tomorrow can't come until tonight leaves. Start in the village. I can hear the school bell from here.",
@@ -67,10 +64,7 @@ lines = [
     "Keine",
     "It's the whole village. The tofu seller can't sell his last block, and two old men have been one move from the end of their game since supper.",
   ],
-  [
-    "Marisa",
-    "So time's stopped. I know exactly one maid who does that.",
-  ],
+  ["Marisa", "So time's stopped. I know exactly one maid who does that."],
   [
     "Keine",
     "Be careful. I teach history, and a great deal of it is somebody being certain too early.",
@@ -90,10 +84,7 @@ lines = [
     "Sakuya",
     "If this is about the night, you are the third to ask. Meiling was the first two.",
   ],
-  [
-    "Marisa",
-    "You stop time. The clock's stopped. I'm not great at sums, but.",
-  ],
+  ["Marisa", "You stop time. The clock's stopped. I'm not great at sums, but."],
   [
     "Sakuya",
     "I stop it for as long as it takes to lay a table. Then I start it again, or the tea would never brew.",
@@ -110,10 +101,7 @@ lines = [
     "Sakuya",
     "My mistress adores it. If I were you, I would ask somebody who has had enough of long nights.",
   ],
-  [
-    "Reimu",
-    "...Mokou.",
-  ],
+  ["Reimu", "...Mokou."],
 ]
 
 [[step]]
@@ -130,32 +118,20 @@ lines = [
     "Mokou",
     "Oh good, new people. I've been in the same fight since moonrise, and she went in to have tea.",
   ],
-  [
-    "Reimu",
-    "Who did?",
-  ],
+  ["Reimu", "Who did?"],
   [
     "Mokou",
     "The princess at Eientei. We fight, one of us loses, we go home sore. Tonight nobody loses. It only goes round.",
   ],
-  [
-    "Marisa",
-    "I'd have thought you would like that.",
-  ],
-  [
-    "Mokou",
-    "Losing is the good part. You get to stop.",
-  ],
+  ["Marisa", "I'd have thought you would like that."],
+  ["Mokou", "Losing is the good part. You get to stop."],
   [
     "Mokou",
     "I'm too warm to sit down now. Knock the fire out of me, and I'll show you her gate.",
   ],
 ]
 after = [
-  [
-    "Mokou",
-    "Ha! Flat on my back. I'd forgotten how nice the moss is.",
-  ],
+  ["Mokou", "Ha! Flat on my back. I'd forgotten how nice the moss is."],
   [
     "",
     "You write down who won, and the line stays put. It may be the first thing to finish all night.",
@@ -180,14 +156,8 @@ lines = [
     "Reisen",
     "Eientei is closed for the night! I mean, it's been open all night. I mean, please go home.",
   ],
-  [
-    "Tewi",
-    "She's been saying that for hours. I've been selling tickets.",
-  ],
-  [
-    "Reimu",
-    "Somebody in there has a card of mine.",
-  ],
+  ["Tewi", "She's been saying that for hours. I've been selling tickets."],
+  ["Reimu", "Somebody in there has a card of mine."],
   [
     "Reisen",
     "I don't know about a card. I was told that nobody disturbs the princess and her guest.",
@@ -196,14 +166,8 @@ lines = [
     "Tewi",
     "Watch your feet, by the way. I dug some holes. I'd say where, but then it wouldn't be fair on the others.",
   ],
-  [
-    "Marisa",
-    "How many holes?",
-  ],
-  [
-    "Tewi",
-    "It's been a very long night.",
-  ],
+  ["Marisa", "How many holes?"],
+  ["Tewi", "It's been a very long night."],
 ]
 after = [
   [
@@ -241,10 +205,7 @@ lines = [
     "Eirin",
     "I had no answer. But the names were coming loose all over Gensokyo just then, and she found one on your veranda.",
   ],
-  [
-    "Reimu",
-    "And you let her.",
-  ],
+  ["Reimu", "And you let her."],
   [
     "Eirin",
     "I can cure most things. I looked at the two of them, and I did not have the heart to cure that.",
@@ -269,10 +230,7 @@ lines = [
     "Kaguya",
     "You're just in time. Tane is about to win. She has been about to win for quite a while.",
   ],
-  [
-    "Tane",
-    "I keep reaching for it, and it keeps being her turn.",
-  ],
+  ["Tane", "I keep reaching for it, and it keeps being her turn."],
   [
     "Reimu",
     "Everybody down there is stuck at the end of something, because of you.",
@@ -281,10 +239,7 @@ lines = [
     "Kaguya",
     "I know. I can hear the bell. But they will all have another evening, and I only wanted to keep the one.",
   ],
-  [
-    "Tane",
-    "Princess. I would like to know who won.",
-  ],
+  ["Tane", "Princess. I would like to know who won."],
   [
     "Kaguya",
     "...So would I. Then it shall be a proper ending, with everything I have. Eirin, would you?",
@@ -299,14 +254,8 @@ after = [
     "Marisa",
     "\"Everybody Home.\" That's all it says? It isn't much of an attack.",
   ],
-  [
-    "Kaguya",
-    "It was the strongest one in the pile.",
-  ],
-  [
-    "",
-    "Tane turns over the last two shells. They match.",
-  ],
+  ["Kaguya", "It was the strongest one in the pile."],
+  ["", "Tane turns over the last two shells. They match."],
   [
     "Tane",
     "There. I never could keep count, so write this one down. I won the last one.",
@@ -315,10 +264,7 @@ after = [
     "Kaguya",
     "I will remember it for as long as I remember anything. For once, that is a promise I can keep.",
   ],
-  [
-    "",
-    "Above the bamboo, the moon remembers where it was going.",
-  ],
+  ["", "Above the bamboo, the moon remembers where it was going."],
 ]
 
 [[step]]
@@ -334,14 +280,8 @@ lines = [
     "Tane",
     "You carried me out of here when I was six. You haven't changed at all. Not even the trousers.",
   ],
-  [
-    "Mokou",
-    "They're good trousers.",
-  ],
-  [
-    "Tane",
-    "Will she be all right, the princess?",
-  ],
+  ["Mokou", "They're good trousers."],
+  ["Tane", "Will she be all right, the princess?"],
   [
     "Mokou",
     "She'll be in a foul mood at the next full moon. So I'll go round and lose to her at shells. Somebody will have to teach me the rules.",
@@ -357,18 +297,12 @@ id = "shrine_morning"
 place = "shrine_reimu"
 goal = "Return to Reimu at the Hakurei Shrine for breakfast."
 lines = [
-  [
-    "",
-    "It is morning. The bowls are washed, and they stay washed.",
-  ],
+  ["", "It is morning. The bowls are washed, and they stay washed."],
   [
     "Reimu",
     "I called the card, and everybody went home. They left me one hat, two fairies and no money.",
   ],
-  [
-    "Marisa",
-    "I'm going, I'm going. I only came back for the hat.",
-  ],
+  ["Marisa", "I'm going, I'm going. I only came back for the hat."],
   [
     "",
     "A newspaper lands on the veranda, still warm from the press. The front page shows a duel right here, with half the roof gone.",
@@ -377,8 +311,5 @@ lines = [
     "Marisa",
     "Is that me, upside down in the donation box? That never happened.",
   ],
-  [
-    "Reimu",
-    "No. It's dated tomorrow.",
-  ],
+  ["Reimu", "No. It's dated tomorrow."],
 ]
