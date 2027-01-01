@@ -3284,6 +3284,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "hakurei-docs"
+version = "0.1.0"
+
+[[package]]
 name = "hakurei-downloads"
 version = "0.1.0"
 dependencies = [

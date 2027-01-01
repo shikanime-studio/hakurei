@@ -5,6 +5,7 @@ members = [
   "hakurei-client",
   "hakurei-content",
   "hakurei-core",
+  "hakurei-docs",
   "hakurei-downloads",
   "hakurei-gameserver",
   "hakurei-gameserver-operator",

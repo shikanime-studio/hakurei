@@ -1,4 +1,4 @@
-# Feature Flags
+# Feature flags
 
 Every feature of the game has a switch. Whoever runs the game can turn one off
 and on again without a new build and without a restart, for everybody or for some
@@ -103,7 +103,7 @@ them is a change of balance, and duels that run would break.
 ## See what the flags do
 
 The server reports each evaluation through OpenTelemetry, so a trace shows which
-flag refused a request. See [observability.md](design/observability.md).
+flag refused a request. See [Observability](observability.md).
 
 ## Where the flags come from
 
@@ -128,13 +128,8 @@ address that is not a port, and flagd refuses to start. Set
   A misspelt name therefore does nothing. The server logs `flag is unusable` for a
   wrong value, but cannot know of a wrong name.
 
-## Add a feature
+## What's next
 
-1. Add a value to `enum Feature` in `world.proto`, with the next free number. Its
-   flag has the same name: `FEATURE_SHARED_DUELS` is `shared-duels`.
-2. Add the flag to `manifests/base/flags.json`, on. A test fails until you do.
-3. In the server, call `self.features.require(Feature::…, &subject)` before
-   anything new begins. Leave reading and the ways out open.
-4. In the client, hide it behind `self.has(Feature::…)`.
-5. Add it to the table above, and test in `hakurei-server/tests/features.rs` what
-   happens to things in progress.
+- [Observability](observability.md)
+- To give a new feature its flag, follow the skill
+  [add-feature](../.agents/skills/add-feature/SKILL.md)

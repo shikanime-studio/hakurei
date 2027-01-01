@@ -48,5 +48,5 @@ DELETE FROM report WHERE closed < now() - interval '90 days';
 ```
 
 There is no command to mute or ban a player yet. The switch `chat` can take the
-chat away from one player ([feature-flags.md](feature-flags.md)), but keep that
+chat away from one player ([Feature flags](feature-flags.md)), but keep that
 file private when it names one.

@@ -1,0 +1,10 @@
+[package]
+name = "hakurei-docs"
+description = "Tests what the documentation says, for people and for agents"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+doctest = false

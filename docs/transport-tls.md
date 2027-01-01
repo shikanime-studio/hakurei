@@ -1,22 +1,65 @@
-# Production Transport Setup (#211)
+# Encrypt connections
 
-The hakurei server binds `0.0.0.0:50051` in plaintext by default. Production
-deployments MUST use one of:
+Set a server up so that nobody between it and a player can read or change what they
+say, and so that it knows who each player is.
 
-## Option A: Built-in TLS (available now)
+## Before you begin
 
-Pass `--tls-cert` and `--tls-key` (PEM). The server speaks TLS 1.2+ via rustls
-(ring provider):
+- An OIDC issuer, and a client in it for the game
+- A certificate that the players' computers trust, unless a proxy has one
+
+> **Caution:** Don't let others reach a server without both. Without sign-in, a
+> caller says who they are, and the server believes it.
+
+## Turn on sign-in
+
+Set all three, so that the server doesn't start without the keys of the issuer:
 
 ```sh
-./hakurei-server --addr 0.0.0.0:50051 \
+SSO_ISSUER_URL=https://accounts.example.com
+SSO_CLIENT_ID=hakurei
+SSO_FAIL_CLOSED=1
+```
+
+A server without `SSO_ISSUER_URL` only listens on your own computer. It refuses any
+other address, unless you start it with `--allow-insecure`. That is for tests in a
+network of your own.
+
+## Encrypt
+
+Choose one.
+
+### In the server
+
+For one server that players reach directly. Give it the certificate and its key, as
+PEM:
+
+```sh
+hakurei-server --addr 0.0.0.0:50051 \
   --tls-cert /etc/hakurei/tls.crt \
   --tls-key /etc/hakurei/tls.key
 ```
 
-Clients dial with `hakurei_client::connect_tls(addr, domain, ca_pem)`, trusting
-your CA (`ca_pem = Some(pem_bytes)`) or the system roots (`None` with
-`tls-native-roots` style setup):
+It needs both, and doesn't work with `HAKUREI_NODE_URL`, which several servers need.
+
+### In front of it
+
+For several servers, or when you have a proxy already. It has to speak gRPC, which
+is HTTP/2, and to keep streams open.
+
+1. Let the server listen where only the proxy reaches it, such as `127.0.0.1:50051`.
+2. Let the proxy end TLS, and pass on to it.
+
+Servers that share a database pass calls on to each other in plain HTTP, with the
+token of the player. Keep the network between them private, or encrypt it with a
+service mesh.
+
+## Connect to it
+
+Give the game an address that begins with `https://`, in the window **Settings** or
+as `HAKUREI_SERVER`. It trusts certificates of public authorities.
+
+A program in Rust can trust one of your own:
 
 ```rust
 let client = hakurei_client::connect_tls(
@@ -26,62 +69,15 @@ let client = hakurei_client::connect_tls(
 ).await?;
 ```
 
-## Option B: Network-Level Encryption
+## Limit the load
 
-Bind to a loopback address and proxy externally:
+`HAKUREI_MAX_CONCURRENT` and `HAKUREI_RATE_PER_SEC` are for the whole server, not for
+each player. A call over the limit gets `ResourceExhausted`. The defaults are wide:
+lower them on a server that the internet reaches.
 
-```sh
-hakurei-server --addr 127.0.0.1:50051
-# Deploy a reverse proxy (nginx, envoy, HAProxy) that terminates TLS
-# and forwards to 127.0.0.1:50051.
-```
+A message has at most 4 MiB, in both directions.
 
-## Option C: Network Boundary
+## What's next
 
-Deploy the server in a private subnet with network-level encryption (mTLS,
-wireguard, cloud VPC). The server trusts internal traffic.
-
-## Rate / concurrency limits
-
-All RPCs sit behind a transport guard ( shedding `ResourceExhausted`):
-
-- `HAKUREI_MAX_CONCURRENT` (default 1024) — in-flight RPC cap.
-- `HAKUREI_RATE_PER_SEC` (default 100000) — token-bucket refill rate.
-
-Defaults are deliberately generous (the game clients poll `GetState`
-continuously); tighten both for internet-facing deployments. A burst beyond
-either returns `Status::resource_exhausted` (verified in
-`tests/transport_security.rs`).
-
-## Message-size bounds
-
-Server and client channels use explicit 4 MiB decode/encode bounds
-(`hakurei_server::transport::MESSAGE_SIZE_BOUNDS` mirrors
-`hakurei_client::MESSAGE_SIZE_BOUNDS`). Oversized messages fail fast instead of
-inheriting defaults.
-
-## Dev-mode exposure guard
-
-Binding a non-loopback address with `SSO_ISSUER_URL` unset (unauthenticated dev
-mode) **fails startup**. Override deliberately with `--allow-insecure`:
-
-```sh
-# Dev (loopback, no warning)
-./hakurei-server --addr 127.0.0.1:50051
-
-# Dev exposed to LAN (explicit opt-in, warns)
-./hakurei-server --addr 192.168.1.10:50051 --allow-insecure
-
-# Production: SSO configured + TLS
-SSO_ISSUER_URL=https://your-idp.example.com \
-./hakurei-server --addr 0.0.0.0:50051 \
-  --tls-cert /etc/hakurei/tls.crt --tls-key /etc/hakurei/tls.key
-```
-
-## Between servers
-
-Servers that share a database pass requests on to each other in plain HTTP, with
-the player's token (ADR-0011). There is no built-in TLS for this: the server
-refuses to start with both `--tls-cert` and `HAKUREI_NODE_URL`. Terminate TLS in
-front of the servers (option B), and keep the network between them private or
-encrypt it with a service mesh (option C).
+- [Settings](settings.md)
+- [Kubernetes operator](../hakurei-gameserver-operator/README.md)

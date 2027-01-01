@@ -2,7 +2,8 @@
 
 A content pack adds people, duels, places and a chapter of the story to the game,
 without a change of the program. It is a folder in `packs/`. `packs/eientei` is a
-complete one with everything in it, and the best place to copy from. ADR-0020 has the reasons.
+complete one with everything in it, and the best place to copy from.
+[ADR-0020](adr/0020-content-packs.md) has the reasons.
 
 ## Try a change
 
@@ -60,7 +61,7 @@ changes**, because it is saved with battles. 0 to 19 are taken.
 - `phases` replace the hand once the HP are down to `hp` percent.
 - `counter` answers the loss of `after` HP in one round, from level 3 on.
 - `figure` is the file name of their pictures. `hakurei-app/art/people.py` draws
-  them ([asset-sources.md](design/asset-sources.md)).
+  them ([Asset sources](design/asset-sources.md)).
 - `bullet` is one of `amulet`, `star`, `shard`, `bat`, `drop`, `blade`,
   `butterfly`, `orb`, `petal`, `flame`, `round`, `clover`, `jewel`, `arrow`.
 
@@ -75,8 +76,12 @@ stronger with the level of the player by themselves.
 puts Reimu and Marisa on two other cells.
 `opening` and `ending` are said around the duel when it is not part of a story.
 
-`hakurei-core/tests/leveled_balance.rs` plays the duels at several levels. Add a
-new one to its list and see who wins.
+See how hard a new one is. This plays every duel at several levels and prints the
+health that is left:
+
+```sh
+cargo test -p hakurei-core --test live_pacing -- --nocapture
+```
 
 ## Places
 
@@ -94,13 +99,13 @@ A pack has at most one `[chapter]`, which comes `after` another one. That one ma
 be in any other pack. Only the first chapter of the story has no `after`. The
 steps are told in order. A `[[step]]` with `win` is a duel to win at its place, and
 `after` is what is said then. Any other step is over once the `lines` were heard.
-The rules for writing are in [story.md](design/story.md).
+The rules for writing are in [Story](design/story.md).
 
 **Never rename a step that players have finished.** The server saves its id, and
 their story would rest until the id is back.
 
 The fonts of the game hold Latin letters and only a few kanji
-([asset-sources.md](design/asset-sources.md)).
+([Asset sources](design/asset-sources.md)).
 
 ## Scripts
 
@@ -143,3 +148,8 @@ reads in the chat that they should restart the game.
 
 Two [feature flags](feature-flags.md) help when something goes wrong:
 `content-packs` and `boss-scripts`.
+
+## What's next
+
+- [Story](design/story.md): what happened so far, and the rules for writing
+- [Characters](design/characters.md) and [Lore](design/lore.md): who is who
