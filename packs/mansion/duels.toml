@@ -8,12 +8,6 @@ party = [[1, 5], [1, 6]]
 opening = "The gatekeeper stretches, cracks her knuckles, and bows. Somewhere behind her, a clock strikes teatime."
 ending = "The gate stands open. Its keeper waves you through and goes back to her nap."
 foes = [
-  { who = "Meiling", at = [
-    9,
-    5,
-  ], hp = 80 },
-  { who = "Cirno", at = [
-    10,
-    7,
-  ], hp = 60 },
+  { who = "Meiling", at = [9, 5], hp = 80 },
+  { who = "Cirno", at = [10, 7], hp = 60 },
 ]

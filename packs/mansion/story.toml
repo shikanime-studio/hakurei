@@ -63,28 +63,19 @@ lines = [
     "Cirno",
     "I made a me out of ice! It was a spell card. Then the card forgot what it was called, and now she won't stop.",
   ],
-  [
-    "The other Cirno",
-    "She's the ice one. I'm the strongest one.",
-  ],
+  ["The other Cirno", "She's the ice one. I'm the strongest one."],
   [
     "Marisa",
     "Can't end a card nobody can name. So we do it the old way. Got my cards in that book of yours, record keeper?",
   ],
 ]
 after = [
-  [
-    "Cirno",
-    "That doesn't count! I had two of me and one of us wasn't ready!",
-  ],
+  ["Cirno", "That doesn't count! I had two of me and one of us wasn't ready!"],
   [
     "Marisa",
     "Mine went blank as well. I figured somebody had borrowed the names. You know, borrowed.",
   ],
-  [
-    "Reimu",
-    "You'd recognise the method.",
-  ],
+  ["Reimu", "You'd recognise the method."],
   [
     "Marisa",
     "I'd leave a note! Try the lake. The fairies there have been selling blank cards to the mansion.",
@@ -101,32 +92,20 @@ lines = [
     "",
     "On the shore, blank cards are pinned under stones in neat rows. A sign says: ONE CARD, ONE SWEET.",
   ],
-  [
-    "The other Cirno",
-    "Welcome to our shop! We have nothing, and lots of it.",
-  ],
+  ["The other Cirno", "Welcome to our shop! We have nothing, and lots of it."],
   [
     "Cirno",
     "The lady in the mansion buys them all. She says a card with no name is a card nobody owns.",
   ],
-  [
-    "Reimu",
-    "Shop's closed.",
-  ],
+  ["Reimu", "Shop's closed."],
 ]
 after = [
   [
     "The other Cirno",
     "Everyone wants to know which of us is the real one. Nobody asks what I'm called.",
   ],
-  [
-    "Cirno",
-    "You're called me!",
-  ],
-  [
-    "",
-    "You leave a line empty in the ledger. It seems polite.",
-  ],
+  ["Cirno", "You're called me!"],
+  ["", "You leave a line empty in the ledger. It seems polite."],
 ]
 
 [[step]]
@@ -139,20 +118,14 @@ lines = [
     "Meiling",
     "Sorry, no visitors! The mistress is naming things, and she wants quiet for it.",
   ],
-  [
-    "Marisa",
-    "Naming what?",
-  ],
+  ["Marisa", "Naming what?"],
   [
     "Meiling",
     "Everything, by the sound of it. I'd step aside, but I was awake when you got here, so I'm obliged.",
   ],
 ]
 after = [
-  [
-    "Meiling",
-    "Good form, all of you! Go on in. If anyone asks, I was asleep.",
-  ],
+  ["Meiling", "Good form, all of you! Go on in. If anyone asks, I was asleep."],
   [
     "Meiling",
     "Oh, and try the library before the hall. Miss Patchouli hasn't slept in days. She says the ink is wrong.",
@@ -164,10 +137,7 @@ id = "mansion_library"
 place = "mansion_library"
 goal = "Ask Patchouli about the ink in the mansion's library."
 lines = [
-  [
-    "Patchouli",
-    "Keep your voices down. And keep Marisa where I can see her.",
-  ],
+  ["Patchouli", "Keep your voices down. And keep Marisa where I can see her."],
   [
     "Patchouli",
     "I tested the cards Remi bought. Nothing was erased. Erasing leaves a scar on the paper, and there is none.",
@@ -176,18 +146,12 @@ lines = [
     "Patchouli",
     "The names were signed out, like books from a library. A borrower, a date, and a promise to return them.",
   ],
-  [
-    "Reimu",
-    "Signed out by who?",
-  ],
+  ["Reimu", "Signed out by who?"],
   [
     "Patchouli",
     "The signature is too cold to read. My thermometer broke. I would look for somebody with no body heat.",
   ],
-  [
-    "Marisa",
-    "And Remilia?",
-  ],
+  ["Marisa", "And Remilia?"],
   [
     "Patchouli",
     "Remi just thinks that an ownerless thing is hers. She is in the hall, practising her signature.",
@@ -204,22 +168,13 @@ lines = [
     "Remilia",
     "Four hundred cards without a name, and every one of them bought fairly. By next week all of Gensokyo will duel with Scarlet cards.",
   ],
-  [
-    "Reimu",
-    "People need those back.",
-  ],
+  ["Reimu", "People need those back."],
   [
     "Remilia",
     "Then people should have held on to them. I have even hired a fairy who comes without a name. She was half price.",
   ],
-  [
-    "The other Cirno",
-    "I got a hat!",
-  ],
-  [
-    "Remilia",
-    "Declare your cards, shrine maiden. If you still can.",
-  ],
+  ["The other Cirno", "I got a hat!"],
+  ["Remilia", "Declare your cards, shrine maiden. If you still can."],
 ]
 after = [
   [
@@ -230,14 +185,8 @@ after = [
     "Remilia",
     "Do you see what that means? The names I gave did not stick, because the old ones are still in use. Somewhere, somebody is answering to them.",
   ],
-  [
-    "Reimu",
-    "Answering to them...",
-  ],
-  [
-    "Marisa",
-    "People, then. Somebody's using card names as people's names.",
-  ],
+  ["Reimu", "Answering to them..."],
+  ["Marisa", "People, then. Somebody's using card names as people's names."],
   [
     "Reimu",
     "The village keeps the list of who's who. Come on, record keeper. Your kind of place.",

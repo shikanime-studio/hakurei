@@ -172,11 +172,7 @@ ap = 8
 mp = 5
 hand = ["Same Fight Again", "Smoulder", "Elbow of Flame"]
 phases = [
-  { hp = 50, hand = [
-    "Up From the Ashes",
-    "Same Fight Again",
-    "Smoulder",
-  ] },
+  { hp = 50, hand = ["Up From the Ashes", "Same Fight Again", "Smoulder"] },
 ]
 counter = { name = "Ashes Stand Up Angry", after = 45, radius = 2, damage = 28 }
 
@@ -219,10 +215,7 @@ phases = [
     "One More Round",
     "A Small Favour",
   ] },
-  { hp = 25, hand = [
-    "The Longest Evening",
-    "Not Yet",
-  ] },
+  { hp = 25, hand = ["The Longest Evening", "Not Yet"] },
 ]
 counter = { name = "A Sixth Request", after = 45, radius = 3, damage = 34 }
 
