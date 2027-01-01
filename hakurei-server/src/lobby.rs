@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use hakurei_content::story::{current_step, story_fight};
-use hakurei_content::{ItemKind, PlaceKind, SPAR_HOST, ZoneRole, catalog, find_item};
+use hakurei_content::{ItemKind, PlaceKind, RANKED_LEVEL, SPAR_HOST, ZoneRole, catalog, find_item};
 use hakurei_core::progression::{
     apply_spell_points, easing_steps, milestone_budget_bonus, resolve_declared_kit,
     spell_point_allowance,
@@ -16,7 +16,8 @@ use hakurei_core::progression::{
 use hakurei_core::world::character::{ClassId, is_player_faction, spellcards_for_class};
 use hakurei_core::world::types::KitSpec;
 use hakurei_core::world::{MARISA, REIMU, World, chebyshev};
-use tonic::{Request, Response, Status};
+use hakurei_gameserver::RoomError;
+use tonic::{Code, Request, Response, Status};
 
 use crate::accounts::{AccountStore, Player};
 use crate::auth;
@@ -26,6 +27,7 @@ use crate::cluster::{self, Cluster};
 use crate::features::Features;
 use crate::groups::GroupStore;
 use crate::locations::{LocationStore, SIGHT, Spot, Standing};
+use crate::ranks::RankStore;
 use crate::sheet::{CharacterSheet, SheetStore};
 use crate::social::{Post, SocialServiceImpl};
 use crate::story::StoryStore;
@@ -45,6 +47,9 @@ const ROSTER: &[(ClassId, &str)] = &[(REIMU, "Reimu"), (MARISA, "Marisa")];
 /// Most points a build can put into one card.
 const SPELL_POINT_CAP: u32 = 5;
 
+/// How often to look again for a ranked duel after somebody else was faster.
+const RANKED_TRIES: usize = 4;
+
 #[derive(Clone)]
 pub struct LobbyServiceImpl {
     pub battles: Battles,
@@ -63,6 +68,7 @@ pub struct LobbyServiceImpl {
     pub features: Features,
     /// Who may reach whom.
     pub social: SocialServiceImpl,
+    pub ranks: RankStore,
 }
 
 impl LobbyServiceImpl {
@@ -142,6 +148,103 @@ impl LobbyServiceImpl {
             self.social.tell(vec![guest.number], asked).await;
         }
         Ok((SPAR_HOST, id))
+    }
+
+    /// Join whoever waits for a ranked duel, or wait in a new battle.
+    async fn play_ranked(
+        &self,
+        request: Request<SelectCharacterRequest>,
+    ) -> Result<Response<SelectCharacterResponse>, Status> {
+        let subject = auth::require_subject(&request)?;
+        self.features
+            .require(Feature::RankedDuels, &subject)
+            .await?;
+        if !self.locations.knows_battles() {
+            let why = "this server has no duels between players";
+            return Err(Status::failed_precondition(why));
+        }
+        if request.get_ref().spar_with.is_some() {
+            return Err(Status::invalid_argument("a ranked duel is with anybody"));
+        }
+        if !request.get_ref().item.is_empty() {
+            return Err(BattleError::ItemRefused.into());
+        }
+        let player = self.accounts.get_or_create(&subject).await;
+        let player = player.map_err(storage_failed)?;
+        let standing = self.locations.load(&subject).await;
+        let standing = standing.map_err(storage_failed)?;
+        if standing.battle.is_some() {
+            return Err(Status::failed_precondition("finish your battle first"));
+        }
+        let (metadata, extensions, message) = request.into_parts();
+        // Everybody has the same level, and no points.
+        let even = CharacterSheet {
+            level: RANKED_LEVEL,
+            ..Default::default()
+        };
+        let kit = resolve_deck(&even, message.class, &message.declared_cards)?;
+        let waits = async || {
+            let waits = self.ranks.waiting(player.number).await;
+            waits.map_err(storage_failed)
+        };
+        if let Some(id) = message.battle_id {
+            // Nobody picks their opponent.
+            if waits().await? != Some(id) {
+                return Err(BattleError::NotAsked.into());
+            }
+            let claim = Claim {
+                subject,
+                player,
+                class: message.class,
+                kit,
+                item: None,
+                ranked: true,
+            };
+            let entity = self.battles.ask(id, claim).await?;
+            return Ok(Response::new(SelectCharacterResponse {
+                entity,
+                battle_id: id,
+            }));
+        }
+        let mut refused = None;
+        for _ in 0..RANKED_TRIES {
+            if let Some(id) = waits().await? {
+                let message = SelectCharacterRequest {
+                    battle_id: Some(id),
+                    ..message.clone()
+                };
+                let (metadata, extensions) = (metadata.clone(), extensions.clone());
+                let join = Request::from_parts(metadata, extensions, message);
+                match self.select_character(join).await {
+                    Err(e)
+                        if matches!(
+                            e.code(),
+                            Code::FailedPrecondition | Code::PermissionDenied
+                        ) =>
+                    {
+                        refused = Some(e);
+                    }
+                    joined => return joined,
+                }
+                continue;
+            }
+            let host = (subject.as_str(), &player);
+            let battle = Battle::ranked(host, message.class, kit.clone());
+            let started = Effect::Started(standing.spot, None);
+            match self.battles.create(battle, Some(started)).await {
+                Ok(battle_id) => {
+                    return Ok(Response::new(SelectCharacterResponse {
+                        entity: SPAR_HOST,
+                        battle_id,
+                    }));
+                }
+                Err(RoomError::Refused(BattleError::SomebodyWaits)) => {
+                    refused = Some(BattleError::SomebodyWaits.into());
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Err(refused.unwrap_or_else(|| BattleError::SomebodyWaits.into()))
     }
 
     /// Let players look at their group, where they see the battle that waits
@@ -226,6 +329,9 @@ impl LobbyService for LobbyServiceImpl {
                     .await,
             );
         }
+        if request.get_ref().ranked {
+            return self.play_ranked(request).await;
+        }
         let req = request.into_inner();
         let feature = match (req.battle_id, req.spar_with) {
             (Some(id), _) => match self.battles.view(id).await?.state.borrow().sparring {
@@ -275,6 +381,7 @@ impl LobbyService for LobbyServiceImpl {
                     class: req.class,
                     kit,
                     item,
+                    ranked: false,
                 };
                 (self.battles.ask(id, claim).await?, id)
             }

@@ -21,6 +21,7 @@ pub mod incident;
 pub mod items;
 pub mod land;
 mod pack;
+pub mod rank;
 pub mod residents;
 pub mod scenarios;
 pub mod sparring;
@@ -47,6 +48,9 @@ pub use items::{
 };
 pub use land::{Land, land};
 pub use pack::{Character, Duel, Foe};
+pub use rank::{
+    FIRST_RATING, RANKED_LEVEL, RANKED_PAIR_A_DAY, RANKS, Rank, rank_of, rating_change,
+};
 pub use residents::{KOMACHI, MOMIJI, NITORI, PARSEE, YUUGI};
 pub use scenarios::{all_scenarios, find_scenario, scenario_story};
 pub use sparring::{SPAR_GUEST, SPAR_HOST, SPARRING, sparring_ground};

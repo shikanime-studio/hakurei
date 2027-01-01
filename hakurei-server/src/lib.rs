@@ -38,6 +38,8 @@ pub mod news;
 pub mod news_service;
 pub mod obs;
 pub mod overworld;
+pub mod rank_service;
+pub mod ranks;
 pub mod safety;
 pub mod sheet;
 pub mod social;
