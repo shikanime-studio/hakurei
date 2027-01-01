@@ -74,7 +74,7 @@ jobs:
       OPERATOR_PRIVATE_KEY: ${{ secrets.OPERATOR_PRIVATE_KEY }}
     uses: $/.github/workflows/nix.yaml
     with:
-      cachix-name: shikanime-studio
+      cachix-name: shikanime-labs
   # The download server with the programs and the content in it.
   downloads:
     name: Downloads
@@ -127,6 +127,9 @@ jobs:
     permissions:
       contents: write
     runs-on: ubuntu-slim
+    environment:
+      name: trusted
+      deployment: false
     steps:
       - id: createGithubAppToken
         continue-on-error: true

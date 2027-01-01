@@ -17,7 +17,7 @@ jobs:
       OPERATOR_PRIVATE_KEY: ${{ secrets.OPERATOR_PRIVATE_KEY }}
     uses: $/.github/workflows/nix.yaml
     with:
-      cachix-name: shikanime-studio
+      cachix-name: shikanime-labs
   # Pull requests only render the manifests: `skaffold build` needs a push,
   # because it looks the tag up in a Docker daemon that wharf never feeds.
   skaffold:

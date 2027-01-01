@@ -23,6 +23,9 @@ jobs:
   build-render:
     name: Build & Render
     runs-on: ubuntu-latest
+    environment:
+      name: ${{ (github.event_name == 'merge_group' || github.event_name == 'push' || github.ref == 'refs/heads/main') && 'trusted' || 'untrusted' }}
+      deployment: false
     permissions:
       contents: read
       packages: write
@@ -46,7 +49,7 @@ jobs:
       - uses: shikanime-labs/actions/nix/setup@828331746add6a711dcf500185900c0b5547f273 # v10.0.0
         with:
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          cachix-name: shikanime-studio
+          cachix-name: shikanime-labs
           extra-platforms: ${{ inputs.push && 'arm64' || '' }}
           github-token: ${{ steps.createGithubAppToken.outputs.token || secrets.GITHUB_TOKEN }}
           purge-level: cleave
