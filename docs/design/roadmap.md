@@ -1,5 +1,10 @@
 # Roadmap & Milestones
 
+> **Note:** This is the plan of the first version, from issues #1 to #5. It is kept
+> as it was, and parts of it are no longer so: the game is not made with Bevy any
+> more, for example. What comes next is in
+> [Order of work](gdd.md#order-of-work).
+>
 > Maps spec issues #1–#5 to phases with verification gates (greyboxing →
 > shippable) and a KPI target per phase. KPI definitions live in `kpi.md`.
 
@@ -103,7 +108,7 @@
 ## Greyboxing gates
 
 - No transport/persistence merged before the sim seam (#2) is proven
-  (`docs/agents/domain.md` greyboxing note, ADR-002 invariant).
+  (ADR-002 invariant).
 - `cargo test -p hakurei-core` + coverage gate green before Phase 4 (`kpi.md`
   7).
 

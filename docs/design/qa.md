@@ -1,7 +1,12 @@
 # QA & Test Plan
 
+> **Note:** This is the plan of the first version, from issues #1 to #5. It is kept
+> as it was, and parts of it are no longer so: the game is not made with Bevy any
+> more, for example. What comes next is in
+> [Order of work](gdd.md#order-of-work).
+>
 > Test strategy that proves the spec's invariant (ADR-002 / issue #1) and every
-> per-issue acceptance. In-process only — no server needed (netcode.md: the
+> per-issue acceptance. In-process only — no server needed (`docs/api.md`: the
 > command seam is testable without the server). Tests live in
 > `hakurei-core/tests/`, mirroring the existing `actor_seam.rs` style.
 

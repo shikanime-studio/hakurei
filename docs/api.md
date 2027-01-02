@@ -1,14 +1,14 @@
-# Netcode
+# Hakurei API
 
-The wire contract between the server and every client, as built. The schema is
+Every call between the server and its clients, as built. The schema is
 `hakurei-proto/proto/world/world.proto`, the only copy; the server and every
-client use the types that `hakurei-proto` generates from it. The design reasons
-are in ADR-0007.
+client use the types that `hakurei-proto` generates from it. The reasons are in
+[ADR-0007](adr/0007-battle-service-rpcs.md).
 
 ## Transport
 
 - gRPC over HTTP/2 with Tonic, plaintext or TLS
-  ([transport-tls.md](../transport-tls.md)).
+  ([Encrypt connections](transport-tls.md)).
 - All services share one address and one interceptor.
 - Messages are limited to 4 MiB in each direction.
 - Clients receive full `World` snapshots. No event type is on the wire.
@@ -126,7 +126,7 @@ Clients see that in the next answer to `LookAround`.
 | `RemoveFriend`     | End a friendship, turn somebody down, or stop asking them                    |
 | `BlockPlayer` | Stop hearing from a player, who is not told |
 | `UnblockPlayer` | Hear from them again |
-| `ReportPlayer` | Tell whoever runs the game about a player ([moderation.md](../moderation.md)) |
+| `ReportPlayer` | Tell whoever runs the game about a player ([Moderation](moderation.md)) |
 | `GetGuild` | Return the caller's guild, and who invites them to one |
 | `FoundGuild` | Start a guild; `ALREADY_EXISTS` if another one has the name |
 | `InviteToGuild` | Ask any player by name to join the guild |
@@ -219,7 +219,7 @@ Without a database, bags are empty and trades are `UNIMPLEMENTED`.
 | `FinishTalk` | Finish the current step, if it is a talk at this spot |
 
 Story duels have no RPC. `SelectCharacter` starts them, and winning the battle
-finishes their step ([story.md](../design/story.md)).
+finishes their step ([Story](design/story.md)).
 
 ## `ContestService`
 
@@ -291,7 +291,7 @@ one that two players fight counts once. No event tells of a new issue.
 | `GetFeatures` | Return the features that the caller cannot use |
 
 Whoever runs the game can switch a feature off at any time, for everybody or for
-some players ([feature-flags.md](../feature-flags.md)). Requests that need it are
+some players ([Feature flags](feature-flags.md)). Requests that need it are
 then `FAILED_PRECONDITION` with `switched off for now: <feature>`, even if the
 client never asks this service. The desktop client asks every 10 seconds, and
 hides what is off. No event tells of a change. Against a server without this
@@ -307,17 +307,7 @@ service, treat every feature as on.
 - In dev mode every caller is `dev`. Test clients that need several players send
   an `x-hakurei-subject` header instead.
 
-## Changing the contract
-
-1. Edit `hakurei-proto/proto/world/world.proto`.
-2. Add fields; do not renumber or reuse them.
-3. Keep rules in `step`. A handler authenticates, checks ownership, and maps
-   types.
-4. Give a new feature a flag: see "Add a feature" in
-   [feature-flags.md](../feature-flags.md).
-5. Update this page.
-
-## Smoke test
+## Try it
 
 Against a running server in dev mode:
 
@@ -327,3 +317,9 @@ cargo run -p hakurei-server --example smoke -- --addr http://127.0.0.1:50051
 
 It starts a private battle, reads the state, asks to move entity 0 and reads the
 state again.
+
+## Learn more
+
+- [Architecture](design/architecture.md): what happens behind a call
+- To change a call, follow the skill
+  [change-the-wire](../.agents/skills/change-the-wire/SKILL.md)

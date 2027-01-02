@@ -1,9 +1,8 @@
-# Observability (OTel, logging, metrics)
+# Observability
 
-Telemetry is a first-class part of the dev cycle: every request seam emits
-structured logs and, when an OTLP endpoint is configured, traces + metrics flow
-to it automatically. Zero-config dev runs stay console-only — nothing needs to
-be running to develop.
+What the server tells about itself: traces, metrics and logs, through
+OpenTelemetry. Without any setting it only logs to the terminal, and nothing else
+has to run.
 
 ## Signals
 
@@ -44,7 +43,7 @@ the logs these events are off, because every client asks for all flags every 10
 seconds. `RUST_LOG=info,feature_flag=debug` turns them on. They leave out
 `feature_flag.context.id`, because the targeting key identifies a player.
 
-## Enabling OTLP export
+## Send it somewhere
 
 Nothing is exported until a standard variable names an endpoint:
 
@@ -69,7 +68,7 @@ Clients poll, so there are many traces. For many players, use
 `OTEL_TRACES_SAMPLER=parentbased_traceidratio` with `OTEL_TRACES_SAMPLER_ARG=0.05`.
 Metrics count every call either way.
 
-## Logging filters
+## Choose what is logged
 
 `RUST_LOG` filters the console, the exported logs and the spans (default:
 `hakurei_server=debug,hakurei_gameserver=debug,info`). The fields of an event
@@ -77,10 +76,15 @@ become attributes in the collector.
 
 The client (`hakurei-app`) does not export anything yet.
 
-## Local quick check
+## Try it
 
 ```sh
 docker run -d --name otel -p 4318:4318 otel/opentelemetry-collector-contrib
 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 cargo run -p hakurei-server
 # then play a battle; metrics/traces land in the collector's logs
 ```
+
+## What's next
+
+- [Settings](settings.md)
+- [Feature flags](feature-flags.md)

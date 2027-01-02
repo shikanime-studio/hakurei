@@ -1,5 +1,10 @@
 # Success Metrics (KPI) Catalog
 
+> **Note:** This is the plan of the first version, from issues #1 to #5. It is kept
+> as it was, and parts of it are no longer so: the game is not made with Bevy any
+> more, for example. What comes next is in
+> [Order of work](gdd.md#order-of-work).
+>
 > Every KPI named in `roadmap.md`, defined for measurement. Phases 1–4 are
 > test-derived (measurable now). Phase 5 scale KPIs are defined but unmeasured
 > until post-greybox.
@@ -49,7 +54,7 @@
   before any transport work.
 - **Target:** 0 failures.
 - **Measure:** CI (`.github/workflows/`).
-- **Source:** `docs/agents` workflows + `docs/adr/002`.
+- **Source:** `docs/adr/002`.
 
 ## 7. Coverage
 
@@ -63,7 +68,7 @@
 - **Definition:** no transport/persistence merged before the sim seam is proven.
 - **Target:** true until Phase 4.
 - **Measure:** PR review against the ADR-002 invariant.
-- **Source:** `docs/agents/domain.md`.
+- **Source:** ADR-002.
 
 ## 9. Scale KPIs (defined, not yet measured — Phase 5)
 

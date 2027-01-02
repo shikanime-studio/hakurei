@@ -2,7 +2,7 @@
 //! (issues #2, #3).
 //!
 //! All tests are in-process; no server or actor required (ADR-002 invariant,
-//! netcode.md: the command seam is testable without the server).
+//! docs/api.md: the command seam is testable without the server).
 
 use hakurei_core::world::{
     CIRNO, Command, Coord, Event, FACTION_HAKUREI, FACTION_MOUNTAIN, REIMU, World, step,

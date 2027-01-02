@@ -1,7 +1,7 @@
 # Story
 
 The story is one ordered list of steps. Each chapter is in the `story.toml` of a
-content pack ([content-packs.md](../content-packs.md)): `packs/mansion`,
+content pack ([Content packs](../content-packs.md)): `packs/mansion`,
 `packs/netherworld` and `packs/eientei`. This page says what it is about and
 which rules it follows, and leaves the text to those files.
 
@@ -77,7 +77,7 @@ are, and their story would rest until the id is back. Add new steps at the end.
 
 ## Duels made for the story
 
-| Scenario            | Opponents                    | Wins in the balance gate |
+| Scenario            | Opponents                    | Wins when it was made    |
 | ------------------- | ---------------------------- | ------------------------ |
 | `sdm_front_garden`  | Meiling and a fairy          | 56 of 72                 |
 | `netherworld_steps` | Youmu                        | 64 of 72                 |
@@ -90,5 +90,6 @@ Kaguya also follows a script: from her eighth turn on, every second turn, she
 declares a card that marks more cells each time. Only slow duels see it, and the
 gate above plays without it.
 
-These are the four play styles at three levels, with six seeds each, of
-`hakurei-core/tests/leveled_balance.rs`.
+They were measured when each duel was made, with the four play styles of
+`hakurei-core/tests/leveled_balance.rs` at three levels, with six seeds each. That
+test itself plays other duels.

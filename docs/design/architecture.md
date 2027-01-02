@@ -1,8 +1,8 @@
-# Technical Architecture
+# Architecture
 
-> As-built description of the code, written from the source rather than from the
-> plan. Where the code and an ADR differ, section 10 says so. Known gaps are in
-> section 11, so the rest of this document can be read as "what runs today".
+How the parts of Hakurei work together, as they are in the code today. Where the code
+and a decision differ, [Decisions](../adr/README.md) says so. What does not work as
+intended yet is in [Known gaps](#11-known-gaps).
 
 ## 1. Overview
 
@@ -200,7 +200,7 @@ tells the SDK what can be asked of a battle and what follows from it:
 - **Memory.** A battle without requests or subscribers for 30 minutes leaves
   memory. Rows that nobody touched for 7 days are deleted.
 
-The wire contract is in [netcode.md](../agents/netcode.md).
+The wire contract is in [API](../api.md).
 
 ### Subscriptions
 
@@ -364,52 +364,7 @@ row that cannot be read is an error for that battle only.
 
 ## 9. Configuration, build and deployment
 
-### Server
-
-| Variable or flag              | Default         | Effect                                        |
-| ----------------------------- | --------------- | --------------------------------------------- |
-| `--addr`                      | `0.0.0.0:50051` | Bind address                                  |
-| `--tls-cert`, `--tls-key`     | unset           | Serve TLS; both are required together         |
-| `--allow-insecure`            | off             | Allow a public bind in dev mode               |
-| `HAKUREI_SCENARIO`            | unset           | Battle to practise away from every encounter  |
-| `HAKUREI_AI_PACE_MS`          | `600`           | Pause before each AI turn                     |
-| `HAKUREI_MAX_CONCURRENT`      | `1024`          | See [transport-tls.md](../transport-tls.md)   |
-| `HAKUREI_RATE_PER_SEC`        | `100000`        | Request rate limit for the whole process      |
-| `DATABASE_URL`                | unset           | Postgres; unset means in memory               |
-| `HAKUREI_NODE_URL`            | unset           | Where other servers reach this one; see below |
-| `GAMESERVER_NODE_URL`         | unset           | The same, set by the operator; it wins        |
-| `GAMESERVER_STATUS_ADDR`      | unset           | Tell the operator about this server there     |
-| `HAKUREI_DB_CONNECTIONS`      | `16`            | Most connections to Postgres, plus two        |
-| `SSO_ISSUER_URL`              | unset           | OIDC issuer                                   |
-| `SSO_CLIENT_ID`               | unset           | Expected token audience                       |
-| `SSO_FAIL_CLOSED`             | unset           | `1` refuses to start if the JWKS cannot load  |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | unset           | Export traces, metrics and logs. See [observability.md](observability.md) |
-| `FLAGD_OFFLINE_FLAG_SOURCE_PATH`, `FLAGD_RESOLVER` | unset | Feature flags; unset means all on. See [feature-flags.md](../feature-flags.md) |
-
-To run more than one server, give all of them the same `DATABASE_URL` and each
-one its own `HAKUREI_NODE_URL`, such as `http://10.0.0.7:50051`. A server with a
-database but without a node URL believes that it is alone. The connections of
-all servers together must stay below the limit of Postgres, which is 100 by
-default. On Kubernetes, the
-[operator](../../hakurei-gameserver-operator/README.md) sets this up (ADR-0019).
-
-For any server that others can reach, set `SSO_ISSUER_URL`, `SSO_CLIENT_ID` and
-`SSO_FAIL_CLOSED=1` together.
-
-Players sign in with their Shikanime Studio account: the issuer is
-`https://accounts.shikanime.studio/api/auth` and the client is `hakurei`. The
-server accepts ID tokens signed with EdDSA (Ed25519), as those are, or with
-RS256. It takes the algorithm from the key of the issuer, never from the token.
-
-### Client and agent
-
-| Variable                                        | Used by | Default                                      |
-| ----------------------------------------------- | ------- | -------------------------------------------- |
-| `HAKUREI_SERVER`                                | app     | saved address, then `http://127.0.0.1:50051` |
-| `SSO_REDIRECT_PORT`                             | app     | `48211`                                      |
-| `SSO_SCOPES`                                    | app     | `openid profile email`                       |
-| `HAKUREI_AGENT_API_KEY`                         | agent   | unset; required by the `llm` policy          |
-| `HAKUREI_AGENT_BASE_URL`, `HAKUREI_AGENT_MODEL` | agent   | see `brain.rs`                               |
+All variables and flags are in [Settings](../settings.md).
 
 ### Build and deploy
 
@@ -430,30 +385,11 @@ CI runs `nix flake check` (pre-commit hooks and formatting), builds the Nix
 packages, builds the app on Windows, macOS and Linux, and runs `cargo test`
 against Postgres for every other crate (`.github/workflows/test.yaml`). The
 desktop client's own tests run only locally (see
-[getting-started.md](../getting-started.md)).
+[Develop Hakurei](../develop.md#test-it)).
 
-## 10. ADRs compared with the code
+## 10. Decisions
 
-| ADR                                                            | State today                                                                           |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| [001](../adr/001-single-universe.md) single universe           | Holds. Postgres owns players and zones (ADR-0011).                                    |
-| [002](../adr/002-dofus-baseline.md) Dofus baseline             | Holds.                                                                                |
-| [003](../adr/003-kameo-actors.md) Kameo actors                 | Holds.                                                                                |
-| [004](../adr/004-postgres-sqlx.md) Postgres                    | Holds. Every battle is saved after each command.                                      |
-| [005](../adr/005-transport-crates.md) transport                | Tonic holds. The Bevy half is superseded by 0008.                                     |
-| [0006](../adr/0006-auth-interceptor.md) interceptor            | Holds. The service it calls `WorldService` is now `BattleService`.                    |
-| [0007](../adr/0007-battle-service-rpcs.md) state RPCs          | Holds.                                                                                |
-| [0008](../adr/0008-gpui-client.md) gpui                        | Holds, except that the board uses gpui 2D elements instead of a custom wgpu renderer. |
-| [0009](../adr/0009-workspace-layering.md) layering             | Holds.                                                                                |
-| [0010](../adr/0010-per-battle-actors.md) battle actors         | Holds.                                                                                |
-| [0011](../adr/0011-battle-ownership.md) ownership              | Holds.                                                                                |
-| [0012](../adr/0012-declared-spellcards.md) declared spellcards | Implemented.                                                                          |
-| [0014](../adr/0014-events-between-players.md) player events    | Holds for chat.                                                                       |
-| [0015](../adr/0015-game-server-sdk.md) game server SDK         | Holds. Names, groups and the shared world are not in the SDK.                         |
-| [0016](../adr/0016-feature-flags.md) feature flags | Holds. |
-| [0017](../adr/0017-fault-tolerance.md) fault tolerance         | Implemented.                                                                          |
-| [0018](../adr/0018-downloads.md) downloads                      | Implemented, not on the cluster yet.                                                  |
-| [0019](../adr/0019-game-server-operator.md) operator            | Implemented, not deployed yet.                                                        |
+[Decisions](../adr/README.md) lists each one, and whether the code still follows it.
 
 ## 11. Known gaps
 

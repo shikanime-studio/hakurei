@@ -1,8 +1,9 @@
-# Data Model
+# Data model
 
-> As-built types. The source is `hakurei-core/src/world/types.rs` and
-> `character.rs` for the simulation, `hakurei-proto/proto/world/world.proto` for
-> the wire, and `hakurei-server/migrations/` for storage.
+The types of a duel, the tables, and what of it is on the wire. The source
+is `hakurei-core/src/world/types.rs` and `character.rs` for the simulation,
+`hakurei-proto/proto/world/world.proto` for the wire, and `hakurei-server/migrations/`
+for storage.
 
 ## 1. Three shapes of the same battle
 
@@ -103,7 +104,7 @@ Factions 0 and 1 fight as one alliance and are the only ones players command.
 The server plays every other faction.
 
 Range and movement use Chebyshev distance on an integer grid. The isometric view
-is a client concern (see [isometric-view.md](isometric-view.md)).
+is a client concern (see [Isometric view](isometric-view.md)).
 
 ## 4. Progression
 
@@ -348,13 +349,13 @@ erDiagram
 - `node` lists the live servers. `location` has no row for a player who never
   left the shrine.
 - `story.finished` is the id of the last story step the player finished
-  ([story.md](story.md)).
+  ([Story](story.md)).
 - `party` is a group of players, which SQL has another use for. It has at least
   two members. A `party_invite` counts for a minute after `sent`.
 - `friendship` has one row for two players, whoever asked. Turning somebody down
   deletes it.
 - A `block` works one way: `player` hears nothing from `blocked`. A `report` waits
-  for whoever runs the game ([moderation.md](../moderation.md)).
+  for whoever runs the game ([Moderation](../moderation.md)).
 - A `guild` has at least one member and exactly one leader. Whoever changes its
   members locks its row first.
 - A `character_sheet` row needs its `account` row first. `SelectCharacter`
