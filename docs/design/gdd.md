@@ -326,8 +326,10 @@ new chapter.
   resolve the incident
   [in pairs](https://en.wikipedia.org/wiki/Imperishable_Night). Two players each
   take one unit, and a player alone controls both.
-- **Nobody gets stuck (Proposed).** Turns last 60 seconds. After two missed
-  turns the server plays the absent partner, who can return at any time.
+- **Nobody gets stuck.** Turns last 60 seconds. Whoever lets one pass has 10 seconds
+  for the next, and then the server plays it, as long as their partner still plays.
+  Any action of their own in those 10 seconds brings them back, with a whole turn.
+  The server does not play for an opponent. This is in the game.
 - **Sparring.** Any two players outside a hub can agree to a duel. Both see each
   other's cards, and nothing is won or lost. Whoever is asked has the first turn,
   and the other 7 more health for it. This is in the game.

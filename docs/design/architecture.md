@@ -314,6 +314,8 @@ A battle at an encounter can wait up to a minute for the creator's group
 sight of the creator. From then on both are tied to it: they return to it after
 a restart and share its result. While two players play, a turn ends by itself
 after a minute, or after ten seconds for somebody who let their last turn pass.
+The server then plays that turn for them, as `ai.rs` does for an enemy, if another
+player on their side still plays.
 Who gives up goes back to the shrine, and the other commands both characters.
 The deadline is part of the saved state, so a server that takes the battle over
 keeps it. Without a database nobody is tied to a battle, so none waits.
