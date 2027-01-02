@@ -20,7 +20,8 @@ use crate::ranks::RANKED_WAIT;
 /// want to spar with.
 const WAIT_LIMIT: Duration = Duration::from_secs(60);
 /// How long a turn may take while another player waits for it, and how long once
-/// its player has let one pass without doing anything.
+/// its player has let one pass without doing anything. After that, the server
+/// may play the turn for them (`stands_in`).
 const TURN_LIMIT: Duration = Duration::from_secs(60);
 const ABSENT_LIMIT: Duration = Duration::from_secs(10);
 
@@ -42,7 +43,7 @@ pub struct Seat {
     /// recorded.
     #[serde(default)]
     pub player: Option<Player>,
-    /// Whether the last turn passed without a command.
+    /// Whether the last turn passed without a command of its player.
     #[serde(default)]
     pub absent: bool,
     /// The item that helps this character.
@@ -409,6 +410,18 @@ impl BattleState {
         true
     }
 
+    /// Whether the server plays the turn whose time is over, instead of letting it
+    /// pass: for somebody who is gone while their partner still plays. It doesn't do
+    /// that for an opponent, or win a duel that everybody has left.
+    pub fn stands_in(&self) -> bool {
+        let Some(gone) = self.seats.get(&self.world.active_entity) else {
+            return false;
+        };
+        let mut seats = self.seats.values();
+        let played = seats.any(|seat| seat.subject != gone.subject && !seat.absent);
+        gone.absent && played && self.sparring.is_none()
+    }
+
     pub fn commands(&self, subject: &str, entity: EntityId) -> bool {
         self.seats
             .get(&entity)
@@ -534,12 +547,15 @@ impl Battle {
     ) -> Option<BTreeMap<String, BattleOutcome>> {
         let state = &mut self.state;
         let active = state.world.active_entity;
+        let mut returns = false;
         if let Some(seat) = state.seats.get_mut(&active) {
+            returns = seat.absent && !absent;
             seat.absent = absent;
         }
         let ends = world.is_over() && !state.world.is_over();
         state.world = world;
-        if turn_ends || state.world.active_entity != active || state.world.is_over() {
+        // Whoever comes back has the whole time of a turn again.
+        if turn_ends || returns || state.world.active_entity != active || state.world.is_over() {
             state.time_turn();
         }
         ends.then(|| state.results())
@@ -664,6 +680,33 @@ mod tests {
         battle.state.world.active_entity = 2;
         battle.state.time_turn();
         assert_eq!(left(&battle), None, "the server needs no limit");
+    }
+
+    #[test]
+    fn the_server_stands_in_for_a_partner_who_is_gone() {
+        let left = |b: &Battle| b.state.time_left().map(|d| d.as_secs_f64().round() as u64);
+        let mut battle = together();
+        let passed = |b: &Battle| step(b.state.world.clone(), Command::EndTurn).0;
+        assert!(!battle.state.stands_in(), "they may only be thinking");
+        let world = passed(&battle);
+        battle.advance(world, true, true);
+        battle.state.world.active_entity = 0;
+        battle.state.time_turn();
+        assert!(battle.state.stands_in());
+        assert_eq!(left(&battle), Some(10));
+        // Any command brings them back, with a whole turn.
+        let world = battle.state.world.clone();
+        battle.advance(world, false, false);
+        assert!(!battle.state.stands_in());
+        assert_eq!(left(&battle), Some(60));
+
+        battle.state.seats.get_mut(&0).unwrap().absent = true;
+        assert!(battle.state.stands_in());
+        battle.state.seats.get_mut(&1).unwrap().absent = true;
+        assert!(!battle.state.stands_in(), "everybody is gone");
+        battle.state.seats.get_mut(&1).unwrap().absent = false;
+        battle.state.sparring = Some("b".into());
+        assert!(!battle.state.stands_in(), "nobody plays for an opponent");
     }
 
     #[test]

@@ -266,7 +266,11 @@ impl Game for BattleRules {
             battle.stop_waiting();
             return None;
         }
-        let (world, _) = step(battle.state.world.clone(), world::Command::EndTurn);
+        let world = battle.state.world.clone();
+        let world = match battle.state.stands_in() {
+            true => ai::play_turn(world),
+            false => step(world, world::Command::EndTurn).0,
+        };
         battle.advance(world, true, true).map(Effect::Ended)
     }
 }
@@ -443,13 +447,14 @@ mod tests {
     use hakurei_core::world::{MARISA, REIMU};
     use hakurei_gameserver::cluster::Cluster;
 
-    #[tokio::test]
-    async fn a_turn_nobody_plays_passes() {
+    /// A duel of two players, in which the first turn is over in 20 ms.
+    async fn hurried(away: bool) -> (Battles, u64) {
         let world = hakurei_content::find_scenario("skirmish").build().unwrap();
         let (mut battle, _) =
             Battle::new("skirmish", world, "a", REIMU, kit_for_tier(REIMU, 1)).unwrap();
         battle.state.encounter = true;
         battle.claim("b", MARISA, kit_for_tier(MARISA, 1)).unwrap();
+        battle.state.seats.get_mut(&0).unwrap().absent = away;
         battle.state.deadline = battle.state.deadline.map(|at| at - 59_980);
         let rules = BattleRules {
             ai_pace: Duration::ZERO,
@@ -461,6 +466,25 @@ mod tests {
         };
         let battles = Battles::new(rules, None, Cluster::alone());
         let id = battles.create(battle, None).await.unwrap();
+        (battles, id)
+    }
+
+    #[tokio::test]
+    async fn the_server_plays_the_turn_of_a_partner_who_is_gone() {
+        for (away, plays) in [(false, false), (true, true)] {
+            let (battles, id) = hurried(away).await;
+            let mut view = battles.view(id).await.unwrap().state;
+            let first = view.borrow().world.entities[&0].pos;
+            let next = view.wait_for(|state| state.world.active_entity == 1);
+            let state = next.await.unwrap().clone();
+            assert!(state.seats[&0].absent, "still away");
+            assert_eq!(state.world.entities[&0].pos != first, plays);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_turn_nobody_plays_passes() {
+        let (battles, id) = hurried(false).await;
 
         let mut view = battles.view(id).await.unwrap().state;
         let next = view.wait_for(|state| state.world.active_entity == 1);
