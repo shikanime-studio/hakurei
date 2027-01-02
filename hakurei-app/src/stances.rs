@@ -149,6 +149,7 @@ mod tests {
             progression: None,
             waiting: false,
             sparring: false,
+            ranked: false,
             called_off: false,
             ends_at: None,
             server_version: String::new(),

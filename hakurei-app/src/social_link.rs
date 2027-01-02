@@ -9,6 +9,7 @@ use hakurei_client::world::errand_service_client::ErrandServiceClient;
 use hakurei_client::world::incident_service_client::IncidentServiceClient;
 use hakurei_client::world::lobby_service_client::LobbyServiceClient;
 use hakurei_client::world::news_service_client::NewsServiceClient;
+use hakurei_client::world::rank_service_client::RankServiceClient;
 use hakurei_client::world::social_service_client::SocialServiceClient;
 use hakurei_client::world::trade_service_client::TradeServiceClient;
 use hakurei_client::world::{
@@ -17,12 +18,13 @@ use hakurei_client::world::{
     CancelTradeRequest, Contests, CraftRequest, DeclineSparRequest, DoErrandRequest, DonateRequest,
     Errands, FeastRequest, FoundGuildRequest, Friends, GetBagRequest, GetContestsRequest,
     GetErrandsRequest, GetFriendsRequest, GetGroupRequest, GetGuildRequest, GetIncidentRequest,
-    GetMarketRequest, GetNewspaperRequest, GetProfileRequest, GetTradeRequest, Group, GuildRank,
-    GuildView, IncidentView, InviteRequest, InviteToGuildRequest, LeaveGroupRequest,
-    LeaveGuildRequest, ListenRequest, MarketView, Newspaper, OfferTradeRequest, Player,
-    RemoveFriendRequest, RemoveFromGuildRequest, RenameRequest, ReportPlayerRequest, SayRequest,
-    SellLotRequest, SetGuildRankRequest, SocialEvent, Stack, SupportRequest, TakeLotBackRequest,
-    TradeView, UnblockPlayerRequest, say_request, social_event::Event,
+    GetMarketRequest, GetNewspaperRequest, GetProfileRequest, GetRankingRequest, GetTradeRequest,
+    Group, GuildRank, GuildView, IncidentView, InviteRequest, InviteToGuildRequest,
+    LeaveGroupRequest, LeaveGuildRequest, ListenRequest, MarketView, Newspaper, OfferTradeRequest,
+    Player, Ranking, RemoveFriendRequest, RemoveFromGuildRequest, RenameRequest,
+    ReportPlayerRequest, SayRequest, SellLotRequest, SetGuildRankRequest, SocialEvent, Stack,
+    SupportRequest, TakeLotBackRequest, TradeView, UnblockPlayerRequest, say_request,
+    social_event::Event,
 };
 use tokio::sync::mpsc;
 use tokio::time::MissedTickBehavior;
@@ -77,6 +79,7 @@ pub enum SocialCommand {
     /// Offerings for the shrine.
     Donate(u32),
     ReadContests,
+    ReadRanking,
     ReadIncident,
     /// Join the feast after the incident.
     Feast,
@@ -123,6 +126,8 @@ pub enum SocialUpdate {
     Newspaper(Newspaper),
     /// The sides and their faith, whenever it may have changed.
     Contests(Contests),
+    /// Who is how good at ranked duels, whenever it may have changed.
+    Ranking(Ranking),
     /// What happens to all of Gensokyo, whenever it may have changed.
     Incident(IncidentView),
     /// The errands of today, whenever they may have changed.
@@ -187,6 +192,10 @@ pub fn spawn(
             let witness = || {
                 let interceptor = auth_interceptor(token.clone());
                 IncidentServiceClient::with_interceptor(channel.borrow().clone(), interceptor)
+            };
+            let judge = || {
+                let interceptor = auth_interceptor(token.clone());
+                RankServiceClient::with_interceptor(channel.borrow().clone(), interceptor)
             };
             let neighbour = || {
                 let interceptor = auth_interceptor(token.clone());
@@ -274,6 +283,11 @@ pub fn spawn(
                                         if let Ok(view) = witness().get_incident(request).await {
                                             let view = view.into_inner();
                                             let _ = updates.send(SocialUpdate::Incident(view));
+                                        }
+                                        let request = GetRankingRequest {};
+                                        if let Ok(all) = judge().get_ranking(request).await {
+                                            let all = all.into_inner();
+                                            let _ = updates.send(SocialUpdate::Ranking(all));
                                         }
                                         let request = GetErrandsRequest {};
                                         if let Ok(all) = neighbour().get_errands(request).await {
@@ -469,6 +483,10 @@ pub fn spawn(
                             let errand = errand.into();
                             let all = neighbour().do_errand(DoErrandRequest { errand }).await;
                             all.map(|r| Some(SocialUpdate::Errands(r.into_inner())))
+                        }
+                        SocialCommand::ReadRanking => {
+                            let all = judge().get_ranking(GetRankingRequest {}).await;
+                            all.map(|r| Some(SocialUpdate::Ranking(r.into_inner())))
                         }
                         SocialCommand::ReadContests => {
                             let all = referee().get_contests(GetContestsRequest {}).await;

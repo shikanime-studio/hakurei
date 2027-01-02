@@ -354,6 +354,16 @@ impl BattleScreen {
         world.entities.iter().find_map(|e| friend(e, self.me))
     }
 
+    /// Whether the player waits for somebody to play a ranked duel with.
+    pub fn looking(&self) -> bool {
+        self.world.as_ref().is_some_and(|w| w.ranked && w.waiting)
+    }
+
+    /// Whether this is a ranked duel.
+    pub fn ranked(&self) -> bool {
+        self.world.as_ref().is_some_and(|w| w.ranked)
+    }
+
     /// Whether there is still something to give up.
     pub fn running(&self) -> bool {
         self.world
@@ -446,7 +456,7 @@ impl BattleScreen {
             "space" => {
                 let world = self.world.as_ref();
                 if world.is_some_and(|w| w.waiting) {
-                    if self.asking().is_none() {
+                    if self.asking().is_none() && !self.looking() {
                         self.begin();
                     }
                 } else if world.is_some_and(|w| Turn::new(w, None, self.me).mine) {
@@ -1271,6 +1281,7 @@ mod tests {
             glyphs: Vec::new(),
             waiting: false,
             sparring: false,
+            ranked: false,
             called_off: false,
             ends_at: None,
             progression: None,
@@ -1406,6 +1417,20 @@ mod tests {
         );
         assert_eq!(ends(2).0, Some(Outcome::Defeat));
         assert_eq!(w.name_of(&w.entities[1]), "Player 2");
+    }
+
+    #[test]
+    fn who_looks_for_a_ranked_duel_stands_alone() {
+        let seen = |waiting| {
+            let mut w = world(vec![unit(0, REIMU, 2, 4, 5), unit(1, REIMU, 0, 5, 5)]);
+            w.entities[0].player = Some(hakurei_client::world::Player::default());
+            w.active_entity = 1;
+            (w.sparring, w.ranked, w.waiting) = (true, true, waiting);
+            let w = w.seen_by(Some(0));
+            (w.entities.len(), w.active_entity)
+        };
+        assert_eq!(seen(true), (1, 0));
+        assert_eq!(seen(false), (2, 1));
     }
 
     #[test]

@@ -20,6 +20,7 @@ use crate::net::{Command, Join, JoinRequest, ProjectionUpdate};
 use crate::newspaper::NewspaperWindow;
 use crate::player_menu::Picked;
 use crate::prelude::Prelude;
+use crate::ranking::RankingWindow;
 use crate::report::ReportWindow;
 use crate::social_link::{SocialCommand, SocialUpdate};
 use crate::story_view::{StoryView, goal_panel};
@@ -113,6 +114,8 @@ pub enum Company {
     Host(u64),
     /// This player, whom the server asks to spar.
     Rival(u64),
+    /// Whoever else looks for a ranked duel.
+    Anybody,
 }
 
 /// Root view: holds the per-screen views and moves between them. main.rs feeds
@@ -138,6 +141,7 @@ pub struct Shell {
     pub market_view: gpui::Entity<MarketWindow>,
     pub newspaper_view: gpui::Entity<NewspaperWindow>,
     pub contest_view: gpui::Entity<ContestWindow>,
+    pub ranking_view: gpui::Entity<RankingWindow>,
     pub report_view: gpui::Entity<ReportWindow>,
     /// Who leads which contested region this week.
     /// What happens to all of Gensokyo this week.
@@ -236,7 +240,8 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let held = event.keystroke.modifiers;
-        let button = self.contest_view.read(cx).is_focused(window);
+        let button = self.contest_view.read(cx).is_focused(window)
+            || self.ranking_view.read(cx).is_focused(window);
         // Whoever types into a field has the focus instead.
         if !(self.focus.is_focused(window) || button) || held.control || held.alt || held.platform {
             return;
@@ -245,7 +250,7 @@ impl Shell {
         if button && matches!(key, "space" | "enter") {
             return;
         }
-        if key == "tab" && self.window == Some(Window::Contests) {
+        if key == "tab" && matches!(self.window, Some(Window::Contests | Window::Ranking)) {
             match held.shift {
                 true => window.focus_prev(),
                 false => window.focus_next(),
@@ -303,6 +308,7 @@ impl Shell {
         let window = match key {
             "n" => Some(Window::Newspaper),
             "v" => Some(Window::Contests),
+            "r" => Some(Window::Ranking),
             _ => BAR.iter().find(|e| e.key == key).map(|e| e.window),
         };
         if let Some(window) = window.filter(|window| self.can_open(*window, cx)) {
@@ -536,6 +542,10 @@ impl Shell {
             cx.notify();
             contests.apply(&update);
         });
+        news.extend(self.ranking_view.update(cx, |ranking, cx| {
+            cx.notify();
+            ranking.apply(&update)
+        }));
         if let SocialUpdate::Contests(contests) = &update {
             self.leaders = leaders(contests).collect();
             self.decorate(cx);
@@ -651,6 +661,18 @@ impl Shell {
         self.declare_against(Company::Rival(number), text, cx);
     }
 
+    /// Look for a ranked duel, once the player has declared a deck.
+    pub fn look_for_duel(&mut self, (): (), cx: &mut Context<Self>) {
+        if self.screen != Screen::World || !self.has(Feature::RankedDuels) {
+            return;
+        }
+        self.company = Company::Anybody;
+        self.declare_for(hakurei_content::SPARRING, self.class, cx);
+        let text = "You meet whoever else looks for a ranked duel, or wait up to three minutes.";
+        self.deck_view
+            .update(cx, |deck, _| deck.set_ranked(text.into()));
+    }
+
     fn declare_against(&mut self, company: Company, text: String, cx: &mut Context<Self>) {
         self.company = company;
         self.declare_for(hakurei_content::SPARRING, self.class, cx);
@@ -693,8 +715,12 @@ impl Shell {
                 Company::Rival(number) => Some(number),
                 _ => None,
             },
+            ranked: self.company == Company::Anybody,
             item: choice.item.map_or(String::new(), |item| item.id.into()),
         };
+        if join.ranked {
+            self.ranking_view.update(cx, |ranking, _| ranking.begin());
+        }
         self.enter_battle(self.scenario, Join::New(join), cx);
         // A duel with others is not the player's own story.
         if self.company == Company::Own && self.story_view.update(cx, |s, cx| s.open_duel(cx)) {
@@ -708,10 +734,15 @@ impl Shell {
             // Nobody came. The one who asked reads why.
             ProjectionUpdate::Snapshot(world) if world.called_off => {
                 let rival = self.battle_view.read(cx).asking().map(String::from);
+                let looked = self.battle_view.read(cx).looking();
                 self.battle_left((), cx);
                 if let Some(name) = rival {
                     let why = format!("{name} does not want to spar now.");
                     self.zone_view.update(cx, |z, _| z.notify(why));
+                }
+                if looked {
+                    let why = "Nobody else looks for a ranked duel now.";
+                    self.zone_view.update(cx, |z, _| z.notify(why.into()));
                 }
             }
             ProjectionUpdate::Snapshot(world) => {
@@ -726,6 +757,10 @@ impl Shell {
                 if ended {
                     // How much XP it brought.
                     let _ = self.world_tx.send(WorldCommand::Return);
+                    if self.battle_view.read(cx).ranked() {
+                        self.ranking_view.update(cx, |ranking, _| ranking.finish());
+                        let _ = self.social_tx.send(SocialCommand::ReadRanking);
+                    }
                     self.close_window(cx);
                 }
             }
@@ -752,7 +787,8 @@ impl Shell {
     /// Back to the world, where the battle may have moved the player.
     pub fn battle_left(&mut self, (): (), cx: &mut Context<Self>) {
         self.giving_up = GivingUp::No;
-        if self.battle_view.read(cx).asking().is_some() {
+        let battle = self.battle_view.read(cx);
+        if battle.asking().is_some() || battle.looking() {
             // The server frees the player once nobody is asked any more.
             let _ = self.world_tx.send(WorldCommand::GiveUp);
             self.giving_up = GivingUp::Sent;
@@ -771,6 +807,9 @@ impl Render for Shell {
         // The button is gone, with its window or because it was pressed.
         let gone = contests.is_focused(window)
             && !(self.window == Some(Window::Contests) && contests.is_ready(window));
+        let gone = gone
+            || (self.ranking_view.read(cx).is_focused(window)
+                && self.window != Some(Window::Ranking));
         if gone || window.focused(cx).is_none() {
             window.focus(&self.focus);
         }

@@ -83,6 +83,7 @@ possible, and so do the ways out: declining, leaving, cancelling, removing.
 | `faction-contests` | No sides, no faith, and no festivals. Sides are kept |
 | `errands` | Nobody asks for anything, and messages wait. They still end at midnight |
 | `shared-incidents` | No incidents and no feasts. Who wins duels meanwhile is not noted as a helper |
+| `ranked-duels` | Nobody looks for a ranked duel or reads the ranking. Ratings are kept, and running duels count |
 | `sparring` | Nobody asks another player for a duel, or accepts one |
 | `story`          | The story waits. Its places have their usual duels                 |
 | `duels`          | No new duels, no practice. Running ones go on to their end         |

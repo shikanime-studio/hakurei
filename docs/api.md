@@ -77,6 +77,14 @@ Hakurei's side for its player's own. It needs Postgres, changes no XP, bag or
 place, takes no items, and is refused in regions where nobody fights. If the
 other blocks the caller, the battle waits in vain and nobody says why.
 
+With `ranked`, the caller plays a duel of one against one that changes the ratings of
+both. They join whoever waits for one and is nearest in rating, or wait up to three
+minutes in a new battle, alone on the board. They can be anywhere, and stay there.
+Everybody has the deck of level 5 without spell points, and an `item` is refused. The
+battle has both `ranked` and `sparring` set. Players who block each other never meet.
+`battle_id` together with `ranked` is how one server passes the request to another:
+any other battle than the one the caller would be sent to is `PERMISSION_DENIED`.
+
 ## `OverworldService`
 
 | RPC           | Purpose                                                            |
@@ -251,6 +259,16 @@ Errands are the same for everybody and change at midnight UTC. `DoErrand` hands 
 the materials, takes a message, or delivers it. It is `FAILED_PRECONDITION` anywhere
 else than at the place of the person concerned, without enough of the material, and
 for an errand that is done, and `NOT_FOUND` for one that nobody asks for today.
+
+## `RankService`
+
+| RPC | Purpose |
+| --- | --- |
+| `GetRanking` | Return the caller's rating, the ten best players, and whether somebody waits for a duel |
+
+Everybody begins at 1000. A duel moves up to 32 points from one player to the other,
+16 between equals. `SelectCharacter` with `ranked` starts one. Players whom the caller
+blocks are missing from the list, and keep their places.
 
 ## `NewsService`
 

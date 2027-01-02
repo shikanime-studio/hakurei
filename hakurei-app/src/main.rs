@@ -23,6 +23,7 @@
 // A double click opens no terminal behind the window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use crate::ranking::RankingWindow;
 use tokio::sync::mpsc;
 
 mod art;
@@ -53,6 +54,7 @@ mod people;
 mod plants;
 mod player_menu;
 mod prelude;
+mod ranking;
 mod relief;
 mod report;
 mod scenery;
@@ -156,6 +158,7 @@ fn main() {
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
     let (again_tx, again_rx) = mpsc::unbounded_channel();
     let (leave_tx, leave_rx) = mpsc::unbounded_channel();
+    let (looking_tx, looking_rx) = mpsc::unbounded_channel();
     let (update_tx, update_rx) = mpsc::unbounded_channel();
 
     // #207 box 6: resume the saved keyring session in the background; the
@@ -208,6 +211,7 @@ fn main() {
         let report_view = cx.new(|cx| ReportWindow::new(social_tx.clone(), reported_tx, cx));
         let bag_view = cx.new(|_| BagWindow::new(social_tx.clone()));
         let market_view = cx.new(|cx| MarketWindow::new(social_tx.clone(), cx));
+        let ranking_view = cx.new(|cx| RankingWindow::new(looking_tx, cx));
         let contest_view = cx.new(|cx| ContestWindow::new(social_tx.clone(), cx));
         let newspaper_view = cx.new(|_| NewspaperWindow::new(social_tx.clone()));
         let group_view = cx.new(|_| GroupPanel::new(social_tx.clone(), picked_tx, joining_tx));
@@ -232,6 +236,7 @@ fn main() {
             market_view,
             newspaper_view,
             contest_view,
+            ranking_view,
             leaders: Vec::new(),
             incident: Default::default(),
             report_view,
@@ -275,6 +280,7 @@ fn main() {
         forward(&shell, cx, update_rx, Shell::battle_changed);
         forward(&shell, cx, again_rx, Shell::fight_again);
         forward(&shell, cx, leave_rx, Shell::battle_left);
+        forward(&shell, cx, looking_rx, Shell::look_for_duel);
 
         let full_screen = shell.read(cx).config.full_screen;
         let bounds = Bounds::centered(None, gpui::size(gpui::px(1280.0), gpui::px(720.0)), cx);

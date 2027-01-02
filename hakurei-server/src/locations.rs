@@ -310,13 +310,14 @@ impl LocationStore {
     }
 
     /// Tie a player to the battle that `host` is in, inside the caller's
-    /// transaction. False when they are out of sight of each other, or the
-    /// player is in a battle already.
+    /// transaction. False when they are more than `reach` cells from each other, or
+    /// the player is in a battle already.
     pub(crate) async fn join(
         tx: &mut PgConnection,
         subject: &str,
         host: &str,
         battle: u64,
+        reach: i32,
     ) -> Result<bool, sqlx::Error> {
         let done = sqlx::query(
             "UPDATE location SET battle = $3 FROM location host \
@@ -327,7 +328,7 @@ impl LocationStore {
         .bind(subject)
         .bind(host)
         .bind(battle as i64)
-        .bind(SIGHT)
+        .bind(reach)
         .execute(tx)
         .await?;
         Ok(done.rows_affected() == 1)

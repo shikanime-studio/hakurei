@@ -10,10 +10,10 @@ pub const SPARRING: &str = "sparring";
 pub const SPAR_GUEST: u32 = 0;
 pub const SPAR_HOST: u32 = 1;
 
-/// More health for the one who has the second turn. Two equal players, played by
-/// the server, then win about as often as each other; without it the first one
-/// wins 6 of 10.
-const SECOND_TURN_HP: u32 = 105;
+/// More health for the one who has the second turn. Over all pairs of ranked decks,
+/// played by the server, each then wins as often as the other (106 to 108 do that);
+/// with 100 the first one wins 40 of 64.
+const SECOND_TURN_HP: u32 = 107;
 
 /// A fresh board with the characters of two players.
 pub fn sparring_ground(host: ClassId, guest: ClassId) -> World {
