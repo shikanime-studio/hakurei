@@ -22,9 +22,10 @@ use crate::contests::ContestStore;
 use crate::features::Features;
 use crate::incidents::IncidentStore;
 use crate::lobby::NewDuel;
-use crate::locations::{LocationStore, Spot};
+use crate::locations::{LocationStore, SIGHT, Spot};
 use crate::news::{self, NewsStore};
 use crate::obs;
+use crate::ranks::RankStore;
 use crate::sheet::SheetStore;
 use crate::story::StoryStore;
 use crate::world::Feature;
@@ -161,11 +162,23 @@ impl Game for BattleRules {
                 if !LocationStore::engage(db, creator, *at, id).await? {
                     return Err(StoreError::Refused(BattleError::Engaged));
                 }
+                let mut seats = battle.state.seats.values();
+                let host = seats.find(|seat| battle.state.ranked && seat.subject == *creator);
+                if let Some(host) = host.and_then(|seat| seat.player.as_ref())
+                    && !RankStore::wait(db, host.number, id).await?
+                {
+                    return Err(StoreError::Refused(BattleError::SomebodyWaits));
+                }
             }
             Effect::Joined(subject, item) => {
                 use_up(db, subject, *item).await?;
-                if !LocationStore::join(db, subject, creator, id).await? {
+                // A ranked duel brings players together from anywhere.
+                let reach = if battle.state.ranked { i32::MAX } else { SIGHT };
+                if !LocationStore::join(db, subject, creator, id, reach).await? {
                     return Err(StoreError::Refused(BattleError::TooFar));
+                }
+                if battle.state.ranked {
+                    RankStore::stop_waiting(db, id).await?;
                 }
             }
             Effect::Left(subject) => {
@@ -173,11 +186,17 @@ impl Game for BattleRules {
             }
             Effect::CalledOff => {
                 LocationStore::release(db, creator, id, false).await?;
+                if battle.state.ranked {
+                    RankStore::stop_waiting(db, id).await?;
+                }
             }
             Effect::Ended(results) if battle.state.sparring.is_some() => {
-                // Nothing was at stake, so everybody stays where they are.
+                // Nobody was hurt, so everybody stays where they are.
                 for subject in results.keys() {
                     LocationStore::release(db, subject, id, false).await?;
+                }
+                if battle.state.ranked {
+                    RankStore::settle(db, id, results).await?;
                 }
             }
             Effect::Ended(results) => {
@@ -294,12 +313,17 @@ pub struct Claim {
     pub kit: KitSpec,
     /// What they take out of their bag for this.
     pub item: Option<&'static Item>,
+    /// Whether they look for a ranked duel.
+    pub ranked: bool,
 }
 
 impl Command<BattleRules> for Claim {
     type Reply = EntityId;
 
     fn apply(self, _: &BattleRules, battle: &mut Battle) -> StepOf<EntityId> {
+        if battle.state.ranked != self.ranked {
+            return Err(BattleError::NotAsked);
+        }
         let mut seats = battle.state.seats.values();
         let new = seats.all(|seat| seat.subject != self.subject);
         let spars = battle.state.sparring.is_some();

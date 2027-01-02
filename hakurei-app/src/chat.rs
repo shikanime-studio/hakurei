@@ -260,7 +260,7 @@ impl Chat {
             | SocialUpdate::Listed
             | SocialUpdate::Newspaper(_)
             | SocialUpdate::Contests(_) => {}
-            SocialUpdate::Incident(_) | SocialUpdate::Errands(_) => {}
+            SocialUpdate::Incident(_) | SocialUpdate::Errands(_) | SocialUpdate::Ranking(_) => {}
             SocialUpdate::Feasted(_) => self.add(Entry::note(format!(
                 "You eat, you drink, and in the end everybody shares what is left: \
                  {FEAST_OFFERINGS} offerings for you."

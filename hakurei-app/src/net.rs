@@ -40,6 +40,8 @@ pub struct JoinRequest {
     pub friend: Option<u64>,
     /// The number of a player to ask for a duel, instead of fighting here.
     pub spar_with: Option<u64>,
+    /// Look for a ranked duel instead.
+    pub ranked: bool,
     /// The id of an item to use up for this duel, or empty.
     pub item: String,
 }
@@ -118,6 +120,8 @@ pub struct ProjectionWorld {
     pub waiting: bool,
     /// Two players fight each other for nothing.
     pub sparring: bool,
+    /// The duel changes the ratings of both.
+    pub ranked: bool,
     /// It ended before it began.
     pub called_off: bool,
     /// When the wait or the turn ends by itself.
@@ -133,6 +137,13 @@ impl ProjectionWorld {
     /// player's own side as Hakurei's, so whoever was asked to spar, and stands on
     /// the other one, sees the sides exchanged.
     pub fn seen_by(mut self, me: Option<u64>) -> Self {
+        // Nobody knows yet who comes for a ranked duel, or as which character.
+        if self.ranked && self.waiting {
+            self.entities.retain(|e| e.player.is_some());
+            if let Some(own) = self.entities.first() {
+                self.active_entity = own.id;
+            }
+        }
         let mut units = self.entities.iter();
         let own = units.find(|e| me.is_some() && e.player.as_ref().map(|p| p.number) == me);
         if !self.sparring || own.is_none_or(|e| is_player_faction(e.faction)) {
@@ -305,6 +316,7 @@ async fn net_main(
                 with_group: true,
                 item: join.item.clone(),
                 spar_with: join.spar_with,
+                ranked: join.ranked,
             };
             match lobby.select_character(request).await {
                 Ok(resp) => {
@@ -465,6 +477,7 @@ fn handle_snapshot(world: World, update_tx: &mpsc::UnboundedSender<ProjectionUpd
         glyphs: world.glyphs,
         waiting: world.waiting,
         sparring: world.sparring,
+        ranked: world.ranked,
         called_off: world.called_off,
         ends_at: world
             .time_left_ms

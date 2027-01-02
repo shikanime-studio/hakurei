@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::accounts::Player;
 use crate::lobby::{NewDuel, seed_world};
+use crate::ranks::RANKED_WAIT;
 
 /// How long a battle waits for the group of its creator, or for the player they
 /// want to spar with.
@@ -64,9 +65,13 @@ pub struct BattleState {
     #[serde(default)]
     pub encounter: bool,
     /// The subject whom the creator asked to spar, if this is such a duel. Then
-    /// the two are on opposite sides, and nothing is at stake.
+    /// the two are on opposite sides, and nothing is at stake. It is empty while a
+    /// ranked duel waits for anybody.
     #[serde(default)]
     pub sparring: Option<String>,
+    /// Whether the duel between two players changes their ratings.
+    #[serde(default)]
+    pub ranked: bool,
     /// Whether it is over because the other never came.
     #[serde(default)]
     pub called_off: bool,
@@ -144,6 +149,7 @@ impl Battle {
                 story_step: None,
                 encounter: false,
                 sparring: None,
+                ranked: false,
                 called_off: false,
                 seats,
                 world,
@@ -159,17 +165,34 @@ impl Battle {
     /// A duel between `host` and `guest`, which waits for the guest to declare a
     /// deck. Until then the character of the guest is only a place.
     pub fn spar(
-        (host, host_seen): (&str, &Player),
-        (guest, guest_seen): (&str, &Player),
+        host: (&str, &Player),
+        guest: (&str, &Player),
         class: ClassId,
         kit: KitSpec,
     ) -> Self {
+        Self::one_against_one(host, Some(guest), class, kit)
+    }
+
+    /// A ranked duel, in which `host` waits for anybody.
+    pub fn ranked(host: (&str, &Player), class: ClassId, kit: KitSpec) -> Self {
+        Self::one_against_one(host, None, class, kit)
+    }
+
+    fn one_against_one(
+        (host, host_seen): (&str, &Player),
+        guest: Option<(&str, &Player)>,
+        class: ClassId,
+        kit: KitSpec,
+    ) -> Self {
+        let ranked = guest.is_none();
+        let (guest, guest_seen) = guest.unzip();
+        let guest = guest.unwrap_or_default();
         let mut world = sparring_ground(class, class);
         world.equip(SPAR_HOST, kit);
-        let seat = |subject: &str, player: &Player, picked| Seat {
+        let seat = |subject: &str, player: Option<&Player>, picked| Seat {
             subject: subject.to_string(),
             picked,
-            player: Some(player.clone()),
+            player: player.cloned(),
             absent: false,
             item: None,
         };
@@ -179,9 +202,10 @@ impl Battle {
             story_step: None,
             encounter: false,
             sparring: Some(guest.to_string()),
+            ranked,
             called_off: false,
             seats: [
-                (SPAR_HOST, seat(host, host_seen, true)),
+                (SPAR_HOST, seat(host, Some(host_seen), true)),
                 (SPAR_GUEST, seat(guest, guest_seen, false)),
             ]
             .into(),
@@ -190,7 +214,8 @@ impl Battle {
             waiting: false,
             deadline: None,
         };
-        state.wait();
+        let limit = if ranked { RANKED_WAIT } else { WAIT_LIMIT };
+        state.wait_for(limit);
         Self {
             start: world,
             state,
@@ -205,7 +230,8 @@ impl Battle {
         kit: KitSpec,
     ) -> Result<EntityId, BattleError> {
         let state = &mut self.state;
-        if state.sparring.as_deref() != Some(subject) {
+        let open = state.ranked && state.creator != subject;
+        if !open && state.sparring.as_deref() != Some(subject) {
             return Err(BattleError::NotAsked);
         }
         if state.called_off {
@@ -220,8 +246,10 @@ impl Battle {
         state.world.equip(SPAR_GUEST, kit);
         self.start = state.world.clone();
         if let Some(seat) = state.seats.get_mut(&SPAR_GUEST) {
+            seat.subject = subject.to_string();
             seat.picked = true;
         }
+        state.sparring = Some(subject.to_string());
         self.stop_waiting();
         Ok(SPAR_GUEST)
     }
@@ -314,8 +342,12 @@ impl BattleState {
 
     /// Hold the first turn back until somebody joins, for a while.
     pub fn wait(&mut self) {
+        self.wait_for(WAIT_LIMIT);
+    }
+
+    fn wait_for(&mut self, limit: Duration) {
         self.waiting = true;
-        self.deadline = Some(unix_ms() + WAIT_LIMIT.as_millis() as u64);
+        self.deadline = Some(unix_ms() + limit.as_millis() as u64);
     }
 
     /// Whether more than one player plays.
@@ -425,6 +457,8 @@ pub enum BattleError {
     Waiting,
     /// Somebody else was asked to spar.
     NotAsked,
+    /// Somebody else waits for a ranked duel already.
+    SomebodyWaits,
     /// The one who asked to spar does not wait any more.
     CalledOff,
     /// The player is too far from the one they want to join, or in a battle.
@@ -452,6 +486,7 @@ impl std::fmt::Display for BattleError {
             Self::AlreadyStarted => write!(f, "the battle has already started"),
             Self::Waiting => write!(f, "the battle waits for another player"),
             Self::NotAsked => write!(f, "somebody else was asked to this duel"),
+            Self::SomebodyWaits => write!(f, "somebody else waits for a duel, try again"),
             Self::CalledOff => write!(f, "they do not wait for you any more"),
             Self::TooFar => write!(f, "you are too far away, or in another battle"),
             Self::Engaged => write!(f, "you are not at the encounter any more"),
@@ -480,6 +515,7 @@ impl From<BattleError> for tonic::Status {
             | BattleError::ItemUsed
             | BattleError::Waiting
             | BattleError::CalledOff
+            | BattleError::SomebodyWaits
             | BattleError::TooFar
             | BattleError::Engaged
             | BattleError::NoRestart => Self::failed_precondition(message),
@@ -665,6 +701,24 @@ mod tests {
         let results = state.results();
         assert_eq!(results["a"].outcome, Outcome::Loss);
         assert_eq!(results["b"].outcome, Outcome::Win);
+    }
+
+    #[test]
+    fn a_ranked_duel_waits_for_anybody_else() {
+        let seen = Player {
+            number: 1,
+            name: "x".into(),
+        };
+        let kit = || kit_for_tier(MARISA, 3);
+        let mut battle = Battle::ranked(("a", &seen), MARISA, kit());
+        assert!(battle.state.waiting && battle.state.time_left() > Some(WAIT_LIMIT));
+        assert_eq!(battle.claim("a", REIMU, kit()), Err(BattleError::NotAsked));
+        assert_eq!(battle.claim("b", REIMU, kit()), Ok(SPAR_GUEST));
+        assert!(battle.state.commands("b", SPAR_GUEST) && !battle.state.waiting);
+        let late = battle.claim("c", REIMU, kit());
+        assert_eq!(late, Err(BattleError::AlreadyStarted));
+        battle.state.concede("b");
+        assert_eq!(battle.state.results()["a"].outcome, Outcome::Win);
     }
 
     #[test]

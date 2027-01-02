@@ -330,9 +330,14 @@ new chapter.
   turns the server plays the absent partner, who can return at any time.
 - **Sparring.** Any two players outside a hub can agree to a duel. Both see each
   other's cards, and nothing is won or lost. Whoever is asked has the first turn,
-  and the other 5 more health for it. This is in the game.
-- **Ranked duels.** One against one, then three against three, with levels
-  evened out.
+  and the other 7 more health for it. This is in the game.
+- **Ranked duels.** One against one, from anywhere. Whoever looks for one meets the
+  waiting player who is nearest in rating, or waits up to three minutes. Everybody
+  has level 5, without spell points or items, so that neither levels nor crafts
+  decide. The winner takes rating from the loser, and more from a better one. Only
+  three duels a day of the same two players count. A rating brings a title and a
+  place in the list, and nothing that makes a player stronger. This is in the game.
+  Three against three comes later.
 - **Raids.** Four players, and only once pairs feel good.
 
 ### Faction contests

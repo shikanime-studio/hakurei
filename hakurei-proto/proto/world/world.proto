@@ -34,6 +34,9 @@ message World {
   bool sparring = 14;
   // Nobody answered, or they said no. The battle is over without a result.
   bool called_off = 15;
+  // The duel of two players changes their ratings. While it is `waiting`, nobody
+  // has come yet, and the one who waits stands alone. Then `sparring` is set too.
+  bool ranked = 16;
 }
 
 // A spellcard that goes off when its caster's next turn starts.
@@ -268,6 +271,11 @@ message SelectCharacterRequest {
   // battle waits up to a minute for them, and they join it with `battle_id`.
   // Nobody wins or loses anything by it. Not in the regions where nobody fights.
   optional uint64 spar_with = 23;
+  // Play a ranked duel: join whoever waits for one, or wait up to three minutes.
+  // Everybody has the deck of the same level, without spell points or items. It
+  // works anywhere. `battle_id` is for the servers, and only names the battle that
+  // the caller would be sent to anyway.
+  bool ranked = 24;
 }
 
 message DeclineSparRequest {
@@ -981,6 +989,36 @@ message ErrandView {
 }
 
 // ---------------------------------------------------------------------------
+// RankService: who is how good at ranked duels, which `SelectCharacter` starts.
+// Without a database there are none.
+// ---------------------------------------------------------------------------
+
+service RankService {
+  rpc GetRanking(GetRankingRequest) returns (Ranking);
+}
+
+message GetRankingRequest {}
+
+message Ranking {
+  // Of the caller. Before their first ranked duel, `place` is 0.
+  RankedPlayer own = 1;
+  // The best players, the best first. Those whom the caller blocks are left out.
+  repeated RankedPlayer best = 2;
+  // Somebody waits for an opponent now, whom the caller would meet.
+  bool waiting = 3;
+}
+
+message RankedPlayer {
+  Player player = 1;
+  sint32 rating = 2;
+  uint64 won = 3;
+  uint64 lost = 4;
+  uint64 drawn = 5;
+  // 1 for the best. Players with the same rating share a place.
+  uint64 place = 6;
+}
+
+// ---------------------------------------------------------------------------
 // FeatureService: what whoever runs the game has switched off (ADR-0016). The
 // server refuses it with FAILED_PRECONDITION either way; clients ask now and then
 // to hide it.
@@ -1050,6 +1088,8 @@ enum Feature {
   FEATURE_SHARED_INCIDENTS = 27;
   // Small things to do for others each day.
   FEATURE_ERRANDS = 28;
+  // Duels between two players that change their ratings.
+  FEATURE_RANKED_DUELS = 29;
 }
 
 message GetFeaturesRequest {}
