@@ -2,7 +2,7 @@
 
 use gpui::{
     AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
-    StatefulInteractiveElement, Styled, Window, div, px, rgb,
+    StatefulInteractiveElement, Styled, Window, div, rgb,
 };
 use hakurei_client::world::{ReportPlayerRequest, ReportReason};
 use tokio::sync::mpsc;
@@ -78,7 +78,7 @@ impl ReportWindow {
 
 impl Render for ReportWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = |text: String| div().text_sm().text_color(rgb(theme::MUTED)).child(text);
+        let muted = |text: String| div().text_sm().text_color(rgb(theme::soft())).child(text);
         let reasons = REASONS.iter().enumerate().map(|(i, (reason, label))| {
             let chosen = self.reason == Some(*reason);
             theme::choice(("reason", i), *label, chosen).on_click(cx.listener(
@@ -101,7 +101,7 @@ impl Render for ReportWindow {
             None => theme::primary_disabled("send-report", "Send the report"),
         };
         div()
-            .w(px(520.0))
+            .w(theme::wide(520.0))
             .flex()
             .flex_col()
             .gap_4()
@@ -111,7 +111,7 @@ impl Render for ReportWindow {
             .child(
                 div()
                     .id("heard")
-                    .max_h(px(180.0))
+                    .max_h(theme::u(180.0))
                     .overflow_y_scroll()
                     .flex()
                     .flex_col()

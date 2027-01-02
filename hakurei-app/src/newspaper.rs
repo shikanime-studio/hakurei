@@ -2,7 +2,7 @@
 
 use gpui::{
     AnyElement, Context, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
-    StatefulInteractiveElement, Styled, Window, div, px, rgb,
+    StatefulInteractiveElement, Styled, Window, div, rgb,
 };
 use hakurei_client::world::{Newspaper, Player};
 use hakurei_content::{fight_place, find_incident, find_side, find_zone};
@@ -115,10 +115,7 @@ fn column(title: &'static str, lines: Vec<String>, nothing: &'static str) -> Any
 
 fn soft(text: impl Into<SharedString>) -> gpui::Div {
     let text: SharedString = text.into();
-    div()
-        .text_sm()
-        .text_color(rgb(theme::SUMI_SOFT))
-        .child(text)
+    div().text_sm().text_color(rgb(theme::soft())).child(text)
 }
 
 impl NewspaperWindow {
@@ -148,13 +145,13 @@ impl Render for NewspaperWindow {
         let head = div()
             .pb_2()
             .border_b_2()
-            .border_color(rgb(theme::SUMI))
+            .border_color(rgb(theme::ink()))
             .flex()
             .items_baseline()
             .justify_between()
             .child(theme::title("Bunbunmaru Newspaper").text_2xl())
             .children((issue > 0).then(|| soft(format!("No. {issue}"))));
-        let page = theme::paper().w(px(560.0)).p_5().flex().flex_col().gap_4();
+        let page = div().w(theme::wide(560.0)).flex().flex_col().gap_4();
         let page = match &self.paper {
             None => page
                 .child(head)
@@ -216,7 +213,7 @@ impl Render for NewspaperWindow {
         // The page of a busy week is longer than a small screen.
         let page = div()
             .id("page")
-            .max_h(px(540.0))
+            .max_h(theme::u(540.0))
             .overflow_y_scroll()
             .child(page);
         div().flex().flex_col().gap_3().child(page).children(turns)

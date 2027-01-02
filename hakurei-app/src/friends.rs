@@ -3,7 +3,7 @@
 
 use gpui::{
     AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
-    StatefulInteractiveElement, Styled, Subscription, Window, div, px, rgb,
+    StatefulInteractiveElement, Styled, Subscription, Window, div, rgb,
 };
 use hakurei_client::world::{Friend, Friends, Player};
 use tokio::sync::mpsc;
@@ -65,7 +65,8 @@ pub fn player_row(
 ) -> impl IntoElement + use<> {
     let here = !seen.zone_id.is_empty();
     let Player { number, name } = seen.player;
-    let muted = |text: &'static str| div().text_sm().text_color(rgb(theme::MUTED)).child(text);
+    let label = format!("{name}, level {}", seen.level);
+    let muted = |text: &'static str| div().text_sm().text_color(rgb(theme::soft())).child(text);
     let row = div()
         .id((list, number as usize))
         .px_2()
@@ -74,23 +75,23 @@ pub fn player_row(
         .items_baseline()
         .gap_3()
         .rounded_xs()
-        .text_color(rgb(if here { theme::TEXT } else { theme::MUTED }))
+        .text_color(rgb(if here { theme::ink() } else { theme::soft() }))
         .child(theme::title(name.clone()))
         .child(div().flex_1().child(muted(seen.note)))
         .child(muted(whereabouts(seen.zone_id, seen.in_battle)))
         .child(
             div()
-                .w(px(60.0))
+                .w(theme::u(60.0))
                 .text_sm()
                 .text_right()
-                .text_color(rgb(theme::GOLD))
+                .text_color(rgb(theme::accent()))
                 .child(format!("Level {}", seen.level)),
         );
     let Some(menu) = menu else {
         return row;
     };
-    row.cursor_pointer()
-        .hover(|s| s.bg(rgb(theme::PANEL)))
+    theme::pressable(row, gpui::Role::Button, label)
+        .hover(|s| s.bg(rgb(theme::mist())))
         .on_click(move |event: &gpui::ClickEvent, _, _| {
             let _ = menu.send(Picked {
                 number,
@@ -107,10 +108,9 @@ pub fn field(input: &Entity<TextInput>) -> gpui::Div {
     div()
         .px_2()
         .py_1()
-        .rounded_xs()
         .border_1()
-        .border_color(rgb(theme::LINE))
-        .bg(rgb(theme::PANEL))
+        .border_color(rgb(theme::edge()))
+        .bg(rgb(theme::page()))
         .child(input.clone())
 }
 
@@ -295,7 +295,7 @@ impl FriendsWindow {
             .items_center()
             .gap_2()
             .text_sm()
-            .text_color(rgb(theme::MUTED))
+            .text_color(rgb(theme::soft()))
             .child(div().flex_1().child(format!("{} is blocked", player.name)))
             .child(
                 theme::secondary(("unblock", number as usize), "Unblock")
@@ -332,23 +332,23 @@ impl Render for FriendsWindow {
                 Some(_) => "Nobody yet. Ask somebody by name, or click them in the world.",
                 None => "The server has not answered yet.",
             };
-            div().px_2().text_color(rgb(theme::MUTED)).child(text)
+            div().px_2().text_color(rgb(theme::soft())).child(text)
         });
         div()
-            .w(px(460.0))
+            .w(theme::wide(460.0))
             .flex()
             .flex_col()
             .gap_4()
             .child(
                 div()
                     .id("friends")
-                    .max_h(px(360.0))
+                    .max_h(theme::u(360.0))
                     .overflow_y_scroll()
                     .flex()
                     .flex_col()
                     .gap_2()
                     // The last button's border.
-                    .pb(px(2.0))
+                    .pb(theme::u(2.0))
                     .children(rows)
                     .children(empty),
             )

@@ -90,6 +90,8 @@
           # Libraries wgpu/winit dlopen at runtime — needed both on PATH and in
           # LD_LIBRARY_PATH, so bind once.
           graphicsLibs = with pkgs; [
+            fontconfig
+            freetype
             libx11
             libxcb
             libxcursor

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     Context, InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement,
-    Styled, Window, div, px, rgb,
+    Styled, Window, div, rgb,
 };
 use hakurei_client::world::social_event::Event;
 use hakurei_client::world::{BattleCall, Group, GroupMember, Location, Player, SocialEvent};
@@ -153,43 +153,43 @@ impl GroupPanel {
         let who = (number(member), name(member).to_string());
         let cell = cell.map(|cell| Coord::new(cell.x, cell.y));
         let here = at.is_some();
-        let color = if here { theme::TEXT } else { theme::MUTED };
-        div()
-            .id(("member", who.0 as usize))
-            .px_2()
-            .py_1()
-            .rounded_xs()
-            .cursor_pointer()
-            .hover(|s| s.bg(rgb(theme::PANEL)))
-            .text_color(rgb(color))
-            .child(
-                div()
-                    .flex()
-                    .items_baseline()
-                    .justify_between()
-                    .child(theme::title(who.1.clone()))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(theme::GOLD))
-                            .child(format!("Level {}", member.level)),
-                    ),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(theme::MUTED))
-                    .child(whereabouts(at)),
-            )
-            .on_click(cx.listener(move |panel, event: &gpui::ClickEvent, _, _| {
-                let _ = panel.picked.send(Picked {
-                    number: who.0,
-                    name: who.1.clone().into(),
-                    cell,
-                    here,
-                    at: event.position(),
-                });
-            }))
+        let color = if here { theme::ink() } else { theme::soft() };
+        theme::control(
+            ("member", who.0 as usize),
+            gpui::Role::Button,
+            who.1.clone(),
+        )
+        .px_2()
+        .hover(|s| s.bg(rgb(theme::mist())))
+        .text_color(rgb(color))
+        .child(
+            div()
+                .flex()
+                .items_baseline()
+                .justify_between()
+                .child(theme::title(who.1.clone()))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(theme::accent()))
+                        .child(format!("Level {}", member.level)),
+                ),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(rgb(theme::soft()))
+                .child(whereabouts(at)),
+        )
+        .on_click(cx.listener(move |panel, event: &gpui::ClickEvent, _, _| {
+            let _ = panel.picked.send(Picked {
+                number: who.0,
+                name: who.1.clone().into(),
+                cell,
+                here,
+                at: event.position(),
+            });
+        }))
     }
 
     /// A friend whose battle waits for the player.
@@ -202,9 +202,8 @@ impl GroupPanel {
             spar: false,
         };
         Some(
-            theme::night()
+            theme::note_of(theme::accent())
                 .occlude()
-                .border_color(rgb(theme::GOLD))
                 .p_2()
                 .flex()
                 .flex_col()
@@ -246,9 +245,8 @@ impl GroupPanel {
         });
         let button = |button: gpui::Stateful<gpui::Div>| button.flex_1().px_2().py_1();
         Some(
-            theme::night()
+            theme::note_of(theme::accent())
                 .occlude()
-                .border_color(rgb(theme::GOLD))
                 .p_2()
                 .flex()
                 .flex_col()
@@ -275,9 +273,8 @@ impl GroupPanel {
                 let _ = panel.commands.send(SocialCommand::Answer(from, accept));
             })
         });
-        theme::night()
+        theme::note_of(theme::accent())
             .occlude()
-            .border_color(rgb(theme::GOLD))
             .p_2()
             .flex()
             .flex_col()
@@ -327,18 +324,16 @@ impl Render for GroupPanel {
             .map(|host| self.invitation(host, cx).into_any_element())
             .collect();
         let challenge = self.challenge(cx);
-        let leave = div()
-            .id("leave-group")
+        let leave = theme::control("leave-group", gpui::Role::Button, "Leave the group")
             .text_xs()
-            .text_color(rgb(theme::MUTED))
-            .cursor_pointer()
-            .hover(|s| s.text_color(rgb(theme::TEXT)))
+            .text_color(rgb(theme::soft()))
+            .hover(|s| s.text_color(rgb(theme::ink())))
             .child("Leave")
             .on_click(cx.listener(|panel, _, _, _| {
                 let _ = panel.commands.send(SocialCommand::LeaveGroup);
             }));
         let members = (!others.is_empty()).then(|| {
-            theme::night()
+            theme::quiet()
                 .occlude()
                 .p_1()
                 .child(
@@ -350,7 +345,7 @@ impl Render for GroupPanel {
                         .child(
                             div()
                                 .text_xs()
-                                .text_color(rgb(theme::MUTED))
+                                .text_color(rgb(theme::soft()))
                                 .child("Your group"),
                         )
                         .child(leave),
@@ -362,7 +357,7 @@ impl Render for GroupPanel {
             .flex()
             .flex_col()
             .gap_2()
-            .min_w(px(0.0))
+            .min_w(theme::u(0.0))
             .children(members)
             .children(calls)
             .children(challenge)

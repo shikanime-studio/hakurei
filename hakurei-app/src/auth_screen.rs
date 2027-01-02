@@ -6,13 +6,14 @@
 
 use gpui::{
     Context, IntoElement, ParentElement, Render, StatefulInteractiveElement, Styled, WeakEntity,
-    div, px, relative, rgb,
+    div, rgb,
 };
 use tokio::sync::mpsc;
 
 use hakurei_login::{AuthConfig, Session};
 
-use crate::{art, theme};
+use crate::prelude::opening;
+use crate::theme;
 
 pub struct AuthScreen {
     cfg: Option<AuthConfig>,
@@ -96,40 +97,23 @@ impl Render for AuthScreen {
                 }
             })
         };
-        div()
-            .size_full()
-            .relative()
-            .overflow_hidden()
-            .text_color(rgb(theme::TEXT))
-            .children(art::backdrop_layer("title"))
-            .child(theme::shade(270.0, 0xf0, 0x00).w(relative(0.62)))
+        let content = div()
+            .flex()
+            .flex_col()
+            .gap_4()
             .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left(px(88.0))
-                    .h_full()
-                    .flex()
-                    .items_center()
-                    .child(
-                        theme::paper()
-                            .border_color(rgb(theme::VERMILION))
-                            .w(px(400.0))
-                            .p_8()
-                            .flex()
-                            .flex_col()
-                            .gap_4()
-                            .child(theme::title("Cross the barrier").text_3xl())
-                            .child(self.status.clone())
-                            .children(self.error.as_ref().map(|err| {
-                                div()
-                                    .text_sm()
-                                    .text_color(rgb(theme::VERMILION))
-                                    .child(format!("Sign-in failed: {err}"))
-                            }))
-                            .child(div().flex().child(sign_in)),
-                    ),
+                theme::title("Cross the barrier")
+                    .text_size(theme::u(48.0))
+                    .line_height(theme::u(54.0)),
             )
-            .child(theme::fan_work_note().absolute().bottom_4().left(px(88.0)))
+            .child(theme::words(self.status.clone()))
+            .children(self.error.as_ref().map(|err| {
+                div()
+                    .text_sm()
+                    .text_color(rgb(theme::foe()))
+                    .child(theme::words(format!("Sign-in failed: {err}")))
+            }))
+            .child(div().flex().child(sign_in));
+        opening(content.into_any_element())
     }
 }

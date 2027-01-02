@@ -2,8 +2,8 @@
 //! way to an opponent.
 
 use gpui::{
-    AnyElement, Context, FocusHandle, InteractiveElement, IntoElement, ParentElement, Render,
-    SharedString, StatefulInteractiveElement, Styled, Window, div, px, rgb,
+    AnyElement, Context, InteractiveElement, IntoElement, ParentElement, Render, Role,
+    SharedString, StatefulInteractiveElement, Styled, Window, div, rgb,
 };
 use hakurei_client::world::{RankedPlayer, Ranking};
 use hakurei_content::{RANKED_LEVEL, RANKED_PAIR_A_DAY, rank_of};
@@ -19,7 +19,6 @@ pub struct RankingWindow {
     before: Option<RankedPlayer>,
     /// A duel is over, and the next ranking tells what it changed.
     finished: bool,
-    button: FocusHandle,
     looking: mpsc::UnboundedSender<()>,
 }
 
@@ -58,42 +57,53 @@ fn record(player: &RankedPlayer) -> String {
 
 fn muted(text: impl Into<SharedString>) -> gpui::Div {
     let text: SharedString = text.into();
-    div().text_sm().text_color(rgb(theme::MUTED)).child(text)
+    div()
+        .text_sm()
+        .text_color(rgb(theme::soft()))
+        .child(theme::words(text))
 }
 
 /// One line of the best players.
 fn line(player: &RankedPlayer, own: bool) -> AnyElement {
     let name = player.player.as_ref().map_or("", |p| p.name.as_str());
+    let rank = rank_of(player.rating).name;
     div()
+        .id(("place", player.place as usize))
+        .role(Role::Label)
+        .aria_value(format!(
+            "{}, {name}, {rank}, {}, rating {}",
+            player.place,
+            record(player),
+            player.rating
+        ))
         .flex()
         .items_center()
         .gap_3()
         .px_2()
         .py_1()
         .border_b_1()
-        .border_color(rgb(theme::LINE))
+        .border_color(rgb(theme::line()))
         .text_sm()
-        .text_color(rgb(if own { theme::GOLD } else { theme::TEXT }))
-        .child(div().w(px(28.0)).child(player.place.to_string()))
+        .text_color(rgb(if own { theme::accent() } else { theme::ink() }))
+        .child(div().w(theme::u(28.0)).child(player.place.to_string()))
         .child(div().flex_1().min_w_0().truncate().child(name.to_string()))
         .child(
             div()
-                .w(px(150.0))
-                .text_color(rgb(theme::MUTED))
-                .child(rank_of(player.rating).name),
+                .w(theme::u(150.0))
+                .text_color(rgb(theme::soft()))
+                .child(rank),
         )
-        .child(div().w(px(130.0)).child(record(player)))
-        .child(div().w(px(44.0)).child(player.rating.to_string()))
+        .child(div().w(theme::u(130.0)).child(record(player)))
+        .child(div().w(theme::u(44.0)).child(player.rating.to_string()))
         .into_any_element()
 }
 
 impl RankingWindow {
-    pub fn new(looking: mpsc::UnboundedSender<()>, cx: &mut Context<Self>) -> Self {
+    pub fn new(looking: mpsc::UnboundedSender<()>) -> Self {
         Self {
             ranking: None,
             before: None,
             finished: false,
-            button: cx.focus_handle().tab_stop(true),
             looking,
         }
     }
@@ -126,16 +136,11 @@ impl RankingWindow {
         self.ranking = Some(ranking.clone());
         news
     }
-
-    /// Whether Enter and Space belong to the button of this window.
-    pub fn is_focused(&self, window: &Window) -> bool {
-        self.button.is_focused(window)
-    }
 }
 
 impl Render for RankingWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let page = div().w(px(620.0)).flex().flex_col().gap_4();
+        let page = div().w(theme::wide(620.0)).flex().flex_col().gap_4();
         let Some(ranking) = &self.ranking else {
             return page.child(muted("The tengu are still counting."));
         };
@@ -148,11 +153,7 @@ impl Render for RankingWindow {
         let look = cx.listener(|window, _, _, _| {
             let _ = window.looking.send(());
         });
-        let button = theme::primary("find-opponent", "Find an opponent")
-            .border_2()
-            .track_focus(&self.button)
-            .focus(|s| s.border_color(rgb(theme::TEXT)))
-            .on_click(look);
+        let button = theme::primary("find-opponent", "Find an opponent").on_click(look);
         let waiting = match ranking.waiting {
             true => "Somebody is waiting now.",
             false => "Nobody is waiting. You would be the first.",

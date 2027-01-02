@@ -20,10 +20,13 @@ music, or other fan artists.
   modelled and rendered by `hakurei-app/art/buildings.py`. Red is the material and
   green the tone. Beside each picture, `*_turn.png` says how it turns: red to the
   right, green up and blue to the viewer.
-- `hakurei-app/assets/content/fonts/ShipporiMincho-SemiBold.ttf`: Shippori Mincho
-  (<https://github.com/fontdasu/ShipporiMincho>), **SIL OFL 1.1**.
-- `hakurei-app/assets/content/fonts/ZenKakuGothicNew-*.ttf`: Zen Kaku Gothic New
-  (<https://github.com/googlefonts/zen-kakugothic>), **SIL OFL 1.1**.
+- `hakurei-app/assets/content/fonts/KaiseiTokumin-ExtraBold.ttf`: Kaisei Tokumin
+  (<https://github.com/FontKai/Kaisei-Tokumin>), **SIL OFL 1.1**.
+- `hakurei-app/assets/content/fonts/Inter-*.ttf`: Inter
+  (<https://github.com/rsms/inter>), **SIL OFL 1.1**, two weights cut from the
+  variable font with `fontTools.varLib.instancer` at `opsz=14`.
+- `hakurei-app/assets/content/fonts/ZenKakuGothicNew-Regular.ttf`: Zen Kaku Gothic
+  New (<https://github.com/googlefonts/zen-kakugothic>), **SIL OFL 1.1**.
 
 The font files hold Latin, kana, common symbols and only the kanji the client
 shows. To add kanji, cut the full font from Google Fonts again with

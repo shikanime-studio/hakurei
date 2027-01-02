@@ -3,21 +3,25 @@
 use crate::release::{Kind, Release};
 
 const STYLE: &str = "
-:root { color-scheme: dark }
+:root { color-scheme: light dark;
+  --page: light-dark(#e4eef5, #121b29); --sheet: light-dark(#fff, #22324a);
+  --ink: light-dark(#1c2a3c, #eef4fa); --soft: light-dark(#4b5a6c, #b4c3d3);
+  --accent: light-dark(#a3202b, #ff9d95) }
 body { margin: 0; min-height: 100vh; display: grid; place-items: center;
-  background: #14122a; color: #f6eedf; font: 1rem/1.6 system-ui, sans-serif }
+  background: var(--page); color: var(--ink); font: 1rem/1.6 system-ui, sans-serif }
 main { box-sizing: border-box; width: min(36rem, 100%); padding: 2rem;
-  background: #211d3d; border-top: 4px solid #c5342f }
-h1 { margin: 0; font: 600 2.5rem/1.2 'Shippori Mincho', Georgia, serif }
+  background: var(--sheet); border-top: 4px solid var(--accent);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 1.4rem), calc(100% - 1.4rem) 100%, 0 100%) }
+h1 { margin: 0; font: 800 2.5rem/1.2 'Kaisei Tokumin', Georgia, serif }
 h2 { margin: 1.5rem 0 .5rem; font-size: 1rem }
 .first { order: -1 }
 .ways { display: flex; flex-direction: column }
-a.get { display: inline-block; padding: .6rem 1.6rem; border-radius: 2px;
-  background: #c5342f; color: #fff; text-decoration: none }
-a.get:hover { background: #a3282a }
-:focus-visible { outline: 2px solid #f4c95d; outline-offset: 2px }
-pre { margin: 0; padding: .8rem; overflow-x: auto; background: #14122a }
-small { display: block; margin-top: 2rem; color: #b9b0cc }
+a.get { display: inline-block; padding: .6rem 1.6rem;
+  background: #a3202b; color: #fff; text-decoration: none }
+a.get:hover { background: #7c141e }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px }
+pre { margin: 0; padding: .8rem; overflow-x: auto; background: var(--page) }
+small { display: block; margin-top: 2rem; color: var(--soft) }
 ";
 
 /// Write `text` so that it can't be anything but text.

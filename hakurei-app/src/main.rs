@@ -92,8 +92,7 @@ use story_view::StoryView;
 use zone_map::ZoneMap;
 
 use gpui::{
-    App, AppContext, Application, Bounds, Context, Entity, TitlebarOptions, WindowBounds,
-    WindowOptions,
+    App, AppContext, Bounds, Context, Entity, TitlebarOptions, WindowBounds, WindowOptions,
 };
 
 /// Pass everything a channel delivers to the shell.
@@ -183,7 +182,7 @@ fn main() {
         enter_world(None);
     }
 
-    Application::new().run(move |cx| {
+    gpui_platform::application().run(move |cx: &mut App| {
         theme::init(cx);
         text_input::init(cx);
         let auth_view = cx.new(|_| AuthScreen::new(sso, login_tx));
@@ -211,8 +210,8 @@ fn main() {
         let report_view = cx.new(|cx| ReportWindow::new(social_tx.clone(), reported_tx, cx));
         let bag_view = cx.new(|_| BagWindow::new(social_tx.clone()));
         let market_view = cx.new(|cx| MarketWindow::new(social_tx.clone(), cx));
-        let ranking_view = cx.new(|cx| RankingWindow::new(looking_tx, cx));
-        let contest_view = cx.new(|cx| ContestWindow::new(social_tx.clone(), cx));
+        let ranking_view = cx.new(|_| RankingWindow::new(looking_tx));
+        let contest_view = cx.new(|_| ContestWindow::new(social_tx.clone()));
         let newspaper_view = cx.new(|_| NewspaperWindow::new(social_tx.clone()));
         let group_view = cx.new(|_| GroupPanel::new(social_tx.clone(), picked_tx, joining_tx));
         let shell = cx.new(|cx| Shell {
@@ -223,6 +222,8 @@ fn main() {
             },
             window: None,
             focus: cx.focus_handle(),
+            over: cx.focus_handle(),
+            was_over: None,
             config,
             signed_in: false,
             prelude_view,
@@ -284,7 +285,7 @@ fn main() {
 
         let full_screen = shell.read(cx).config.full_screen;
         let bounds = Bounds::centered(None, gpui::size(gpui::px(1280.0), gpui::px(720.0)), cx);
-        cx.open_window(
+        let opened = cx.open_window(
             WindowOptions {
                 window_bounds: Some(match full_screen {
                     true => WindowBounds::Fullscreen(bounds),
@@ -297,7 +298,13 @@ fn main() {
                 ..Default::default()
             },
             |_, _cx| shell,
-        )
-        .expect("open hakurei window");
+        );
+        cx.spawn(async move |_| {
+            if let Err(e) = opened.await {
+                eprintln!("no window: {e}");
+                std::process::exit(1);
+            }
+        })
+        .detach();
     });
 }

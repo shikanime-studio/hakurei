@@ -82,6 +82,18 @@ impl Palette {
         }
     }
 
+    /// The land as it is now. What `diorama::by_day` does comes on top of this.
+    fn in_this_light(self) -> Self {
+        if theme::is_dark() {
+            return self.at_dusk();
+        }
+        Self {
+            grass: self.grass.map(|c| mix(c, 0x9ab86a, 14)),
+            leaves: self.leaves.map(|c| mix(c, 0x6f9a4a, 10)),
+            ..self
+        }
+    }
+
     /// The land at dusk, so that the people and the exits stand out from it.
     fn at_dusk(self) -> Self {
         let dim = |color: u32| mix(muted(color), 0x2c2a4c, 22);
@@ -357,7 +369,7 @@ pub fn places() -> impl Iterator<Item = (Coord, &'static Place)> {
 
 /// The colour of a cell on the map of Gensokyo.
 pub fn map_color(cell: Coord) -> u32 {
-    let colors = palette(land().zone(cell).id).at_dusk();
+    let colors = palette(land().zone(cell).id).in_this_light();
     match land().terrain(cell) {
         Terrain::Path | Terrain::Floor | Terrain::Place => colors.path,
         Terrain::Tree | Terrain::Bamboo => colors.leaves[0],
@@ -397,6 +409,11 @@ pub fn set_leaders(leaders: Vec<(&'static str, &'static Side)>) {
 
 pub fn leader(region: &str) -> Option<&'static Side> {
     LEADERS.with_borrow(|all| Some(all.iter().find(|(zone, _)| *zone == region)?.1))
+}
+
+/// Work the land out again, because the light has changed.
+pub fn forget() {
+    TILES.with_borrow_mut(HashMap::clear);
 }
 
 thread_local! {
@@ -495,7 +512,7 @@ impl Tile {
         // little by little.
         let (dx, dy) = ((dice >> 8) % 7, (dice >> 12) % 7);
         let region = land.zone(beside(dx as i32 - 3, dy as i32 - 3)).id;
-        let own = palette(region).at_dusk();
+        let own = palette(region).in_this_light();
         let around = [
             (0, 0),
             (6, 0),
@@ -507,7 +524,7 @@ impl Tile {
             (3, -3),
             (-3, 3),
         ];
-        let around = around.map(|(x, y)| palette(land.zone(beside(x, y)).id).at_dusk());
+        let around = around.map(|(x, y)| palette(land.zone(beside(x, y)).id).in_this_light());
         let mut colors = Palette::average(&around);
         // Lush and dry patches, and a road that is worn here and there.
         let (patch, worn) = (rolling(cell, 6.0, 1), rolling(cell, 3.0, 2));
@@ -554,7 +571,7 @@ impl Tile {
             colors,
             // Bamboo is green wherever it grows.
             tint: match grows {
-                Some(Kind::Bamboo) => palette("bamboo_forest").at_dusk().tint(),
+                Some(Kind::Bamboo) => palette("bamboo_forest").in_this_light().tint(),
                 _ => own.tint(),
             },
             grows,
@@ -726,6 +743,9 @@ impl Pen<'_> {
         foot: (f32, f32),
         size: impl Into<Extent>,
     ) {
+        if !theme::is_dark() {
+            return;
+        }
         let size = size.into();
         let near = Coord::new(cell.0.round() as i32, cell.1.round() as i32);
         let Some((image, lamp)) = image.zip(lantern(near)) else {
@@ -863,7 +883,7 @@ impl Pen<'_> {
             (left + wide / 2.0 - origin.0) / scale,
             (top + high / 2.0 - origin.1) / scale,
         );
-        let tint = palette(self.region).at_dusk().tint();
+        let tint = palette(self.region).in_this_light().tint();
         for hang in [true, false] {
             let salt = if hang { 11 } else { 77 };
             let start = camera.0 * FASTER;
@@ -975,9 +995,16 @@ impl Pen<'_> {
             gpui::size(line.width + px(10.0), size * 1.4 + px(4.0)),
         );
         self.window.paint_quad(
-            gpui::fill(plate, gpui::rgba(theme::NIGHT << 8 | 0xc8)).corner_radii(px(4.0)),
+            gpui::fill(plate, gpui::rgba(theme::page() << 8 | 0xe4)).corner_radii(px(4.0)),
         );
-        let _ = line.paint(point(left, top), size * 1.4, self.window, self.cx);
+        let _ = line.paint(
+            point(left, top),
+            size * 1.4,
+            gpui::TextAlign::Left,
+            None,
+            self.window,
+            self.cx,
+        );
     }
 
     /// Somebody with their feet at `at`.
@@ -1350,12 +1377,19 @@ impl Pen<'_> {
         let View { origin, scale, .. } = self.view;
         // Until the ground is painted, it has its plain colour.
         let plain = cells.get(cells.len() / 2).map(|(_, t)| t.colors.grass[0]);
-        let plain = gpui::fill(self.bounds, rgb(plain.unwrap_or(theme::NIGHT)));
+        let plain = gpui::fill(
+            self.bounds,
+            rgb(diorama::in_this_light(
+                plain.unwrap_or(theme::NIGHT),
+                0xffe4bc,
+            )),
+        );
         self.window.paint_quad(plain);
         // The water lets the sky through, and what stands beside it.
         let water = cells.get(cells.len() / 2).map(|(_, t)| t.colors.water[0]);
         let mood = diorama::mood(self.region);
         let sky = mix(water.unwrap_or(theme::NIGHT), mood.sun, 22);
+        let sky = diorama::in_this_light(sky, mood.sun);
         ground::show_sky(self.bounds, origin, scale, clearing, sky, self.window);
         self.reflections(cells, figures);
         ground::show(self.bounds, origin, scale, clearing, self.window, self.cx);
@@ -1370,6 +1404,9 @@ impl Pen<'_> {
 
     /// The light of lanterns, over everything near them.
     fn lamps(&mut self, cells: &[(Coord, Tile)]) {
+        if !theme::is_dark() {
+            return;
+        }
         for (cell, tile) in cells {
             let at = self.view.middle(*cell);
             if tile.grows == Some(Kind::Lantern) {
@@ -1413,8 +1450,16 @@ impl Pen<'_> {
         match place.kind {
             PlaceKind::Person => self.resident(cell, Look::of_place(place), player),
             PlaceKind::Encounter { .. } => {
-                self.glow(at, (74.0, 37.0), 0x3a0c_1eff);
-                self.ring(at, 66.0, theme::FOE << 8 | 0xff);
+                self.glow(
+                    at,
+                    (74.0, 37.0),
+                    if theme::is_dark() {
+                        0x3a0c_1eff
+                    } else {
+                        0xffd9_d6a0
+                    },
+                );
+                self.ring(at, 66.0, theme::foe() << 8 | 0xff);
                 self.resident(cell, Look::of_place(place), player);
             }
             PlaceKind::Landmark => match place.id {
@@ -1624,16 +1669,16 @@ fn paint_land(
     for (cell, place) in cells.iter().filter_map(|(c, _)| Some((c, place_on(*c)?))) {
         let at = view.middle(*cell);
         let (above, color) = match place.kind {
-            PlaceKind::Person => (-60.0, theme::TEXT),
-            PlaceKind::Encounter { .. } => (-60.0, 0xff9a8a),
-            PlaceKind::Landmark if place.id == "netherworld_tree" => (-246.0, 0xc9ced8),
-            PlaceKind::Landmark if place.id == "shrine_torii" => (30.0, 0xc9ced8),
-            PlaceKind::Landmark => (-54.0, 0xc9ced8),
+            PlaceKind::Person => (-60.0, theme::ink()),
+            PlaceKind::Encounter { .. } => (-60.0, theme::foe()),
+            PlaceKind::Landmark if place.id == "netherworld_tree" => (-246.0, theme::soft()),
+            PlaceKind::Landmark if place.id == "shrine_torii" => (30.0, theme::soft()),
+            PlaceKind::Landmark => (-54.0, theme::soft()),
         };
         pen.label((at.0, at.1 + above), place.name.into(), color);
     }
     for (at, name) in names {
-        pen.label(at, name, 0xa9d4ff);
+        pen.label(at, name, theme::ally());
     }
 }
 

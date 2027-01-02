@@ -6,7 +6,7 @@
 
 use gpui::{
     AnyElement, Context, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, div, img, px, relative, rgb, rgba,
+    StatefulInteractiveElement, Styled, div, img, prelude::FluentBuilder, rgb,
 };
 use hakurei_client::world::Feature;
 use hakurei_content::{chapters, steps};
@@ -16,7 +16,7 @@ use hakurei_core::progression::{
 use hakurei_core::world::sim::kit_for_tier;
 
 use crate::char_select::{ROSTER, character_name};
-use crate::config::TextSize;
+use crate::config::{AppConfig, Look, TextSize};
 use crate::icons::Icon;
 use crate::shell::{GivingUp, Screen, Shell};
 use crate::{art, theme};
@@ -93,18 +93,7 @@ pub fn xp_in_level(xp: u64, level: u32) -> (u64, u64) {
 /// How much of the way to the next level is done.
 fn xp_bar(xp: u64, level: u32) -> gpui::Div {
     let (done, needed) = xp_in_level(xp, level);
-    div()
-        .w_full()
-        .h(px(6.0))
-        .rounded_full()
-        .bg(rgb(0x0b0c0f))
-        .child(
-            div()
-                .h_full()
-                .w(relative((done as f32 / needed as f32).min(1.0)))
-                .rounded_full()
-                .bg(rgb(theme::GOLD)),
-        )
+    theme::bar(done as f32 / needed as f32, theme::accent())
 }
 
 fn xp_text(xp: u64, level: u32) -> String {
@@ -124,7 +113,7 @@ const MILESTONES: &[(u32, &str)] = &[
 const STEPS_TO_PLAY: &[(&str, &str)] = &[
     (
         "Walk",
-        "Click the ground or a person. Click the map to walk far away.",
+        "Click the ground or a person, or use the arrow keys. Click the map or one of its names to walk far away.",
     ),
     (
         "Talk",
@@ -133,21 +122,21 @@ const STEPS_TO_PLAY: &[(&str, &str)] = &[
     ),
     (
         "Challenge",
-        "Walk up to somebody on a red cell, challenge them, and declare your spell cards. The \
+        "Walk up to somebody in a red ring, challenge them, and declare your spell cards. The \
          duel waits a minute for your group.",
     ),
     (
         "Move",
-        "On your turn, click a blue cell to walk there. Each step costs one MP.",
+        "On your turn, click a cell with a blue dot to walk there, or go to it with the arrow keys and press Enter. Each step costs one MP.",
     ),
     (
         "Cast",
-        "Click a card or press its number, then click a red cell. Orange cells are the ones it \
+        "Click a card or press its number, then click a cell with a red frame. Full orange cells are the ones it \
          will hit. Point at anybody to see their cards.",
     ),
     (
         "Dodge",
-        "Pink cells are about to be hit by a declared card. Leave them, or hurt the caster enough \
+        "Hatched pink cells are about to be hit by a declared card. Leave them, or hurt the caster enough \
          to break the card. A boss also answers with a card nothing breaks when she loses the HP \
          shown beside the turn order in one round.",
     ),
@@ -264,17 +253,21 @@ impl Shell {
 
     /// The character the player walks as, in the corner of the world.
     pub fn player_frame(&self, cx: &mut Context<Self>) -> AnyElement {
-        theme::night()
-            .id("player")
-            .occlude()
-            .w_full()
+        let label = format!(
+            "{}, level {}, {}",
+            character_name(self.class),
+            self.level,
+            xp_text(self.xp, self.level)
+        );
+        let face = div()
             .p_2()
             .flex()
             .items_center()
             .gap_3()
-            .cursor_pointer()
-            .hover(|s| s.border_color(rgb(theme::GOLD)))
-            .children(art::class_figure(self.class, 72.0).map(|f| img(f).w(px(51.0)).h(px(68.0))))
+            .children(
+                art::class_figure(self.class, 72.0)
+                    .map(|f| img(f).w(theme::u(51.0)).h(theme::u(68.0))),
+            )
             .child(
                 div()
                     .flex_1()
@@ -290,7 +283,7 @@ impl Shell {
                             .child(
                                 div()
                                     .text_sm()
-                                    .text_color(rgb(theme::GOLD))
+                                    .text_color(rgb(theme::accent()))
                                     .child(format!("Level {}", self.level)),
                             ),
                     )
@@ -298,10 +291,14 @@ impl Shell {
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(theme::MUTED))
+                            .text_color(rgb(theme::soft()))
                             .child(xp_text(self.xp, self.level)),
                     ),
-            )
+            );
+        theme::control("player", gpui::Role::Button, label)
+            .occlude()
+            .w_full()
+            .child(theme::quiet().child(face))
             .on_click(cx.listener(|shell, _, _, cx| shell.toggle_window(Window::Character, cx)))
             .into_any_element()
     }
@@ -311,33 +308,38 @@ impl Shell {
         let bar = BAR.iter().filter(|entry| self.offers(entry.window, cx));
         let buttons = bar.map(|entry| {
             let open = self.window == Some(entry.window);
-            div()
-                .id(entry.title)
+            let keys = self.config.letter_keys || entry.window == Window::Menu;
+            theme::row(entry.title, entry.title)
+                .aria_keyshortcuts(entry.cap)
+                .aria_expanded(open)
                 // With the chat beside it, the bar just fits into 1280 pixels.
-                .min_w(px(52.0))
-                .px(px(3.0))
-                .py_1()
+                .min_w(theme::u(50.0))
+                .px(theme::u(1.0))
                 .flex()
                 .flex_col()
                 .items_center()
-                .rounded_sm()
-                .cursor_pointer()
-                .bg(rgba(if open { 0x453653ff } else { 0 }))
-                .hover(|s| s.bg(rgb(theme::PANEL)))
+                .when(open, |s| {
+                    s.bg(rgb(theme::accent())).text_color(rgb(theme::sheet()))
+                })
                 .child(
                     div()
                         .relative()
-                        .w(px(50.0))
+                        .w(theme::u(50.0))
                         .flex()
                         .justify_center()
-                        .children(entry.icon.image(26.0).map(|i| img(i).size(px(26.0))))
-                        .child(
+                        .children(
+                            entry
+                                .icon
+                                .image(26.0, if open { theme::sheet() } else { theme::ink() })
+                                .map(|i| img(i).size(theme::u(26.0))),
+                        )
+                        .children(keys.then(|| {
                             div()
                                 .absolute()
                                 .top_0()
                                 .right_0()
-                                .child(theme::keycap(entry.cap)),
-                        ),
+                                .child(theme::keycap(entry.cap))
+                        })),
                 )
                 .child(div().text_xs().whitespace_nowrap().child(entry.title))
                 .on_click(cx.listener(|shell, _, _, cx| shell.toggle_window(entry.window, cx)))
@@ -349,12 +351,16 @@ impl Shell {
             .right_0()
             .flex()
             .justify_center()
-            .child(theme::night().occlude().p_1().flex().children(buttons))
+            .child(theme::quiet().occlude().p_1().flex().children(buttons))
             .into_any_element()
     }
 
     /// The open window, if there is one.
-    pub fn open_window(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub fn open_window(
+        &self,
+        room: gpui::Size<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let window = self.window?;
         let entry = BAR.iter().find(|e| e.window == window);
         let title = match window {
@@ -366,6 +372,7 @@ impl Shell {
         };
         let content = self.window_content(window, cx);
         let close = theme::secondary("window-close", "×")
+            .aria_label("Close")
             .px_3()
             .py_0()
             .on_click(cx.listener(|shell, _, _, cx| shell.close_window(cx)));
@@ -376,7 +383,15 @@ impl Shell {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(theme::window(title, close).child(content))
+                .child(
+                    div()
+                        .id("window")
+                        .track_focus(&self.over)
+                        .tab_index(0)
+                        .role(gpui::Role::Dialog)
+                        .aria_label(title)
+                        .child(theme::window(title, close, content, room)),
+                )
                 .into_any_element(),
         )
     }
@@ -415,7 +430,7 @@ impl Shell {
                         .text_2xl()
                         .text_color(rgb(color)),
                 )
-                .child(div().text_xs().text_color(rgb(theme::MUTED)).child(label))
+                .child(div().text_xs().text_color(rgb(theme::soft())).child(label))
         };
         let milestones = MILESTONES.iter().map(|(at, what)| {
             let reached = level >= *at;
@@ -423,12 +438,16 @@ impl Shell {
                 .flex()
                 .gap_3()
                 .text_sm()
-                .text_color(rgb(if reached { theme::TEXT } else { theme::MUTED }))
+                .text_color(rgb(if reached { theme::ink() } else { theme::soft() }))
                 .child(
                     div()
-                        .w(px(70.0))
+                        .w(theme::u(70.0))
                         .flex_none()
-                        .text_color(rgb(if reached { theme::GOLD } else { theme::MUTED }))
+                        .text_color(rgb(if reached {
+                            theme::accent()
+                        } else {
+                            theme::soft()
+                        }))
                         .child(format!("Level {at}")),
                 )
                 .child(*what)
@@ -436,26 +455,24 @@ impl Shell {
         let roster =
             ROSTER.iter().map(|entry| {
                 let current = entry.class == class;
-                div()
-                    .id(entry.name)
+                // The heading beside it has the name as its id.
+                theme::row(("roster", entry.class as usize), entry.name)
+                    .role(gpui::Role::RadioButton)
+                    .aria_toggled(theme::toggled(current))
                     .flex_1()
                     .p_2()
                     .flex()
                     .items_center()
                     .gap_2()
-                    .rounded_sm()
-                    .border_1()
-                    .border_color(rgb(if current { theme::GOLD } else { theme::LINE }))
-                    .hover(|s| s.border_color(rgb(theme::GOLD)))
-                    .cursor_pointer()
+                    .when(current, |s| s.bg(rgb(theme::mist())))
                     .children(
                         art::class_figure(entry.class, 56.0)
-                            .map(|f| img(f).w(px(36.0)).h(px(48.0))),
+                            .map(|f| img(f).w(theme::u(36.0)).h(theme::u(48.0))),
                     )
                     .child(
                         div()
                             .child(theme::title(character_name(entry.class)))
-                            .child(div().text_xs().text_color(rgb(theme::MUTED)).child(
+                            .child(div().text_xs().text_color(rgb(theme::soft())).child(
                                 if current {
                                     "With you now"
                                 } else {
@@ -468,22 +485,24 @@ impl Shell {
                         cx.notify();
                     }))
             });
-        let heading = |text: &'static str| theme::title(text).text_color(rgb(theme::GOLD));
+        let heading = |text: &'static str| theme::title(text).text_color(rgb(theme::accent()));
         let about = ROSTER.iter().find(|entry| entry.class == class);
         div()
-            .w(px(680.0))
+            .w(theme::wide(680.0))
             .flex()
+            .when(theme::is_large(), |s| s.flex_col())
             .gap_6()
             .child(
                 div()
-                    .w(px(210.0))
+                    .w(theme::u(210.0))
                     .flex_none()
                     .flex()
                     .flex_col()
                     .items_center()
                     .gap_1()
                     .children(
-                        art::class_figure(class, 230.0).map(|f| img(f).w(px(172.0)).h(px(230.0))),
+                        art::class_figure(class, 230.0)
+                            .map(|f| img(f).w(theme::u(172.0)).h(theme::u(230.0))),
                     )
                     .children(about.map(|entry| {
                         div()
@@ -494,7 +513,7 @@ impl Shell {
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(rgb(theme::MUTED))
+                                    .text_color(rgb(theme::soft()))
                                     .child(entry.title),
                             )
                     })),
@@ -519,7 +538,7 @@ impl Shell {
                                     .child(
                                         div()
                                             .text_sm()
-                                            .text_color(rgb(theme::MUTED))
+                                            .text_color(rgb(theme::soft()))
                                             .child(xp_text(self.xp, level)),
                                     ),
                             )
@@ -528,17 +547,17 @@ impl Shell {
                     .child(
                         div()
                             .flex()
-                            .child(stat(budgets.0 + bonus.0, "action points", theme::GOLD))
-                            .child(stat(budgets.1 + bonus.1, "steps", theme::ALLY))
+                            .child(stat(budgets.0 + bonus.0, "action points", theme::accent()))
+                            .child(stat(budgets.1 + bonus.1, "steps", theme::ally()))
                             .child(stat(
                                 kit_tier_for_level(level) as u32,
                                 "cards",
-                                theme::PAPER,
+                                theme::ink(),
                             ))
                             .child(stat(
                                 spell_point_allowance(level),
                                 "spell points",
-                                theme::PAPER,
+                                theme::ink(),
                             )),
                     )
                     .child(heading("What levels bring"))
@@ -572,15 +591,15 @@ impl Shell {
                         .flex()
                         .gap_3()
                         .text_sm()
-                        .text_color(rgb(if over { theme::MUTED } else { theme::TEXT }))
+                        .text_color(rgb(if over { theme::soft() } else { theme::ink() }))
                         .child(
                             div()
-                                .w(px(16.0))
+                                .w(theme::u(16.0))
                                 .flex_none()
-                                .text_color(rgb(theme::GOLD))
+                                .text_color(rgb(theme::accent()))
                                 .child(if over { "✓" } else { "→" }),
                         )
-                        .child(div().flex_1().min_w_0().child(step.goal))
+                        .child(div().flex_1().min_w_0().child(theme::words(step.goal)))
                 })
                 .collect();
             (!steps.is_empty()).then(|| {
@@ -591,7 +610,7 @@ impl Shell {
                     .child(
                         theme::title(format!("Chapter {}: {}", n + 1, chapter.title))
                             .text_lg()
-                            .text_color(rgb(theme::GOLD)),
+                            .text_color(rgb(theme::accent())),
                     )
                     .children(steps)
             })
@@ -618,10 +637,7 @@ impl Shell {
             None
         };
         div()
-            .id("journal")
-            .w(px(560.0))
-            .max_h(px(480.0))
-            .overflow_y_scroll()
+            .w(theme::wide(560.0))
             .flex()
             .flex_col()
             .gap_4()
@@ -631,33 +647,62 @@ impl Shell {
             .into_any_element()
     }
 
+    /// Change a setting, and keep it for the next launch.
+    fn set(
+        &self,
+        cx: &mut Context<Self>,
+        change: impl Fn(&mut AppConfig) + 'static,
+    ) -> impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static {
+        cx.listener(move |shell, _, _, cx| {
+            change(&mut shell.config);
+            crate::config::save(&shell.config);
+            cx.notify();
+        })
+    }
+
     /// Settings, and the ways out.
     fn menu(&self, cx: &mut Context<Self>) -> AnyElement {
-        let row = |label: &'static str| {
+        let row = |label: &'static str, choices: Vec<gpui::Stateful<gpui::Div>>| {
             div()
                 .flex()
+                .flex_wrap()
                 .items_center()
                 .justify_between()
-                .gap_4()
-                .child(label)
-        };
-        let choice = |id: &'static str, label: &'static str, on: bool| {
-            theme::secondary(id, label)
-                .py_1()
-                .border_color(rgb(if on { theme::GOLD } else { theme::LINE }))
-                .text_color(rgb(if on { theme::GOLD } else { theme::TEXT }))
+                .gap_2()
+                .child(theme::words(label))
+                .child(
+                    div()
+                        .id(label)
+                        .role(gpui::Role::RadioGroup)
+                        .aria_label(label)
+                        .flex()
+                        .flex_wrap()
+                        .children(choices),
+                )
         };
         let size = self.config.text_size;
         let sizes = TextSize::ALL.map(|(value, label)| {
-            choice(label, label, size == value).on_click(cx.listener(move |shell, _, _, cx| {
-                shell.config.text_size = value;
-                crate::config::save(&shell.config);
-                cx.notify();
-            }))
+            theme::choice(label, label, size == value)
+                .on_click(self.set(cx, move |config| config.text_size = value))
+        });
+        let look = self.config.look;
+        let looks = Look::ALL.map(|(value, label)| {
+            theme::choice(label, label, look == value)
+                .on_click(self.set(cx, move |config| config.look = value))
+        });
+        let less = self.config.less_motion;
+        let motion = [("All", false), ("Less", true)].map(|(label, value)| {
+            theme::choice(label, label, less == value)
+                .on_click(self.set(cx, move |config| config.less_motion = value))
+        });
+        let letters = self.config.letter_keys;
+        let keys = [("On", true), ("Off", false)].map(|(label, value)| {
+            theme::choice(label, label, letters == value)
+                .on_click(self.set(cx, move |config| config.letter_keys = value))
         });
         let full = self.config.full_screen;
         let screens = [("Window", false), ("Full screen", true)].map(|(label, value)| {
-            choice(label, label, full == value).on_click(cx.listener(
+            theme::choice(label, label, full == value).on_click(cx.listener(
                 move |shell, _, window, cx| {
                     shell.set_full_screen(value, window);
                     cx.notify();
@@ -672,7 +717,7 @@ impl Shell {
                 false => "Give up the duel",
             };
             theme::secondary("give-up", label)
-                .border_color(rgb(if asked { theme::FOE } else { theme::LINE }))
+                .text_color(rgb(if asked { theme::foe() } else { theme::ink() }))
                 .on_click(cx.listener(|shell, _, _, cx| shell.give_up(cx)))
         });
         let sign_out = self.signed_in.then(|| {
@@ -684,20 +729,23 @@ impl Shell {
             ))
         });
         div()
-            .w(px(420.0))
+            .w(theme::wide(520.0))
             .flex()
             .flex_col()
             .gap_4()
-            .child(row("Text size").child(div().flex().gap_2().children(sizes)))
-            .child(row("Display").child(div().flex().gap_2().children(screens)))
-            .child(div().h(px(1.0)).bg(rgb(theme::LINE)))
+            .child(row("Text size", sizes.into()))
+            .child(row("Light", looks.into()))
+            .child(row("Movement", motion.into()))
+            .child(row("Letters and digits as shortcuts", keys.into()))
+            .child(row("Display", screens.into()))
+            .child(div().h(theme::u(1.0)).bg(rgb(theme::line())))
             .children(give_up)
             .children(sign_out)
             .child(
                 theme::secondary("quit", "Quit the game")
                     .on_click(cx.listener(|_, _, _, cx| cx.quit())),
             )
-            .child(div().text_xs().text_color(rgb(theme::MUTED)).child(
+            .child(div().text_xs().text_color(rgb(theme::soft())).child(
                 "A duel waits for you when you quit. Your place in the world is always saved.",
             ))
             .into_any_element()
@@ -711,14 +759,20 @@ fn how_to_play() -> AnyElement {
             .gap_4()
             .child(
                 theme::title(*name)
-                    .w(px(90.0))
+                    .w(theme::u(90.0))
                     .flex_none()
-                    .text_color(rgb(theme::GOLD)),
+                    .text_color(rgb(theme::accent())),
             )
-            .child(div().flex_1().min_w_0().text_sm().child(*text))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_sm()
+                    .child(theme::words(*text)),
+            )
     });
     div()
-        .w(px(580.0))
+        .w(theme::wide(580.0))
         .flex()
         .flex_col()
         .gap_3()

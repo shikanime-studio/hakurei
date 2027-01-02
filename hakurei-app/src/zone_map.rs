@@ -28,6 +28,7 @@ use crate::people::{Facing, Pose};
 use crate::player_menu::Picked;
 use crate::social_link::SocialCommand;
 use crate::story_view::{StoryAction, StoryView};
+use crate::theme::Mark;
 use crate::world_link::{WorldCommand, WorldUpdate};
 use crate::zone_art::{self, Figure, Look, View};
 use crate::{art, theme};
@@ -216,7 +217,8 @@ mod atlas {
             if !(0..width).contains(&cell.x) || !(0..height).contains(&cell.y) {
                 return image::Rgba([0; 4]);
             }
-            let [_, r, g, b] = zone_art::map_color(cell).to_be_bytes();
+            let [_, r, g, b] =
+                crate::diorama::in_this_light(zone_art::map_color(cell), 0xffe4bc).to_be_bytes();
             // gpui wants blue first.
             image::Rgba([b, g, r, 255])
         });
@@ -488,32 +490,54 @@ impl ZoneMap {
         let position = self.me.position(now);
         let here = land().zone(self.me.next_cell(now));
         let large = wide > atlas::SMALL;
-        let dot = |at: (f32, f32), size: f32, color: u32| {
+        // Each kind has a shape of its own, for who can't tell the colours apart.
+        let dot = |at: (f32, f32), size: f32, color: u32, mark: Mark| {
             let (x, y) = atlas::spot(at, wide);
             div()
                 .absolute()
                 .left(px(x - size / 2.0))
                 .top(px(y - size / 2.0))
-                .size(px(size))
-                .rounded_full()
-                .border_1()
-                .border_color(rgb(theme::NIGHT))
-                .bg(rgb(color))
+                .child(theme::mark(mark, color, size))
         };
         let others = self.others.values();
-        let others = others.map(|(_, walker)| dot(walker.position(now), 6.0, theme::ALLY));
-        let goal = self
-            .goal
-            .map(|cell| dot((cell.x as f32, cell.y as f32), 11.0, theme::VERMILION));
+        let others =
+            others.map(|(_, walker)| dot(walker.position(now), 9.0, theme::ally(), Mark::Square));
+        let goal = self.goal.map(|cell| {
+            dot(
+                (cell.x as f32, cell.y as f32),
+                16.0,
+                theme::RED,
+                Mark::Diamond,
+            )
+        });
         let marks = self.errands.marks().into_iter();
-        let marks = marks.map(|cell| dot((cell.x as f32, cell.y as f32), 9.0, theme::ERRAND));
+        let marks = marks.map(|cell| {
+            dot(
+                (cell.x as f32, cell.y as f32),
+                13.0,
+                theme::errand(),
+                Mark::Triangle,
+            )
+        });
         // The small map has no room for the names.
-        let named = if large { zones() } else { &[] };
+        let named = match large && !theme::is_large() {
+            true => zones(),
+            false => &[],
+        };
         let names = named.iter().map(|zone| {
             let (w, h) = zone.size();
             let middle = zone.cell((w / 2, h / 2));
             let (x, y) = atlas::spot((middle.x as f32, middle.y as f32), wide);
-            const LABEL: f32 = 130.0;
+            // Where two regions lie close together, their names keep apart.
+            let (x, y) = match zone.id {
+                "youkai_mountain" => (x + 34.0, y),
+                "former_hell" => (x - 14.0, y),
+                "bamboo_forest" => (x - 34.0, y + 6.0),
+                "human_village" => (x + 8.0, y - 8.0),
+                "misty_lake" => (x + 14.0, y - 2.0),
+                _ => (x, y),
+            };
+            const LABEL: f32 = 150.0;
             div()
                 .absolute()
                 .left(px(x - LABEL / 2.0))
@@ -522,18 +546,34 @@ impl ZoneMap {
                 .flex()
                 .justify_center()
                 .child(
-                    theme::title(zone.name)
-                        .px_1()
-                        .rounded_sm()
-                        .bg(rgba(theme::NIGHT << 8 | 0xa8))
-                        .text_size(px(12.0))
-                        .line_height(px(16.0))
-                        .text_center()
-                        .text_color(rgb(if zone.id == here.id {
-                            theme::GOLD
-                        } else {
-                            theme::TEXT
-                        })),
+                    theme::control(
+                        zone.id,
+                        gpui::Role::Button,
+                        format!("Walk to {}", zone.name),
+                    )
+                    .px_1()
+                    .bg(rgba(if zone.id == here.id {
+                        theme::accent() << 8 | 0xff
+                    } else {
+                        theme::page() << 8 | 0xe4
+                    }))
+                    .hover(|s| s.bg(rgb(theme::mist())).text_color(rgb(theme::ink())))
+                    .font_family(theme::DISPLAY)
+                    .text_size(theme::u(12.0))
+                    .line_height(theme::u(18.0))
+                    .text_center()
+                    .text_color(rgb(if zone.id == here.id {
+                        theme::sheet()
+                    } else {
+                        theme::ink()
+                    }))
+                    .child(zone.name)
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let place = zone.places.first();
+                        this.walk_to(zone.cell(place.map_or((w / 2, h / 2), |p| p.pos)));
+                        cx.notify();
+                    })),
                 )
         });
         let at: Rc<Cell<Bounds<Pixels>>> = Rc::default();
@@ -550,7 +590,7 @@ impl ZoneMap {
                     move |bounds, _, _| painted.set(bounds),
                     move |bounds, _, window, _| {
                         let corners = gpui::Corners::default();
-                        let _ = window.paint_image(bounds, corners, picture, 0, false);
+                        let _ = window.paint_image(bounds, bounds, corners, picture, 0, false);
                     },
                 )
                 .absolute()
@@ -560,7 +600,7 @@ impl ZoneMap {
             .children(others)
             .children(marks)
             .children(goal)
-            .child(dot(position, 9.0, theme::GOLD))
+            .child(dot(position, 13.0, theme::GOLD, Mark::Disc))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
@@ -583,7 +623,7 @@ impl ZoneMap {
             1 => "1 player near".to_string(),
             n => format!("{n} players near"),
         };
-        theme::night()
+        theme::quiet()
             .occlude()
             .p_3()
             .flex()
@@ -595,23 +635,55 @@ impl ZoneMap {
                     .items_baseline()
                     .justify_between()
                     .child(theme::title(zone.name))
-                    .child(div().text_xs().text_color(rgb(theme::ALLY)).child(company)),
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(theme::ally()))
+                            .child(company),
+                    ),
             )
-            .child(self.map(atlas::SMALL, cx))
+            // M opens the large one.
+            .children((!theme::is_large()).then(|| self.map(atlas::SMALL, cx)))
             .into_any_element()
     }
 
     /// The map in its window.
     pub fn large_map(&self, cx: &mut Context<Self>) -> AnyElement {
         let zone = land().zone(self.me.next_cell(Instant::now()));
-        let key = |color: u32, text: &'static str| {
+        let key = |color: u32, mark: Mark, text: &'static str| {
             div()
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(div().size(px(10.0)).rounded_full().bg(rgb(color)))
-                .child(text)
+                .child(theme::mark(mark, color, 14.0))
+                .child(theme::words(text))
         };
+        let places = zone.places.iter().map(|place| {
+            theme::secondary(place.id, place.name)
+                .aria_label(format!("Walk to {}", place.name))
+                .py_1()
+                .text_sm()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.walk_to(zone.cell(place.pos));
+                    cx.notify();
+                }))
+        });
+        let places: Vec<_> = places.collect();
+        // Large names have no room on the map.
+        let regions = zones().iter().filter(|_| theme::is_large()).map(|zone| {
+            let place = zone.places.first();
+            let (w, h) = zone.size();
+            let cell = zone.cell(place.map_or((w / 2, h / 2), |place| place.pos));
+            theme::secondary(zone.id, zone.name)
+                .aria_label(format!("Walk to {}", zone.name))
+                .py_1()
+                .text_sm()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.walk_to(cell);
+                    cx.notify();
+                }))
+        });
+        let regions: Vec<_> = regions.collect();
         div()
             .flex()
             .flex_col()
@@ -620,20 +692,35 @@ impl ZoneMap {
             .child(
                 div()
                     .text_sm()
-                    .child(theme::title(zone.name).text_color(rgb(theme::GOLD)))
-                    .child(zone.about),
+                    .child(theme::title(zone.name).text_color(rgb(theme::accent())))
+                    .child(theme::words(zone.about)),
             )
             .child(
                 div()
                     .flex()
-                    .gap_6()
+                    .flex_wrap()
+                    .gap_1()
+                    .max_w(px(atlas::LARGE))
+                    .children(places)
+                    .children(regions),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .max_w(px(atlas::LARGE))
+                    .gap_4()
                     .text_sm()
-                    .text_color(rgb(theme::MUTED))
-                    .child(key(theme::GOLD, "You"))
-                    .child(key(theme::VERMILION, "The story goes on here"))
-                    .child(key(theme::ERRAND, "Somebody asks for something"))
-                    .child(key(theme::ALLY, "Other players"))
-                    .child("Click anywhere to walk there."),
+                    .text_color(rgb(theme::soft()))
+                    .child(key(theme::GOLD, Mark::Disc, "You"))
+                    .child(key(theme::RED, Mark::Diamond, "The story goes on here"))
+                    .child(key(
+                        theme::errand(),
+                        Mark::Triangle,
+                        "Somebody asks for something",
+                    ))
+                    .child(key(theme::ally(), Mark::Square, "Other players"))
+                    .child(theme::words("Click anywhere to walk there.")),
             )
             .into_any_element()
     }
@@ -643,12 +730,15 @@ impl ZoneMap {
         let (zone, since) = self.region?;
         let shown = now.duration_since(since);
         let left = BANNER_FOR.checked_sub(shown)?.as_secs_f32();
-        let opacity = (shown.as_secs_f32() * 4.0).min(left * 2.0).min(1.0);
+        let opacity = match crate::diorama::is_still() {
+            true => 1.0,
+            false => (shown.as_secs_f32() * 4.0).min(left * 2.0).min(1.0),
+        };
         let leads = zone_art::leader(zone.id).map(|side| {
             div()
                 .flex()
                 .justify_center()
-                .text_color(rgb(theme::GOLD))
+                .text_color(rgb(theme::accent()))
                 .child(format!("{} hold their festival here", side.name))
         });
         Some(
@@ -662,14 +752,21 @@ impl ZoneMap {
                 .opacity(opacity)
                 .child(
                     div()
-                        .px_12()
-                        .py_3()
-                        .bg(rgba(theme::NIGHT << 8 | 0xd0))
-                        .border_t_2()
-                        .border_b_2()
-                        .border_color(rgb(theme::VERMILION))
-                        .child(theme::title(zone.name).text_size(px(36.0)))
-                        .children(leads),
+                        .flex()
+                        .items_center()
+                        .child(theme::upright_sign(theme::kanji(zone.id)))
+                        .child(
+                            theme::quiet()
+                                .px_10()
+                                .py_4()
+                                .child(
+                                    theme::title(zone.name)
+                                        .relative()
+                                        .text_size(theme::u(40.0))
+                                        .line_height(theme::u(48.0)),
+                                )
+                                .children(leads),
+                        ),
                 )
                 .into_any_element(),
         )
@@ -715,33 +812,32 @@ impl ZoneMap {
         }
         let lines = entries.into_iter().enumerate().map(|(i, entry)| {
             let place = entry.place;
-            let line = div()
-                .id(("errand", i))
+            let line = match entry.done {
+                true => div().id(("errand", i)).p(px(3.0)),
+                false => theme::row(("errand", i), format!("Walk there: {}", entry.text)),
+            };
+            let line = line
                 .flex()
                 .gap_2()
                 .text_sm()
                 .child(if entry.done { "✓" } else { "・" })
                 .child(div().flex_1().min_w_0().child(entry.text));
             if entry.done {
-                return line.text_color(rgb(theme::MUTED));
+                return line.text_color(rgb(theme::soft()));
             }
-            line.cursor_pointer()
-                .hover(|line| line.text_color(rgb(theme::GOLD)))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if let Some((zone, place)) = hakurei_content::find_place(place) {
-                        this.walk_to(zone.cell(place.pos));
-                        cx.notify();
-                    }
-                }))
+            line.on_click(cx.listener(move |this, _, _, cx| {
+                if let Some((zone, place)) = hakurei_content::find_place(place) {
+                    this.walk_to(zone.cell(place.pos));
+                    cx.notify();
+                }
+            }))
         });
         Some(
-            theme::night()
+            theme::note_of(theme::errand())
                 .occlude()
-                .border_l_4()
-                .border_color(rgb(theme::ERRAND))
                 .px_3()
                 .py_2()
-                .child(theme::title("Errands today").text_color(rgb(theme::GOLD)))
+                .child(theme::title("Errands today").text_color(rgb(theme::accent())))
                 .children(lines)
                 .into_any_element(),
         )
@@ -769,6 +865,60 @@ impl ZoneMap {
             _ => {}
         }
         cx.notify();
+    }
+
+    /// Draw the map again, because the light has changed.
+    pub fn relight(&mut self) {
+        self.atlas = atlas::draw();
+    }
+
+    /// What the arrow keys do: a step along one side of the cells.
+    pub fn step(&mut self, (x, y): (i32, i32), cx: &mut Context<Self>) {
+        let from = self.me.goal();
+        self.walk_to(Coord::new(from.x + x, from.y + y));
+        cx.notify();
+    }
+
+    /// The nearest place of the region, and the arrow keys that lead there.
+    fn nearest(&self) -> Option<(&'static str, String)> {
+        let at = self.me.goal();
+        let zone = land().zone(at);
+        let away = |place: &&'static Place| {
+            let cell = zone.cell(place.pos);
+            ((cell.x - at.x).abs() + (cell.y - at.y).abs(), cell)
+        };
+        let place = zone.places.iter().min_by_key(|place| away(place).0)?;
+        let (_, cell) = away(&place);
+        let part = |by: i32, more: &str, less: &str| {
+            (by != 0).then(|| format!("{} {}", by.abs(), if by > 0 { more } else { less }))
+        };
+        let way = [
+            part(cell.x - at.x, "right", "left"),
+            part(cell.y - at.y, "down", "up"),
+        ];
+        let way: Vec<_> = way.into_iter().flatten().collect();
+        Some((place.name, way.join(", ")))
+    }
+
+    /// Where the player is and what they can do there, for a screen reader.
+    pub fn spoken(&self, cx: &App) -> String {
+        if !self.arrived {
+            return "Crossing the barrier".into();
+        }
+        let mut said = vec![land().zone(self.me.goal()).name.to_string()];
+        if let Some(place) = self.place() {
+            said.push(place.name.into());
+            said.push(match self.story_action(cx) {
+                Some(StoryAction::Talk) => "F: talk".into(),
+                Some(StoryAction::Duel) => "F: duel".into(),
+                None if matches!(place.kind, PlaceKind::Encounter { .. }) => "F: challenge".into(),
+                None => place.about.to_string(),
+            });
+        } else if let Some((name, way)) = self.nearest() {
+            said.push(format!("{name}: {way}"));
+        }
+        said.extend(self.notice.as_ref().map(|(text, _)| text.clone()));
+        said.join(". ")
     }
 
     /// The place the player stands at, and what they can do there.
@@ -803,57 +953,59 @@ impl ZoneMap {
             (None, _) if self.takes_offerings(place) => Some("Give 10"),
             _ => None,
         };
-        div()
-            .absolute()
-            .left_0()
-            .right_0()
-            .bottom(px(PLACE_ABOVE))
-            .flex()
-            .justify_center()
-            .child(
-                theme::paper()
-                    .border_color(rgb(theme::VERMILION))
-                    .occlude()
-                    .w(px(460.0))
-                    .p_4()
-                    .flex()
-                    .items_center()
-                    .gap_4()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(theme::title(place.name).text_xl())
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(rgb(theme::SUMI_SOFT))
-                                    .child(words),
-                            )
-                            .children(missing.map(|missing| {
-                                div()
-                                    .pt_1()
-                                    .text_sm()
-                                    .text_color(rgb(theme::VERMILION))
-                                    .child(missing)
-                            }))
-                            .children(second.map(|button| div().pt_2().flex().child(button))),
-                    )
-                    .children(action.map(|label| {
-                        div()
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .gap_1()
-                            .child(
-                                theme::primary("place-action", label)
-                                    .px_5()
-                                    .on_click(cx.listener(|this, _, _, cx| this.act(cx))),
-                            )
-                            .child(theme::keycap("F"))
-                    })),
-            )
-            .into_any_element()
+        let at = div().absolute().left_0().right_0().flex();
+        let wide = px(theme::scaled(460.0));
+        // Large text needs the whole side beside the chat.
+        let (at, wide) = match theme::is_large() {
+            true => (
+                at.bottom(theme::u(70.0)).justify_end().pr_4(),
+                wide.min(theme::wide(2000.0) - px(theme::scaled(306.0))),
+            ),
+            false => (at.bottom(px(PLACE_ABOVE)).justify_center(), wide),
+        };
+        at.child(
+            theme::panel_of(theme::accent())
+                .occlude()
+                .w(wide)
+                .p_4()
+                .flex()
+                .items_center()
+                .gap_4()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(theme::title(place.name).text_xl())
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(rgb(theme::soft()))
+                                .child(theme::words(words)),
+                        )
+                        .children(missing.map(|missing| {
+                            div()
+                                .pt_1()
+                                .text_sm()
+                                .text_color(rgb(theme::accent()))
+                                .child(theme::words(missing))
+                        }))
+                        .children(second.map(|button| div().pt_2().flex().child(button))),
+                )
+                .children(action.map(|label| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            theme::primary("place-action", label)
+                                .px_5()
+                                .on_click(cx.listener(|this, _, _, cx| this.act(cx))),
+                        )
+                        .child(theme::keycap("F"))
+                })),
+        )
+        .into_any_element()
     }
 }
 
@@ -866,8 +1018,8 @@ impl Render for ZoneMap {
         let screen = div()
             .size_full()
             .relative()
-            .bg(rgb(theme::NIGHT))
-            .text_color(rgb(theme::TEXT));
+            .bg(rgb(theme::page()))
+            .text_color(rgb(theme::ink()));
         if !self.arrived {
             let status = match &self.notice {
                 Some((why, _)) => format!("Cannot reach Gensokyo: {why}. Trying again…"),
@@ -885,6 +1037,7 @@ impl Render for ZoneMap {
         let camera = self.me.position(now);
         let zone = land().zone(Coord::new(camera.0.round() as i32, camera.1.round() as i32));
         if self.region.is_none_or(|(region, _)| region.id != zone.id) {
+            theme::set_place(zone.id);
             self.region = Some((zone, now));
         }
         let banner = self.banner(now);
@@ -966,13 +1119,11 @@ impl Render for ZoneMap {
                 .flex()
                 .justify_center()
                 .child(
-                    div()
+                    theme::note_of(theme::accent())
                         .px_4()
                         .py_2()
-                        .rounded_sm()
-                        .bg(rgba(theme::NIGHT << 8 | 0xd8))
                         .text_sm()
-                        .child(text),
+                        .child(div().relative().child(theme::words(text))),
                 )
         });
         screen

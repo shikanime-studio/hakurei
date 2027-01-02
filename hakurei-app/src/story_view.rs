@@ -234,6 +234,15 @@ impl StoryView {
         self.story.scene.is_some()
     }
 
+    /// The line that is said now, for a screen reader.
+    pub fn spoken(&self) -> String {
+        let line = self.story.scene.map(|scene| scene.lines[scene.at]);
+        line.map_or(String::new(), |line| match line.who {
+            "" => line.text.into(),
+            who => format!("{who}: {}", line.text),
+        })
+    }
+
     /// Go on to the next line.
     pub fn go_on(&mut self, cx: &mut Context<Self>) {
         let talk = self.story.next();
@@ -316,7 +325,10 @@ impl Render for StoryView {
         };
         let line = scene.lines[scene.at];
         let last = scene.at + 1 == scene.lines.len();
-        let speaker = div().w(px(225.0)).flex_none().children(portrait(line.who));
+        let speaker = div()
+            .w(theme::u(225.0))
+            .flex_none()
+            .children(portrait(line.who));
         let next = theme::primary("story-next", if last { "Close" } else { "Next" });
         let skip = (!last).then(|| {
             theme::secondary("story-skip", "Skip").on_click(cx.listener(|view, _, _, cx| {
@@ -330,17 +342,17 @@ impl Render for StoryView {
             .inset_0()
             // Clicks belong to the dialogue, not to the board under it.
             .occlude()
-            .bg(rgba(theme::NIGHT << 8 | 0x99))
+            .bg(rgba(theme::page() << 8 | 0x99))
             .flex()
             .items_end()
             .justify_center()
             .pb_8()
             .child(speaker)
             .child(
-                theme::paper()
-                    .border_color(rgb(theme::VERMILION))
-                    .w(px(700.0))
-                    .min_h(px(190.0))
+                theme::panel_of(theme::accent())
+                    .flex_1()
+                    .max_w(theme::u(700.0))
+                    .min_h(theme::u(190.0))
                     .p_6()
                     .flex()
                     .flex_col()
@@ -349,9 +361,9 @@ impl Render for StoryView {
                     .children((!line.who.is_empty()).then(|| {
                         theme::title(line.who)
                             .text_xl()
-                            .text_color(rgb(theme::VERMILION))
+                            .text_color(rgb(theme::accent()))
                     }))
-                    .child(div().flex_1().text_lg().child(line.text))
+                    .child(div().flex_1().text_lg().child(theme::words(line.text)))
                     .child(
                         div()
                             .flex()
@@ -360,12 +372,7 @@ impl Render for StoryView {
                             .child(next.on_click(cx.listener(|view, _, _, cx| view.go_on(cx))))
                             .child(theme::keycap("Space"))
                             .children(skip)
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgb(theme::SUMI_SOFT))
-                                    .child(page),
-                            ),
+                            .child(div().text_xs().text_color(rgb(theme::soft())).child(page)),
                     ),
             )
             .into_any_element()
@@ -385,13 +392,11 @@ pub fn goal_panel(view: &StoryView) -> Option<AnyElement> {
         ),
     };
     Some(
-        theme::night()
-            .border_l_4()
-            .border_color(rgb(theme::VERMILION))
+        theme::note_of(theme::accent())
             .px_3()
             .py_2()
-            .child(theme::title(title).text_color(rgb(theme::GOLD)))
-            .child(div().text_sm().child(goal))
+            .child(theme::title(title).text_color(rgb(theme::accent())))
+            .child(div().text_sm().child(theme::words(goal)))
             .into_any_element(),
     )
 }

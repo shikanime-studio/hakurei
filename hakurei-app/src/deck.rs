@@ -372,8 +372,8 @@ mod tests {
 // ---------- #431: gpui deck declaration screen ----------
 
 use gpui::{
-    AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Render,
-    SharedString, StatefulInteractiveElement, Styled, div, img, px, rgb, rgba,
+    AnyElement, Context, FontWeight, IntoElement, ParentElement, Render, SharedString,
+    StatefulInteractiveElement, Styled, div, img, rgb, rgba,
 };
 use hakurei_core::world::character::{ClassId, is_player_faction};
 use tokio::sync::mpsc;
@@ -590,50 +590,50 @@ impl DeckScreen {
         }
         if !self.chosen.iter().any(|c| *c == card.name) {
             // Keeps the cards the same height.
-            return Some(div().h(px(26.0)).into_any_element());
+            return Some(div().h(theme::u(26.0)).into_any_element());
         }
         if matches!(card.effect, SpellEffect::Freeze) {
             let text = "Spell points do nothing here";
             return Some(
                 div()
                     .text_xs()
-                    .text_color(rgb(theme::MUTED))
+                    .text_color(rgb(theme::soft()))
                     .child(text)
                     .into_any_element(),
             );
         }
         let invested = points.get(card.name.as_ref()).copied().unwrap_or(0);
-        let button = |sign: &'static str, step: i32, works: bool| {
-            let name = card.name.to_string();
-            div()
-                .id(SharedString::from(format!("{sign}{name}")))
-                .size(px(26.0))
-                .rounded_sm()
-                .border_1()
-                .border_color(rgb(theme::LINE))
-                .bg(rgb(theme::PANEL))
-                .flex()
-                .items_center()
-                .justify_center()
-                .opacity(if works { 1.0 } else { 0.35 })
-                .child(theme::title(sign))
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    if let Some(points) = view.points.as_mut().filter(|_| works) {
-                        step_points(points, &name, step);
-                        cx.notify();
-                    }
-                }))
-        };
+        let button =
+            |sign: &'static str, step: i32, works: bool| {
+                let name = card.name.to_string();
+                let id = SharedString::from(format!("{sign}{name}"));
+                let button = match works {
+                    true => theme::secondary(id, sign),
+                    false => theme::primary_disabled(id, sign),
+                };
+                let label = match step > 0 {
+                    true => format!("Put a point into {name}"),
+                    false => format!("Take a point out of {name}"),
+                };
+                button.aria_label(label).px_2().py_0().on_click(cx.listener(
+                    move |view, _, _, cx| {
+                        if let Some(points) = view.points.as_mut().filter(|_| works) {
+                            step_points(points, &name, step);
+                            cx.notify();
+                        }
+                    },
+                ))
+            };
         let less = button("−", -1, invested > 0);
         let more = button("+", 1, invested < POINT_CAP && self.spent() < allowance);
         let pips = (0..POINT_CAP).map(|i| {
             div()
-                .size(px(9.0))
+                .size(theme::u(9.0))
                 .rounded_full()
                 .border_1()
-                .border_color(rgb(theme::GOLD))
+                .border_color(rgb(theme::accent()))
                 .bg(rgba(if i < invested {
-                    theme::GOLD << 8 | 0xff
+                    theme::accent() << 8 | 0xff
                 } else {
                     0
                 }))
@@ -661,7 +661,7 @@ impl DeckScreen {
         let name = card.name.to_string();
         let chosen = self.chosen.contains(&name);
         let quote = spellcard_flavor(&card.name).map_or("", |(_, quote)| quote);
-        let line = |text: String| div().text_sm().line_height(px(19.0)).child(text);
+        let line = |text: String| div().text_sm().line_height(theme::u(19.0)).child(text);
         let timing = match (card.declared, card.cooldown) {
             (true, n) => format!("Goes off a turn later. Rests {n} turns."),
             (_, 0) => "Any number of times a turn.".into(),
@@ -671,7 +671,7 @@ impl DeckScreen {
         let dearer = (card.ap_cost > plain.ap_cost).then(|| {
             let more = card.ap_cost - plain.ap_cost;
             line(format!("Costs {more} AP more with this many points."))
-                .text_color(rgb(theme::VERMILION))
+                .text_color(rgb(theme::accent()))
         });
         let face = theme::spell_card(
             SharedString::from(name.clone()),
@@ -682,8 +682,14 @@ impl DeckScreen {
             chosen,
         )
         .flex_1()
-        .min_h(px(206.0))
-        .opacity(if chosen { 1.0 } else { 0.72 })
+        .aria_label(format!(
+            "{name}, {} AP, {}, range {}, {}. {timing}",
+            card.ap_cost,
+            effect_label(&card.effect),
+            card.range,
+            aoe_label(&card.aoe)
+        ))
+        .min_h(theme::u(206.0))
         .child(line(effect_label(&card.effect)).font_weight(FontWeight::BOLD))
         .child(line(format!(
             "Range {}, {}.",
@@ -695,8 +701,8 @@ impl DeckScreen {
         .child(
             div()
                 .text_xs()
-                .line_height(px(17.0))
-                .text_color(rgb(theme::SUMI_SOFT))
+                .line_height(theme::u(17.0))
+                .text_color(rgb(theme::soft()))
                 .child(format!("“{quote}”")),
         )
         .child(
@@ -704,9 +710,9 @@ impl DeckScreen {
                 .mt_auto()
                 .text_sm()
                 .text_color(rgb(if chosen {
-                    theme::VERMILION
+                    theme::accent()
                 } else {
-                    theme::SUMI_SOFT
+                    theme::soft()
                 }))
                 .font_weight(FontWeight::BOLD)
                 .child(if chosen {
@@ -721,7 +727,7 @@ impl DeckScreen {
         }));
         div()
             .relative()
-            .w(px(204.0))
+            .w(theme::u(204.0))
             .flex()
             .flex_col()
             .gap_2()
@@ -730,8 +736,8 @@ impl DeckScreen {
             .child(
                 div()
                     .absolute()
-                    .top(px(-8.0))
-                    .right(px(-4.0))
+                    .top(theme::u(-8.0))
+                    .right(theme::u(-4.0))
                     .child(theme::keycap((i + 1).to_string())),
             )
             .children(self.investment(card, cx))
@@ -755,7 +761,7 @@ impl DeckScreen {
             .collect();
         let allowance = spell_point_allowance(self.level());
         let left = allowance.saturating_sub(self.spent());
-        let muted = |text: String| div().text_sm().text_color(rgb(theme::MUTED)).child(text);
+        let muted = |text: String| div().text_sm().text_color(rgb(theme::soft())).child(text);
         let next = match self.level() {
             0..=2 => Some("A second card at level 3."),
             3..=4 => Some("A third card at level 5."),
@@ -776,7 +782,7 @@ impl DeckScreen {
             } else {
                 "More points are spent than you have. Take some back.".into()
             };
-            div().text_sm().text_color(rgb(theme::GOLD)).child(text)
+            div().text_sm().text_color(rgb(theme::accent())).child(text)
         });
         div()
             .flex()
@@ -795,7 +801,7 @@ impl DeckScreen {
                     .child(muted(points))
                     .children(problem),
             )
-            .child(div().flex().gap_3().children(cards))
+            .child(div().flex().flex_wrap().pt_2().gap_3().children(cards))
             .into_any_element()
     }
 
@@ -809,22 +815,12 @@ impl DeckScreen {
         let items = items.map(|(item, n)| (Some(*item), format!("{} ({n})", item.name)));
         let choices = nothing.chain(items).enumerate().map(|(i, (item, label))| {
             let chosen = self.item == item;
-            let edge = if chosen { theme::GOLD } else { theme::LINE };
-            div()
-                .id(("help", i))
-                .px_3()
-                .py_1()
-                .rounded_sm()
-                .border_1()
-                .border_color(rgb(edge))
-                .text_sm()
-                .cursor_pointer()
-                .hover(|s| s.border_color(rgb(theme::GOLD)))
-                .child(label)
-                .on_click(cx.listener(move |deck, _, _, cx| {
+            theme::choice(("help", i), label, chosen).on_click(cx.listener(
+                move |deck, _, _, cx| {
                     deck.item = item;
                     cx.notify();
-                }))
+                },
+            ))
         });
         let choices: Vec<_> = choices.collect();
         let about = self.item.map_or("", |item| item.about);
@@ -834,7 +830,7 @@ impl DeckScreen {
             .gap_2()
             .child(theme::title("Bring one item"))
             .children(choices)
-            .child(div().text_sm().text_color(rgb(theme::MUTED)).child(about));
+            .child(div().text_sm().text_color(rgb(theme::soft())).child(about));
         Some(row.into_any_element())
     }
 
@@ -859,10 +855,10 @@ impl DeckScreen {
                 .flex()
                 .items_center()
                 .gap_3()
-                .max_w(px(420.0))
+                .max_w(theme::u(420.0))
                 .children(
                     art::class_figure(class, 96.0)
-                        .map(|f| img(f).flex_none().w(px(60.0)).h(px(80.0))),
+                        .map(|f| img(f).flex_none().w(theme::u(60.0)).h(theme::u(80.0))),
                 )
                 .child(
                     div()
@@ -872,13 +868,12 @@ impl DeckScreen {
                         .child(
                             div()
                                 .text_sm()
-                                .text_color(rgb(theme::MUTED))
+                                .text_color(rgb(theme::soft()))
                                 .child(cards.join(", ")),
                         ),
                 )
         });
-        theme::night()
-            .border_color(rgb(theme::FOE))
+        theme::note_of(theme::foe())
             .p_3()
             .flex()
             .gap_6()
@@ -907,19 +902,17 @@ impl Render for DeckScreen {
             .size_full()
             .relative()
             .overflow_hidden()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .bg(rgb(theme::NIGHT))
-            .text_color(rgb(theme::TEXT))
+            .bg(rgb(theme::page()))
+            .text_color(rgb(theme::ink()))
             .children(art::backdrop_layer("hakurei_shrine"))
             .child(theme::shade(0.0, 0xd8, 0xa0))
-            .child(
+            .child(theme::scrolled(
+                "declare",
                 div()
+                    .pt(theme::u(40.0))
                     .flex()
                     .flex_col()
-                    .gap_5()
+                    .gap_4()
                     .child(theme::title("Declare your spell cards").text_3xl())
                     .child(self.foes(foes))
                     .child(table)
@@ -932,7 +925,7 @@ impl Render for DeckScreen {
                             .child(confirm)
                             .child(theme::keycap("Enter")),
                     ),
-            )
+            ))
             .into_any_element()
     }
 }

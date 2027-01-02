@@ -501,6 +501,7 @@ fn piece((px, py): (i32, i32), clearing: Option<Clearing>) -> RgbaImage {
             ground = heights.ground(left, shown, ground);
             let hill = heights.hill(left, ground);
             let (color, cover) = patch.paint(left, ground, hill);
+            let color = crate::diorama::by_day(color, 0xffe4bc);
             let [r, g, b] = color.map(|v| v.clamp(0.0, 255.0) as u8);
             out.put_pixel(x, y, Rgba([b, g, r, (cover * 255.0) as u8]));
         }
@@ -517,6 +518,15 @@ struct Store {
     pieces: HashMap<Key, (Option<Arc<RenderImage>>, u64)>,
     now: u64,
     done: (Sender<Done>, Receiver<Done>),
+}
+
+/// Paint everything again, because the light has changed.
+pub fn forget() {
+    STORE.with_borrow_mut(|store| {
+        store.pieces.clear();
+        // What is being painted now comes too late.
+        store.done = channel();
+    });
 }
 
 thread_local! {
@@ -620,7 +630,7 @@ pub fn show(
                 bounds: Bounds::from_corners(edge(x, y), edge(x + 1, y + 1)),
             };
             window.with_content_mask(Some(mask), |window| {
-                let _ = window.paint_image(place, Default::default(), image, 0, false);
+                let _ = window.paint_image(place, place, Default::default(), image, 0, false);
             });
         }
         while store.pieces.len() > KEPT {
